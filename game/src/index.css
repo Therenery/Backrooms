@@ -1,0 +1,281 @@
+@import "tailwindcss";
+
+:root {
+  color-scheme: dark;
+  --font-display: "Big Shoulders Display", "Noto Sans SC", "PingFang SC", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", monospace;
+  --font-body: "Noto Sans SC", "PingFang SC", "Hiragino Sans GB", system-ui, sans-serif;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  background: #0b0b0a;
+  overflow: hidden;
+  font-family: var(--font-body);
+}
+
+canvas {
+  display: block;
+}
+
+.font-display {
+  font-family: var(--font-display);
+}
+.font-mono2 {
+  font-family: var(--font-mono);
+}
+
+/* ---------- 噪点 / 扫描线 / 暗角 ---------- */
+.grain {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)' opacity='0.5'/%3E%3C/svg%3E");
+  animation: grainShift 0.6s steps(4) infinite;
+}
+
+@keyframes grainShift {
+  0% { transform: translate(0, 0); }
+  25% { transform: translate(-3%, 2%); }
+  50% { transform: translate(2%, -3%); }
+  75% { transform: translate(-2%, -2%); }
+  100% { transform: translate(0, 0); }
+}
+
+.scanlines {
+  background: repeating-linear-gradient(
+    to bottom,
+    rgba(0, 0, 0, 0.16) 0px,
+    rgba(0, 0, 0, 0.16) 1px,
+    transparent 1px,
+    transparent 3px
+  );
+}
+
+.vignette {
+  background: radial-gradient(ellipse at center, transparent 34%, rgba(0, 0, 0, 0.55) 88%, rgba(0, 0, 0, 0.85) 100%);
+}
+
+/* ---------- 主页：走廊透视 ---------- */
+.corridor {
+  perspective: 640px;
+  perspective-origin: 58% 46%;
+}
+
+.wallpaper {
+  background-color: #cdbd7e;
+  background-image: repeating-linear-gradient(
+      90deg,
+      rgba(120, 100, 40, 0.22) 0px,
+      rgba(120, 100, 40, 0.22) 2px,
+      transparent 2px,
+      transparent 9px
+    ),
+    repeating-linear-gradient(
+      0deg,
+      rgba(255, 244, 190, 0.14) 0px,
+      rgba(255, 244, 190, 0.14) 1px,
+      transparent 1px,
+      transparent 26px
+    ),
+    radial-gradient(circle at 20% 70%, rgba(96, 78, 28, 0.5), transparent 55%),
+    radial-gradient(circle at 78% 22%, rgba(96, 78, 28, 0.38), transparent 45%);
+}
+
+.carpet {
+  background-color: #a89759;
+  background-image: repeating-linear-gradient(
+      90deg,
+      rgba(70, 58, 20, 0.3) 0px,
+      rgba(70, 58, 20, 0.3) 3px,
+      transparent 3px,
+      transparent 8px
+    ),
+    radial-gradient(circle at 40% 30%, rgba(255, 240, 180, 0.18), transparent 60%);
+  animation: corridorPan 26s linear infinite;
+}
+
+@keyframes corridorPan {
+  from { background-position: 0 0, 0 0, 0 0, 0 0; }
+  to { background-position: 90px 0, 0 0, 0 0, 0 0; }
+}
+
+.lamp {
+  background: linear-gradient(180deg, #fff8d8 0%, #f6e7a8 60%, #d9c67e 100%);
+  box-shadow: 0 0 60px 18px rgba(255, 240, 190, 0.35), 0 0 160px 60px rgba(230, 205, 120, 0.2);
+  animation: flicker 7.5s infinite;
+}
+
+@keyframes flicker {
+  0%, 100% { opacity: 0.96; }
+  3% { opacity: 0.35; }
+  4% { opacity: 0.95; }
+  41% { opacity: 0.92; }
+  42% { opacity: 0.2; }
+  43% { opacity: 0.9; }
+  44% { opacity: 0.45; }
+  45% { opacity: 0.94; }
+  72% { opacity: 0.88; }
+  73% { opacity: 0.3; }
+  74% { opacity: 0.96; }
+}
+
+.humline {
+  animation: humDrift 9s ease-in-out infinite;
+}
+
+@keyframes humDrift {
+  0%, 100% { transform: translateY(0) scaleY(1); opacity: 0.5; }
+  50% { transform: translateY(-2px) scaleY(1.35); opacity: 0.9; }
+}
+
+/* ---------- 切出点：两张贴图打架 ---------- */
+.tear-patch {
+  background-image: repeating-linear-gradient(
+      90deg,
+      rgba(150, 128, 60, 0.9) 0px,
+      rgba(150, 128, 60, 0.9) 2px,
+      rgba(210, 195, 130, 0.85) 2px,
+      rgba(210, 195, 130, 0.85) 7px
+    ),
+    repeating-linear-gradient(
+      0deg,
+      rgba(140, 142, 140, 0.9) 0px,
+      rgba(140, 142, 140, 0.9) 3px,
+      rgba(96, 99, 98, 0.85) 3px,
+      rgba(96, 99, 98, 0.85) 11px
+    );
+  background-blend-mode: difference;
+  animation: tearFight 0.16s steps(2) infinite;
+}
+
+@keyframes tearFight {
+  0% { background-position: 0 0, 0 0; filter: hue-rotate(0deg) contrast(1.1); }
+  50% { background-position: 3px -2px, -4px 2px; filter: hue-rotate(-8deg) contrast(1.4); }
+  100% { background-position: -2px 3px, 5px -1px; filter: hue-rotate(6deg) contrast(1.2); }
+}
+
+@keyframes lidClose {
+  0% { transform: scaleY(0); }
+  30% { transform: scaleY(1); }
+  60% { transform: scaleY(1); }
+  100% { transform: scaleY(0); }
+}
+
+.blink-lid {
+  animation: lidClose 0.42s ease-in-out forwards;
+  transform-origin: top;
+}
+
+.blink-lid-b {
+  animation: lidClose 0.42s ease-in-out forwards;
+  transform-origin: bottom;
+}
+
+@keyframes lineIn {
+  from { opacity: 0; transform: translateY(10px); filter: blur(6px); }
+  to { opacity: 1; transform: translateY(0); filter: blur(0); }
+}
+
+.line-in {
+  animation: lineIn 1.6s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+
+@keyframes slowPulse {
+  0%, 100% { opacity: 0.25; }
+  50% { opacity: 0.55; }
+}
+
+.slow-pulse {
+  animation: slowPulse 6s ease-in-out infinite;
+}
+
+@keyframes driftUp {
+  from { opacity: 0; transform: translateY(26px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.drift-up {
+  animation: driftUp 2.2s cubic-bezier(0.16, 0.8, 0.24, 1) both;
+}
+
+@keyframes slideIn {
+  from { opacity: 0; transform: translateX(-14px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+
+.slide-in {
+  animation: slideIn 1.4s cubic-bezier(0.16, 0.8, 0.24, 1) both;
+}
+
+@keyframes marquee {
+  from { transform: translateX(0); }
+  to { transform: translateX(-50%); }
+}
+
+.marquee {
+  animation: marquee 48s linear infinite;
+}
+
+@keyframes loomIn {
+  0% { opacity: 0; transform: translateY(10px) scale(0.94); }
+  18% { opacity: 0.85; transform: translateY(0) scale(1); }
+  74% { opacity: 0.85; transform: translateY(-4px) scale(1); }
+  100% { opacity: 0; transform: translateY(-10px) scale(1.04); }
+}
+
+.loom {
+  animation: loomIn 13s ease-in-out infinite;
+}
+
+@keyframes titleFlick {
+  0%, 100% { opacity: 1; }
+  6% { opacity: 0.42; }
+  7% { opacity: 1; }
+  38% { opacity: 0.86; }
+  39% { opacity: 0.2; }
+  40% { opacity: 0.95; }
+  71% { opacity: 1; }
+  72% { opacity: 0.55; }
+  73% { opacity: 1; }
+}
+
+.title-flick {
+  animation: titleFlick 6.5s infinite;
+}
+
+@keyframes glowBreathe {
+  0%, 100% { box-shadow: inset 0 0 0 1px rgba(214, 196, 122, 0.12), 0 0 40px -12px rgba(214, 196, 122, 0.2); }
+  50% { box-shadow: inset 0 0 0 1px rgba(214, 196, 122, 0.3), 0 0 70px -8px rgba(214, 196, 122, 0.34); }
+}
+
+.panel-glow {
+  animation: glowBreathe 8s ease-in-out infinite;
+}
+
+.thin-scroll::-webkit-scrollbar {
+  width: 4px;
+}
+.thin-scroll::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.18);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .grain, .carpet, .lamp, .tear-patch, .marquee, .loom, .humline, .slow-pulse, .panel-glow {
+    animation: none !important;
+  }
+}
+
+/* Level 94：定格动画的胶片颗粒要按 13fps "手工"跳，不是顺滑循环 */
+.toon-grain {
+  animation-duration: 0.231s !important;
+  animation-timing-function: steps(1) !important;
+}
+.toon-flicker {
+  opacity: 0.04;
+  animation: toonFlick 0.154s steps(1) infinite;
+}
+@keyframes toonFlick {
+  0%, 49% { opacity: 0.015; }
+  50%, 100% { opacity: 0.05; }
+}
