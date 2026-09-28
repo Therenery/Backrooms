@@ -403,6 +403,7 @@ func _make_light(pos: Vector3, strong_safe := false) -> OmniLight3D:
 	l.position = pos
 	add_child(l)
 	light_pts.append(pos)
+	lights_all.append(l)
 	if strong_safe:
 		safe_pts.append(pos)
 	# 天花板灯片
@@ -946,9 +947,76 @@ func _place_props_special() -> void:
 	_place_furniture(id)
 	_place_extinguishers(id)
 	_place_manholes_and_sewers(id)
+	_place_level_special(str(def.get("special", "")), id)
 	if id == "L94":
 		is_night = false
 		day_timer = 0.0
+
+## ---- 各层特殊装饰 ----
+
+var glitch_cubes: Array = []
+
+func _place_level_special(sp: String, id: String) -> void:
+	match sp:
+		"l404":
+			for _i in range(26):
+				var c := Props.glitch_cube(rng)
+				c.position = _random_walk_far(6.0) + Vector3(0, rng.randf_range(0.4, 4.5), 0)
+				add_child(c)
+				glitch_cubes.append(c)
+		"l283":
+			var c := Props.carousel()
+			c.position = _random_walk_far(10.0)
+			add_child(c)
+			var candy := Props.furniture("table", rng)
+			candy.position = _random_walk_far(6.0)
+			add_child(candy)
+			spawn_pickup("ration", 2, candy.position + Vector3(0, 0.9, 0), {})
+		"lend":
+			for i in range(3):
+				var row := Props.shelf_row(5)
+				row.position = _random_walk_far(8.0)
+				row.rotation.y = float(rng.randi() % 4) * PI / 2.0
+				add_child(row)
+			var term := Props.computer("terminal")
+			term.position = _random_walk_far(10.0)
+			add_child(term)
+			var note := Props.sign("输入 truth 即可离开", "type truth to leave", 2.4)
+			note.position = _random_walk_far(10.0)
+			add_child(note)
+		"l33":
+			var pool := Props.small_pool(Vector2(4.0, 3.0))
+			pool.position = _random_walk_far(8.0)
+			add_child(pool)
+			for _i in range(2):
+				var esc := Props.escalator_step(1.6, 7)
+				esc.position = _random_walk_far(6.0)
+				esc.rotation.y = float(rng.randi() % 4) * PI / 2.0
+				add_child(esc)
+		"l906":
+			for _i in range(2):
+				var th := Props.treehouse(rng)
+				th.position = _random_walk_far(12.0)
+				add_child(th)
+		"l3999":
+			# 霓虹步阶与长桌咖啡
+			var t2 := Props.furniture("table", rng)
+			t2.position = _random_walk_far(6.0)
+			add_child(t2)
+			spawn_pickup("almond", 1, t2.position + Vector3(0, 0.85, 0), {})
+		"l21":
+			# 编号之门：八扇带编号的门，随机的目标——有些会通向完全意想不到的地方
+			var id_pool := Levels.all_ids(false)
+			id_pool.erase("L21")
+			for _i in range(8):
+				var id2: String = id_pool[rng.randi() % id_pool.size()]
+				var d := Props.exit_door("metal", Game.resolve_exit_target("L21", {"to": id2}), rng)
+				d.position = _random_walk_far(8.0)
+				d.rotation.y = float(rng.randi() % 4) * PI / 2.0
+				add_child(d)
+				var num_lbl := Props.make_label3d(str(100 + rng.randi() % 900), 40, Color(1, 1, 1))
+				num_lbl.position = Vector3(0, 2.55, 0.12)
+				d.add_child(num_lbl)
 
 ## ---- 家具散件：桌 / 椅 / 凳 / 长凳 / 床头柜 / 床 ----
 
@@ -1129,6 +1197,37 @@ func _orient_wall_prop(m: Node3D, pos: Vector3, normal: Vector3, off: float) -> 
 
 ## ---- 火焰 / 灭火器 ----
 
+## 道具效果：扭曲莓 / 收音机
+func teleport_player_random() -> void:
+	var p = get_tree().get_first_node_in_group("player")
+	if p == null or walk_pts.is_empty():
+		return
+	var target: Vector3 = walk_pts[rng.randi() % walk_pts.size()]
+	p.global_position = target + Vector3(0, 0.2, 0)
+	p.velocity = Vector3.ZERO
+	get_tree().call_group("hud", "fade_out", func():
+		get_tree().call_group("hud", "fade_in"))
+
+func squirt_water(from: Vector3, fwd: Vector3) -> void:
+	# 水枪：无害水花，能把面前的火浇掉
+	for i in range(6):
+		var puff := MeshInstance3D.new()
+		var q := QuadMesh.new()
+		q.size = Vector2(0.15, 0.15)
+		puff.mesh = q
+		puff.position = from + fwd * (0.4 + i * 0.4) + Vector3(randf_range(-0.1, 0.1), randf_range(-0.2, 0.1), randf_range(-0.1, 0.1))
+		var m := StandardMaterial3D.new()
+		m.albedo_color = Color(0.4, 0.65, 1.0, 0.7)
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		puff.material_override = m
+		puff.look_at(from + fwd * 30.0, Vector3.UP)
+		add_child(puff)
+		var tw := create_tween()
+		tw.tween_property(puff, "transparency", 1.0, 0.5)
+		tw.tween_callback(puff.queue_free)
+	extinguish_fires_in_front(from, fwd, 4.0)
+
 func fire_at(pos: Vector3) -> void:
 	var f := Props.fire_patch(rng)
 	f.position = Vector3(pos.x, 0.02, pos.z)
@@ -1189,6 +1288,8 @@ func _process(delta: float) -> void:
 	_tick_horde(delta)
 	_tick_hub_hole(delta)
 	_tick_projectiles(delta)
+	_tick_blackout(delta)
+	_tick_ambient_bark(delta)
 	var authoritative := (not Net.connected) or Net.is_server
 	if authoritative:
 		entity_timer -= delta
@@ -1209,6 +1310,72 @@ func _process(delta: float) -> void:
 		if net_timer <= 0.0:
 			net_timer = 0.12
 			_net_broadcast()
+
+## ---- Level 0 停电事件（维基：荧光灯会忽然全灭）----
+var blackout := false
+var blackout_t := 35.0
+var lights_all: Array = []
+
+func _tick_blackout(delta: float) -> void:
+	if str(def.get("id", "")) != "L0":
+		return
+	if Game.difficulty == "peaceful":
+		return
+	blackout_t -= delta
+	if blackout_t > 0.0:
+		return
+	if not blackout:
+		blackout = true
+		blackout_t = rng.randf_range(9.0, 16.0)
+		for l in lights_all:
+			if is_instance_valid(l):
+				l.visible = false
+		Game.msg(L.t("blackout_start"), Color(0.6, 0.6, 0.75))
+		# 黑暗中会有东西趁乱出来
+		var p = get_tree().get_first_node_in_group("player")
+		if p:
+			for _i in range(2):
+				var pos := _random_spawn_out_of_sight(p)
+				if pos != Vector3.INF:
+					var e := EntityScene.new()
+					e.setup("smiler", def)
+					e.position = pos
+					add_child(e)
+					entities.append(e)
+	else:
+		blackout = false
+		blackout_t = rng.randf_range(45.0, 90.0)
+		for l in lights_all:
+			if is_instance_valid(l):
+				l.visible = true
+		Game.msg(L.t("blackout_end"), Color(0.8, 0.8, 0.75))
+
+## ---- 环境的远处声响（氛围；Wiki 各层都有这种描写）----
+var amb_bark_t := 12.0
+const BARKS := {
+	"L2": ["amb_drag", "amb_scream", "amb_thump"],
+	"L3": ["amb_thump", "amb_drag"],
+	"L5": ["amb_drag", "amb_cry"],
+	"L6": ["amb_scream", "amb_cry"],
+	"L7": ["amb_cry"],
+	"L8": ["amb_thump", "amb_drag"],
+	"L9": ["amb_phone"],
+	"L11": ["amb_phone", "amb_thump"],
+	"L93": ["amb_cry", "amb_drag"],
+	"L666": ["amb_scream", "amb_thump"],
+	"L404": ["amb_cry", "amb_thump"],
+	"LEND": ["amb_drag"],
+}
+
+func _tick_ambient_bark(delta: float) -> void:
+	var lines: Array = BARKS.get(str(def.get("id", "")), [])
+	if lines.is_empty():
+		return
+	amb_bark_t -= delta
+	if amb_bark_t > 0.0:
+		return
+	amb_bark_t = rng.randf_range(22.0, 55.0)
+	Game.msg(L.t(lines[rng.randi() % lines.size()]), Color(0.55, 0.55, 0.6))
 
 func _tick_flicker(_delta: float) -> void:
 	var t := Time.get_ticks_msec() / 1000.0

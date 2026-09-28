@@ -92,7 +92,20 @@ class ExitDoor extends Prop:
 				"staff": c = Color(0.35, 0.42, 0.35)
 				"house": c = Color(0.50, 0.22, 0.30)
 				"glyph": c = Color(0.28, 0.26, 0.24)
+				"stall": c = Color(0.85, 0.55, 0.60)
+				"iron": c = Color(0.25, 0.12, 0.08)
+				"cave": c = Color(0.35, 0.32, 0.30)
+				"train": c = Color(0.75, 0.35, 0.25)
+				"glass": c = Color(0.6, 0.8, 0.85)
+				"gate": c = Color(0.55, 0.6, 0.7)
+				"poolslide": c = Color(0.4, 0.7, 0.9)
+				"library": c = Color(0.5, 0.38, 0.22)
+				"wish": c = Color(0.9, 0.75, 0.95)
 			lm = Geom.plain_material("doorleaf:" + style, c, 0.85)
+		if style == "stall":
+			var st2 := Props.make_label3d("WC", 26, Color(0.9, 0.9, 0.9))
+			st2.position = Vector3(0, 2.45, 0.12)
+			add_child(st2)
 		var jb := Geom.Builder.new()
 		jb.box(Vector3(-w/2 - 0.12, 0, -d), Vector3(-w/2, h + 0.12, d))
 		jb.box(Vector3(w/2, 0, -d), Vector3(w/2 + 0.12, h + 0.12, d))
@@ -941,3 +954,135 @@ static func fire_patch(rng: RandomNumberGenerator) -> Node3D:
 	var f := FirePatch.new()
 	f.build(rng)
 	return f
+
+## ============================================================
+## 各层特殊装饰（Playland 旋转木马 / L33 水池与扶梯 / 图书馆书架等）
+## ============================================================
+
+class CarouselParts extends Node3D:
+	var platform: Node3D
+	func build() -> void:
+		var pole := MeshInstance3D.new()
+		var pc := CylinderMesh.new()
+		pc.top_radius = 0.12; pc.bottom_radius = 0.12; pc.height = 3.0
+		pole.mesh = pc
+		pole.material_override = Geom.plain_material("caropole", Color(0.85, 0.7, 0.3), 0.6)
+		pole.position.y = 1.5
+		add_child(pole)
+		platform = Node3D.new()
+		add_child(platform)
+		var basep := MeshInstance3D.new()
+		var bc := CylinderMesh.new()
+		bc.top_radius = 2.4; bc.bottom_radius = 2.5; bc.height = 0.25
+		basep.mesh = bc
+		basep.material_override = Geom.plain_material("carobase", Color(0.8, 0.4, 0.45), 0.8)
+		basep.position.y = 0.3
+		platform.add_child(basep)
+		var roof := MeshInstance3D.new()
+		var cm := CylinderMesh.new()
+		cm.top_radius = 0.05; cm.bottom_radius = 2.7; cm.height = 1.1
+		roof.mesh = cm
+		roof.material_override = Geom.plain_material("caroroof", Color(0.9, 0.5, 0.3), 0.7)
+		roof.position.y = 2.6
+		platform.add_child(roof)
+		var rand := RandomNumberGenerator.new()
+		rand.seed = 1234
+		for i in range(5):
+			var t := float(i) / 5.0 * TAU
+			var horse := Props.box_mesh(Vector3(0.5, 0.8, 0.25),
+				Geom.plain_material("caroh%d" % i, Color(rand.randf_range(0.6,1.0), rand.randf_range(0.5,0.9), rand.randf_range(0.4,0.7)), 0.8),
+				Vector3(cos(t) * 1.6, 0.95, sin(t) * 1.6))
+			platform.add_child(horse)
+	func _process(delta: float) -> void:
+		if platform:
+			platform.rotation.y += delta * 0.25
+
+static func carousel() -> Node3D:
+	var c := CarouselParts.new()
+	c.build()
+	return c
+
+static func small_pool(size: Vector2) -> Node3D:
+	# L33 的水池（只是会发光的水面）
+	var n := Node3D.new()
+	var rim := Props.box_mesh(Vector3(size.x + 0.4, 0.35, size.y + 0.4),
+		Geom.make_material("poolrim", Color(0.7, 0.7, 0.75), "tile", 12), Vector3(0, 0.17, 0))
+	n.add_child(rim)
+	var water := MeshInstance3D.new()
+	var q := QuadMesh.new()
+	q.size = size
+	water.mesh = q
+	water.rotation.x = PI / 2.0
+	water.position.y = 0.33
+	var m := StandardMaterial3D.new()
+	m.albedo_color = Color(0.25, 0.5, 0.7, 0.75)
+	m.emission_enabled = true
+	m.emission = Color(0.15, 0.45, 0.6)
+	m.emission_energy_multiplier = 0.8
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	water.material_override = m
+	n.add_child(water)
+	return n
+
+static func escalator_step(w: float, steps: int) -> Node3D:
+	var n := Node3D.new()
+	for i in range(steps):
+		var m := Props.box_mesh(Vector3(w, 0.18, 0.4),
+			Geom.plain_material("escstep", Color(0.35, 0.36, 0.38), 0.55),
+			Vector3(0, 0.09 + i * 0.17, -i * 0.38))
+		n.add_child(m)
+	return n
+
+static func shelf_row(n: int) -> Node3D:
+	var root := Node3D.new()
+	for i in range(n):
+		var s := Props.box_mesh(Vector3(0.5, 2.6, 3.2),
+			Geom.make_material("bookshelf", Color(0.42, 0.3, 0.2), "wood", 5 + i),
+			Vector3(float(i) * 0.7, 1.3, 0))
+		root.add_child(s)
+		# 排书的彩条
+		for row in range(3):
+			var books := Props.box_mesh(Vector3(0.44, 0.25, randf_range(1.4, 2.8)),
+				Geom.plain_material("book%d_%d" % [i, row], Color(randf_range(0.5,0.8), randf_range(0.3,0.6), randf_range(0.2,0.4)), 0.9),
+				Vector3(float(i) * 0.7, 0.75 + row * 0.8, -0.1))
+			root.add_child(books)
+	return root
+
+static func glitch_cube(rng: RandomNumberGenerator) -> MeshInstance3D:
+	var size := rng.randf_range(0.35, 1.3)
+	var mi := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = Vector3(size, size, size)
+	mi.mesh = bm
+	var m := StandardMaterial3D.new()
+	m.albedo_color = Color(0.85, 0.12, 0.14)
+	m.emission_enabled = true
+	m.emission = Color(0.9, 0.15, 0.15)
+	m.emission_energy_multiplier = 1.5
+	mi.material_override = m
+	return mi
+
+static func treehouse(rng: RandomNumberGenerator) -> Node3D:
+	var n := Node3D.new()
+	var trunk := MeshInstance3D.new()
+	var tc := CylinderMesh.new()
+	tc.top_radius = 0.9; tc.bottom_radius = 1.6; tc.height = 9.0
+	trunk.mesh = tc
+	trunk.material_override = Geom.make_material("treebark", Color(0.35, 0.25, 0.15), "brick", 4)
+	trunk.position.y = 4.5
+	n.add_child(trunk)
+	var crown := MeshInstance3D.new()
+	var cc := SphereMesh.new()
+	cc.radius = 3.2; cc.height = 5.0
+	crown.mesh = cc
+	crown.material_override = Geom.plain_material("treecrown", Color(0.25, 0.5, 0.2), 1.0)
+	crown.position.y = 10.2
+	n.add_child(crown)
+	# 半空的小木屋
+	var hut := Props.box_mesh(Vector3(3.0, 2.2, 2.6),
+		Geom.make_material("treehut", Color(0.55, 0.4, 0.22), "wood", 9), Vector3(1.6, 6.2, 0.4))
+	n.add_child(hut)
+	var hroof := Props.box_mesh(Vector3(3.4, 0.2, 3.0),
+		Geom.plain_material("treehutroof", Color(0.3, 0.2, 0.14), 0.9), Vector3(1.6, 7.4, 0.4))
+	n.add_child(hroof)
+	return n

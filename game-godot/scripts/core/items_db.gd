@@ -239,6 +239,41 @@ const ITEMS := {
 		"desc_en": "A red hand-held extinguisher, pressure mostly intact. Puts out fires; a blast in the face gives entities pause.",
 		"use_tool": {"extinguish": true, "charges": 12},
 	},
+	"warpberries": {
+		"name_zh": "扭曲莓", "name_en": "Warpberries", "num": "74",
+		"kind": "food", "shape": "box", "color": Color(0.45, 0.2, 0.7), "stack": 8, "wiki": "object-74",
+		"desc_zh": "Object 74。那层果子吃一颗就会'眨'出一条路。把人瞬移到同一层的随机位置。",
+		"desc_en": "Object 74. One berry blinks you sideways — teleports you to a random spot in the current level.",
+		"use": {"sanity": -5, "teleport_local": 1},
+	},
+	"radio": {
+		"name_zh": "非自愿便携收音机", "name_en": "Involuntarily Portable Radio", "num": "77",
+		"kind": "tool", "shape": "tool", "color": Color(0.5, 0.45, 0.35), "stack": 1, "wiki": "object-77",
+		"desc_zh": "Object 77。它自己会一直嘀咕。拿着它，身上的信号越是靠近切出点就越是脆。",
+		"desc_en": "Object 77. It mutters to itself constantly. Its crackle grows sharper near no-clipping points.",
+		"use_tool": {"signal_finder": true},
+	},
+	"squirt": {
+		"name_zh": "超级水枪", "name_en": "Squirt Gun", "num": "19",
+		"kind": "tool", "shape": "tool", "color": Color(0.3, 0.6, 1.0), "stack": 1, "wiki": "object-19",
+		"desc_zh": "Object 19。水？还是别的什么？没人知道它的水箱从哪儿进水。洗澡嬉戏用。",
+		"desc_en": "Object 19. Water? Really? Nobody knows where the tank feeds from. Mostly for goofing around.",
+		"use_tool": {"squirt": 8.0},
+	},
+	"fire_axe": {
+		"name_zh": "消防斧", "name_en": "Fire Axe",
+		"kind": "tool", "shape": "tool", "color": Color(0.7, 0.15, 0.1), "stack": 1,
+		"desc_zh": "购物中心消防柜里来的。比拳头重很多，对着实体抡下去总没错。",
+		"desc_en": "Straight out of a mall fire cabinet. Heavier than fists — swung into an entity, it never disappoints.",
+		"use_tool": {"melee": 30.0, "range": 2.4},
+	},
+	"water_bottle": {
+		"name_zh": "瓶装水", "name_en": "Bottled Water",
+		"kind": "drink", "shape": "bottle", "color": Color(0.7, 0.85, 0.95), "stack": 8,
+		"desc_zh": "干净的瓶装水。解渴，但对理智没什么帮助。",
+		"desc_en": "Clean bottled water. Quenches thirst, does nothing for your head.",
+		"use": {"hunger": 6, "hp": 3},
+	},
 }
 
 func has(id: String) -> bool:

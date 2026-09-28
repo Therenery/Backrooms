@@ -205,6 +205,12 @@ func exec_command(cmd: String) -> void:
 			if args.is_empty():
 				return
 			get_tree().call_group("level", "_time_set", args[0])
+		"levels":
+			var names := []
+			for id in Levels.all_ids():
+				names.append(Levels.title_of(id))
+			sys(L.t("cmd_levels_head"), "#a0d0a0")
+			sys(" · ".join(names), "#c8c8c8")
 		"clear":
 			log.clear()
 		"lang":

@@ -15,6 +15,7 @@ var wander_wait := 0.0
 var life := 0.0
 var provoked := false
 var speed_mult := 1.0
+var moth_female := false
 
 var body_root: Node3D
 var mat: ShaderMaterial = null
@@ -67,6 +68,18 @@ const ENTITY_DEFS := {
 	"horde": {"name": ["实体潮", "The Horde"], "hp": 25, "dmg": 16, "speed": 3.4, "aggro": 200,
 		"attack_r": 1.8, "behavior": "horde", "ghost": true, "scale": 1.8, "wiki": "level-run",
 		"hostile": true},
+	"hellspawn": {"name": ["地狱爪牙", "Hellspawn"], "hp": 55, "dmg": 20, "speed": 3.6, "aggro": 22,
+		"attack_r": 1.9, "behavior": "chase", "humanoid": true, "scale": 1.15, "wiki": "level-666",
+		"hostile": true, "sanity_aura": 7.0, "sanity_dps": 2.5},
+	"wm_face": {"name": ["怀德梅之脸", "Wytchmer's Face"], "hp": 40, "dmg": 14, "speed": 2.2, "aggro": 20,
+		"attack_r": 1.6, "behavior": "angel", "ghost": true, "scale": 1.6, "wiki": "level-404",
+		"hostile": true, "sanity_aura": 8.0, "sanity_dps": 2.5},
+	"hack": {"name": ["咔嚓者", "The Snipt"], "hp": 30, "dmg": 16, "speed": 2.8, "aggro": 16,
+		"attack_r": 1.6, "behavior": "chase", "quad": true, "scale": 1.1, "wiki": "level-404",
+		"hostile": true},
+	"squippy": {"name": ["木偶斯奎皮", "Squippy"], "hp": 9999, "dmg": 0, "speed": 1.0, "aggro": 0,
+		"attack_r": 0, "behavior": "passive", "humanoid": true, "scale": 0.55, "wiki": "level-906",
+		"hostile": false},
 	# 友好 NPC
 	"npc_trader": {"name": ["商人", "Trader"], "hp": 9999, "dmg": 0, "speed": 1.2, "aggro": 0,
 		"attack_r": 0, "behavior": "npc", "humanoid": true, "scale": 1.0, "hostile": false, "trader": true},
@@ -89,6 +102,9 @@ static func e_name(kind2: String) -> String:
 func setup(kind2: String, level_def: Dictionary) -> void:
 	kind = kind2
 	def = get_def(kind2)
+	# 死亡飞蛾：只有雌蛾会攻击（晓艾尔杜/弹字典读者和官方描述一致）
+	if kind2 == "deathmoth":
+		moth_female = randf() < 0.5
 	hp = float(def.get("hp", 20))
 	trade_key = str(def.get("trades", ""))
 	collision_layer = Geom.LAYER_ENTITY
@@ -423,7 +439,12 @@ func _physics_process(delta: float) -> void:
 			else:
 				_wander(delta, speed * 0.3)
 		"moth":
-			_fly_to_light(delta, speed)
+			# 雌蛾酸液会烧你；雄蛾只围着光转，碰你也没事
+			if moth_female and p and hostile and _dist(p) < float(def.get("attack_r", 2.2)):
+				_chase_player(p, speed)
+				_try_attack(p)
+			else:
+				_fly_to_light(delta, speed)
 		"drift":
 			if p and hostile and _dist(p) < float(def.get("aggro", 10)):
 				_chase_player(p, speed)

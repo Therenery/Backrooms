@@ -492,6 +492,44 @@ func _use_tool(s: Dictionary) -> void:
 	if tool.get("extinguish", false):
 		_extinguish(s)
 		return
+	if tool.get("signal_finder", false):
+		_radio_ping()
+		return
+	if tool.has("squirt"):
+		var lvl = get_tree().get_first_node_in_group("level")
+		if lvl:
+			lvl.squirt_water(cam.global_position, get_camera_forward())
+		Game.msg(L.t("squirt_msg"), Color(0.5, 0.7, 1.0))
+		return
+	if tool.has("melee"):
+		_melee_swing(float(tool.get("melee", 25.0)), float(tool.get("range", 2.2)))
+		return
+
+func _melee_swing(dmg: float, r: float) -> void:
+	if punch_cd > 0.0:
+		return
+	punch_cd = 0.55
+	var e = _entity_in_front(r, 0.6)
+	if e:
+		e.hurt(dmg, self)
+		Game.msg(L.tf("axe_hit", [e.def.get("name", ["?", "?"])[0]]), Color(1, 0.8, 0.6))
+
+func _radio_ping() -> void:
+	# 收音机：离切出点越近，杂音越明显
+	var lvl = get_tree().get_first_node_in_group("level")
+	if lvl == null:
+		return
+	var node2 = lvl.nearest_tear(global_position)
+	if node2 == null:
+		Game.msg(L.t("radio_far"), Color(0.8, 0.8, 0.7))
+		return
+	var d: float = global_position.distance_to(node2.global_position)
+	if d < 6.0:
+		Game.msg(L.t("radio_close"), Color(1, 0.9, 0.3))
+	elif d < 15.0:
+		Game.msg(L.t("radio_mid"), Color(0.9, 0.85, 0.5))
+	else:
+		Game.msg(L.t("radio_far"), Color(0.8, 0.8, 0.7))
 
 ## 纸笔/粉笔等：面前的墙面命中点
 func wall_hit(max_d := 2.6) -> Dictionary:
@@ -631,6 +669,9 @@ func _apply_use(use: Dictionary) -> void:
 	if use.has("sanity"): Game.add_stat("sanity", float(use["sanity"]))
 	if use.has("hunger"): Game.add_stat("hunger", float(use["hunger"]))
 	if use.has("buff"): Game.buff_time = maxf(Game.buff_time, float(use["buff"]))
+	if use.has("teleport_local"):
+		Game.msg(L.t("warp_tele"), Color(0.7, 0.5, 1.0))
+		get_tree().call_group("level", "teleport_player_random")
 
 func _attract_lure(r: float) -> void:
 	get_tree().call_group("level", "lure_entities", global_position, r)
