@@ -1,9 +1,5 @@
-// 层的定义。没有文本，没有旁白。只有材质、光、声音和密度。
-//
-// 层名与进出方式对齐 backrooms-wiki.wikidot.com（Wikidot 正典）：
-//   每一层的 exits = wiki "Exits" 段落里、我们能实现的 no-clip 去向；
-//   wiki 里靠"门/电梯/楼梯"的通道，一律实现为"贴图没贴好的墙/地面" —— 本游戏没有门。
-//   标注 [canon] 的有原文依据；[推断] 的是原文未能直接核实、按主群邻接关系保守处理。
+// 层级场景和出口配置，参考英文 Backrooms Wiki 的 Wikidot 页面。
+// 目前有些层级还用通用切出点代替了专属的门、楼梯或其他入口；这些部分仍需逐页核对并补齐。
 export type Surface = 'carpet' | 'concrete' | 'tile' | 'wallpaper' | 'void' | 'damp' | 'garage';
 export type Layout = 'maze' | 'garage' | 'corridor' | 'city';
 
@@ -17,9 +13,12 @@ export interface EntityDef {
   scale: number;
 }
 
+export type ExitSurface = 'wall' | 'floor' | 'ceiling' | 'air';
+
 export interface ExitLink {
   idx: number; // 目标层在 LEVELS 里的下标
   w: number; // 权重
+  surface?: ExitSurface; // Wiki 指明出口位置时，不在其他表面生成
 }
 
 export interface LevelDef {
@@ -49,39 +48,43 @@ export interface LevelDef {
   hum: { freq: number; type: OscillatorType; gain: number; noise: number };
   entity: EntityDef;
   water: number;
-  noFlash?: boolean; // [canon] Level 6：任何光源在这层不起作用
-  silence?: boolean; // [canon] Level 6：隔音室般的死寂 + 幻听
-  calmWater?: boolean; // [canon] Level 37：Epsom 盐水，泡着回理智
-  pipes?: boolean; // [canon] Level 1/2：头顶管道随机传来金属敲击声
-  safeLight?: boolean; // [canon] Level !：灯下的安全点，追你的东西不敢进
-  purple?: boolean; // [canon] Level 3：周期性"紫化"（purpification）
-  halluc?: boolean; // [canon] Level 5：耳语、拍肩、画里的注视
+  noFlash?: boolean; // [Wiki 来源] Level 6：任何光源在这层不起作用
+  silence?: boolean; // [Wiki 来源] Level 6：隔音室般的死寂 + 幻听
+  calmWater?: boolean; // [Wiki 来源] Level 37：Epsom 盐水，泡着回理智
+  pipes?: boolean; // [Wiki 来源] Level 1/2：头顶管道随机传来金属敲击声
+  safeLight?: boolean; // [Wiki 来源] Level !：灯下的安全点，追你的东西不敢进
+  purple?: boolean; // [Wiki 来源] Level 3：周期性"紫化"（purpification）
+  halluc?: boolean; // [Wiki 来源] Level 5：耳语、拍肩、画里的注视
   noCeil?: boolean; // 露天（城市/洞穴顶部）
-  biasFloor?: boolean; // [canon] Level 8：主要出路是"掉下去"（floor no-clip）
-  hub?: boolean; // [canon] Level 11：非正式枢纽层，切出点通向所有层
-  // [canon] "步行式"出口：靠走而不是靠 glitch —— 见各层原文
-  travel?: { to: number; meters: number; cue: 'signs' | 'waves' };
+  biasFloor?: boolean; // Level 8：主要出口与掉落有关
+  wallOnlyTears?: boolean; // 只允许在墙面生成可切出的贴图错位
+  noTearExits?: boolean; // 这一层的出口不是随机切出点
+  tearTarget?: number; // 同时存在的切出点数量上限
+  hub?: boolean; // [Wiki 来源] Level 11：非正式枢纽层，切出点通向所有层
+  // [Wiki 来源] "步行式"出口：靠走而不是靠 glitch —— 见各层原文
+  travel?: { to: number; meters: number; cue: 'signs' | 'waves' | 'road' };
   exits?: ExitLink[];
   wheat?: boolean; // Level 10：金色的"水位"其实是麦浪
   toon?: boolean; // Level 94：定格动画的抖帧渲染
   dayNight?: boolean; // Level 94：昼夜循环，夜里才"放映"
-  doors?: boolean; // The Hub：标着楼层号的门是唯一正典通道
+  doors?: boolean; // 生成实体门，并在靠近门时使用对应出口
   recovers?: boolean; // Hub：灯永远亮，理智缓慢自愈
   funMusic?: boolean; // Level Fun：派对风琴小曲（跑调版）
   grade?: string; // 各层的"调色"（CSS filter），写实为主、94 例外
-  items?: ItemChances; // 该层能刷出的物品及权重（canon 出处见各页）
+  items?: ItemChances; // 该层能刷出的物品及权重（物品来源见各层资料）
   extraEntity?: { kind: EntityDef['kind']; chance: number }; // 第二种群（如 L1 的 Jerry）
 }
 
-// 下标即层号映射：0,1,2,3,4,5,6,7,8,9,11,37,188,!
+// 本作收录的层级：0–11、37、!、10、Hub、Fun、94。
 export const LEVELS: LevelDef[] = [
   {
-    // [canon] Level 0 "The Lobby"：单调的黄色房间、湿地毯、永不停歇的荧蜂鸣。
-    // 出口：no-clip 穿过墙/天花板到 1；踩有裂缝的地面到更深处。极罕见的发红 glitch → !
+    // Level 0 "Threshold"：潮湿地毯、荧光灯嗡鸣，走廊会在视线移开后改变。
+    // 常见入口是从现实中跌出；出口是找到闪烁的墙并穿过，进入 Level 1。
     id: 'L0',
     name: '0',
     sub: '黄色的房间',
     layout: 'maze',
+    wallOnlyTears: true,
     tearChance: 0.5,
     surface: 'carpet',
     wallColor: 0xd8c98a,
@@ -101,15 +104,12 @@ export const LEVELS: LevelDef[] = [
     flicker: 0.35,
     sanityDrain: 1,
     hum: { freq: 108, type: 'sawtooth', gain: 0.035, noise: 0.012 },
-    entity: { kind: 'distant', chance: 0.35, tint: '#3b3522', scale: 1.9 },
+    entity: { kind: 'none', chance: 0, tint: '#3b3522', scale: 1.9 },
     water: 0,
-    exits: [
-      { idx: 1, w: 0.86 },
-      { idx: 13, w: 0.14 }, // 发红的墙 → Level !
-    ],
+    exits: [{ idx: 1, w: 1, surface: 'wall' }],
   },
   {
-    // [canon] Level 1 "The Habitable Zone"：废弃停车场+混凝土，头顶管道随机敲击声，
+    // [Wiki 来源] Level 1 "The Habitable Zone"：废弃停车场+混凝土，头顶管道随机敲击声，
     // 地面上有零散的水洼。进这层的正统方式就是"盯着闪烁的墙 no-clip 进来"。
     id: 'L1',
     name: '1',
@@ -143,8 +143,8 @@ export const LEVELS: LevelDef[] = [
     exits: [{ idx: 2, w: 1 }], // [主群邻接] no-clip 闪烁的墙 → 2
   },
   {
-    // [canon] Level 2 "Pipe Dreams"：管道迷宫。wiki 明确：Level 4 的入口之一是
-    // "在 Level 2 找到一扇没锁的门"——我们把它实现成：某些切出点长在这类门面附近。
+    // [Wiki 来源] Level 2 "Abandoned Utility Halls"：机器、管线和成片的维修走廊。
+    // 常见出口是通往 Level 1、3、4 的未上锁异常门；本作通过实体门实现。
     id: 'L2',
     name: '2',
     sub: '管道',
@@ -168,17 +168,20 @@ export const LEVELS: LevelDef[] = [
     flicker: 0.55,
     sanityDrain: 1.8,
     hum: { freq: 84, type: 'square', gain: 0.03, noise: 0.045 },
-    entity: { kind: 'smiler', chance: 0.3, tint: '#12100e', scale: 1.4 }, // [canon] 这层黑暗、有笑脸者
+    entity: { kind: 'smiler', chance: 0.3, tint: '#12100e', scale: 1.4 }, // [Wiki 来源] 这层黑暗、有笑脸者
     water: 0,
     pipes: true,
+    doors: true,
+    noTearExits: true,
     exits: [
-      { idx: 3, w: 0.65 },
-      { idx: 4, w: 0.35 }, // "没锁的门" → 4 [canon]
+      { idx: 1, w: 1 },
+      { idx: 3, w: 1 },
+      { idx: 4, w: 1 },
     ],
   },
   {
-    // [canon] Level 3 "Electrical Station"：漆黑的电线隧道 → 越往里越"紫化"。
-    // 出口主要是电梯/步行 → Level 4。（电梯 = 发紫的贴图错位面，本游戏没有门。）
+    // [Wiki 来源] Level 3 "Electrical Station"：漆黑的电线隧道 → 越往里越"紫化"。
+    // 出口主要是电梯或继续深入 → Level 4；电梯目前仍以通用切出点代替。
     id: 'L3',
     name: '3',
     sub: '电站',
@@ -202,7 +205,7 @@ export const LEVELS: LevelDef[] = [
     flicker: 0.75,
     sanityDrain: 1.5,
     hum: { freq: 120, type: 'square', gain: 0.03, noise: 0.038 },
-    entity: { kind: 'drifting', chance: 0.3, tint: '#17142a', scale: 1.7 }, // Clump 类 [canon]
+    entity: { kind: 'drifting', chance: 0.3, tint: '#17142a', scale: 1.7 }, // Clump 类 [Wiki 来源]
     water: 0,
     purple: true,
     items: { salt: 0.1, royal: 0.07, pain: 0.05, super: 0.05, giggler: 0.06 },
@@ -213,7 +216,7 @@ export const LEVELS: LevelDef[] = [
     ],
   },
   {
-    // [canon] Level 4 "Abandoned Office"：空得几乎没家具的办公楼层，全找杏仁水的地方
+    // [Wiki 来源] Level 4 "Abandoned Office"：空得几乎没家具的办公楼层，全找杏仁水的地方
     // （饮水机/售货机/喷泉）。出口：办公室式的楼梯/电梯 → 5、6，偶尔回 3。
     // wiki 原话："和所有后室出口一样，一旦失去视线它们就可能消失"——
     // 所以这里的切出点生命周期更短、消失更随机。
@@ -233,7 +236,7 @@ export const LEVELS: LevelDef[] = [
     wallHeight: 2.75,
     density: 0.34,
     softChance: 0.09,
-    almondChance: 0.16, // [canon] 杏仁水出现频率最高的一层
+    almondChance: 0.16, // [Wiki 来源] 杏仁水出现频率最高的一层
     lightChance: 0.55,
     lightColor: 0xf4f8ff,
     lightIntensity: 2.8,
@@ -241,18 +244,17 @@ export const LEVELS: LevelDef[] = [
     flicker: 0.18,
     sanityDrain: 0.7,
     hum: { freq: 100, type: 'sine', gain: 0.026, noise: 0.01 },
-    entity: { kind: 'distant', chance: 0.16, tint: '#3a3a36', scale: 1.8 }, // 几乎无实体 [canon]
+    entity: { kind: 'distant', chance: 0.16, tint: '#3a3a36', scale: 1.8 }, // 几乎无实体 [Wiki 来源]
     water: 0,
     items: { royal: 0.05, super: 0.06 },
     exits: [
-      { idx: 5, w: 0.46 },
-      { idx: 6, w: 0.32 },
-      { idx: 3, w: 0.14 },
-      { idx: 16, w: 0.08 }, // "有人告诉你 4 层的这块地板很友善 =)" —— 是的，那是诱饵
+      { idx: 5, w: 1 },
+      { idx: 6, w: 1 },
+      { idx: 3, w: 1 },
     ],
   },
   {
-    // [canon] Level 5 "Terror Hotel"：1930s 无限酒店。红木+金箔壁纸，老式留声机爵士，
+    // [Wiki 来源] Level 5 "Terror Hotel"：1930s 无限酒店。红木+金箔壁纸，老式留声机爵士，
     // 耳语/拍肩/画里的眼睛；锅炉房通往 Level 6。干净得反常。
     id: 'L5',
     name: '5',
@@ -282,12 +284,14 @@ export const LEVELS: LevelDef[] = [
     water: 0,
     halluc: true,
     exits: [
-      { idx: 6, w: 0.7 }, // 锅炉房 → 6 [canon]
-      { idx: 4, w: 0.3 },
+      { idx: 3, w: 1 }, // 电梯回 Level 3
+      { idx: 4, w: 1 }, // 楼梯回 Level 4
+      { idx: 6, w: 1 }, // 深入锅炉房到 Level 6
+      { idx: 9, w: 1 }, // 深色木门可到 Level 9
     ],
   },
   {
-    // [canon] Level 6 "Lights Out"：全黑；任何光源不起作用；隔音般的死寂+幻听；
+    // [Wiki 来源] Level 6 "Lights Out"：全黑；任何光源不起作用；隔音般的死寂+幻听；
     // "没有发现实体，但很少有人走出来"。出口：听见海浪声的方向一直走 → 楼梯下 → Level 7。
     id: 'L6',
     name: '6',
@@ -316,10 +320,11 @@ export const LEVELS: LevelDef[] = [
     water: 0,
     noFlash: true,
     silence: true,
-    travel: { to: 7, meters: 220, cue: 'waves' }, // [canon] 循海浪声
+    travel: { to: 7, meters: 220, cue: 'waves' },
+    noTearExits: true,
   },
   {
-    // [canon] Level 7 "Thalassophobia"：淹没的黑暗大厅，深到胸口的水，
+    // [Wiki 来源] Level 7 "Thalassophobia"：淹没的黑暗大厅，深到胸口的水，
     // 恐惧不在实体而在"水下面是什么"。
     id: 'L7',
     name: '7',
@@ -347,12 +352,12 @@ export const LEVELS: LevelDef[] = [
     entity: { kind: 'none', chance: 0, tint: '#0c1418', scale: 2.2 }, // [推断] 危险来自水本身
     water: 1.45,
     exits: [
-      { idx: 8, w: 0.6 }, // [推断] 游向"隧道尽头" → 洞穴群
-      { idx: 11, w: 0.4 }, // 浅水相连 → 37
+      { idx: 8, w: 1, surface: 'wall' }, // 深海洞穴通往 Level 8
+      { idx: 9, w: 1, surface: 'floor' }, // 水下石台上的木门通往 Level 9
     ],
   },
   {
-    // [canon] Level 8 "Cave Systems"：潮湿的岩石洞穴，无顶。
+    // [Wiki 来源] Level 8 "Cave Systems"：潮湿的岩石洞穴，无顶。
     // wiki 原文：进入 Level 9 的主要方式 = "在 Level 8 随机掉穿地板"。
     // → 这层的切出点大量长在地面，且踩上地面型切出点判定放宽。
     id: 'L8',
@@ -379,17 +384,17 @@ export const LEVELS: LevelDef[] = [
     flicker: 0.4,
     sanityDrain: 1.2,
     hum: { freq: 46, type: 'sine', gain: 0.016, noise: 0.05 },
-    entity: { kind: 'smiler', chance: 0.34, tint: '#100f0c', scale: 1.5 }, // [canon] 洞穴有笑脸者
+    entity: { kind: 'smiler', chance: 0.34, tint: '#100f0c', scale: 1.5 }, // [Wiki 来源] 洞穴有笑脸者
     water: 0,
     noCeil: true,
     biasFloor: true,
     exits: [
-      { idx: 9, w: 0.7 }, // [canon] "掉穿地板" → 9
+      { idx: 9, w: 0.7 }, // [Wiki 来源] "掉穿地板" → 9
       { idx: 4, w: 0.3 },
     ],
   },
   {
-    // [canon] Level 9 "The Suburbs"：永夜的郊区，枯树，"Level 6 的上头版"——
+    // [Wiki 来源] Level 9 "The Suburbs"：永夜的郊区，枯树，"Level 6 的上头版"——
     // 对心智的侵蚀极强（"脑子里像电视雪花"）。出口：跟着带箭头的路牌走
     // "100~200 英里" → Level 11。这层的切出点反而罕见（wiki 没把 no-clip 当主路）。
     id: 'L9',
@@ -420,11 +425,11 @@ export const LEVELS: LevelDef[] = [
     water: 0,
     noCeil: true,
     halluc: true,
-    travel: { to: 10, meters: 340, cue: 'signs' }, // [canon] 跟路牌走（里程按比例缩放）
-    exits: [{ idx: 14, w: 0.2 }], // 走进一小片颜色不对的麦子 → L10
+    travel: { to: 10, meters: 340, cue: 'signs' },
+    exits: [{ idx: 13, w: 1, surface: 'floor' }], // 草地步道可能通往 Level 10
   },
   {
-    // [canon] Level 11 "The City That Never Sleeps"：空城，Class 2，安全、实体少。
+    // [Wiki 来源] Level 11 "The City That Never Sleeps"：空城，Class 2，安全、实体少。
     // wiki 原话：结构"更像高墙而不是建筑"、1/3 楼体不可摧毁不可进入、
     // 门窗是"黑曜石般的镜子"；物资在无人注视时靠 no-clip 流动；
     // "后室的非正式枢纽"——本层切出点通向任意层；商店 stocked，杏仁水充足。
@@ -444,7 +449,7 @@ export const LEVELS: LevelDef[] = [
     wallHeight: 11,
     density: 0.62, // 楼体密度
     softChance: 0.03,
-    almondChance: 0.14, // [canon] 商店永远有货，"补给再走"
+    almondChance: 0.14, // [Wiki 来源] 商店永远有货，"补给再走"
     lightChance: 0.42,
     lightColor: 0xbfd0e8,
     lightIntensity: 3.4,
@@ -452,14 +457,14 @@ export const LEVELS: LevelDef[] = [
     flicker: 0.1,
     sanityDrain: 0.22, // Class 2 安全层：理智缓慢自愈在下方代码里
     hum: { freq: 58, type: 'sine', gain: 0.016, noise: 0.02 },
-    entity: { kind: 'distant', chance: 0.14, tint: '#232630', scale: 2.1 }, // 低实体数 [canon]
+    entity: { kind: 'distant', chance: 0.14, tint: '#232630', scale: 2.1 }, // 低实体数 [Wiki 来源]
     water: 0,
     noCeil: true,
     hub: true,
     exits: [], // 空 + hub = 通向任意层
   },
   {
-    // [canon] Level 37 "Sublimity / Poolrooms"：完全无生命；白瓷砖一尘不染；
+    // [Wiki 来源] Level 37 "Sublimity / Poolrooms"：完全无生命；白瓷砖一尘不染；
     // 水含 Epsom 盐 → 泡水回理智；声音会被"压扁"。
     id: 'L37',
     name: '37',
@@ -476,7 +481,7 @@ export const LEVELS: LevelDef[] = [
     wallHeight: 3.6,
     density: 0.33,
     softChance: 0.08,
-    almondChance: 0.1,
+    almondChance: 0,
     lightChance: 0.28,
     lightColor: 0xd8f4ff,
     lightIntensity: 3.0,
@@ -487,49 +492,12 @@ export const LEVELS: LevelDef[] = [
     entity: { kind: 'none', chance: 0, tint: '#7f9c9e', scale: 1.8 },
     water: 0.26,
     calmWater: true,
-    exits: [
-      { idx: 0, w: 0.34 }, // [推断] 水的深处回到最初
-      { idx: 1, w: 0.33 },
-      { idx: 10, w: 0.33 }, // 枢纽层互通
-    ],
+    // Wikidot 所列出口通往 Level 130、43、233；这些层级尚未加入本作，暂不生成虚假的出口。
+    noTearExits: true,
+    exits: [],
   },
   {
-    // [canon] Level 188 "The Windows"：整面整面的窗，窗外是别的层的风景。
-    // wiki 的出口方式就是"走进你认得的那扇窗景"——我们让切出点的目标层
-    // 贴图直接透进这层的"窗"里：先看见，再决定钻不钻。
-    id: 'L188',
-    name: '188',
-    sub: '窗',
-    layout: 'maze',
-    tearChance: 0.5,
-    surface: 'wallpaper',
-    wallColor: 0xb0a18f,
-    floorColor: 0x6b5b48,
-    ceilColor: 0xc4b7a4,
-    fogColor: 0x9a8d7c,
-    fogDensity: 0.053,
-    cell: 3.6,
-    wallHeight: 3.1,
-    density: 0.46,
-    softChance: 0.085,
-    almondChance: 0.08,
-    lightChance: 0.3,
-    lightColor: 0xffe6bb,
-    lightIntensity: 2.6,
-    ambient: 0.42,
-    flicker: 0.1,
-    sanityDrain: 0.8,
-    hum: { freq: 96, type: 'sine', gain: 0.03, noise: 0.016 },
-    entity: { kind: 'still', chance: 0.2, tint: '#2e2519', scale: 1.7 },
-    water: 0,
-    exits: [
-      { idx: 0, w: 0.4 }, // [推断] 窗外最常见的两套风景
-      { idx: 1, w: 0.3 },
-      { idx: 10, w: 0.3 },
-    ],
-  },
-  {
-    // [canon] Level ! "Run for Your Life"：红色警报走廊；safe spot；被抓不等于死，
+    // [Wiki 来源] Level ! "Run for Your Life"：红色警报走廊；safe spot；被抓不等于死，
     // 这层的"死亡"在 wiki 里本来就不明说。切出去向：wiki 原文未能直接核实 →
     // 保守处理为随机层（hub 式），但终点安全屋亮灯时切出点密度最高。
     id: 'LEX',
@@ -561,7 +529,7 @@ export const LEVELS: LevelDef[] = [
     exits: [],
   },
   {
-    // [canon] Level 10 "Bumper Crop"：无边麦田，阴天正午，偶有细雨。
+    // [Wiki 来源] Level 10 "Bumper Crop"：无边麦田，阴天正午，偶有细雨。
     id: 'L10',
     name: '10',
     sub: '麦田',
@@ -578,7 +546,7 @@ export const LEVELS: LevelDef[] = [
     wallHeight: 2.4,
     density: 0, // 没有墙：整个地平线都是麦茬与土路
     softChance: 0.04,
-    almondChance: 0.1, // [canon] 麦田里散着"甜味杏仁水水洼"
+    almondChance: 0,
     lightChance: 0,
     lightColor: 0xf2ecda,
     lightIntensity: 2.2,
@@ -590,52 +558,47 @@ export const LEVELS: LevelDef[] = [
     water: 1.05, // 麦浪的"水位"：到腰，拨麦而行
     noCeil: true,
     wheat: true,
-    items: { royal: 0.05, pain: 0.04 },
-    exits: [
-      { idx: 9, w: 0.25 },
-      { idx: 10, w: 0.35 },
-      { idx: 15, w: 0.2 },
-      { idx: 17, w: 0.2 }, // [canon] 油菜花丛 → 184：本作未实装，"花丛里的错贴"偶尔更深
-    ],
+    // 当前页面没有列出杏仁水或这些物资，本层暂不刷出。
+    // Wikidot 写的是沿土路走一段时间到 Level 11；路程在游戏中按比例缩短。
+    travel: { to: 10, meters: 150, cue: 'road' },
+    noTearExits: true,
+    exits: [{ idx: 10, w: 1 }],
   },
   {
-    // [canon] The Hub：无限中转厅，门通向几乎每一层；地上会开出去往 94 的洞。
+    // [Wiki 来源] The Hub：无限中转厅，门通向几乎每一层；地上会开出去往 94 的洞。
     id: 'HUB',
     name: 'HUB',
     sub: '枢纽厅',
     layout: 'maze',
     tearChance: 0.1, // 这里不需要 glitch：门就是通道；地面洞也归 door 系统管
-    surface: 'tile',
-    wallColor: 0xd6d2c4,
-    floorColor: 0xc8c3b2,
-    ceilColor: 0xe6e2d4,
-    fogColor: 0xc4c8ce,
-    fogDensity: 0.012,
+    surface: 'concrete',
+    floorSurface: 'garage',
+    wallColor: 0x55504a,
+    floorColor: 0x292a2a,
+    ceilColor: 0x383633,
+    fogColor: 0x25231f,
+    fogDensity: 0.025,
     cell: 5.4,
     wallHeight: 4.2,
     density: 0.5,
     softChance: 0.02,
-    almondChance: 0.08,
-    lightChance: 0.85,
-    lightColor: 0xfaf6e8,
-    lightIntensity: 3.4,
-    ambient: 0.95,
-    flicker: 0,
-    sanityDrain: -0.4,
-    hum: { freq: 108, type: 'sine', gain: 0.02, noise: 0.006 },
+    almondChance: 0.02,
+    lightChance: 0.42,
+    lightColor: 0xffc77e,
+    lightIntensity: 2.0,
+    ambient: 0.34,
+    flicker: 0.03,
+    sanityDrain: 0,
+    hum: { freq: 0, type: 'sine', gain: 0, noise: 0 },
     entity: { kind: 'none', chance: 0, tint: '#888', scale: 1 },
     water: 0,
     doors: true,
-    recovers: true,
-    grade: 'saturate(0.96) contrast(1.02) brightness(1.03)',
-    exits: [
-      { idx: 17, w: 0.4 }, // 地面洞 → 94（canon，且"会缓缓合拢"：这里的切出点寿命很短）
-      { idx: 1, w: 0.3 },
-      { idx: 10, w: 0.3 },
-    ],
+    tearTarget: 1,
+    grade: 'saturate(0.92) contrast(1.04)',
+    exits: [{ idx: 16, w: 1, surface: 'floor' }], // 地面洞通往 Level 94
   },
   {
-    // [canon] Level Fun =)：派对陷阱。蛋糕不要问原料。
+    // [Wiki 来源] Level Fun =)：派对陷阱。蛋糕不要问原料。
     id: 'LFUN',
     name: 'Fun',
     sub: '派对 =)',
@@ -666,11 +629,11 @@ export const LEVELS: LevelDef[] = [
     grade: 'saturate(1.35) contrast(1.05)',
     exits: [
       { idx: 4, w: 0.8 }, // 真实逃生通道（archive 版：逃回 L4）
-      { idx: 15, w: 0.2 },
+      { idx: 14, w: 0.2 },
     ],
   },
   {
-    // [canon] Level 94 "Motion"：定格动画镇。入夜"放映"开始。
+    // [Wiki 来源] Level 94 "Motion"：定格动画镇。入夜"放映"开始。
     id: 'L94',
     name: '94',
     sub: '动画镇',
@@ -687,7 +650,7 @@ export const LEVELS: LevelDef[] = [
     wallHeight: 2.1, // 小屋高度
     density: 0.52,
     softChance: 0.03,
-    almondChance: 0.13, // [canon] 水塔里全是杏仁水
+    almondChance: 0.13, // [Wiki 来源] 水塔里全是杏仁水
     lightChance: 0.22,
     lightColor: 0xffe9b0,
     lightIntensity: 2.8,
@@ -701,10 +664,10 @@ export const LEVELS: LevelDef[] = [
     toon: true,
     dayNight: true,
     grade: 'sepia(0.55) saturate(0.55) contrast(1.3) brightness(1.02)',
+    // 部分房屋通往 Level 7 或 Level 9。动画之王试炼和 Level 53 尚未实装。
     exits: [
-      { idx: 7, w: 0.3 }, // [canon] 有些房子通向 7
-      { idx: 9, w: 0.35 }, // 有些通向 9
-      { idx: 15, w: 0.35 }, // "完成动画之王的试炼 → 随机主层"：保守为回 Hub/任意
+      { idx: 7, w: 1, surface: 'wall' },
+      { idx: 9, w: 1, surface: 'wall' },
     ],
   },
 ];

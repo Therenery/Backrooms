@@ -91,7 +91,7 @@ export default function App() {
     engineRef.current?.lock();
   }, []);
 
-  // P.D.C. 正典：电池不足以长时间使用；合盖（关掉面板）才回电
+  // P.D.C. Wiki 页面提到：电池不足以长时间使用；合盖（关掉面板）才回电
   useEffect(() => {
     const iv = window.setInterval(() => {
       setBattery((b) => (showWiki ? Math.max(0, b - 100 / 360) : Math.min(100, b + 100 / 420)));
@@ -108,7 +108,7 @@ export default function App() {
         engineRef.current?.setPaused(false);
         engineRef.current?.lock();
       } else {
-        if (batteryRef.current <= 1) return; // 正典：没电就是没电
+        if (batteryRef.current <= 1) return; // Wiki 页面提到：没电就是没电
         setShowWiki(true);
         engineRef.current?.setPaused(true);
         document.exitPointerLock?.();
@@ -166,7 +166,7 @@ export default function App() {
       <div
         className="h-full w-full"
         style={{
-          filter: `saturate(${1 - state.clip * 0.5 - mad * 0.45}) contrast(${1 + state.clip * 0.25 + mad * 0.3}) blur(${state.clip * 1.6 + mad * 0.9}px) brightness(${(1 + (sipKey ? 0.28 : 0)) * (1 - nightK * 0.18) - state.pain * (state.pain < 0.34 ? 0.15 : 0)},${grade}`,
+          filter: `saturate(${1 - state.clip * 0.5 - mad * 0.45}) contrast(${1 + state.clip * 0.25 + mad * 0.3}) blur(${state.clip * 1.6 + mad * 0.9}px) brightness(${(1 + (sipKey ? 0.28 : 0)) * (1 - nightK * 0.18) - state.pain * (state.pain < 0.34 ? 0.15 : 0)}) ${grade}`,
           transform: `scale(${1 + state.clip * 0.04})`,
           transition: toon ? 'none' : 'filter 200ms linear',
         }}
@@ -181,7 +181,7 @@ export default function App() {
 
       {toon && (
         <>
-          {/* 定格动画的胶片颗粒与闪烁（Level 94 的风格化正典要求——写实规则在此让位） */}
+          {/* 定格动画的胶片颗粒与闪烁（Level 94 的风格化页面描述要求——写实规则在此让位） */}
           <div className="pointer-events-none absolute inset-0 z-10 opacity-[0.16] grain toon-grain" />
           <div className="pointer-events-none absolute inset-0 z-10 toon-flicker bg-[#f6e9c8] mix-blend-overlay" />
           {nightK > 0.5 && <div className="pointer-events-none absolute inset-0 z-10 bg-[#0a0f1a]/25" />}
@@ -247,7 +247,7 @@ export default function App() {
                 ['T / 右键', '手电筒'],
                 ['F / 左键', '使用物品（空手时左键=挥拳）'],
                 ['1–5 / 滚轮', '物品栏：水·火盐·口粮·驱笑剂'],
-                ['TAB', 'P.D.C.——读本层 wiki 原文（耗电）'],
+                ['TAB', '随身电脑：查阅层级资料'],
               ].map(([k, v]) => (
                 <div key={k} className="flex items-baseline gap-2">
                   <span className="font-mono2 text-[#d8c98a]">{k}</span>

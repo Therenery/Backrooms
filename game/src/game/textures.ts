@@ -293,7 +293,7 @@ export function makeWaterTexture(): THREE.CanvasTexture {
   return tex;
 }
 
-// Level 10：麦田。不是水——是齐腰的金黄麦浪（canon："麦子不会腐烂"）。
+// Level 10：麦田。不是水——是齐腰的金黄麦浪（Wiki 页面提到："麦子不会腐烂"）。
 export function makeWheatTexture(): THREE.CanvasTexture {
   const w = 512;
   const h = 512;
@@ -319,7 +319,16 @@ export function makeWheatTexture(): THREE.CanvasTexture {
     g.ellipse(Math.random() * w, Math.random() * h, 1.1, 3.2, Math.random() * 3.14, 0, 6.28);
     g.fill();
   }
-  // 远处树篱线（正典：田块之间以树带分界）
+  // 麦田土路有两道车辙，中间保留一条草带。纹理循环后形成可沿着走的路线。
+  for (const x of [204, 296]) {
+    g.fillStyle = 'rgba(91,68,36,0.58)';
+    g.fillRect(x, 0, 12, h);
+    g.fillStyle = 'rgba(176,143,83,0.18)';
+    for (let y = 0; y < h; y += 19) {
+      g.fillRect(x + Math.sin(y * 0.11) * 2, y, 12, 7);
+    }
+  }
+  // 远处树篱线（田块之间以树带分界）
   g.fillStyle = 'rgba(42,58,34,0.55)';
   for (let y = 0; y < h; y += 128) {
     for (let x = 0; x < w; x += 6) {
@@ -333,7 +342,7 @@ export function makeWheatTexture(): THREE.CanvasTexture {
   return t;
 }
 
-// The Hub：门牌。门是这里唯一的"正典通道"。
+// The Hub：门牌。门是这里唯一的通道。
 export function makeDoorLabel(text: string): THREE.CanvasTexture {
   const w = 256;
   const h = 64;

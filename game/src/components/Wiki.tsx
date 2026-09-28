@@ -1,9 +1,8 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { BatteryCharging, BatteryWarning, X } from 'lucide-react';
 import { ENTITY_WIKI, LEVEL_WIKI, LICENSE_NOTE, OBJECT_WIKI, type WikiEntry } from '../game/wiki';
 
-// Object 93 —— "后室第一台便携式数字计算机"。
-// 你拿它读 wiki。正典设定：电池撑不了几分钟，用完得合盖充电。
+// Object 93 的便携式电脑界面。这里提供资料摘要和原页面链接。
 type Tab = 'level' | 'entities' | 'objects' | 'license';
 
 function Page({ e }: { e: WikiEntry }) {
@@ -33,6 +32,8 @@ export default function Wiki({
   onClose: () => void;
 }) {
   const [tab, setTab] = useState<Tab>('level');
+  const [selectedLevelId, setSelectedLevelId] = useState(levelId);
+  useEffect(() => setSelectedLevelId(levelId), [levelId]);
   const dead = battery <= 0.5;
   const dim = battery < 25;
 
@@ -64,9 +65,9 @@ export default function Wiki({
           <div className="flex min-h-[320px] flex-col items-center justify-center gap-3 p-8 text-center">
             <p className="font-mono2 text-[11px] tracking-[0.25em] text-[#c0563a]">[ BATTERY DEPLETED ]</p>
             <p className="text-[11px] leading-relaxed text-[#6b7a52]">
-              正典设定：这台机器的电池"不足以支撑长时间使用"。
+              电量耗尽了。
               <br />
-              合上盖子（TAB），带着它回灯下待一会儿——它会充电。大概。
+              按 Tab 合上电脑。稍等一会儿，电量会慢慢恢复。
             </p>
             <button
               onClick={onClose}
@@ -102,13 +103,27 @@ export default function Wiki({
             </div>
             <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
               {tab === 'level' && (
+                <label className="mb-5 flex items-center gap-3 text-[10px] tracking-[0.16em] text-[#8ea860]">
+                  查阅层级
+                  <select
+                    value={selectedLevelId}
+                    onChange={(event) => setSelectedLevelId(event.target.value)}
+                    className="min-w-0 flex-1 border border-[#3d452c] bg-[#171a10] px-3 py-2 text-[11px] text-[#cfe3a8] outline-none focus:border-[#8ea860]"
+                  >
+                    {Object.entries(LEVEL_WIKI).map(([id, entry]) => (
+                      <option key={id} value={id}>{entry.title}</option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              {tab === 'level' && (
                 <Page
                   e={
-                    LEVEL_WIKI[levelId] ?? {
-                      title: levelId,
+                    LEVEL_WIKI[selectedLevelId] ?? {
+                      title: selectedLevelId,
                       source: 'backrooms-wiki',
-                      url: 'http://backrooms-wiki.wikidot.com',
-                      text: '该页在本机缓存中不存在。RAM 不足是设计问题，别怪你（Object 93 正文）。',
+                      url: 'https://backrooms-wiki.wikidot.com',
+                      text: '本页暂无本地摘要。请打开来源站点查看完整资料。',
                     }
                   }
                 />
@@ -119,14 +134,14 @@ export default function Wiki({
                 <div className="flex min-h-[280px] flex-col items-center justify-center gap-6 text-center">
                   <p className="whitespace-pre-line text-[11px] leading-[2] text-[#8ea860]">{LICENSE_NOTE}</p>
                   <p className="font-mono2 text-[9px] tracking-[0.3em] text-[#556040]">
-                    WIKI 原文以 Wikidot 页面为准 — 本面板只做窗口，不做改写。
+                    资料摘要仅供游戏内查阅；完整内容请打开对应的来源页面。
                   </p>
                 </div>
               )}
             </div>
             <div className="border-t border-[#2f3524] bg-[#171a10] px-4 py-1.5">
               <p className="font-mono2 text-[9px] tracking-[0.2em] text-[#556040]">
-                TAB 合盖 · 电池在读的时候持续下降（正典）· 本层条目随你所在层自动切换
+                Tab 合上电脑 · 阅读时消耗电量 · 内容为资料摘要，可打开来源页面查看全文
               </p>
             </div>
           </>

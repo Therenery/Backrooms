@@ -349,7 +349,7 @@ export class Ambience {
     src.start(t);
   }
 
-  // 拍肩（Level 5：canon 原文"something tapping their shoulder"）
+  // 拍肩（Level 5：Wiki 页面写到"something tapping their shoulder"）
   tap() {
     this.blip(2200, 700, 0.05, 0.03, 'triangle');
   }
@@ -446,7 +446,7 @@ export class Ambience {
     this.noiseBurst(0.22, (p) => (Math.random() * 2 - 1) * Math.sin(p * Math.PI) * 0.8, ['bandpass', 1300], 0.05);
   }
 
-  // 火盐爆燃（正典：碎裂即高温爆燃）
+  // 火盐爆燃（Wiki 页面提到：碎裂即高温爆燃）
   boom() {
     const ctx = this.ctx;
     if (!ctx || this.muted) return;
