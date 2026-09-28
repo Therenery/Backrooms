@@ -8,8 +8,8 @@ var current := "zh"
 
 # 每条: key: [中文, English]
 const STRINGS := {
-	"game_title": ["后室：切入切出", "Backrooms: Noclip"],
-	"game_sub": ["一个以切入与切出为主题的游戏", "A game about no-clipping in and out"],
+	"game_title": ["The Backrooms", "The Backrooms"],
+	"game_sub": ["切入，切出，活下去", "No-clip in. No-clip out. Stay alive."],
 	"menu_continue": ["继续游戏", "Continue"],
 	"menu_single": ["单人游戏", "Singleplayer"],
 	"menu_multi": ["多人游戏", "Multiplayer"],
@@ -166,6 +166,32 @@ const STRINGS := {
 	"sprayer_loaded": ["已装填：%s（%d 次）", "Loaded: %s (%d charges)"],
 	"sprayer_empty": ["喷雾器空了", "The sprayer is empty"],
 	"lighter_need": ["需要打火机点燃", "Needs a lighter to ignite"],
+
+	# 纸笔 / 墙标记 / 灭火器
+	"writer_paper": ["写张纸条", "Write a Note"],
+	"writer_sticky": ["写张便签", "Write a Sticky Note"],
+	"writer_notebook": ["笔记本", "Notebook"],
+	"writer_read": ["纸条上的字", "The Note Says"],
+	"writer_placeholder": ["在这里写……", "Write here…"],
+	"writer_sticky_hint": ["写好会贴在面前的墙上", "It will be stuck to the wall in front of you"],
+	"writer_no_wall": ["面前没有可以贴的墙", "No wall in front to stick it on"],
+	"wall_mark_arrow_r": ["右箭头", "right arrow"], "wall_mark_arrow_l": ["左箭头", "left arrow"],
+	"wall_mark_arrow_u": ["上箭头", "up arrow"], "wall_mark_arrow_d": ["下箭头", "down arrow"],
+	"wall_mark_x": ["X", "X"], "wall_mark_o": ["O", "O"],
+	"wall_marked": ["在墙上画了个 %s", "Drew a %s on the wall"],
+	"wall_mark_switch": ["下一个记号：%s", "Next symbol: %s"],
+	"marker_dry": ["这支马克笔没墨了", "This marker ran dry"],
+	"ext_use": ["嗤——干粉喷了出去", "Psssh — the extinguisher discharges"],
+	"ext_put_out": ["火灭了", "Fire's out"],
+	"ext_empty": ["灭火器空了", "The extinguisher is empty"],
+	"ext_wall_take": ["从墙上取下灭火器", "Take the fire extinguisher"],
+	"interact_ext": ["取走灭火器", "Take extinguisher"],
+	"interact_sewer": ["掀开井盖下去", "Lift the cover and climb down"],
+	"interact_ladder": ["爬上去", "Climb up"],
+	"sewer_down": ["你顺着梯子爬进了下水道", "You climb down into the sewer"],
+	"sewer_up": ["你爬回了地面", "You climb back up to the street"],
+	"msg_note_taken": ["写好了", "Done"],
+	"msg_note_read_empty": ["（空白）", "(blank)"],
 
 	# 使用反馈
 	"drank_almond": ["杏仁水的味道让你镇定了下来。", "The almond taste steadies you."],

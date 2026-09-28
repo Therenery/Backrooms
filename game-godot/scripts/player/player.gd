@@ -203,6 +203,7 @@ func _unhandled_input(event: InputEvent) -> void:
 
 func _process(delta: float) -> void:
 	punch_cd = maxf(0.0, punch_cd - delta)
+	set_meta("flash_on", (flash and flash.visible) or light_charge > 0.0 or phone_light)
 	if light_charge > 0.0:
 		light_charge -= delta
 		hand_light_node.light_energy = 0.9 if not _no_flash_here() else 0.0
@@ -473,6 +474,87 @@ func _use_tool(s: Dictionary) -> void:
 	if tool.has("spray"):
 		_spray(s, tool)
 		return
+	if tool.get("write", false):
+		get_tree().call_group("ui", "open_writer", {"mode": "paper"})
+		return
+	if tool.get("read_note", false):
+		get_tree().call_group("ui", "open_writer", {"mode": "read", "text": str(s.get("meta", {}).get("text", ""))})
+		return
+	if tool.get("sticky", false):
+		get_tree().call_group("ui", "open_writer", {"mode": "sticky"})
+		return
+	if tool.get("notebook", false):
+		get_tree().call_group("ui", "open_writer", {"mode": "notebook"})
+		return
+	if tool.has("wallmarks"):
+		_wallmark(str(tool.get("wallmarks")))
+		return
+	if tool.get("extinguish", false):
+		_extinguish(s)
+		return
+
+## 纸笔/粉笔等：面前的墙面命中点
+func wall_hit(max_d := 2.6) -> Dictionary:
+	var space := get_world_3d().direct_space_state
+	var from := cam.global_position
+	var to := from + cam.global_transform.basis.z * -max_d
+	var q := PhysicsRayQueryParameters3D.create(from, to, Geom.LAYER_WORLD, [self])
+	return space.intersect_ray(q)
+
+const MARK_SYMS := ["arrow_r", "arrow_l", "arrow_u", "arrow_d", "x", "o"]
+var mark_symbol_idx := 0
+
+func cycle_mark_symbol() -> void:
+	var s := current_slot()
+	if s.is_empty():
+		return
+	var d := Items.get_def(s["id"])
+	if not d.get("use_tool", {}).has("wallmarks"):
+		return
+	mark_symbol_idx = (mark_symbol_idx + 1) % MARK_SYMS.size()
+	Game.msg(L.tf("wall_mark_switch", [Props.mark_symbol_label(MARK_SYMS[mark_symbol_idx])]), Color(1, 1, 0.8))
+
+func _wallmark(kind2: String) -> void:
+	var hit := wall_hit(2.4)
+	if hit.is_empty():
+		Game.msg(L.t("writer_no_wall"), Color(1, 0.8, 0.6))
+		return
+	var col := Color.WHITE
+	if kind2 == "chalk":
+		var palette := [Color(1, 1, 1), Color(1, 0.85, 0.4), Color(0.6, 0.8, 1), Color(1, 0.6, 0.7), Color(0.6, 1, 0.6)]
+		col = palette[randi() % palette.size()]
+	else:
+		var palette2 := [Color(0.1, 0.1, 0.1), Color(0.75, 0.15, 0.12), Color(0.15, 0.3, 0.85)]
+		col = palette2[randi() % palette2.size()]
+	var lvl = get_tree().get_first_node_in_group("level")
+	if lvl:
+		lvl.add_wall_mark(hit["position"], hit["normal"], MARK_SYMS[mark_symbol_idx], col, kind2)
+	Game.msg(L.tf("wall_marked", [Props.mark_symbol_label(MARK_SYMS[mark_symbol_idx])]), Color(1, 1, 0.85))
+	if kind2 == "chalk":
+		take_at(INV_MAIN + hot, 1)
+	elif randf() < 0.18:
+		take_at(INV_MAIN + hot, 1)
+		Game.msg(L.t("marker_dry"), Color(1, 0.8, 0.6))
+
+func _extinguish(s: Dictionary) -> void:
+	var meta: Dictionary = s.get("meta", {})
+	var charges: int = int(meta.get("charges", 12))
+	if charges <= 0:
+		Game.msg(L.t("ext_empty"), Color(1, 0.8, 0.6))
+		return
+	charges -= 1
+	s["meta"] = {"charges": charges}
+	inv_updated()
+	var lvl = get_tree().get_first_node_in_group("level")
+	var from := cam.global_position
+	var fwd := get_camera_forward()
+	if lvl:
+		lvl.ext_puff(from + fwd * 0.6, fwd)
+		var put := lvl.extinguish_fires_in_front(from, fwd, 3.5)
+		lvl.extinguish_stagger(from, fwd, 3.5)
+		if put:
+			Game.msg(L.t("ext_put_out"), Color(0.7, 1, 0.7))
+	Game.msg(L.t("ext_use") + " (" + str(charges) + ")", Color(0.85, 0.9, 1))
 
 func _spray(s: Dictionary, tool: Dictionary) -> void:
 	var meta: Dictionary = s.get("meta", {})
@@ -574,7 +656,14 @@ func drop_held() -> void:
 	if s.is_empty():
 		return
 	var out := take_at(INV_MAIN + hot, 1)
-	get_tree().call_group("level", "spawn_pickup", out["id"], 1, global_position + get_camera_forward() * 0.8 + Vector3(0, 0.4, 0), out.get("meta", {}))
+	var meta: Dictionary = out.get("meta", {})
+	# 发光物品扔在地上还是亮着的（引开笑魇的经典操作）
+	var dd: Dictionary = Items.get_def(out["id"])
+	var tool: Dictionary = dd.get("use_tool", {})
+	if tool.has("hand_light"):
+		meta = meta.duplicate()
+		meta["lit"] = true
+	get_tree().call_group("level", "spawn_pickup", out["id"], 1, global_position + get_camera_forward() * 0.8 + Vector3(0, 0.4, 0), meta)
 
 func _update_held() -> void:
 	for c in item_mount.get_children():
@@ -586,6 +675,10 @@ func _update_held() -> void:
 	var mi := MeshInstance3D.new()
 	var shape := str(d.get("shape", "box"))
 	match shape:
+		"flat":
+			var m := BoxMesh.new()
+			m.size = Vector3(0.11, 0.008, 0.15)
+			mi.mesh = m
 		"bottle":
 			var m := CylinderMesh.new()
 			m.top_radius = 0.03; m.bottom_radius = 0.035; m.height = 0.16

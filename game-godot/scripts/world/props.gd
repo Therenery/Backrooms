@@ -527,3 +527,417 @@ static func sign(text_zh: String, text_en: String, h := 2.2) -> Area3D:
 static func base_banner(text: String) -> Label3D:
 	var l := make_label3d(text, 40, Color(1.0, 0.85, 0.55))
 	return l
+
+## ============================================================
+## 墙标记：粉笔 / 马克笔画的符号（箭头 / X / O）
+## ============================================================
+
+const MARK_SYMBOLS := ["arrow_r", "arrow_l", "arrow_u", "arrow_d", "x", "o"]
+
+static func mark_symbol_label(sym: String) -> String:
+	return L.t("wall_mark_" + sym)
+
+static func _plot(img: Image, x: int, y: int, col: Color, w: int, chalk: bool) -> void:
+	for dx in range(-w, w + 1):
+		for dy in range(-w, w + 1):
+			if dx * dx + dy * dy > w * w:
+				continue
+			var px := x + dx
+			var py := y + dy
+			if px < 1 or py < 1 or px >= 127 or py >= 127:
+				continue
+			if chalk:
+				# 粉笔：断续、带噪点
+				if randf() < 0.35:
+					continue
+				var c := col
+				c.a *= randf_range(0.55, 1.0)
+				img.set_pixel(px, py, c)
+			else:
+				img.set_pixel(px, py, col)
+
+static func _line(img: Image, a: Vector2, b: Vector2, col: Color, w: int, chalk: bool) -> void:
+	var n := int(a.distance_to(b)) + 1
+	for i in range(n + 1):
+		var p: Vector2 = a.lerp(b, float(i) / float(n))
+		_plot(img, int(p.x), int(p.y), col, w, chalk)
+
+static func _draw_symbol(img: Image, symbol: String, col: Color, chalk: bool) -> void:
+	var w := 2 if chalk else 4
+	match symbol:
+		"arrow_r":
+			_line(img, Vector2(18, 64), Vector2(104, 64), col, w, chalk)
+			_line(img, Vector2(78, 40), Vector2(104, 64), col, w, chalk)
+			_line(img, Vector2(78, 88), Vector2(104, 64), col, w, chalk)
+		"arrow_l":
+			_line(img, Vector2(110, 64), Vector2(24, 64), col, w, chalk)
+			_line(img, Vector2(50, 40), Vector2(24, 64), col, w, chalk)
+			_line(img, Vector2(50, 88), Vector2(24, 64), col, w, chalk)
+		"arrow_u":
+			_line(img, Vector2(64, 110), Vector2(64, 22), col, w, chalk)
+			_line(img, Vector2(40, 48), Vector2(64, 22), col, w, chalk)
+			_line(img, Vector2(88, 48), Vector2(64, 22), col, w, chalk)
+		"arrow_d":
+			_line(img, Vector2(64, 18), Vector2(64, 106), col, w, chalk)
+			_line(img, Vector2(40, 80), Vector2(64, 106), col, w, chalk)
+			_line(img, Vector2(88, 80), Vector2(64, 106), col, w, chalk)
+		"x":
+			_line(img, Vector2(30, 30), Vector2(98, 98), col, w, chalk)
+			_line(img, Vector2(98, 30), Vector2(30, 98), col, w, chalk)
+		"o":
+			var pts := []
+			for i in range(20):
+				var t := float(i) / 20.0 * TAU
+				pts.append(Vector2(64, 64) + Vector2(cos(t), sin(t)) * 42.0)
+			for i in range(20):
+				_line(img, pts[i], pts[(i + 1) % 20], col, w, chalk)
+
+## 墙上记号。返回一个薄片节点；调用方负责贴墙朝向。
+static func wall_mark(symbol: String, col: Color, kind2: String) -> Node3D:
+	var n := Node3D.new()
+	var mi := MeshInstance3D.new()
+	var q := QuadMesh.new()
+	q.size = Vector2(0.9, 0.9)
+	mi.mesh = q
+	var img := Image.create(128, 128, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0, 0, 0, 0))
+	_draw_symbol(img, symbol, col, kind2 == "chalk")
+	var mat := StandardMaterial3D.new()
+	mat.albedo_texture = ImageTexture.create_from_image(img)
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST_WITH_MIPMAPS
+	mi.material_override = mat
+	n.add_child(mi)
+	return n
+
+## 便签：黄色小方纸 + 手写字
+static func sticky_note_prop(text: String) -> Node3D:
+	var n := Node3D.new()
+	var paper := box_mesh(Vector3(0.26, 0.26, 0.008),
+		Geom.plain_material("stickypaper", Color(1.0, 0.95, 0.45), 1.0))
+	n.add_child(paper)
+	var l := make_label3d(text, 24, Color(0.15, 0.12, 0.1))
+	l.position = Vector3(-0.11, 0.1, 0.008)
+	l.font_size = 24
+	l.pixel_size = 0.0012
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	l.width = 200
+	l.text = text
+	n.add_child(l)
+	return n
+
+## ============================================================
+## 家具（纯装饰 + 碰撞）：桌子 / 椅子 / 凳子 / 长凳 / 床头柜
+## ============================================================
+
+static func _furn_mat(tone: String) -> StandardMaterial3D:
+	match tone:
+		"wood": return Geom.make_material("furn_wood", Color(0.45, 0.32, 0.2), "wood", 7)
+		"metal": return Geom.plain_material("furn_metal", Color(0.5, 0.52, 0.55), 0.6)
+		"plastic": return Geom.plain_material("furn_plastic", Color(0.65, 0.6, 0.55), 0.8)
+		_: return Geom.make_material("furn_wood", Color(0.45, 0.32, 0.2), "wood", 7)
+
+static func _furn_box(body: StaticBody3D, size: Vector3, off: Vector3, mat: Material) -> void:
+	var mi := box_mesh(size, mat, off)
+	body.add_child(mi)
+
+static func furniture(kind2: String, rng: RandomNumberGenerator) -> StaticBody3D:
+	var b := StaticBody3D.new()
+	b.collision_layer = Geom.LAYER_WORLD
+	b.collision_mask = Geom.LAYER_PLAYER | Geom.LAYER_ENTITY
+	var cs := CollisionShape3D.new()
+	var sh := BoxShape3D.new()
+	var wood := _furn_mat("wood")
+	var metal := _furn_mat("metal")
+	var plastic := _furn_mat("plastic")
+	match kind2:
+		"desk":
+			sh.size = Vector3(1.5, 0.85, 0.72)
+			cs.position = Vector3(0, 0.43, 0)
+			_furn_box(b, Vector3(1.5, 0.05, 0.72), Vector3(0, 0.75, 0), metal)
+			_furn_box(b, Vector3(0.05, 0.7, 0.66), Vector3(-0.7, 0.38, 0), metal)
+			_furn_box(b, Vector3(0.05, 0.7, 0.66), Vector3(0.7, 0.38, 0), metal)
+			_furn_box(b, Vector3(1.45, 0.5, 0.05), Vector3(0, 0.45, -0.3), metal)
+		"chair":
+			sh.size = Vector3(0.48, 1.0, 0.48)
+			cs.position = Vector3(0, 0.5, 0)
+			_furn_box(b, Vector3(0.44, 0.05, 0.42), Vector3(0, 0.44, 0), plastic)
+			_furn_box(b, Vector3(0.44, 0.52, 0.05), Vector3(0, 0.76, -0.19), plastic)
+			for dx in [-0.18, 0.18]:
+				for dz in [-0.16, 0.16]:
+					_furn_box(b, Vector3(0.04, 0.42, 0.04), Vector3(dx, 0.21, dz), metal)
+		"stool":
+			sh.size = Vector3(0.42, 0.52, 0.42)
+			cs.position = Vector3(0, 0.26, 0)
+			_furn_box(b, Vector3(0.36, 0.06, 0.36), Vector3(0, 0.46, 0), wood)
+			for dx in [-0.13, 0.13]:
+				for dz in [-0.13, 0.13]:
+					_furn_box(b, Vector3(0.04, 0.44, 0.04), Vector3(dx, 0.22, dz), wood)
+		"bench":
+			sh.size = Vector3(1.6, 0.5, 0.45)
+			cs.position = Vector3(0, 0.25, 0)
+			_furn_box(b, Vector3(1.6, 0.07, 0.42), Vector3(0, 0.42, 0), wood)
+			_furn_box(b, Vector3(0.08, 0.4, 0.38), Vector3(-0.68, 0.2, 0), wood)
+			_furn_box(b, Vector3(0.08, 0.4, 0.38), Vector3(0.68, 0.2, 0), wood)
+		"table":
+			sh.size = Vector3(1.7, 0.78, 0.95)
+			cs.position = Vector3(0, 0.39, 0)
+			_furn_box(b, Vector3(1.7, 0.06, 0.95), Vector3(0, 0.73, 0), wood)
+			for dx in [-0.78, 0.78]:
+				for dz in [-0.4, 0.4]:
+					_furn_box(b, Vector3(0.07, 0.7, 0.07), Vector3(dx, 0.35, dz), wood)
+		"nightstand":
+			sh.size = Vector3(0.5, 0.6, 0.45)
+			cs.position = Vector3(0, 0.3, 0)
+			_furn_box(b, Vector3(0.5, 0.6, 0.45), Vector3(0, 0.3, 0), wood)
+			_furn_box(b, Vector3(0.42, 0.02, 0.37), Vector3(0, 0.35, 0.045), metal)
+		_:
+			sh.size = Vector3(0.8, 0.8, 0.8)
+			cs.position = Vector3(0, 0.4, 0)
+			_furn_box(b, Vector3(0.8, 0.8, 0.8), Vector3(0, 0.4, 0), wood)
+	cs.shape = sh
+	b.add_child(cs)
+	b.rotation.y = rng.randf() * TAU
+	return b
+
+## ============================================================
+## 挂在墙上的灭火器（按使用键取下获得物品）
+## ============================================================
+
+class ExtMount extends Prop:
+	func build() -> void:
+		label_key = "interact_ext"
+		var bracket := Props.box_mesh(Vector3(0.3, 0.1, 0.14),
+			Geom.plain_material("extbracket", Color(0.35, 0.35, 0.35), 0.7), Vector3(0, -0.08, 0.02))
+		add_child(bracket)
+		var tank := MeshInstance3D.new()
+		var cyl := CylinderMesh.new()
+		cyl.top_radius = 0.09
+		cyl.bottom_radius = 0.09
+		cyl.height = 0.5
+		tank.mesh = cyl
+		tank.material_override = Geom.plain_material("extred", Color(0.85, 0.12, 0.08), 0.35)
+		tank.position = Vector3(0, 0.2, 0.05)
+		add_child(tank)
+		var nozzle := MeshInstance3D.new()
+		var ncyl := CylinderMesh.new()
+		ncyl.top_radius = 0.035
+		ncyl.bottom_radius = 0.05
+		ncyl.height = 0.12
+		nozzle.mesh = ncyl
+		nozzle.material_override = Geom.plain_material("extnoz", Color(0.2, 0.2, 0.2), 0.5)
+		nozzle.position = Vector3(0, 0.51, 0.05)
+		add_child(nozzle)
+		var cs := CollisionShape3D.new()
+		var b := BoxShape3D.new()
+		b.size = Vector3(0.4, 0.8, 0.4)
+		cs.position = Vector3(0, 0.2, 0)
+		add_child(cs)
+		collision_layer = Geom.LAYER_INTERACT
+	func interact(p) -> void:
+		if p:
+			var left: int = p.give("fire_ext", 1)
+			if left <= 0:
+				Game.msg(L.t("ext_wall_take"), Color(1, 0.8, 0.6))
+				queue_free()
+			else:
+				Game.msg(L.t("inv_full"), Color(1, 0.8, 0.6))
+
+static func ext_mount() -> Area3D:
+	var e := ExtMount.new()
+	e.build()
+	return e
+
+## ============================================================
+## 井盖与下水道口
+## ============================================================
+
+class SewerGrate extends Prop:
+	var sewer_idx := -1
+	func build() -> void:
+		label_key = "interact_sewer"
+		# 敞开的井口：外圈 + 黑井 + 半开的盖子
+		var ring := MeshInstance3D.new()
+		var cyl := CylinderMesh.new()
+		cyl.top_radius = 0.5
+		cyl.bottom_radius = 0.52
+		cyl.height = 0.06
+		ring.mesh = cyl
+		ring.material_override = Geom.plain_material("manring", Color(0.25, 0.26, 0.27), 0.55)
+		ring.position = Vector3(0, 0.03, 0)
+		add_child(ring)
+		var hole := MeshInstance3D.new()
+		var hcyl := CylinderMesh.new()
+		hcyl.top_radius = 0.44
+		hcyl.bottom_radius = 0.44
+		hcyl.height = 0.02
+		hole.mesh = hcyl
+		hole.material_override = Geom.plain_material("manhole_black", Color(0.01, 0.01, 0.01), 1.0)
+		hole.position = Vector3(0, 0.035, 0)
+		add_child(hole)
+		var lid := MeshInstance3D.new()
+		var lcyl := CylinderMesh.new()
+		lcyl.top_radius = 0.46
+		lcyl.bottom_radius = 0.46
+		lcyl.height = 0.03
+		lid.mesh = lcyl
+		lid.material_override = Geom.plain_material("manlid", Color(0.32, 0.33, 0.34), 0.5)
+		lid.position = Vector3(0.62, 0.28, 0.1)
+		lid.rotation_degrees = Vector3(78, 20, 0)
+		add_child(lid)
+		var cs := CollisionShape3D.new()
+		var b := BoxShape3D.new()
+		b.size = Vector3(1.0, 0.5, 1.0)
+		cs.position = Vector3(0, 0.25, 0)
+		add_child(cs)
+		collision_layer = Geom.LAYER_INTERACT
+	func interact(p) -> void:
+		get_tree().call_group("level", "sewer_enter", sewer_idx)
+		if p:
+			p.close_all_ui()
+
+class SewerLadder extends Prop:
+	func build() -> void:
+		label_key = "interact_ladder"
+		var m := Geom.plain_material("ladmetal", Color(0.55, 0.5, 0.4), 0.5)
+		for dz in [-0.18, 0.18]:
+			add_child(Props.box_mesh(Vector3(0.05, 2.4, 0.05), m, Vector3(0, 1.2, dz)))
+		for i in range(7):
+			add_child(Props.box_mesh(Vector3(0.04, 0.04, 0.4), m, Vector3(0, 0.2 + i * 0.34, 0)))
+		var cs := CollisionShape3D.new()
+		var b := BoxShape3D.new()
+		b.size = Vector3(0.5, 2.4, 0.7)
+		cs.position = Vector3(0, 1.2, 0)
+		add_child(cs)
+		collision_layer = Geom.LAYER_INTERACT
+	func interact(p) -> void:
+		get_tree().call_group("level", "sewer_exit")
+		if p:
+			p.close_all_ui()
+
+## 封闭的井盖（纯装饰）
+static func manhole(rng: RandomNumberGenerator) -> Node3D:
+	var n := Node3D.new()
+	var mi := MeshInstance3D.new()
+	var cyl := CylinderMesh.new()
+	cyl.top_radius = 0.42
+	cyl.bottom_radius = 0.44
+	cyl.height = 0.05
+	mi.mesh = cyl
+	mi.material_override = Geom.plain_material("manhole_c", Color(0.3, 0.31, 0.32), 0.6)
+	mi.position = Vector3(0, 0.025, 0)
+	mi.rotation.y = rng.randf() * TAU
+	n.add_child(mi)
+	return n
+
+static func sewer_grate(idx: int) -> Area3D:
+	var s := SewerGrate.new()
+	s.sewer_idx = idx
+	s.build()
+	return s
+
+static func sewer_ladder() -> Area3D:
+	var l := SewerLadder.new()
+	l.build()
+	return l
+
+## ============================================================
+## 火焰（燃烧瓶/火盐落地后留下；灭火器可扑灭）
+## ============================================================
+
+class FirePatch extends Node3D:
+	var life := 10.0
+	var tick := 0.0
+	var light: OmniLight3D
+	var planes: Array = []
+	var dead := false
+	var seed := 0.0
+	func build(rng: RandomNumberGenerator) -> void:
+		seed = rng.randf() * 10.0
+		add_to_group("fires")
+		light = OmniLight3D.new()
+		light.light_color = Color(1, 0.55, 0.15)
+		light.light_energy = 2.2
+		light.omni_range = 4.0
+		light.position = Vector3(0, 0.5, 0)
+		add_child(light)
+		for i in range(3):
+			var mi := MeshInstance3D.new()
+			var q := QuadMesh.new()
+			q.size = Vector2(0.7, 0.9)
+			mi.mesh = q
+			mi.position = Vector3(randf_range(-0.2, 0.2), 0.4, randf_range(-0.2, 0.2))
+			mi.rotation.y = i * PI / 3.0
+			var m := StandardMaterial3D.new()
+			m.albedo_color = Color(1, 0.45 + 0.1 * i, 0.05)
+			m.emission_enabled = true
+			m.emission = Color(1, 0.5, 0.1)
+			m.emission_energy_multiplier = 2.2
+			m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+			m.albedo_color.a = 0.85
+			m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+			mi.material_override = m
+			add_child(mi)
+			planes.append(mi)
+	func _process(delta: float) -> void:
+		if dead:
+			return
+		life -= delta
+		tick -= delta
+		var tt := Time.get_ticks_msec() / 1000.0 + seed
+		light.light_energy = 1.8 + 0.6 * sin(tt * 9.0) + 0.3 * sin(tt * 23.0)
+		for i in range(planes.size()):
+			var s := 1.0 + 0.18 * sin(tt * 11.0 + i * 2.1)
+			planes[i].scale = Vector3(s, 1.0 + 0.3 * sin(tt * 13.0 + i), s)
+		if life <= 0.0:
+			_die()
+			return
+		if life < 2.0:
+			var k: float = life / 2.0
+			for p2 in planes:
+				p2.transparency = 1.0 - k
+		if tick <= 0.0:
+			tick = 0.5
+			var pl = get_tree().get_first_node_in_group("player")
+			if pl and pl.global_position.distance_to(global_position) < 1.2 and not Game.is_creative() and not Game.is_spectator():
+				pl.hurt(4.0 * Game.diff_scale_damage(), "fire")
+			for e_raw in get_tree().get_nodes_in_group("damageable"):
+				var e = e_raw
+				if e.global_position.distance_to(global_position) < 1.4:
+					e.hurt(4.0)
+	func extinguish() -> void:
+		if dead:
+			return
+		# 一阵白雾
+		for i in range(2):
+			var puff := MeshInstance3D.new()
+			var q := QuadMesh.new()
+			q.size = Vector2(1.0, 1.0)
+			puff.mesh = q
+			puff.position = Vector3(randf_range(-0.3, 0.3), 0.4, randf_range(-0.3, 0.3))
+			puff.rotation.y = randf() * PI
+			var m := StandardMaterial3D.new()
+			m.albedo_color = Color(0.95, 0.95, 0.95, 0.6)
+			m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+			m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+			puff.material_override = m
+			add_child(puff)
+			var tw := create_tween()
+			tw.tween_property(puff, "scale", Vector3(2.4, 2.4, 2.4), 0.9)
+			tw.parallel().tween_property(puff, "transparency", 1.0, 0.9)
+		_die()
+	func _die() -> void:
+		dead = true
+		var tw := create_tween()
+		tw.tween_interval(1.0)
+		tw.tween_callback(queue_free)
+		for p2 in planes:
+			p2.visible = false
+		if light:
+			light.visible = false
+
+static func fire_patch(rng: RandomNumberGenerator) -> Node3D:
+	var f := FirePatch.new()
+	f.build(rng)
+	return f

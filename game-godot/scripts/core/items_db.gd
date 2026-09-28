@@ -189,6 +189,56 @@ const ITEMS := {
 		"desc_en": "A placeable worktable. E opens the 3x3 crafting grid.",
 		"placeable": "crafting_table",
 	},
+	# ---- 纸笔类 ----
+	"paper_pen": {
+		"name_zh": "纸和笔", "name_en": "Pen and Paper",
+		"kind": "tool", "shape": "flat", "color": Color(0.95, 0.95, 0.9), "stack": 8,
+		"desc_zh": "一叠纸，附带一支笔。写字留条，可以丢给别人看。每写一张用掉一页。",
+		"desc_en": "A stack of paper with a pen. Write notes and leave them for others. One page per note.",
+		"use_tool": {"write": true},
+	},
+	"paper_note": {
+		"name_zh": "纸条", "name_en": "Paper Note",
+		"kind": "tool", "shape": "flat", "color": Color(0.98, 0.98, 0.95), "stack": 8,
+		"desc_zh": "写了字的纸条。拿在手里按使用键读。",
+		"desc_en": "A handwritten note. Hold it and use to read.",
+		"use_tool": {"read_note": true},
+	},
+	"sticky_note": {
+		"name_zh": "便签纸", "name_en": "Sticky Notes",
+		"kind": "tool", "shape": "flat", "color": Color(1.0, 0.95, 0.45), "stack": 16,
+		"desc_zh": "黄色小贴纸。写完贴在墙上，给别人（或以后的自己）指路。",
+		"desc_en": "Yellow adhesive notes. Write and stick on walls to mark the way.",
+		"use_tool": {"sticky": true},
+	},
+	"notebook_item": {
+		"name_zh": "笔记本", "name_en": "Notebook",
+		"kind": "tool", "shape": "flat", "color": Color(0.35, 0.45, 0.55), "stack": 1,
+		"desc_zh": "皮面笔记本，可以写很多页。内容会随存档保存。",
+		"desc_en": "A leather-bound notebook with many pages. Contents persist with your save.",
+		"use_tool": {"notebook": true},
+	},
+	"chalk": {
+		"name_zh": "多色粉笔", "name_en": "Colored Chalk",
+		"kind": "tool", "shape": "tool", "color": Color(1.0, 1.0, 1.0), "stack": 24,
+		"desc_zh": "一小盒彩色粉笔。对着墙按使用键画记号（颜色随机），再按一次换图形。探路必备。",
+		"desc_en": "A little box of colored chalk. Use on a wall to draw a symbol (random color); use again to change symbol. Essential for pathfinding.",
+		"use_tool": {"wallmarks": "chalk"},
+	},
+	"marker": {
+		"name_zh": "马克笔", "name_en": "Marker Pen",
+		"kind": "tool", "shape": "tool", "color": Color(0.15, 0.15, 0.2), "stack": 4,
+		"desc_zh": "粗头油性笔，记号比粉笔更醒目、更持久；偶尔会没墨。",
+		"desc_en": "A fat permanent marker — bolder and longer-lasting marks than chalk, but it can run dry.",
+		"use_tool": {"wallmarks": "marker"},
+	},
+	"fire_ext": {
+		"name_zh": "灭火器", "name_en": "Fire Extinguisher",
+		"kind": "tool", "shape": "tool", "color": Color(0.85, 0.15, 0.1), "stack": 1,
+		"desc_zh": "红色手提灭火器，还剩不少压。能扑灭火焰，喷到实体脸上也能逼停它一下。",
+		"desc_en": "A red hand-held extinguisher, pressure mostly intact. Puts out fires; a blast in the face gives entities pause.",
+		"use_tool": {"extinguish": true, "charges": 12},
+	},
 }
 
 func has(id: String) -> bool:

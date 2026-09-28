@@ -943,15 +943,231 @@ func _place_bases() -> void:
 
 func _place_props_special() -> void:
 	var id := str(def.get("id", ""))
-	if id == "L4":
-		# 办公市场摊位（已在基地）
-		pass
-	if id == "L5":
-		# 电梯/楼梯/锅炉房/木门由 exits 放置
-		pass
+	_place_furniture(id)
+	_place_extinguishers(id)
+	_place_manholes_and_sewers(id)
 	if id == "L94":
 		is_night = false
 		day_timer = 0.0
+
+## ---- 家具散件：桌 / 椅 / 凳 / 长凳 / 床头柜 / 床 ----
+
+const FURN_PLAN := {
+	"L1": [["table", 3], ["bench", 4], ["stool", 2], ["chair", 2]],
+	"L2": [["bench", 2]],
+	"L3": [["bench", 2], ["stool", 1]],
+	"L4": [["desk", 10], ["chair", 10], ["nightstand", 3], ["table", 2]],
+	"L5": [{"kind": "table", "n": 3}, {"kind": "chair", "n": 6}, {"kind": "stool", "n": 2}, {"kind": "bed", "n": 4}, {"kind": "desk", "n": 2}, {"kind": "nightstand", "n": 3}],
+	"L9": [["bench", 4], ["chair", 2]],
+	"L11": [["bench", 12], ["table", 3], ["chair", 4], ["stool", 2]],
+	"HUB": [["bench", 4], ["table", 2], ["chair", 3]],
+	"LFUN": [["table", 3], ["chair", 6]],
+}
+
+func _place_furniture(id: String) -> void:
+	var plan: Array = FURN_PLAN.get(id, [])
+	for row in plan:
+		var kind2: String
+		var n: int
+		if row is Dictionary:
+			kind2 = str(row.get("kind", "table"))
+			n = int(row.get("n", 1))
+		else:
+			kind2 = str(row[0])
+			n = int(row[1])
+		for _i in range(n):
+			var p := _random_walk_far(6.0)
+			if kind2 == "bed":
+				var b := Props.bed()
+				b.position = p
+				b.rotation.y = float(rng.randi() % 4) * PI / 2.0
+				add_child(b)
+			else:
+				var f := Props.furniture(kind2, rng)
+				f.position = p
+				f.rotation.y = float(rng.randi() % 4) * PI / 2.0
+				add_child(f)
+
+## ---- 墙上挂的灭火器：L1/L2/L3/L4/L11 ----
+
+func _place_extinguishers(id: String) -> void:
+	if not (id in ["L1", "L2", "L3", "L4", "L11"]):
+		return
+	for _i in range(3):
+		var p := _random_walk_far(6.0)
+		var e := Props.ext_mount()
+		e.position = p + Vector3(0, 1.1, 0)
+		e.rotation.y = float(rng.randi() % 4) * PI / 2.0
+		add_child(e)
+
+## ---- 井盖（L9/L11 街道装饰）与可下的下水道 ----
+
+var sewers: Array = []
+
+func _place_manholes_and_sewers(id: String) -> void:
+	if not (id in ["L9", "L11"]):
+		return
+	for _i in range(5):
+		var m := Props.manhole(rng)
+		m.position = _random_walk_far(6.0)
+		add_child(m)
+	for i in range(2):
+		var gp := _random_walk_far(9.0)
+		var grate := Props.sewer_grate(i)
+		grate.position = gp
+		add_child(grate)
+		var room := _build_sewer_room(Vector3(float(i) * 80.0, -70.0, 0.0))
+		sewers.append({"grate": grate, "room": room})
+
+func _build_sewer_room(center: Vector3) -> Dictionary:
+	# 小小的管道间：地 / 顶 / 四壁 + 管道 + 昏黄的灯 + 梯子 + 一点补给
+	var size := Vector3(6, 3, 10)
+	var mat := Geom.make_material("sewerwall", Color(0.3, 0.32, 0.3), "noise", 33)
+	_sewer_box(Vector3(size.x, 0.2, size.z), center + Vector3(0, -0.1, 0), mat)
+	_sewer_box(Vector3(size.x, 0.2, size.z), center + Vector3(0, size.y, 0), mat)
+	_sewer_box(Vector3(0.2, size.y, size.z), center + Vector3(-size.x / 2, size.y / 2, 0), mat)
+	_sewer_box(Vector3(0.2, size.y, size.z), center + Vector3(size.x / 2, size.y / 2, 0), mat)
+	_sewer_box(Vector3(size.x, size.y, 0.2), center + Vector3(0, size.y / 2, -size.z / 2), mat)
+	_sewer_box(Vector3(size.x, size.y, 0.2), center + Vector3(0, size.y / 2, size.z / 2), mat)
+	# 沿墙的管道
+	var pipe_mat := Geom.plain_material("sewerpipe", Color(0.45, 0.35, 0.25), 0.5)
+	for dz in range(-4, 5, 2):
+		var c := CylinderMesh.new()
+		c.top_radius = 0.14
+		c.bottom_radius = 0.14
+		c.height = size.x - 0.4
+		var mi := MeshInstance3D.new()
+		mi.mesh = c
+		mi.material_override = pipe_mat
+		mi.rotation_degrees = Vector3(0, 0, 90)
+		mi.position = center + Vector3(0, size.y - 0.5, float(dz))
+		add_child(mi)
+	# 尽头一盏小灯
+	var l := OmniLight3D.new()
+	l.light_color = Color(1, 0.8, 0.55)
+	l.light_energy = 1.2
+	l.omni_range = 9.0
+	l.position = center + Vector3(0, size.y - 0.5, size.z / 2 - 1.2)
+	add_child(l)
+	# 梯子（靠墙）
+	var lad := Props.sewer_ladder()
+	lad.position = center + Vector3(0, 0, -size.z / 2 + 0.5)
+	add_child(lad)
+	# 补给
+	spawn_pickup("almond", 1, center + Vector3(1.2, 0.3, 2.0), {})
+	if rng.randf() < 0.6:
+		spawn_pickup("ration", 1, center + Vector3(-1.0, 0.3, -1.0), {})
+	if rng.randf() < 0.4:
+		spawn_pickup("plastic", 2, center + Vector3(0.5, 0.3, -2.5), {})
+	# 偶尔有东西在下面陪你
+	if rng.randf() < 0.5 and Game.difficulty != "peaceful":
+		var e2 := EntityScene.new()
+		e2.setup("deathmoth", def)
+		e2.position = center + Vector3(0, 0.6, 1.5)
+		add_child(e2)
+		entities.append(e2)
+	return {"spawn": center + Vector3(0, 0.4, -size.z / 2 + 1.6)}
+
+func _sewer_box(size: Vector3, center: Vector3, mat: Material) -> void:
+	var b := StaticBody3D.new()
+	b.collision_layer = Geom.LAYER_WORLD
+	var mi := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = size
+	mi.mesh = bm
+	mi.material_override = mat
+	b.add_child(mi)
+	var cs := CollisionShape3D.new()
+	var sh := BoxShape3D.new()
+	sh.size = size
+	cs.shape = sh
+	b.add_child(cs)
+	b.position = center
+	add_child(b)
+
+func sewer_enter(idx: int) -> void:
+	if idx < 0 or idx >= sewers.size():
+		return
+	var p = get_tree().get_first_node_in_group("player")
+	if p == null:
+		return
+	p.global_position = sewers[idx]["room"]["spawn"]
+	p.velocity = Vector3.ZERO
+	Game.msg(L.t("sewer_down"), Color(0.75, 0.9, 0.6))
+
+func sewer_exit() -> void:
+	var p = get_tree().get_first_node_in_group("player")
+	if p == null:
+		return
+	for s in sewers:
+		if p.global_position.distance_to(s["room"]["spawn"]) < 14.0:
+			var g: Node3D = s["grate"]
+			p.global_position = g.global_position + Vector3(0.8, 0.2, 0)
+			p.velocity = Vector3.ZERO
+			Game.msg(L.t("sewer_up"), Color(0.75, 0.9, 0.6))
+			return
+
+## ---- 墙上的记号与便签 ----
+
+func add_wall_mark(pos: Vector3, normal: Vector3, symbol: String, col: Color, kind2: String) -> void:
+	var m := Props.wall_mark(symbol, col, kind2)
+	_orient_wall_prop(m, pos, normal, 0.012)
+	add_child(m)
+
+func add_sticky_note(text: String, pos: Vector3, normal: Vector3) -> void:
+	var m := Props.sticky_note_prop(text)
+	_orient_wall_prop(m, pos, normal, 0.02)
+	add_child(m)
+
+func _orient_wall_prop(m: Node3D, pos: Vector3, normal: Vector3, off: float) -> void:
+	m.position = pos + normal * off
+	if absf(normal.y) > 0.9:
+		m.rotation.x = -PI / 2.0 if normal.y > 0 else PI / 2.0
+		m.rotation.z = rng.randf() * 0.24 - 0.12
+	else:
+		m.rotation.y = atan2(normal.x, normal.z)
+
+## ---- 火焰 / 灭火器 ----
+
+func fire_at(pos: Vector3) -> void:
+	var f := Props.fire_patch(rng)
+	f.position = Vector3(pos.x, 0.02, pos.z)
+	add_child(f)
+
+func extinguish_fires_in_front(from: Vector3, fwd: Vector3, range_d := 3.5) -> bool:
+	var put := false
+	for node in get_tree().get_nodes_in_group("fires"):
+		var to: Vector3 = node.global_position - from
+		if to.length() < range_d and fwd.dot(to.normalized()) > 0.45:
+			node.extinguish()
+			put = true
+	return put
+
+func extinguish_stagger(from: Vector3, fwd: Vector3, range_d := 3.5) -> void:
+	for e_raw in get_tree().get_nodes_in_group("damageable"):
+		var e = e_raw
+		var to: Vector3 = e.global_position - from
+		if to.length() < range_d and fwd.dot(to.normalized()) > 0.5:
+			e._repel(4.0)
+
+func ext_puff(pos: Vector3, fwd: Vector3) -> void:
+	for i in range(3):
+		var puff := MeshInstance3D.new()
+		var q := QuadMesh.new()
+		q.size = Vector2(0.5, 0.5)
+		puff.mesh = q
+		puff.position = pos + fwd * (0.5 + i * 0.5) + Vector3(randf_range(-0.1, 0.1), randf_range(-0.15, 0.15), 0)
+		puff.look_at(pos + fwd * 10.0, Vector3.UP)
+		var m := StandardMaterial3D.new()
+		m.albedo_color = Color(0.95, 0.95, 0.95, 0.55)
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		puff.material_override = m
+		add_child(puff)
+		var tw := create_tween()
+		tw.tween_property(puff, "scale", Vector3(3.2, 3.2, 3.2), 0.7)
+		tw.parallel().tween_property(puff, "transparency", 1.0, 0.7)
+		tw.tween_callback(puff.queue_free)
 
 func _random_walk_far(min_d := 6.0) -> Vector3:
 	if walk_pts.is_empty():
@@ -1203,6 +1419,9 @@ func _explode(pr: Dictionary) -> void:
 			else:
 				e.hurt(float(th.get("entity_damage", 15)))
 				e._repel(6.0)
+	# 燃烧物落地留下一团火（灭火器可扑）
+	if float(th.get("burn", 0.0)) > 0.0:
+		fire_at(pos)
 
 func lure_entities(pos: Vector3, r: float) -> void:
 	for e in entities:
@@ -1344,6 +1563,21 @@ func client_spawn_loot(uid: int, id2: String, n: int, pos: Vector3, meta: Dictio
 		if c is Pickups.Pickup and not c.has_meta("loot_uid"):
 			c.set_meta("loot_uid", uid)
 
+## 最近的切出点位置（笑魇找暗点、粉笔箭头指引用）
+func nearest_tear(pos: Vector3, max_d := 40.0):
+	if noclip_mgr and noclip_mgr.has_method("_nearest"):
+		return noclip_mgr._nearest(pos, max_d)
+	if noclip_mgr and noclip_mgr.get("_tears") != null:
+		var best = null
+		var bd := max_d
+		for t in noclip_mgr._tears:
+			var d: float = t.node.global_position.distance_to(pos)
+			if d < bd:
+				bd = d
+				best = t.node
+		return best
+	return null
+
 func _on_tear_spawned(pos: Vector3, normal: Vector3, target: String, life: float, surface: String) -> void:
 	if Net.is_server:
 		var uid := tear_uid
@@ -1363,6 +1597,15 @@ func get_spawn() -> Vector3:
 func is_safe_here(pos: Vector3) -> bool:
 	for sp in safe_pts:
 		if pos.distance_to(sp) < 6.0:
+			return true
+	return false
+
+## 是否在亮处（灯光 7m 内，且本层不是熄灯类层级）
+func is_lit(pos: Vector3) -> bool:
+	if float(def.get("ambient_light", 0.5)) < 0.05:
+		return false
+	for lp in light_pts:
+		if pos.distance_to(lp) < 7.0:
 			return true
 	return false
 

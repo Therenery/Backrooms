@@ -28,6 +28,10 @@ class Pickup extends Area3D:
 		var shape := str(d.get("shape", "box"))
 		var mi := MeshInstance3D.new()
 		match shape:
+			"flat":
+				var m := BoxMesh.new()
+				m.size = Vector3(0.22, 0.015, 0.3)
+				mi.mesh = m
 			"bottle":
 				var m := CylinderMesh.new()
 				m.top_radius = 0.06; m.bottom_radius = 0.07; m.height = 0.3
@@ -67,6 +71,15 @@ class Pickup extends Area3D:
 		var l := Props.make_label3d(Items.display_name(item_id) + (" ×" + str(count) if count > 1 else ""), 20, Color(1, 1, 1, 0.85))
 		l.position.y = 0.55
 		spin.add_child(l)
+		# 发光掉落物（扔出去的打火机/荧光棒）：照亮点，笑魇会被它引走
+		if meta.get("lit", false):
+			var glow := OmniLight3D.new()
+			glow.light_color = Color(1.0, 0.85, 0.6)
+			glow.light_energy = 1.1
+			glow.omni_range = 5.5
+			glow.position = Vector3(0, 0.45, 0)
+			spin.add_child(glow)
+			add_to_group("light_drops")
 		body_entered.connect(_on_body)
 		await get_tree().create_timer(0.6).timeout
 		armed = true

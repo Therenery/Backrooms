@@ -14,6 +14,7 @@ var inventory_ui
 var chat_ui
 var computer_ui
 var trade_ui
+var writer_ui
 
 var craft_grids := {"small": [{}, {}, {}, {}], "table": [{}, {}, {}, {}, {}, {}, {}, {}, {}]}
 var paused := false
@@ -56,6 +57,7 @@ func _make_ui() -> void:
 		"chat": "res://scripts/ui/chat_console.gd",
 		"computer": "res://scripts/ui/computer.gd",
 		"trade": "res://scripts/ui/trade.gd",
+		"writer": "res://scripts/ui/writer_ui.gd",
 	}
 	for k in paths.keys():
 		var l := CanvasLayer.new()
@@ -69,6 +71,7 @@ func _make_ui() -> void:
 			"chat": chat_ui = l
 			"computer": computer_ui = l
 			"trade": trade_ui = l
+			"writer": writer_ui = l
 
 func _make_audio() -> void:
 	hum_player = AudioStreamPlayer.new()
@@ -280,6 +283,9 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
 		var kc := event.physical_keycode
 		if kc == KEY_ESCAPE:
+			if writer_ui.is_open():
+				writer_ui.close_all()
+				return
 			if chat_ui.is_chat_open():
 				chat_ui.close()
 				return
@@ -301,7 +307,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			return
 		if paused:
 			return
-		if chat_ui.is_chat_open() or inventory_ui.is_open() or computer_ui.is_open() or trade_ui.is_open():
+		if chat_ui.is_chat_open() or inventory_ui.is_open() or computer_ui.is_open() or trade_ui.is_open() or writer_ui.is_open():
 			var inv_open_keys: PackedInt32Array = Settings.binds.get("inventory", PackedInt32Array([KEY_TAB]))
 			if inventory_ui.is_open() and kc in inv_open_keys:
 				inventory_ui.close()
@@ -317,6 +323,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		var inter_keys: PackedInt32Array = Settings.binds.get("interact", PackedInt32Array([KEY_E]))
 		if kc in inter_keys:
 			player.try_interact()
+			return
+		var mark_keys: PackedInt32Array = Settings.binds.get("mark_symbol", PackedInt32Array([KEY_R]))
+		if kc in mark_keys:
+			player.cycle_mark_symbol()
 			return
 
 # ------------------------------------------------------------------ 循环
@@ -370,6 +380,28 @@ func _tick_hum(delta: float) -> void:
 		hum_pb.push_frame(Vector2(s, s))
 
 # ------------------------------------------------------------------ 合成格（供 inventory_ui 取用）
+
+# ------------------------------------------------------------------ 书写回调
+
+func writer_done(mode: String, text: String) -> void:
+	if player == null:
+		return
+	if text.strip_edges() == "":
+		return
+	match mode:
+		"paper":
+			if player.take_item("paper_pen", 1):
+				player.give("paper_note", 1, {"text": text})
+				Game.msg(L.t("msg_note_taken"), Color(0.8, 0.9, 1))
+		"sticky":
+			var hit: Dictionary = player.wall_hit(2.6)
+			if hit.is_empty():
+				Game.msg(L.t("writer_no_wall"), Color(1, 0.8, 0.6))
+				return
+			if player.take_item("sticky_note", 1):
+				if level:
+					level.add_sticky_note(text, hit["position"], hit["normal"])
+				Game.msg(L.t("msg_note_taken"), Color(0.8, 0.9, 1))
 
 func get_craft_grid(in_table: bool) -> Array:
 	return craft_grids["table" if in_table else "small"]

@@ -1,6 +1,6 @@
 # Backrooms
 
-**当前主工程：[game-godot/](game-godot)——Godot 4 完整游戏《后室：切入切出》**。
+**当前主工程：[game-godot/](game-godot)——Godot 4 完整游戏《The Backrooms》**。
 用 Godot 4.3+ 打开 `game-godot/project.godot`，F5 运行。玩法、层级、键位、联机说明见
 [game-godot/README.md](game-godot/README.md)。
 

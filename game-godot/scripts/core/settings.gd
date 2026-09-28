@@ -31,6 +31,7 @@ const ACTIONS := {
 	"chat": [KEY_T],
 	"flashlight": [KEY_Z],
 	"drop": [KEY_Q],
+	"mark_symbol": [KEY_R],
 	"fly": [KEY_V],
 	"plist": [KEY_P],
 }

@@ -375,13 +375,35 @@ func _physics_process(delta: float) -> void:
 				_chase_player(p, speed)
 				_try_attack(p)
 		"smiler":
-			# 被光吸引：手电亮着则靠得更快
+			# 维基原文：住暗处、一般不出来；被光源吸引——玩家手电亮着会凑近；
+			# 把手电直直照它脸会激怒它；把亮着的东西扔出去可以把它引开。
 			if p and hostile:
-				var lure := bool(p.get_meta("flash_on", false))
 				var d := _dist(p)
-				if d < float(def.get("aggro", 18)) * (1.6 if lure else 1.0):
-					_chase_player(p, speed * (1.3 if lure else 0.9))
+				var player_lit := bool(p.get_meta("flash_on", false))
+				var lure_node = _nearest_lit_drop(20.0)
+				if lure_node != null:
+					# 丢出去的光最重要
+					var dl: float = global_position.distance_to(lure_node.global_position)
+					if dl > 1.6:
+						_chase_player(lure_node, speed * 1.05)
+					else:
+						_stand_still()
+				elif player_lit and d < 13.0:
+					if p.is_looking_at(global_position, 0.87) and d < 11.0:
+						# 被照脸：激怒
+						_chase_player(p, speed * 1.5)
+						_try_attack(p)
+					elif _is_lit_here():
+						_move_to_dark(delta)
+					else:
+						_chase_player(p, speed * 1.0)
+						_try_attack(p)
+				elif d < 4.5:
+					# 黑暗里靠得太近
+					_chase_player(p, speed * 1.35)
 					_try_attack(p)
+				elif _is_lit_here():
+					_move_to_dark(delta)
 				else:
 					_hide_in_dark(delta)
 				# 直视掉理智
@@ -540,8 +562,55 @@ func _stand_still() -> void:
 	velocity.x = 0
 	velocity.z = 0
 
-func _hide_in_dark(delta: float) -> void:
+func _hide_in_dark(_delta: float) -> void:
 	_stand_still()
+
+func _is_lit_here() -> bool:
+	var lvl = get_tree().get_first_node_in_group("level")
+	if lvl and lvl.has_method("is_lit"):
+		return lvl.is_lit(global_position)
+	return false
+
+func _nearest_lit_drop(range_d: float):
+	var best = null
+	var bd := range_d
+	for n in get_tree().get_nodes_in_group("light_drops"):
+		if n is Node3D:
+			var d: float = global_position.distance_to((n as Node3D).global_position)
+			if d < bd:
+				bd = d
+				best = n
+	return best
+
+var _dark_target := Vector3.INF
+
+func _move_to_dark(delta: float) -> void:
+	var lvl = get_tree().get_first_node_in_group("level")
+	if lvl == null or not lvl.get("walk_pts") is Array or (lvl.walk_pts as Array).is_empty():
+		_stand_still()
+		return
+	if _dark_target == Vector3.INF or global_position.distance_to(_dark_target) < 1.2 or randf() < delta * 0.25:
+		# 挑一个离所有灯都挺远的点
+		var best := global_position
+		var best_score := 8.0
+		for i in range(14):
+			var c: Vector3 = lvl.walk_pts[(lvl.rng as RandomNumberGenerator).randi() % (lvl.walk_pts as Array).size()]
+			if c.distance_to(global_position) > 30.0:
+				continue
+			var score := 999.0
+			for lp in lvl.light_pts:
+				score = minf(score, c.distance_to(lp))
+			if score > best_score:
+				best_score = score
+				best = c
+		_dark_target = best
+	var dir := _dark_target - global_position
+	dir.y = 0
+	if dir.length() > 0.01:
+		dir = dir.normalized()
+		velocity.x = dir.x * speed * 0.9
+		velocity.z = dir.z * speed * 0.9
+		rotation.y = lerp_angle(rotation.y, atan2(dir.x, dir.z), 0.1)
 
 func _fly_to_light(delta: float, speed: float) -> void:
 	var lvl = get_tree().get_first_node_in_group("level")

@@ -50,7 +50,7 @@ const LEVELS := [
 		"sanity_drain": 1.0, "tear_max": 4, "tear_wall_only": true, "tear_dark_bias": true,
 		"anim": {"freq": 108.0, "wave": 1, "gain": 0.030, "noise": 0.012},
 		"entities": [],
-		"loot": {"almond": 0.07, "ration": 0.03, "cloth": 0.04, "plastic": 0.03},
+		"loot": {"almond": 0.07, "ration": 0.03, "cloth": 0.04, "plastic": 0.03, "paper_pen": 0.03, "sticky_note": 0.035, "chalk": 0.03, "marker": 0.015, "notebook_item": 0.008},
 		"bases": [],
 		"exits": [{"to": "L1", "kind": "noclip", "surface": "wall", "w": 1, "chance": 1.0}],
 	},
@@ -68,7 +68,7 @@ const LEVELS := [
 		"entities": [{"kind": "duller", "chance": 0.030}, {"kind": "deathmoth", "chance": 0.04},
 			{"kind": "jerry", "chance": 0.02}, {"kind": "dog", "chance": 0.012}],
 		"loot": {"almond": 0.09, "firesalt": 0.03, "cloth": 0.05, "plastic": 0.05, "alcohol": 0.02,
-			"gunpowder": 0.012, "electro": 0.02},
+			"gunpowder": 0.012, "electro": 0.02, "paper_pen": 0.04, "sticky_note": 0.04, "chalk": 0.035, "marker": 0.02, "notebook_item": 0.01, "fire_ext": 0.01},
 		"bases": [
 			{"group": "meg", "name_key": "base_meg_alpha", "kind": "home", "greeting": "greeting_meg",
 				"trades": "meg"},
@@ -96,7 +96,7 @@ const LEVELS := [
 		"entities": [{"kind": "smiler", "chance": 0.05}, {"kind": "deathmoth", "chance": 0.05},
 			{"kind": "clump", "chance": 0.02}],
 		"loot": {"cloth": 0.05, "plastic": 0.05, "alcohol": 0.015, "gunpowder": 0.015, "dynamite": 0.004,
-			"blasting_cap": 0.008, "electro": 0.02, "almond": 0.05},
+			"blasting_cap": 0.008, "electro": 0.02, "almond": 0.05, "paper_pen": 0.02, "sticky_note": 0.02, "chalk": 0.025, "marker": 0.012, "fire_ext": 0.015},
 		"bases": [],
 		"exits": [
 			{"to": "L1", "kind": "door", "style": "metal", "w": 1, "chance": 1.0},
@@ -118,7 +118,7 @@ const LEVELS := [
 		"entities": [{"kind": "clump", "chance": 0.05}, {"kind": "smiler", "chance": 0.05},
 			{"kind": "wretch", "chance": 0.03}],
 		"loot": {"firesalt": 0.05, "royal": 0.03, "liquid_pain": 0.02, "super_almond": 0.015,
-			"smiler_spray": 0.02, "almond": 0.06, "electro": 0.03},
+			"smiler_spray": 0.02, "almond": 0.06, "electro": 0.03, "paper_pen": 0.02, "sticky_note": 0.02, "chalk": 0.025, "marker": 0.012, "fire_ext": 0.012},
 		"bases": [],
 		"exits": [
 			{"to": "L4", "kind": "elevator", "w": 1, "chance": 0.85},
@@ -139,7 +139,7 @@ const LEVELS := [
 		"anim": {"freq": 100.0, "wave": 0, "gain": 0.026, "noise": 0.010},
 		"entities": [{"kind": "windows", "chance": 0.02}],
 		"loot": {"almond": 0.16, "royal": 0.03, "super_almond": 0.02, "phone": 0.008, "tablet": 0.006,
-			"laptop": 0.006, "ration": 0.04},
+			"laptop": 0.006, "ration": 0.04, "paper_pen": 0.06, "sticky_note": 0.06, "chalk": 0.03, "marker": 0.03, "notebook_item": 0.02, "paper_note": 0.03},
 		"bases": [{"group": "bntg", "name_key": "base_office_market", "kind": "trade",
 			"greeting": "greeting_trader", "trades": "bntg"}],
 		"exits": [
@@ -162,7 +162,7 @@ const LEVELS := [
 		"anim": {"freq": 96.0, "wave": 2, "gain": 0.030, "noise": 0.020},
 		"entities": [{"kind": "duller", "chance": 0.05}, {"kind": "windows", "chance": 0.03},
 			{"kind": "skinstealer", "chance": 0.02}],
-		"loot": {"almond": 0.06, "royal": 0.03, "bandage": 0.04, "lighter": 0.02, "glowstick": 0.03},
+		"loot": {"almond": 0.06, "royal": 0.03, "bandage": 0.04, "lighter": 0.02, "glowstick": 0.03, "paper_pen": 0.03, "sticky_note": 0.03, "chalk": 0.02, "marker": 0.012, "notebook_item": 0.012},
 		"bases": [],
 		"exits": [
 			{"to": "L3", "kind": "elevator", "w": 1, "chance": 1.0},
@@ -241,7 +241,7 @@ const LEVELS := [
 		"anim": {"freq": 38.0, "wave": 0, "gain": 0.012, "noise": 0.03},
 		"entities": [{"kind": "duller", "chance": 0.04}, {"kind": "dog", "chance": 0.03},
 			{"kind": "skinstealer", "chance": 0.02}, {"kind": "windows", "chance": 0.02}],
-		"loot": {"almond": 0.06, "ration": 0.03, "bandage": 0.03, "lighter": 0.015},
+		"loot": {"almond": 0.06, "ration": 0.03, "bandage": 0.03, "lighter": 0.015, "paper_pen": 0.03, "sticky_note": 0.03, "chalk": 0.03, "marker": 0.02, "notebook_item": 0.012},
 		"bases": [],
 		"travel": {"to": "L11", "meters": 340, "cue": "signs"},
 		"exits": [
@@ -280,7 +280,7 @@ const LEVELS := [
 		"anim": {"freq": 58.0, "wave": 0, "gain": 0.016, "noise": 0.02},
 		"entities": [{"kind": "faceling", "chance": 0.03}, {"kind": "dog", "chance": 0.01}],
 		"loot": {"almond": 0.14, "phone": 0.01, "tablet": 0.008, "laptop": 0.01, "obj93": 0.002,
-			"ration": 0.06, "bandage": 0.04, "glowstick": 0.04, "alcohol": 0.03},
+			"ration": 0.06, "bandage": 0.04, "glowstick": 0.04, "alcohol": 0.03, "paper_pen": 0.05, "sticky_note": 0.05, "chalk": 0.04, "marker": 0.03, "notebook_item": 0.02, "fire_ext": 0.008},
 		"bases": [
 			{"group": "city", "name_key": "base_capital", "kind": "home", "greeting": "greeting_trader",
 				"trades": "city"},
