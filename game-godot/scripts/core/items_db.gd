@@ -1,0 +1,240 @@
+extends Node
+## 物品数据库。后室特有物品带 Wikidot 编号（num 非空），
+## 界面会在说明栏盖上“后室物品”标志；现实物品 num 为空。
+
+# kind: drink 饮品 / food 食物 / throw 投掷 / tool 工具 / device 设备
+#       material 材料 / key 钥匙 / misc 杂物
+# shape: bottle / box / can / tool / key / device / coin —— 决定掉落物外观
+
+const ITEMS := {
+	# ---- 后室物品（有编号）----
+	"almond": {
+		"name_zh": "杏仁水", "name_en": "Almond Water", "num": "1",
+		"kind": "drink", "shape": "bottle", "color": Color(0.94, 0.88, 0.68),
+		"stack": 16, "wiki": "object-1",
+		"desc_zh": "Object 1。后室最重要的补给：微甜的杏仁味，能稳住理智、稍微恢复生命。",
+		"desc_en": "Object 1. The Backrooms' staple: faintly sweet, restores sanity and a little health.",
+		"use": {"sanity": 30, "hp": 5, "hunger": 4},
+	},
+	"super_almond": {
+		"name_zh": "超级杏仁水", "name_en": "Super Almond Water", "num": "100",
+		"kind": "drink", "shape": "bottle", "color": Color(1.0, 0.95, 0.55),
+		"stack": 4, "wiki": "object-100",
+		"desc_zh": "Object 100。极其罕见的加强版：大幅回复并短暂增强体质。",
+		"desc_en": "Object 100. Extremely rare: full restore plus a short-lived physical buff.",
+		"use": {"sanity": 100, "hp": 60, "hunger": 30, "buff": 60.0},
+	},
+	"cashew": {
+		"name_zh": "腰果水", "name_en": "Cashew Water", "num": "44",
+		"kind": "drink", "shape": "bottle", "color": Color(0.72, 0.62, 0.42),
+		"stack": 16, "wiki": "object-44",
+		"desc_zh": "Object 44。气味与杏仁水几乎一样——但会吸引实体。别喝，除非你知道自己在干什么。",
+		"desc_en": "Object 44. Smells almost like Almond Water — but it attracts entities. Don't drink it.",
+		"use": {"sanity": 10, "lure": 40.0},
+	},
+	"liquid_pain": {
+		"name_zh": "液态痛苦", "name_en": "Liquid Pain", "num": "48",
+		"kind": "drink", "shape": "bottle", "color": Color(0.8, 0.1, 0.08),
+		"stack": 8, "wiki": "object-48",
+		"desc_zh": "Object 48。喝下去等于自杀；装进喷雾器或砸出去，却是强力的武器。",
+		"desc_en": "Object 48. Drinking it is suicide; in a sprayer or a thrown bottle it's a weapon.",
+		"use": {"hp": -45, "sanity": -20},
+		"throw": {"entity_damage": 40, "splash": 2.5},
+	},
+	"firesalt": {
+		"name_zh": "火盐", "name_en": "Firesalt", "num": "15",
+		"kind": "throw", "shape": "box", "color": Color(1.0, 0.55, 0.15),
+		"stack": 32, "wiki": "object-15",
+		"desc_zh": "Object 15。小撮掷出即炸出火团，能烧伤并逼退实体；受潮就废了。",
+		"desc_en": "Object 15. A pinch bursts into flame when thrown; burns and repels entities.",
+		"throw": {"entity_damage": 25, "splash": 2.0, "burn": 6.0},
+	},
+	"royal": {
+		"name_zh": "皇家口粮", "name_en": "Royal Rations", "num": "16",
+		"kind": "food", "shape": "box", "color": Color(0.85, 0.72, 0.35),
+		"stack": 8, "wiki": "object-16",
+		"desc_zh": "Object 16。吃一份就像回了家：饱腹、愈合、好运。流浪者之间公认的硬通货。",
+		"desc_en": "Object 16. One serving feels like home: food, healing, luck. A barter classic.",
+		"use": {"hunger": 100, "hp": 30, "sanity": 15},
+	},
+	"level_key": {
+		"name_zh": "层级钥匙", "name_en": "Level Key", "num": "2",
+		"kind": "key", "shape": "key", "color": Color(0.8, 0.8, 0.85),
+		"stack": 8, "wiki": "object-2",
+		"desc_zh": "Object 2。开对应层级的门——尤其是枢纽厅里那些没有编号的门。",
+		"desc_en": "Object 2. Opens the door of its level — especially the unmarked doors in The Hub.",
+	},
+	"obj93": {
+		"name_zh": "便携式计算机", "name_en": "Portable Computer", "num": "93",
+		"kind": "device", "shape": "device", "color": Color(0.3, 0.3, 0.34), "stack": 1,
+		"wiki": "object-93", "device_os": "backrom",
+		"desc_zh": "Object 93——“后室第一台便携式计算机！” M.E.G. 配发，内置资料库。",
+		"desc_en": "Object 93 — the first portable Backrooms computer. M.E.G. issue, database onboard.",
+	},
+	"almond_bomb": {
+		"name_zh": "杏仁水炸弹", "name_en": "Almond Water Bomb", "num": "",
+		"kind": "throw", "shape": "can", "color": Color(0.9, 0.85, 0.6),
+		"stack": 8, "custom_badge": ["M.E.G. 野战配方", "M.E.G. field recipe"],
+		"desc_zh": "杏仁水 + 雷管/火药/炸药。炸开后迸溅杏仁水：驱散大多数实体，杀死部分实体。",
+		"desc_en": "Almond Water + blasting cap / gunpowder / dynamite. The splash repels most entities and kills some.",
+		"throw": {"bomb": true, "entity_damage": 60, "repel": 14.0, "kill_chance": 0.45, "splash": 5.0},
+		"is_backrooms": true,
+	},
+	"smiler_spray": {
+		"name_zh": "驱笑剂", "name_en": "Smiler Repellent", "num": "",
+		"kind": "tool", "shape": "tool", "color": Color(0.55, 0.65, 0.9),
+		"stack": 4, "charges": 6, "custom_badge": ["M.E.G. 制式", "M.E.G. issue"],
+		"desc_zh": "M.E.G. 对笑魇的实验性驱避喷剂。近距离朝它脸上喷。",
+		"desc_en": "M.E.G.'s experimental repellent for Smilers. Spray it in their face, up close.",
+		"use_tool": {"repel_kind": "smiler", "range": 4.0},
+		"is_backrooms": true,
+	},
+	# ---- 现实物品 ----
+	"blasting_cap": {
+		"name_zh": "雷管", "name_en": "Blasting Cap",
+		"kind": "material", "shape": "can", "color": Color(0.6, 0.2, 0.15), "stack": 16,
+		"desc_zh": "工业雷管。小心拿放。", "desc_en": "Industrial blasting cap. Handle with care.",
+	},
+	"gunpowder": {
+		"name_zh": "火药", "name_en": "Gunpowder",
+		"kind": "material", "shape": "box", "color": Color(0.2, 0.2, 0.2), "stack": 32,
+		"desc_zh": "黑火药，受潮就点不着。", "desc_en": "Black powder. Useless when wet.",
+	},
+	"dynamite": {
+		"name_zh": "炸药", "name_en": "Dynamite",
+		"kind": "material", "shape": "can", "color": Color(0.75, 0.25, 0.1), "stack": 8,
+		"desc_zh": "捆好的炸药棒。", "desc_en": "A bundle of dynamite sticks.",
+	},
+	"alcohol": {
+		"name_zh": "酒精", "name_en": "Alcohol",
+		"kind": "throw", "shape": "bottle", "color": Color(0.9, 0.85, 0.55), "stack": 8,
+		"desc_zh": "医用酒精。能消毒，口袋里有打火机的话，也能点着扔出去。",
+		"desc_en": "Medical alcohol. Disinfects — or burns, if you carry a lighter.",
+		"throw": {"entity_damage": 15, "splash": 2.0, "burn": 8.0, "needs_lighter": true},
+	},
+	"lighter": {
+		"name_zh": "打火机", "name_en": "Lighter",
+		"kind": "tool", "shape": "tool", "color": Color(0.9, 0.5, 0.15), "stack": 1,
+		"desc_zh": "还能打着。拿在手里就是一点光。", "desc_en": "Still sparks. A little light in your hand.",
+		"use_tool": {"hand_light": 6.0},
+	},
+	"sprayer": {
+		"name_zh": "喷雾器", "name_en": "Sprayer",
+		"kind": "tool", "shape": "tool", "color": Color(0.5, 0.7, 0.5), "stack": 1,
+		"desc_zh": "手持喷壶。装杏仁水驱暗行者，装液态痛苦伤敌，装腰果水……你真要装腰果水？",
+		"desc_en": "A hand sprayer. Load Almond Water to repel Dullers, Liquid Pain to hurt, Cashew Water to… really?",
+		"use_tool": {"spray": 12, "range": 5.0},
+	},
+	"bandage": {
+		"name_zh": "绷带", "name_en": "Bandage",
+		"kind": "food", "shape": "box", "color": Color(0.95, 0.95, 0.9), "stack": 16,
+		"desc_zh": "干净的绷带，止血用。", "desc_en": "Clean bandage. Stops the bleeding.",
+		"use": {"hp": 20},
+	},
+	"ration": {
+		"name_zh": "压缩口粮", "name_en": "Ration Bar",
+		"kind": "food", "shape": "box", "color": Color(0.55, 0.45, 0.3), "stack": 16,
+		"desc_zh": "又干又硬，但顶饱。", "desc_en": "Dry and dense. Fills you up.",
+		"use": {"hunger": 35, "hp": 2},
+	},
+	"cloth": {
+		"name_zh": "布料", "name_en": "Cloth",
+		"kind": "material", "shape": "box", "color": Color(0.7, 0.7, 0.75), "stack": 32,
+		"desc_zh": "撕下来的布条。", "desc_en": "Torn strips of cloth.",
+	},
+	"plastic": {
+		"name_zh": "塑件", "name_en": "Plastic",
+		"kind": "material", "shape": "box", "color": Color(0.85, 0.85, 0.9), "stack": 32,
+		"desc_zh": "轻质塑料块。", "desc_en": "Chopped plastic chunks.",
+	},
+	"electronics": {
+		"name_zh": "电子元件", "name_en": "Electronics",
+		"kind": "material", "shape": "box", "color": Color(0.2, 0.5, 0.3), "stack": 16,
+		"desc_zh": "电路板和线材。", "desc_en": "Circuit boards and wire.",
+	},
+	"phone": {
+		"name_zh": "手机", "name_en": "Phone",
+		"kind": "device", "shape": "device", "color": Color(0.1, 0.1, 0.12), "stack": 1,
+		"device_os": "pocket", "desc_zh": "还有电。没信号，但自带电筒和备忘录。",
+		"desc_en": "Still charged. No bars, but the flashlight app works.",
+	},
+	"tablet": {
+		"name_zh": "平板", "name_en": "Tablet",
+		"kind": "device", "shape": "device", "color": Color(0.25, 0.25, 0.3), "stack": 1,
+		"device_os": "pocket", "desc_zh": "屏幕大，看资料舒服。",
+		"desc_en": "Big screen. Comfortable for reading the database.",
+	},
+	"laptop": {
+		"name_zh": "笔记本电脑", "name_en": "Laptop",
+		"kind": "device", "shape": "device", "color": Color(0.3, 0.3, 0.33), "stack": 1,
+		"device_os": "free95", "desc_zh": "旧是旧了点，开机没问题。",
+		"desc_en": "Old, but it boots.",
+	},
+	"glowstick": {
+		"name_zh": "荧光棒", "name_en": "Glowstick",
+		"kind": "tool", "shape": "tool", "color": Color(0.4, 1.0, 0.5), "stack": 16,
+		"desc_zh": "掰亮的那一瞬很安心。Level 6 除外。", "desc_en": "Comforting when it cracks. Not in Level 6.",
+		"use_tool": {"hand_light": 12.0, "temp": true},
+	},
+	"presses": {
+		"name_zh": "冲压币", "name_en": "Presses",
+		"kind": "misc", "shape": "coin", "color": Color(0.85, 0.6, 0.9), "stack": 99,
+		"desc_zh": "B.N.T.G. 的塑料硬币货币，在后室聚落间通用。",
+		"desc_en": "B.N.T.G.'s plastic-coin currency, accepted across their communities.",
+	},
+	"crafting_kit": {
+		"name_zh": "合成台（套件）", "name_en": "Crafting Table (Kit)",
+		"kind": "misc", "shape": "box", "color": Color(0.6, 0.45, 0.25), "stack": 4,
+		"desc_zh": "可以放置在地面上的工作台。放下后按 E 打开合成界面。",
+		"desc_en": "A placeable worktable. E opens the 3x3 crafting grid.",
+		"placeable": "crafting_table",
+	},
+}
+
+func has(id: String) -> bool:
+	return ITEMS.has(id)
+
+func get_def(id: String) -> Dictionary:
+	return ITEMS.get(id, {})
+
+func name_of(id: String) -> String:
+	var d: Dictionary = ITEMS.get(id, {})
+	if d.is_empty():
+		return id
+	return d.get("name_zh" if L.current == "zh" else "name_en", id)
+
+func display_name(id: String) -> String:
+	# 后室物品名前加编号
+	var d: Dictionary = ITEMS.get(id, {})
+	var n := name_of(id)
+	var num := str(d.get("num", ""))
+	if num != "":
+		return "Object " + num + " · " + n
+	return n
+
+func desc_of(id: String) -> String:
+	var d: Dictionary = ITEMS.get(id, {})
+	return d.get("desc_zh" if L.current == "zh" else "desc_en", "")
+
+func is_backrooms(id: String) -> bool:
+	var d: Dictionary = ITEMS.get(id, {})
+	return str(d.get("num", "")) != "" or d.get("is_backrooms", false)
+
+func badge_text(id: String) -> String:
+	# 后室物品说明栏上的小标志
+	var d: Dictionary = ITEMS.get(id, {})
+	if d.has("custom_badge"):
+		var b: Array = d["custom_badge"]
+		return b[0] if L.current == "zh" else b[1]
+	if is_backrooms(id):
+		return L.t("obj_badge")
+	return ""
+
+func stack_of(id: String) -> int:
+	return ITEMS.get(id, {}).get("stack", 16)
+
+func kind_of(id: String) -> String:
+	return ITEMS.get(id, {}).get("kind", "misc")
+
+func all_ids() -> Array:
+	return ITEMS.keys()

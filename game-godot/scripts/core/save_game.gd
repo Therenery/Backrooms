@@ -1,0 +1,81 @@
+extends Node
+## 存档：单人世界状态存 user://saves/<名>.json。
+
+const DIR := "user://saves"
+
+func save_dir_exists() -> bool:
+	DirAccess.make_dir_recursive_absolute(DIR)
+	return true
+
+func list_saves() -> Array:
+	save_dir_exists()
+	var out := []
+	var d := DirAccess.open(DIR)
+	if d == null:
+		return out
+	for f in d.get_files():
+		if f.ends_with(".json"):
+			out.append(f.get_basename())
+	return out
+
+func save_game(player: Node3D) -> bool:
+	save_dir_exists()
+	var inv := []
+	if player and player.has_method("get_inventory"):
+		inv = player.get_inventory()
+	var data := {
+		"world_name": Game.world_name,
+		"seed": Game.world_seed,
+		"difficulty": Game.difficulty,
+		"mode": Game.game_mode,
+		"level": Game.level_id,
+		"hp": Game.hp, "hunger": Game.hunger, "sanity": Game.sanity,
+		"stamina": Game.stamina, "infection": Game.infection,
+		"pos": null, "spawn": null,
+		"inventory": inv,
+		"time": Time.get_unix_time_from_system(),
+	}
+	if player:
+		data["pos"] = [player.global_position.x, player.global_position.y, player.global_position.z]
+	if Game.spawn_point != Vector3.INF:
+		data["spawn"] = [Game.spawn_point.x, Game.spawn_point.y, Game.spawn_point.z]
+	var f := FileAccess.open(DIR + "/" + Game.world_name + ".json", FileAccess.WRITE)
+	if f == null:
+		return false
+	f.store_string(JSON.stringify(data))
+	f.close()
+	return true
+
+func load_game(wname: String) -> Dictionary:
+	var f := FileAccess.open(DIR + "/" + wname + ".json", FileAccess.READ)
+	if f == null:
+		return {}
+	var txt := f.get_as_text()
+	f.close()
+	var v = JSON.parse_string(txt)
+	if typeof(v) != TYPE_DICTIONARY:
+		return {}
+	return v
+
+func delete_save(wname: String) -> void:
+	var p := DIR + "/" + wname + ".json"
+	if FileAccess.file_exists(p):
+		DirAccess.remove_absolute(p)
+
+func apply_loaded(data: Dictionary) -> void:
+	Game.world_name = str(data.get("world_name", "world"))
+	Game.world_seed = int(data.get("seed", 0))
+	Game.difficulty = str(data.get("difficulty", "normal"))
+	Game.game_mode = str(data.get("mode", "survival"))
+	Game.level_id = str(data.get("level", "L0"))
+	Game.hp = float(data.get("hp", 100.0))
+	Game.hunger = float(data.get("hunger", 100.0))
+	Game.sanity = float(data.get("sanity", 100.0))
+	Game.stamina = float(data.get("stamina", 100.0))
+	Game.infection = float(data.get("infection", 0.0))
+	var sp = data.get("spawn")
+	if sp != null and sp.size() == 3:
+		Game.spawn_point = Vector3(sp[0], sp[1], sp[2])
+	else:
+		Game.spawn_point = Vector3.INF
+	Game.in_game = true
