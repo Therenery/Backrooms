@@ -1,0 +1,49 @@
+; Godot 4 project - The Backrooms
+; 生成环境: Godot 4.3 (Forward+). 所有输入映射、素材均在代码内程序化生成。
+
+config_version=5
+
+[application]
+
+config/name="The Backrooms"
+config/description="Backrooms: a game about no-clipping in and out, following the English Wikidot."
+run/main_scene="res://scenes/main.tscn"
+config/features=PackedStringArray("4.3", "Forward Plus")
+boot_splash/bg_color=Color(0, 0, 0, 1)
+boot_splash/show_image=false
+
+[autoload]
+
+L="*res://scripts/core/lang.gd"
+Settings="*res://scripts/core/settings.gd"
+Items="*res://scripts/core/items_db.gd"
+Levels="*res://scripts/core/levels_db.gd"
+WikiDB="*res://scripts/core/wiki_db.gd"
+Recipes="*res://scripts/core/recipes.gd"
+Net="*res://scripts/core/net.gd"
+Saves="*res://scripts/core/save_game.gd"
+Game="*res://scripts/core/game.gd"
+
+[display]
+
+window/size/viewport_width=1280
+window/size/viewport_height=720
+window/size/window_width_override=1280
+window/size/window_height_override=720
+
+[gui]
+
+theme/custom="res://assets/default_theme.tres"
+
+[input_devices]
+
+pointing/emulate_touch_from_mouse=false
+
+[rendering]
+
+renderer/rendering_method="forward_plus"
+environment/defaults/default_clear_color=Color(0.015, 0.015, 0.02, 1)
+
+[physics]
+
+common/physics_ticks_per_second=60

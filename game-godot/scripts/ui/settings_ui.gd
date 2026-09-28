@@ -1,0 +1,181 @@
+extends CanvasLayer
+## 设置：通用（语言/亮度-伽马/灵敏度/FOV/音量/阴影）+ 按键绑定。
+
+var panel: Control
+var capture_action := ""
+var capture_btn: Button
+var from_where := "menu"
+var binds_box: VBoxContainer
+var box_ref: VBoxContainer
+
+func _ready() -> void:
+	add_to_group("ui_settings")
+	layer = 110
+	visible = false
+	_build()
+
+func _build() -> void:
+	panel = Control.new()
+	panel.set_anchors_preset(Control.PRESET_FULL_RECT)
+	add_child(panel)
+	var bg := ColorRect.new()
+	bg.color = Color(0, 0, 0, 0.9)
+	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	panel.add_child(bg)
+	var scroll := ScrollContainer.new()
+	scroll.position = Vector2(310, 80)
+	scroll.size = Vector2(660, 560)
+	panel.add_child(scroll)
+	box_ref = VBoxContainer.new()
+	box_ref.custom_minimum_size = Vector2(620, 0)
+	box_ref.add_theme_constant_override("separation", 10)
+	scroll.add_child(box_ref)
+	_rebuild(box_ref)
+
+func open_settings(from2 := "menu") -> void:
+	from_where = from2
+	visible = true
+	panel.visible = true
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	_rebuild(box_ref)
+
+func _sec(t: String) -> Label:
+	var l := Label.new()
+	l.text = "— " + t + " —"
+	l.add_theme_font_size_override("font_size", 15)
+	return l
+
+func _slider_row(label: String, vmin: float, vmax: float, val: float, cb: Callable, fmt := "%.2f") -> HBoxContainer:
+	var row := HBoxContainer.new()
+	var l := Label.new()
+	l.text = label
+	l.custom_minimum_size = Vector2(200, 0)
+	row.add_child(l)
+	var s := HSlider.new()
+	s.min_value = vmin
+	s.max_value = vmax
+	s.step = 0.01
+	s.value = val
+	s.custom_minimum_size = Vector2(280, 0)
+	row.add_child(s)
+	var v := Label.new()
+	v.text = fmt % val
+	v.custom_minimum_size = Vector2(70, 0)
+	row.add_child(v)
+	s.value_changed.connect(func(x):
+		v.text = fmt % x
+		cb.call(x))
+	return row
+
+func _rebuild(box: VBoxContainer) -> void:
+	for c in box.get_children():
+		c.queue_free()
+	box.add_child(_sec(L.t("menu_settings")))
+
+	# 语言
+	var lang_row := HBoxContainer.new()
+	var ll := Label.new()
+	ll.text = L.t("set_language")
+	ll.custom_minimum_size = Vector2(200, 0)
+	lang_row.add_child(ll)
+	var lang := OptionButton.new()
+	lang.add_item("中文")
+	lang.add_item("English")
+	lang.selected = 0 if Settings.language == "zh" else 1
+	lang.item_selected.connect(func(i):
+		Settings.set_val("language", "zh" if i == 0 else "en")
+		L.set_language(Settings.language)
+		_rebuild(box))
+	lang_row.add_child(lang)
+	box.add_child(lang_row)
+
+	# 伽马
+	box.add_child(_slider_row(L.t("set_gamma"), 0.6, 1.7, Settings.gamma, func(x):
+		Settings.set_val("gamma", x)))
+	# 灵敏度
+	box.add_child(_slider_row(L.t("set_sens"), 0.2, 3.0, Settings.sensitivity, func(x):
+		Settings.set_val("sensitivity", x), "%.1f"))
+	# FOV
+	box.add_child(_slider_row(L.t("set_fov"), 60, 110, Settings.fov, func(x):
+		Settings.set_val("fov", x)
+		var p = get_tree().get_first_node_in_group("player")
+		if p:
+			p.cam.fov = x, "%.0f"))
+	# 音量
+	box.add_child(_slider_row(L.t("set_volume"), 0.0, 1.0, Settings.volume, func(x):
+		Settings.set_val("volume", x)
+		AudioServer.set_bus_volume_db(0, linear_to_db(maxf(x, 0.001)))))
+	# 阴影
+	var sh := CheckBox.new()
+	sh.text = L.t("set_shadows")
+	sh.button_pressed = Settings.shadows
+	sh.toggled.connect(func(on): Settings.set_val("shadows", on))
+	box.add_child(sh)
+
+	# 键位
+	box.add_child(_sec(L.t("set_controls")))
+	box.add_child(_small(L.t("set_binds_hint")))
+	binds_box = VBoxContainer.new()
+	box.add_child(binds_box)
+	for a in Settings.ACTIONS.keys():
+		var row := HBoxContainer.new()
+		var l2 := Label.new()
+		l2.text = L.t("act_" + a)
+		l2.custom_minimum_size = Vector2(280, 0)
+		row.add_child(l2)
+		var b := Button.new()
+		b.text = Settings.bind_text(a)
+		b.custom_minimum_size = Vector2(200, 30)
+		b.pressed.connect(func():
+			capture_action = a
+			capture_btn = b
+			b.text = L.t("set_press_key"))
+		row.add_child(b)
+		binds_box.add_child(row)
+	var reset := Button.new()
+	reset.text = L.t("set_binds_reset")
+	reset.pressed.connect(func():
+		Settings.reset_binds()
+		_rebuild(box))
+	box.add_child(reset)
+	box.add_child(_small("WASD · Shift · Space · Ctrl · E · F · G · Tab · T · Z · Q · V · P · 鼠标左键(使用) 右键(投掷)"))
+
+	var back := Button.new()
+	back.text = L.t("back")
+	back.custom_minimum_size = Vector2(220, 36)
+	back.pressed.connect(close_settings)
+	box.add_child(back)
+
+func _small(t: String) -> Label:
+	var l := Label.new()
+	l.text = t
+	l.add_theme_font_size_override("font_size", 11)
+	l.modulate = Color(0.7, 0.7, 0.7)
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD
+	return l
+
+func _unhandled_input(event: InputEvent) -> void:
+	if capture_action == "":
+		return
+	if event is InputEventKey and event.pressed:
+		var kc := event.physical_keycode
+		if kc == KEY_ESCAPE:
+			capture_action = ""
+			if capture_btn:
+				capture_btn.text = "-"
+			_rebuild(_find_box())
+			return
+		Settings.set_bind(capture_action, kc)
+		capture_action = ""
+		_rebuild(_find_box())
+		get_viewport().set_input_as_handled()
+
+func _find_box() -> VBoxContainer:
+	return box_ref
+
+func close_settings() -> void:
+	visible = false
+	capture_action = ""
+	Settings.save_cfg()
+	if from_where == "pause":
+		get_tree().call_group("game", "resume")

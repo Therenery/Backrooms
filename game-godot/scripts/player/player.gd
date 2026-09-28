@@ -1,0 +1,772 @@
+extends CharacterBody3D
+## 玩家：第一人称控制、物品栏、使用/投掷/挥拳、手电、蹲伏、体力、
+## 饥饿与理智代谢、观察者/创造飞行。联机时把自己的变换发给服务器。
+
+const WALK_SPEED := 3.4
+const RUN_SPEED := 5.6
+const CROUCH_SPEED := 1.7
+const FLY_SPEED := 9.0
+const JUMP_VEL := 4.8
+const INV_MAIN := 27
+const INV_HOT := 9
+
+var inv: Array = []          # 每项 {id, n, meta}
+var hot := 0
+var flying := false
+var dead := false
+var yaw := 0.0
+var pitch := 0.0
+var crouched := false
+var speed2d := 0.0
+var punch_cd := 0.0
+var light_charge := 0.0      # 手持光源剩余时间（打火机/荧光棒）
+var phone_light := false
+var battery := 100.0         # 个人设备电量
+var net_timer := 0.0
+
+var cam: Camera3D
+var head: Node3D
+var flash: SpotLight3D
+var item_mount: Node3D
+var cap: CollisionShape3D
+var hand_light_node: OmniLight3D
+
+var ui_locked := false       # 打开界面时锁视角
+
+func _ready() -> void:
+	add_to_group("player")
+	collision_layer = Geom.LAYER_PLAYER
+	collision_mask = Geom.LAYER_WORLD
+
+	cap = CollisionShape3D.new()
+	var c := CapsuleShape3D.new()
+	c.radius = 0.32
+	c.height = 1.8
+	cap.shape = c
+	cap.position = Vector3(0, 0.9, 0)
+	add_child(cap)
+
+	head = Node3D.new()
+	head.position = Vector3(0, 1.62, 0)
+	add_child(head)
+
+	cam = Camera3D.new()
+	cam.fov = Settings.fov
+	head.add_child(cam)
+
+	flash = SpotLight3D.new()
+	flash.spot_range = 14.0
+	flash.spot_angle = 38.0
+	flash.light_energy = 2.4
+	flash.light_color = Color(1.0, 0.96, 0.86)
+	flash.spot_angle_attenuation = 1.4
+	flash.visible = false
+	flash.position = Vector3(0.18, -0.12, 0)
+	cam.add_child(flash)
+
+	hand_light_node = OmniLight3D.new()
+	hand_light_node.light_energy = 0.0
+	hand_light_node.omni_range = 5.0
+	hand_light_node.light_color = Color(1.0, 0.8, 0.55)
+	head.add_child(hand_light_node)
+
+	item_mount = Node3D.new()
+	item_mount.position = Vector3(0.32, -0.28, -0.5)
+	cam.add_child(item_mount)
+
+	for i in range(INV_MAIN + INV_HOT):
+		inv.append({})
+	if Game.is_creative():
+		flying = true
+
+func slot_idx(i: int) -> int:
+	return i
+
+func current_slot() -> Dictionary:
+	return inv[INV_MAIN + hot]
+
+func give(id: String, n := 1, meta := {}) -> int:
+	# 返回放不进去的数量
+	var stack := Items.stack_of(id)
+	for i in range(INV_MAIN + INV_HOT):
+		if inv[i].get("id", "") == id and inv[i]["n"] < stack:
+			var take: int = min(n, stack - inv[i]["n"])
+			inv[i]["n"] += take
+			n -= take
+			if n <= 0:
+				inv_updated()
+				return 0
+	for i in range(INV_MAIN + INV_HOT):
+		if inv[i].is_empty():
+			var take: int = min(n, stack)
+			inv[i] = {"id": id, "n": take, "meta": meta.duplicate()}
+			n -= take
+			if n <= 0:
+				inv_updated()
+				return 0
+	inv_updated()
+	return n
+
+func has_item(id: String) -> int:
+	var n := 0
+	for s in inv:
+		if s.get("id", "") == id:
+			n += s["n"]
+	return n
+
+func find_item_meta(id: String, key: String, val) -> int:
+	for i in range(inv.size()):
+		if inv[i].get("id", "") == id and str(inv[i].get("meta", {}).get(key, "")) == str(val):
+			return i
+	return -1
+
+func take_at(i: int, n := 1) -> Dictionary:
+	if i < 0 or i >= inv.size() or inv[i].is_empty():
+		return {}
+	var s: Dictionary = inv[i]
+	s["n"] -= n
+	var out := {"id": s["id"], "n": n, "meta": s.get("meta", {})}
+	if s["n"] <= 0:
+		inv[i] = {}
+	inv_updated()
+	return out
+
+func take_item(id: String, n := 1) -> bool:
+	if count_item(id) < n:
+		return false
+	var left := n
+	for i in range(inv.size()):
+		if left <= 0:
+			break
+		if inv[i].get("id", "") == id:
+			var t: int = min(inv[i]["n"], left)
+			inv[i]["n"] -= t
+			left -= t
+			if inv[i]["n"] <= 0:
+				inv[i] = {}
+	inv_updated()
+	return true
+
+func count_item(id: String) -> int:
+	var n := 0
+	for s in inv:
+		if s.get("id", "") == id:
+			n += s.get("n", 0)
+	return n
+
+func inv_updated() -> void:
+	get_tree().call_group("ui", "refresh_inventory")
+	_update_held()
+
+func get_inventory() -> Array:
+	return inv.duplicate(true)
+
+func set_inventory(a: Array) -> void:
+	inv.clear()
+	for s in a:
+		inv.append(s if typeof(s) == TYPE_DICTIONARY else {})
+	while inv.size() < INV_MAIN + INV_HOT:
+		inv.append({})
+	inv_updated()
+
+func _unhandled_input(event: InputEvent) -> void:
+	if dead:
+		return
+	if ui_locked:
+		return
+	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+		yaw -= event.relative.x * 0.0023 * Settings.sensitivity
+		pitch -= event.relative.y * 0.0023 * Settings.sensitivity
+		pitch = clampf(pitch, -1.45, 1.45)
+		rotation.y = yaw
+		head.rotation.x = pitch
+	if event is InputEventMouseButton and event.pressed:
+		if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
+			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+			return
+		if event.button_index == MOUSE_BUTTON_WHEEL_UP:
+			hot = (hot + INV_HOT - 1) % INV_HOT
+			inv_updated()
+		elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+			hot = (hot + 1) % INV_HOT
+			inv_updated()
+		elif event.button_index == MOUSE_BUTTON_LEFT:
+			use_held(false)
+		elif event.button_index == MOUSE_BUTTON_RIGHT:
+			use_held(true)
+	# 数字键
+	for i in range(INV_HOT):
+		if event is InputEventKey and event.pressed and not event.echo:
+			if event.physical_keycode == KEY_1 + i:
+				hot = i
+				inv_updated()
+
+func _process(delta: float) -> void:
+	punch_cd = maxf(0.0, punch_cd - delta)
+	set_meta("flash_on", (flash and flash.visible) or light_charge > 0.0 or phone_light)
+	if light_charge > 0.0:
+		light_charge -= delta
+		hand_light_node.light_energy = 0.9 if not _no_flash_here() else 0.0
+		if light_charge <= 0.0:
+			hand_light_node.light_energy = 0.0
+	# 设备电量
+	if phone_light:
+		battery = maxf(0.0, battery - delta * 0.25)
+		if battery <= 0.0:
+			phone_light = false
+			Game.msg(L.t("device_low"), Color(1, 0.7, 0.5))
+	# 手电在 Level 6 无效
+	if _no_flash_here() and flash.visible:
+		flash.visible = false
+	if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and not ui_locked:
+		if Input.is_action_just_pressed("flashlight"):
+			if _no_flash_here():
+				Game.msg(L.t("tip_blink"), Color(0.8, 0.8, 1.0))
+			elif Game.is_spectator():
+				pass
+			else:
+				flash.visible = not flash.visible
+		if Input.is_action_just_pressed("use_item"):
+			use_held(false)
+		if Input.is_action_just_pressed("throw_item"):
+			use_held(true)
+		if Input.is_action_just_pressed("drop"):
+			drop_held()
+		if Input.is_action_just_pressed("fly") and (Game.is_creative() or Game.is_spectator()):
+			flying = not flying
+
+	# 联机：报自己位置
+	if Net.connected:
+		net_timer -= delta
+		if net_timer <= 0.0:
+			net_timer = 1.0 / 15.0
+			Net.rpc("_tf", global_position, yaw, pitch, Game.level_id, crouched)
+
+func _no_flash_here() -> bool:
+	return Levels.get_def(Game.level_id).get("no_flash", false)
+
+func _physics_process(delta: float) -> void:
+	if dead:
+		return
+	var spectator := Game.is_spectator()
+	if spectator:
+		set_meta("spectator", true)
+		if cap.disabled == false:
+			cap.disabled = true
+	else:
+		set_meta("spectator", false)
+		if cap.disabled:
+			cap.disabled = false
+
+	if flying or spectator:
+		_fly_move(delta)
+	else:
+		_walk_move(delta)
+	move_and_slide()
+	speed2d = Vector2(velocity.x, velocity.z).length()
+	_tick_stats(delta)
+	_head_bob(delta)
+
+func _input_dir() -> Vector3:
+	var d := Vector3.ZERO
+	if ui_locked:
+		return d
+	if Input.is_action_pressed("move_forward"):
+		d -= transform.basis.z
+	if Input.is_action_pressed("move_back"):
+		d += transform.basis.z
+	if Input.is_action_pressed("move_left"):
+		d -= transform.basis.x
+	if Input.is_action_pressed("move_right"):
+		d += transform.basis.x
+	return d
+
+func _walk_move(delta: float) -> void:
+	var dir := _input_dir()
+	var want_run := Input.is_action_pressed("sprint") and Game.stamina > 1.0
+	crouched = Input.is_action_pressed("crouch")
+	var speed := CROUCH_SPEED if crouched else (RUN_SPEED if want_run else WALK_SPEED)
+	# 水中减速
+	if get_meta("in_water", false):
+		speed *= 0.45
+	if dir.length() > 0.01:
+		dir = dir.normalized()
+		velocity.x = move_toward(velocity.x, dir.x * speed, 40.0 * delta)
+		velocity.z = move_toward(velocity.z, dir.z * speed, 40.0 * delta)
+		if want_run and not crouched:
+			Game.add_stat("stamina", -14.0 * delta)
+		else:
+			Game.add_stat("stamina", 9.0 * delta)
+	else:
+		velocity.x = move_toward(velocity.x, 0, 45.0 * delta)
+		velocity.z = move_toward(velocity.z, 0, 45.0 * delta)
+		Game.add_stat("stamina", 12.0 * delta)
+
+	if is_on_floor():
+		if Input.is_action_just_pressed("jump") and not ui_locked and not crouched:
+			velocity.y = JUMP_VEL
+	else:
+		velocity.y -= 14.0 * delta
+
+	# 蹲伏
+	var target_h := 1.2 if crouched else 1.8
+	(cap.shape as CapsuleShape3D).height = lerpf((cap.shape as CapsuleShape3D).height, target_h, 0.2)
+	head.position.y = lerpf(head.position.y, 1.05 if crouched else 1.62, 0.15)
+
+func _fly_move(delta: float) -> void:
+	var dir := _input_dir().normalized()
+	var up := 0.0
+	if Input.is_action_pressed("jump"):
+		up += 1.0
+	if Input.is_action_pressed("crouch"):
+		up -= 1.0
+	velocity = dir * FLY_SPEED * (2.0 if Input.is_action_pressed("sprint") else 1.0)
+	velocity.y += up * FLY_SPEED
+	velocity = velocity.limit_length(FLY_SPEED * 2.0)
+	if velocity.length() < 0.01:
+		velocity = Vector3.ZERO
+
+var _bob_t := 0.0
+func _head_bob(delta: float) -> void:
+	if flying or Game.is_spectator() or not is_on_floor():
+		return
+	var sp := speed2d
+	_bob_t += delta * sp * 1.6
+	cam.position.y = sin(_bob_t * 2.0) * 0.028 * minf(sp / WALK_SPEED, 1.2)
+	cam.position.x = cos(_bob_t) * 0.02 * minf(sp / WALK_SPEED, 1.2)
+
+func _tick_stats(delta: float) -> void:
+	if Game.is_creative() or Game.is_spectator():
+		return
+	# 饥饿
+	Game.add_stat("hunger", -delta * 0.22)
+	if Game.hunger <= 0.0:
+		Game.add_stat("hp", -delta * 1.2)
+		if Game.hp <= 0.0:
+			die("starve")
+			return
+	# 理智恢复/流失由 level 控制 drain；这里处理感染与增益
+	if Game.buff_time > 0.0:
+		Game.buff_time -= delta
+		Game.add_stat("hp", 2.5 * delta)
+		Game.add_stat("sanity", 1.5 * delta)
+	if Game.infection > 0.0:
+		Game.infection = minf(100.0, Game.infection + delta * 0.6)
+		Game.add_stat("sanity", -delta * Game.infection * 0.02)
+		Game.add_stat("hp", -delta * Game.infection * 0.012)
+		if Game.hp <= 0.0:
+			die("entity")
+			return
+	if Game.hp <= 0.0 and not dead:
+		die("entity")
+
+func hurt(dmg: float, _cause := "") -> void:
+	if dead or Game.is_creative() or Game.is_spectator():
+		return
+	Game.add_stat("hp", -dmg)
+	get_tree().call_group("ui", "damage_flash")
+	if Game.hp <= 0.0:
+		die("entity", _cause)
+
+func die(cause := "entity", from := "") -> void:
+	if dead:
+		return
+	dead = true
+	Game.died.emit(cause if from == "" else from)
+
+func respawn(pos: Vector3) -> void:
+	dead = false
+	Game.respawn_stats()
+	global_position = pos
+	velocity = Vector3.ZERO
+
+# ---- 互动 ----
+
+func interact_target():
+	var space := get_world_3d().direct_space_state
+	var from := cam.global_position
+	var to := from + cam.global_transform.basis.z * -2.8
+	var q := PhysicsRayQueryParameters3D.create(from, to, Geom.LAYER_WORLD | Geom.LAYER_INTERACT | Geom.LAYER_ENTITY, [self])
+	var hit := space.intersect_ray(q)
+	if hit.is_empty():
+		return null
+	var c = hit.get("collider")
+	# 可能打中的是挂在互动物上的碰撞体：向父级找
+	for _i in range(4):
+		if c == null:
+			return null
+		if c.has_method("ilabel") or c.has_method("interact"):
+			return c
+		c = c.get_parent()
+	return null
+
+func try_interact() -> void:
+	var t := interact_target()
+	if t and t.has_method("interact"):
+		t.interact(self)
+
+func interact_label() -> String:
+	var t := interact_target()
+	if t and t.has_method("ilabel"):
+		var s: String = t.ilabel(self)
+		if s != "":
+			return "[" + Settings.bind_text("interact") + "] " + s
+	return ""
+
+# ---- 物品使用 ----
+
+func use_held(alt: bool) -> void:
+	if ui_locked or dead:
+		return
+	var s := current_slot()
+	if s.is_empty():
+		if not alt:
+			_punch()
+		return
+	if alt:
+		_throw(s)
+		return
+	_use(s)
+
+func _use(s: Dictionary) -> void:
+	var id: String = s["id"]
+	var d := Items.get_def(id)
+	var kind := str(d.get("kind", ""))
+	match kind:
+		"drink":
+			var use: Dictionary = d.get("use", {})
+			if id == "cashew":
+				Game.msg(L.t("drank_cashew"), Color(1, 0.7, 0.4))
+				_attract_lure(float(use.get("lure", 40.0)))
+			elif id == "liquid_pain":
+				Game.msg(L.t("drank_pain"), Color(1, 0.4, 0.4))
+			else:
+				Game.msg(L.t("drank_almond") if id == "almond" else L.t("drank_super"), Color(0.8, 1.0, 0.8))
+			_apply_use(use)
+			take_at(INV_MAIN + hot, 1)
+		"food":
+			var use2: Dictionary = d.get("use", {})
+			Game.msg(L.t("ate_royal") if id == "royal" else (L.t("bandaged") if id == "bandage" else L.t("ate_food")), Color(0.9, 1.0, 0.85))
+			_apply_use(use2)
+			take_at(INV_MAIN + hot, 1)
+		"tool":
+			_use_tool(s)
+		"device":
+			get_tree().call_group("ui", "open_device", str(d.get("device_os", "pocket")), id)
+		"misc":
+			if str(d.get("placeable", "")) == "crafting_table":
+				_place_table(s)
+
+func _use_tool(s: Dictionary) -> void:
+	var id: String = s["id"]
+	var d := Items.get_def(id)
+	var tool: Dictionary = d.get("use_tool", {})
+	if tool.has("hand_light"):
+		light_charge = float(tool.get("hand_light", 6.0)) * 10.0
+		if tool.get("temp", false):
+			take_at(INV_MAIN + hot, 1)
+		return
+	if tool.has("repel_kind"):
+		_repel_in_front(str(tool.get("repel_kind")), float(tool.get("range", 4.0)))
+		if randf() < 0.34:
+			take_at(INV_MAIN + hot, 1)
+		return
+	if tool.has("spray"):
+		_spray(s, tool)
+		return
+	if tool.get("write", false):
+		get_tree().call_group("ui", "open_writer", {"mode": "paper"})
+		return
+	if tool.get("read_note", false):
+		get_tree().call_group("ui", "open_writer", {"mode": "read", "text": str(s.get("meta", {}).get("text", ""))})
+		return
+	if tool.get("sticky", false):
+		get_tree().call_group("ui", "open_writer", {"mode": "sticky"})
+		return
+	if tool.get("notebook", false):
+		get_tree().call_group("ui", "open_writer", {"mode": "notebook"})
+		return
+	if tool.has("wallmarks"):
+		_wallmark(str(tool.get("wallmarks")))
+		return
+	if tool.get("extinguish", false):
+		_extinguish(s)
+		return
+	if tool.get("signal_finder", false):
+		_radio_ping()
+		return
+	if tool.has("squirt"):
+		var lvl = get_tree().get_first_node_in_group("level")
+		if lvl:
+			lvl.squirt_water(cam.global_position, get_camera_forward())
+		Game.msg(L.t("squirt_msg"), Color(0.5, 0.7, 1.0))
+		return
+	if tool.has("melee"):
+		_melee_swing(float(tool.get("melee", 25.0)), float(tool.get("range", 2.2)))
+		return
+
+func _melee_swing(dmg: float, r: float) -> void:
+	if punch_cd > 0.0:
+		return
+	punch_cd = 0.55
+	var e = _entity_in_front(r, 0.6)
+	if e:
+		e.hurt(dmg, self)
+		Game.msg(L.tf("axe_hit", [e.def.get("name", ["?", "?"])[0]]), Color(1, 0.8, 0.6))
+
+func _radio_ping() -> void:
+	# 收音机：离切出点越近，杂音越明显
+	var lvl = get_tree().get_first_node_in_group("level")
+	if lvl == null:
+		return
+	var node2 = lvl.nearest_tear(global_position)
+	if node2 == null:
+		Game.msg(L.t("radio_far"), Color(0.8, 0.8, 0.7))
+		return
+	var d: float = global_position.distance_to(node2.global_position)
+	if d < 6.0:
+		Game.msg(L.t("radio_close"), Color(1, 0.9, 0.3))
+	elif d < 15.0:
+		Game.msg(L.t("radio_mid"), Color(0.9, 0.85, 0.5))
+	else:
+		Game.msg(L.t("radio_far"), Color(0.8, 0.8, 0.7))
+
+## 纸笔/粉笔等：面前的墙面命中点
+func wall_hit(max_d := 2.6) -> Dictionary:
+	var space := get_world_3d().direct_space_state
+	var from := cam.global_position
+	var to := from + cam.global_transform.basis.z * -max_d
+	var q := PhysicsRayQueryParameters3D.create(from, to, Geom.LAYER_WORLD, [self])
+	return space.intersect_ray(q)
+
+const MARK_SYMS := ["arrow_r", "arrow_l", "arrow_u", "arrow_d", "x", "o"]
+var mark_symbol_idx := 0
+
+func cycle_mark_symbol() -> void:
+	var s := current_slot()
+	if s.is_empty():
+		return
+	var d := Items.get_def(s["id"])
+	if not d.get("use_tool", {}).has("wallmarks"):
+		return
+	mark_symbol_idx = (mark_symbol_idx + 1) % MARK_SYMS.size()
+	Game.msg(L.tf("wall_mark_switch", [Props.mark_symbol_label(MARK_SYMS[mark_symbol_idx])]), Color(1, 1, 0.8))
+
+func _wallmark(kind2: String) -> void:
+	var hit := wall_hit(2.4)
+	if hit.is_empty():
+		Game.msg(L.t("writer_no_wall"), Color(1, 0.8, 0.6))
+		return
+	var col := Color.WHITE
+	if kind2 == "chalk":
+		var palette := [Color(1, 1, 1), Color(1, 0.85, 0.4), Color(0.6, 0.8, 1), Color(1, 0.6, 0.7), Color(0.6, 1, 0.6)]
+		col = palette[randi() % palette.size()]
+	else:
+		var palette2 := [Color(0.1, 0.1, 0.1), Color(0.75, 0.15, 0.12), Color(0.15, 0.3, 0.85)]
+		col = palette2[randi() % palette2.size()]
+	var lvl = get_tree().get_first_node_in_group("level")
+	if lvl:
+		lvl.add_wall_mark(hit["position"], hit["normal"], MARK_SYMS[mark_symbol_idx], col, kind2)
+	Game.msg(L.tf("wall_marked", [Props.mark_symbol_label(MARK_SYMS[mark_symbol_idx])]), Color(1, 1, 0.85))
+	if kind2 == "chalk":
+		take_at(INV_MAIN + hot, 1)
+	elif randf() < 0.18:
+		take_at(INV_MAIN + hot, 1)
+		Game.msg(L.t("marker_dry"), Color(1, 0.8, 0.6))
+
+func _extinguish(s: Dictionary) -> void:
+	var meta: Dictionary = s.get("meta", {})
+	var charges: int = int(meta.get("charges", 12))
+	if charges <= 0:
+		Game.msg(L.t("ext_empty"), Color(1, 0.8, 0.6))
+		return
+	charges -= 1
+	s["meta"] = {"charges": charges}
+	inv_updated()
+	var lvl = get_tree().get_first_node_in_group("level")
+	var from := cam.global_position
+	var fwd := get_camera_forward()
+	if lvl:
+		lvl.ext_puff(from + fwd * 0.6, fwd)
+		var put := lvl.extinguish_fires_in_front(from, fwd, 3.5)
+		lvl.extinguish_stagger(from, fwd, 3.5)
+		if put:
+			Game.msg(L.t("ext_put_out"), Color(0.7, 1, 0.7))
+	Game.msg(L.t("ext_use") + " (" + str(charges) + ")", Color(0.85, 0.9, 1))
+
+func _spray(s: Dictionary, tool: Dictionary) -> void:
+	var meta: Dictionary = s.get("meta", {})
+	var charges: int = int(meta.get("charges", 0))
+	if charges <= 0:
+		# 找液体装填
+		for fid in ["almond", "liquid_pain", "cashew"]:
+			if has_item(fid) > 0:
+				take_item(fid, 1)
+				s["meta"] = {"fluid": fid, "charges": int(tool.get("spray", 12))}
+				Game.msg(L.tf("sprayer_loaded", [Items.display_name(fid), int(tool.get("spray", 12))]), Color(0.7, 0.9, 1))
+				inv_updated()
+				return
+		Game.msg(L.t("sprayer_empty"), Color(1, 0.8, 0.6))
+		return
+	charges -= 1
+	var fluid := str(meta.get("fluid", "almond"))
+	s["meta"] = {"fluid": fluid, "charges": charges}
+	var hit_ent := _entity_in_front(float(tool.get("range", 5.0)), 0.9)
+	if hit_ent:
+		match fluid:
+			"almond":
+				hit_ent.splash_almond()
+			"liquid_pain":
+				hit_ent.hurt(35.0)
+				hit_ent._repel(6.0)
+			"cashew":
+				_attract_lure(30.0)
+	Game.msg(Items.name_of(fluid) + " -1", Color(0.8, 0.9, 1))
+	inv_updated()
+
+func _repel_in_front(k: String, r: float) -> void:
+	var hit := _entity_in_front(r, 0.85)
+	if hit and hit.kind == k:
+		hit._repel(10.0)
+
+func _entity_in_front(r: float, dot := 0.8):
+	var best = null
+	var bd := 1e9
+	for e_raw in get_tree().get_nodes_in_group("damageable"):
+		var e = e_raw
+		var d := global_position.distance_to(e.global_position)
+		if d < r and is_looking_at(e.global_position, dot) and d < bd:
+			bd = d
+			best = e
+	return best
+
+func _punch() -> void:
+	if punch_cd > 0.0:
+		return
+	punch_cd = 0.38
+	var e := _entity_in_front(2.1, 0.55)
+	if e:
+		e.hurt(4.0 + (1.5 if Game.buff_time > 0.0 else 0.0), self)
+		# 世界反馈：小幅击退
+		if e.has_method("_repel"):
+			pass
+
+func _throw(s: Dictionary) -> void:
+	var id: String = s["id"]
+	var d := Items.get_def(id)
+	var th: Dictionary = d.get("throw", {})
+	if th.is_empty():
+		return
+	if th.get("needs_lighter", false) and count_item("lighter") <= 0:
+		Game.msg(L.t("lighter_need"), Color(1, 0.7, 0.5))
+		return
+	take_at(INV_MAIN + hot, 1)
+	# 投掷物：简单抛物线 -> 命中点在准星方向 6m 处
+	get_tree().call_group("level", "throw_projectile", self, id, th, cam.global_position, -cam.global_transform.basis.z)
+
+func _apply_use(use: Dictionary) -> void:
+	if use.has("hp"): Game.add_stat("hp", float(use["hp"]))
+	if use.has("sanity"): Game.add_stat("sanity", float(use["sanity"]))
+	if use.has("hunger"): Game.add_stat("hunger", float(use["hunger"]))
+	if use.has("buff"): Game.buff_time = maxf(Game.buff_time, float(use["buff"]))
+	if use.has("teleport_local"):
+		Game.msg(L.t("warp_tele"), Color(0.7, 0.5, 1.0))
+		get_tree().call_group("level", "teleport_player_random")
+
+func _attract_lure(r: float) -> void:
+	get_tree().call_group("level", "lure_entities", global_position, r)
+
+func _place_table(s: Dictionary) -> void:
+	var space := get_world_3d().direct_space_state
+	var from := cam.global_position
+	var to := from + cam.global_transform.basis.z * -3.0
+	var q := PhysicsRayQueryParameters3D.create(from, to, Geom.LAYER_WORLD, [self])
+	var hit := space.intersect_ray(q)
+	if hit.is_empty():
+		return
+	var lvl = get_tree().get_first_node_in_group("level")
+	if lvl == null:
+		return
+	var t := Props.crafting_table()
+	t.position = hit.get("position", to) + Vector3(0, 0.02, 0)
+	lvl.add_child(t)
+	take_at(INV_MAIN + hot, 1)
+
+func drop_held() -> void:
+	var s := current_slot()
+	if s.is_empty():
+		return
+	var out := take_at(INV_MAIN + hot, 1)
+	var meta: Dictionary = out.get("meta", {})
+	# 发光物品扔在地上还是亮着的（引开笑魇的经典操作）
+	var dd: Dictionary = Items.get_def(out["id"])
+	var tool: Dictionary = dd.get("use_tool", {})
+	if tool.has("hand_light"):
+		meta = meta.duplicate()
+		meta["lit"] = true
+	get_tree().call_group("level", "spawn_pickup", out["id"], 1, global_position + get_camera_forward() * 0.8 + Vector3(0, 0.4, 0), meta)
+
+func _update_held() -> void:
+	for c in item_mount.get_children():
+		c.queue_free()
+	var s := current_slot()
+	if s.is_empty():
+		return
+	var d := Items.get_def(s["id"])
+	var mi := MeshInstance3D.new()
+	var shape := str(d.get("shape", "box"))
+	match shape:
+		"flat":
+			var m := BoxMesh.new()
+			m.size = Vector3(0.11, 0.008, 0.15)
+			mi.mesh = m
+		"bottle":
+			var m := CylinderMesh.new()
+			m.top_radius = 0.03; m.bottom_radius = 0.035; m.height = 0.16
+			mi.mesh = m
+		"can", "coin":
+			var m := CylinderMesh.new()
+			m.top_radius = 0.04; m.bottom_radius = 0.04; m.height = 0.06
+			mi.mesh = m
+		"key":
+			var m := BoxMesh.new()
+			m.size = Vector3(0.02, 0.1, 0.01)
+			mi.mesh = m
+		"device":
+			var m := BoxMesh.new()
+			m.size = Vector3(0.09, 0.16, 0.012)
+			mi.mesh = m
+		_:
+			var m := BoxMesh.new()
+			m.size = Vector3(0.1, 0.06, 0.1)
+			mi.mesh = m
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = d.get("color", Color(0.8, 0.8, 0.8))
+	mi.material_override = mat
+	mi.rotation_degrees = Vector3(15, 25, 0)
+	item_mount.add_child(mi)
+
+# ---- 供外部查询 ----
+
+func get_camera_pos() -> Vector3:
+	return cam.global_position
+
+func get_camera_forward() -> Vector3:
+	return -cam.global_transform.basis.z
+
+func get_speed2d() -> float:
+	return speed2d
+
+func is_looking_at(pos: Vector3, dot := 0.9) -> bool:
+	var to := (pos - get_camera_pos()).normalized()
+	return get_camera_forward().dot(to) > dot
+
+func set_ui_locked(v: bool) -> void:
+	ui_locked = v
+	if v:
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	else:
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+func close_all_ui() -> void:
+	get_tree().call_group("ui", "close_all")
