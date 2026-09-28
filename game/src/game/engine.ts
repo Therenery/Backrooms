@@ -140,7 +140,7 @@ export class Backrooms {
   anchor = 1;
   sanity = 1;
   almond = 0;
-  // 物品栏（canon Object 3/15/16/48/100；杏仁水=almond 字段）
+  // 物品栏（Wiki 的 Object 条目 3/15/16/48/100；杏仁水=almond 字段）
   inv = { salt: 0, royal: 0, pain: 0, super: 0, giggler: 0 };
   painT = 0;
   painSick = 0;
@@ -348,7 +348,7 @@ export class Backrooms {
     this.panels.frustumCulled = false;
     this.scene.add(this.panels);
 
-    // Level 9：canon 的"带箭头的路牌"。游戏里不放文字，只有橙色的牌面间隔出现，
+    // Level 9：Wiki 页面所述的"带箭头的路牌"。游戏里不放文字，只有橙色的牌面间隔出现，
     // 顺着牌子出现的方向走，就是通往 Level 11 的方向。
     this.signs = new THREE.InstancedMesh(
       new THREE.BoxGeometry(0.9, 0.52, 0.07),
@@ -547,18 +547,21 @@ export class Backrooms {
     return this.pickDestR(Math.random());
   }
 
-  private pickDestR(r0: number): number {
-    const ex = this.def.exits;
-    if (ex && ex.length > 0) {
-      let tot = 0;
-      for (const e of ex) tot += e.w;
-      let r = r0 * tot;
-      for (const e of ex) {
-        r -= e.w;
-        if (r <= 0) return e.idx;
-      }
-      return ex[ex.length - 1].idx;
+  private pickExit(r0 = Math.random()) {
+    const exits = this.def.exits;
+    if (!exits?.length) return undefined;
+    const total = exits.reduce((sum, exit) => sum + exit.w, 0);
+    let roll = r0 * total;
+    for (const exit of exits) {
+      roll -= exit.w;
+      if (roll <= 0) return exit;
     }
+    return exits[exits.length - 1];
+  }
+
+  private pickDestR(r0: number): number {
+    const exit = this.pickExit(r0);
+    if (exit) return exit.idx;
     let d = Math.floor(r0 * (LEVELS.length - 1));
     if (d >= this.levelIndex) d++;
     return d;
@@ -764,7 +767,7 @@ export class Backrooms {
       const wmat = this.water.material as THREE.MeshStandardMaterial;
       wmat.map?.dispose();
       if (d.wheat) {
-        // Level 10：所谓"水面"是齐腰的麦浪（canon：麦子不会腐烂）
+        // Level 10：所谓"水面"是齐腰的麦浪（Wiki 页面提到：麦子不会腐烂）
         const tex = makeWheatTexture();
         tex.repeat.set(tiles * 0.6, tiles * 0.6);
         wmat.map = tex;
@@ -786,7 +789,7 @@ export class Backrooms {
       wmat.needsUpdate = true;
     }
     this.baseFog.set(d.fogColor);
-    // 尘埃：光的实体化。酒店例外——那里"污渍几分钟后自行消失"（canon L5）
+    // 尘埃：光的实体化。酒店例外——那里"污渍几分钟后自行消失"（Wiki Level 5 页面）
     if (this.dust) {
       this.scene.remove(this.dust as unknown as THREE.Object3D);
       this.dust.geometry.dispose();
@@ -887,7 +890,7 @@ export class Backrooms {
     this.applyLevelVisuals();
     this.buildWorld();
     this.ensureItemPool();
-    this.buildHubDoors();
+    this.buildExitDoors();
     this.audio.applyLevel(this.def);
 
     // 初始必须在周围（尤其是视野前方的走廊/墙面）立即刷出切出点，确保玩家一进图就能看到
@@ -924,7 +927,7 @@ export class Backrooms {
     for (const t of this.tears) this.killTear(t);
     this.buildWorld();
     this.ensureItemPool();
-    this.buildHubDoors();
+    this.buildExitDoors();
     this.cb.onBlink();
     this.blinkTimer = 55 + Math.random() * 60;
   }
@@ -952,9 +955,10 @@ export class Backrooms {
 
   // 世界自己在长切出点：偏暗的格子优先，数量随理智度下降而增多
   private ensureTears(initial = false) {
+    if (this.def.noTearExits) return;
     const activeCount = this.tears.filter((t) => t.active).length;
     const sanityTarget = clamp(3 + Math.round((1 - this.sanity) * 5), 3, MAX_TEARS);
-    const target = initial ? 4 : sanityTarget;
+    const target = Math.min(this.def.tearTarget ?? MAX_TEARS, initial ? 4 : sanityTarget);
     if (activeCount >= target) return;
 
     const cell = this.def.cell;
@@ -1018,15 +1022,17 @@ export class Backrooms {
       if (this.wallAt(1, i, j + 1)) wallOptions.push({ kind: 1, i, j: j + 1, side: -1 });
     }
 
-    // 去向：本层 wiki Exits 表（Level 0 的红色墙→! 就藏在 L0 的权重里）
-    const dest = this.pickDest();
-
-    // 不只长在墙上：地面、天花板、悬空、墙面都要有，且明显偏暗处。
-    // "切出"是现实哪里的漆面都可能翘起来——不挑位置。
+    // 出口去向与表面按本层配置选择；没有指定表面时才随机生成。
+    const route = this.pickExit();
+    const dest = route?.idx ?? this.pickDest();
     const wallPossible = wallOptions.length > 0 || this.garage || this.city;
-    const r = this.def.biasFloor && Math.random() < 0.62 ? 0 : Math.random(); // L8：地面优先
+    if (this.def.wallOnlyTears && wallOptions.length === 0) return false;
+    if (route?.surface === 'wall' && wallOptions.length === 0 && !this.city && !this.garage) return false;
+    const r = this.def.biasFloor && Math.random() < 0.62 ? 0 : Math.random();
     let surface: TearSurface;
-    if (r < 0.3) surface = 'floor';
+    if (this.def.wallOnlyTears) surface = 'wall';
+    else if (route?.surface) surface = route.surface;
+    else if (r < 0.3) surface = 'floor';
     else if (r < 0.52) surface = wallPossible ? 'wall' : 'floor';
     else if (r < 0.78) surface = 'air';
     else if (r < 0.9) surface = 'ceiling';
@@ -1089,6 +1095,7 @@ export class Backrooms {
           { bi: i, bj: j + 1, nx: 0, nz: -1 },
         ].filter((f) => this.buildingAt(f.bi, f.bj));
         if (faces.length === 0) {
+          if (route?.surface) return false;
           surface = 'floor';
           w = cell / 2;
           hh = cell / 2;
@@ -1412,7 +1419,7 @@ export class Backrooms {
       this.inv.super--;
       this.sanity = 1;
       this.anchor = clamp(this.anchor + 0.55, 0, 1);
-      if (this.painT > 0) this.painT = Math.min(this.painT, 60); // "立刻把它吐出来"——正典处置方案的精神
+      if (this.painT > 0) this.painT = Math.min(this.painT, 60); // "立刻把它吐出来"——物品条目中的处置方案的精神
     }
     this.audio.sip();
     this.cb.onSip();
@@ -1424,7 +1431,7 @@ export class Backrooms {
     if (this.inv.salt <= 0 || this.attackCd > 0) return;
     this.inv.salt--;
     this.attackCd = 0.45;
-    // 正典警告：它可能"自发爆燃"。概率按原文的恐惧感给足。
+    // 物品条目提醒：它可能"自发爆燃"。概率按原文的恐惧感给足。
     if (Math.random() < 0.08) {
       this.explodeSalt(this.px, 1.2, this.pz, 3.0);
       this.sanity = clamp(this.sanity - 0.05, 0.05, 1);
@@ -1475,7 +1482,7 @@ export class Backrooms {
     this.audio.spray();
   }
 
-  // ---------- 赤手空拳（派对客体能≈成年人，canon → 打得过） ----------
+  // ---------- 赤手空拳（派对客的体能与成年人相近） ----------
 
   private punch() {
     if (this.attackCd > 0 || this.stunT > 0) return;
@@ -1506,7 +1513,7 @@ export class Backrooms {
     const dirz = (best.sprite.position.z - this.pz) / (bd || 1);
     const k = best.kind;
     if (k === 'smiler') {
-      // 黑暗里的一口笑没有实体可打——正典：对付它们只有光和驱笑剂
+      // 黑暗里的一口笑没有实体可打——Wiki 页面提到：对付它们只有光和驱笑剂
       this.audio.thud(0.35);
       best.vel.x += dirx * 2.5;
       best.vel.z += dirz * 2.5;
@@ -1728,7 +1735,7 @@ export class Backrooms {
   }
 
   private updateDayNight(dt: number) {
-    // [canon L94] 白天是乡镇宣传片，夜里"放映"开始：音乐停、房子落锁、动画出来。
+    // [Wiki Level 94 页面] 白天是乡镇宣传片，夜里"放映"开始：音乐停、房子落锁、动画出来。
     this.dayT += dt;
     const cyc = this.dayT % 150;
     const target = cyc > 95 ? 1 : 0;
@@ -1747,13 +1754,15 @@ export class Backrooms {
   private doorLabelTex(name: string): THREE.CanvasTexture {
     let t = this.doorTexCache.get(name);
     if (!t) {
-      t = makeDoorLabel(name === 'Fun' ? 'FUN =)' : name === 'HUB' ? '???!!!' : 'LEVEL ' + name);
+      const marks = ['///', '||/', '><', '+..+', ':::', '//\\', 'o=o', '|x|'];
+      const code = [...name].reduce((sum, char) => sum + char.charCodeAt(0), 0);
+      t = makeDoorLabel(marks[code % marks.length]);
       this.doorTexCache.set(name, t);
     }
     return t;
   }
 
-  private buildHubDoors() {
+  private buildExitDoors() {
     for (const g of this.doorMeshes) this.scene.remove(g);
     this.doorMeshes = [];
     this.doors = [];
@@ -1779,7 +1788,7 @@ export class Backrooms {
           if (!this.solid(ni, nj)) continue;
           placed = true;
           const rr = hash3(this.seed ^ 0x5d11, i, j, k * 7 + 42);
-          let idx = Math.floor(rr * LEVELS.length) % LEVELS.length;
+          let idx = this.def.id === 'L2' ? this.pickExit(rr)?.idx ?? 1 : Math.floor(rr * LEVELS.length) % LEVELS.length;
           if (idx === this.levelIndex) idx = (idx + 3) % LEVELS.length;
           const xp = i * cell + cell / 2 + dirs[k][0] * (cell / 2 - 0.12);
           const zp = j * cell + cell / 2 + dirs[k][1] * (cell / 2 - 0.12);
@@ -1807,7 +1816,7 @@ export class Backrooms {
     }
   }
 
-  private updateHubDoors() {
+  private updateExitDoors() {
     if (this.doors.length === 0) return;
     for (const dr of this.doors) {
       if ((dr.x - this.px) ** 2 + (dr.z - this.pz) ** 2 < 0.55) {
@@ -1825,7 +1834,7 @@ export class Backrooms {
     if (kind === 'none') return;
     const cap = d.kind === 'partygoer' ? 5 : kind === 'jerry' ? 1 : 3;
     if (this.entities.length >= cap) return;
-    if (kind === 'animation' && this.night < 0.6) return; // 白天"不放映"（canon L94）
+    if (kind === 'animation' && this.night < 0.6) return; // 白天"不放映"（Wiki Level 94 页面）
     const mat = new THREE.SpriteMaterial({
       map: this.figureTex,
       transparent: true,
@@ -1877,7 +1886,7 @@ export class Backrooms {
       const looked = facing > 0.96 && dist < 30;
       e.look = looked ? e.look + dt : Math.max(0, e.look - dt * 0.6);
 
-      const giggle = this.giggleT > 0; // 驱笑剂气味：笑的生物暂时恨你（canon Object 3）
+      const giggle = this.giggleT > 0; // 驱笑剂气味：笑的生物暂时恨你（Wiki 的 Object 条目 3）
       const speed = 0.55;
       if (e.kind === 'distant') {
         const away = dist < 11 ? 1 : -0.25;
@@ -1892,13 +1901,13 @@ export class Backrooms {
         e.vel.set(0, 0, 0);
         if (facing > 0.86) e.dying = true;
       } else if (e.kind === 'smiler') {
-        // canon：笑脸者只在黑暗中出现，光会让它退开。驱笑剂同理。
+        // Wiki 页面提到：笑脸者只在黑暗中出现，光会让它退开。驱笑剂同理。
         const exposed = (this.flashlightOn && !this.eyesClosed) || this.litNear > 0.3 || giggle;
         const spd = exposed ? -2.3 : 0.95;
         e.vel.set(tmp.x * spd, 0, tmp.z * spd);
         if (exposed && dist > 22) e.dying = true;
       } else if (e.kind === 'partygoer') {
-        // [canon E67] 成群、聪明、会用歌吓你；但成年个体跑不过成年人、也打不过。
+        // [Wiki Entity 67 页面] 成群、聪明、会用歌吓你；但成年个体跑不过成年人、也打不过。
         if (giggle) {
           e.vel.set(-tmp.x * 2.4, 0, -tmp.z * 2.4);
           if (dist > 20) e.dying = true;
@@ -1924,7 +1933,7 @@ export class Backrooms {
         e.vel.set(0, 0, 0);
         if (dist < 8) this.sanity = clamp(this.sanity - dt * 0.0035 * 1.4, 0.02, 1);
       } else if (e.kind === 'jerry') {
-        // [canon E7] 它是鸟。追你是因为被你看见了；跑得过它；杏仁水能"待客"。
+        // [Wiki Entity 7 页面] 它是鸟。追你是因为被你看见了；跑得过它；杏仁水能"待客"。
         const spd = dist < 13 ? 2.05 : -3.4;
         e.vel.set(tmp.x * spd, 0, tmp.z * spd);
         if (dist > 30) e.dying = true;
@@ -1942,7 +1951,7 @@ export class Backrooms {
           }
         }
       } else if (e.kind === 'animation') {
-        // [canon L94] 夜里才"放映"；攻击一切不像动画的东西；灯下安全。
+        // [Wiki Level 94 页面] 夜里才"放映"；攻击一切不像动画的东西；灯下安全。
         if (this.night < 0.55) {
           e.dying = true;
         } else if (this.litNear > 0.32) {
@@ -2015,7 +2024,7 @@ export class Backrooms {
 
   private toggleFlash() {
     if (this.def.noFlash) {
-      // canon：Level 6 中"带入的光源不起作用"。只有开关的咔哒声回应你。
+      // Wiki 页面提到：Level 6 中"带入的光源不起作用"。只有开关的咔哒声回应你。
       this.audio.flashClick(false);
       return;
     }
@@ -2036,7 +2045,7 @@ export class Backrooms {
     else if (this.selected === 4) this.sprayGiggle();
   }
 
-  // "水"槽里最优先的是干净的那瓶。如果只剩液态痛苦……那它看起来也很像杏仁水（canon Object 48）。
+  // "水"槽里最优先的是干净的那瓶。如果只剩液态痛苦……那它看起来也很像杏仁水（Wiki 的 Object 条目 48）。
   private topWater(): 'none' | 'almond' | 'super' | 'pain' {
     if (this.almond > 0) return 'almond';
     if (this.inv.super > 0) return 'super';
@@ -2057,7 +2066,7 @@ export class Backrooms {
     this.flashT = Math.max(0, this.flashT - dt);
     this.fedT = Math.max(0, this.fedT - dt);
     this.giggleT = Math.max(0, this.giggleT - dt);
-    // 被派对客"贴住"：挣开（拉开距离）或被拖进派对（canon E67 的转化，缩放为 2 秒挣扎）
+    // 被派对客"贴住"：挣开（拉开距离）或被拖进派对（Wiki Entity 67 页面 的转化，缩放为 2 秒挣扎）
     this.convert = Math.max(0, this.convert + this.pgHold - dt * 0.55);
     this.pgHold = 0;
     if (this.convert >= 1) {
@@ -2067,7 +2076,7 @@ export class Backrooms {
       return;
     }
     if (this.stunT > 0) {
-      // Jerry 的恍惚：你站着不动，向它行礼。回神时在别处（canon E7 的同化，本作的世界观化处理）。
+      // Jerry 的恍惚：你站着不动，向它行礼。回神时在别处（Wiki Entity 7 页面 的同化，本作的世界观化处理）。
       this.stunT -= dt;
       if (this.stunT <= 0) {
         const pc = this.pendingClip;
@@ -2283,7 +2292,7 @@ export class Backrooms {
     if (this.eyesClosed) sDrain += 0.01;
     if (this.litNear > 0.35 && moving < 0.2 && !this.eyesClosed) sDrain = -0.012 * this.litNear;
     if (d.recovers) this.anchor = clamp(this.anchor + dt * 0.02, 0, 1); // Hub：熟悉的门厅感
-    // canon：37 层的水含 Epsom 盐，泡在里面本身就在治愈
+    // Wiki 页面提到：37 层的水含 Epsom 盐，泡在里面本身就在治愈
     if (this.def.calmWater && this.def.water > 0 && this.grounded && this.py < 0.02) {
       sDrain -= 0.02;
       this.anchor = clamp(this.anchor + dt * 0.08, 0, 1);
@@ -2305,7 +2314,7 @@ export class Backrooms {
     this.updateBottles();
     this.updateItems(dt);
     this.updateSalt(dt);
-    this.updateHubDoors();
+    this.updateExitDoors();
     if (this.dust) {
       this.dust.position.set(this.px, 0.35, this.pz);
       this.dust.rotation.y += dt * 0.012;
@@ -2378,7 +2387,7 @@ export class Backrooms {
     fog.density =
       d.fogDensity * (1 + this.clipPress * 1.6 + (1 - this.anchor) * 0.5 + this.eyeLid * 2.5 + madness * 1.1);
 
-    // canon：Level 6 的"隔音室"——极静，只剩自己的脚步和幻听；Level 5 的耳语与拍肩
+    // Wiki 页面提到：Level 6 的"隔音室"——极静，只剩自己的脚步和幻听；Level 5 的耳语与拍肩
     if ((d.silence || d.halluc) && Math.random() < dt * (d.silence ? 0.16 : 0.05))
       this.audio.whisper(clamp(1 - this.sanity, 0.3, 1) * (d.silence ? 1 : 0.6));
     if (d.halluc && Math.random() < dt * 0.03) {
@@ -2386,7 +2395,7 @@ export class Backrooms {
       this.audio.tap();
     }
 
-    // [canon] "步行式"出口：L6 循海浪声、L9 跟路牌——一直朝 +z 走
+    // [Wiki 页面] "步行式"出口：L6 循海浪声、L9 跟路牌——一直朝 +z 走
     if (d.travel) {
       this.travel += Math.max(0, this.vz) * dt;
       if (d.travel.cue === 'waves') {
@@ -2406,7 +2415,7 @@ export class Backrooms {
       }
     }
 
-    // [canon] Level 3 的"紫化"：周期性，雾和底光发紫，伴随电弧声
+    // [Wiki 页面] Level 3 的"紫化"：周期性，雾和底光发紫，伴随电弧声
     if (d.purple) {
       if (this.purpleT > 0) {
         this.purpleT -= dt;
@@ -2419,7 +2428,7 @@ export class Backrooms {
         }
       }
     }
-    // canon：Level 1/2 头顶管道随机传来金属敲击声
+    // Wiki 页面提到：Level 1/2 头顶管道随机传来金属敲击声
     if (d.pipes) {
       this.clankTimer -= dt;
       if (this.clankTimer <= 0) {

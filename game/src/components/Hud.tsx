@@ -191,7 +191,7 @@ export default function Hud({ state }: Props) {
             {String(Math.floor((state.pain * 210) / 60)).padStart(2, '0')}:
             {String(Math.floor(state.pain * 210) % 60).padStart(2, '0')}
           </div>
-          <div className="font-mono2 mt-0.5 text-[8px] tracking-[0.2em] text-white/35">正典：摄入后约3小时——已按本作缩放</div>
+          <div className="font-mono2 mt-0.5 text-[8px] tracking-[0.2em] text-white/35">持续时间已按游戏节奏缩短</div>
         </div>
       )}
 
