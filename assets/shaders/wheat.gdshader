@@ -7,6 +7,7 @@ render_mode cull_disabled, depth_draw_opaque;
 uniform sampler2D wheat_tex : source_color, filter_linear_mipmap, repeat_disable;
 uniform float wind = 1.0;
 uniform float alpha_scissor : hint_range(0.0, 1.0) = 0.4;
+uniform vec4 tint_color : source_color = vec4(1.0, 1.0, 1.0, 1.0);
 
 void vertex() {
 	float t = TIME * 0.9 + VERTEX.x * 0.6 + VERTEX.z * 0.4;
@@ -21,7 +22,7 @@ void fragment() {
 	if (c.a < alpha_scissor) {
 		discard;
 	}
-	ALBEDO = c.rgb;
+	ALBEDO = c.rgb * tint_color.rgb;
 	ROUGHNESS = 0.92;
 	SPECULAR = 0.1;
 	// 双面软一点的法线，免得逆光时全黑

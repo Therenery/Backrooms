@@ -2174,12 +2174,13 @@ func _gen_parking() -> void:
 	add_child(wmi)
 	wmi.add_child(Geom.add_collision(wmi))
 
-	# 柱网：每 3 格一根，柱子在网格线上（不占可走点）
+	# 柱网间距由 def.get("gar_col_step", 3) 控制（3 / 4 / 5）
+	var col_step := int(def.get("gar_col_step", 3))
 	var pb := Geom.Builder.new()
 	pb.mat = Geom.pbr("concrete", Color(0.52, 0.52, 0.51), rng.randi())
 	var col_size := 0.45
-	for i in range(3, W - 2, 3):
-		for j in range(3, H - 2, 3):
+	for i in range(col_step, W - 2, col_step):
+		for j in range(col_step, H - 2, col_step):
 			var c := _cell(i, j)
 			# 柱子放在格子中心偏一点，让车道保持通畅
 			var cx := c.x + cell * 0.5
@@ -2197,8 +2198,8 @@ func _gen_parking() -> void:
 	white.albedo_color = Color(0.82, 0.82, 0.78)
 	white.roughness = 0.9
 	line_b.mat = white
-	for i in range(2, W - 2, 3):
-		for j in range(2, H - 2, 3):
+	for i in range(2, W - 2, col_step):
+		for j in range(2, H - 2, col_step):
 			var c := _cell(i, j)
 			# 每个"车位组"画四条分隔短线
 			for k in range(3):
@@ -2208,13 +2209,44 @@ func _gen_parking() -> void:
 	var lmi: MeshInstance3D = line_b.build(line_b.mat)
 	add_child(lmi)
 
-	# 车位填充：一部分车位放车（真实模型 + 方块车兜底）
+	# 地面刷色分区（例如 "blue" / "green" / "yellow"）
+	var gar_zone := str(def.get("gar_zone", ""))
+	if gar_zone != "":
+		var zone_col := Color(0.2, 0.42, 0.75, 0.85)
+		if gar_zone == "green":
+			zone_col = Color(0.2, 0.55, 0.32, 0.85)
+		elif gar_zone == "yellow":
+			zone_col = Color(0.82, 0.70, 0.18, 0.85)
+		elif gar_zone == "blue":
+			zone_col = Color(0.2, 0.42, 0.75, 0.85)
+		else:
+			zone_col = Color.from_string(gar_zone, Color(0.3, 0.5, 0.7))
+
+		var zone_b := Geom.Builder.new()
+		var zone_mat := StandardMaterial3D.new()
+		zone_mat.albedo_color = zone_col
+		zone_mat.roughness = 0.85
+		zone_b.mat = zone_mat
+		var zone_k := 0
+		for i in range(2, W - 2, col_step):
+			for j in range(2, H - 2, col_step):
+				if zone_k % 2 == 0:
+					var c := _cell(i, j)
+					zone_b.box(Vector3(c.x + 0.1, 0.005, c.z + 0.1),
+						Vector3(c.x + cell * 1.5, 0.015, c.z + cell * 1.5))
+				zone_k += 1
+		if not zone_b.is_empty():
+			var zmi: MeshInstance3D = zone_b.build(zone_mat)
+			add_child(zmi)
+
+	# 车位填充：按 gar_cars 系数摆放车辆
+	var gar_cars := float(def.get("gar_cars", 0.35))
 	var car_slots: Array = []
-	for i in range(2, W - 2, 3):
-		for j in range(2, H - 2, 3):
+	for i in range(2, W - 2, col_step):
+		for j in range(2, H - 2, col_step):
 			car_slots.append(_cell(i, j) + Vector3(cell * 0.8, 0, cell * 0.8))
 	car_slots.shuffle()
-	var n_cars := int(car_slots.size() * 0.35)
+	var n_cars := int(car_slots.size() * gar_cars)
 	for k in range(mini(n_cars, car_slots.size())):
 		var pos: Vector3 = car_slots[k]
 		var names := ["car_sedan", "car_van", "car_taxi", "car_suv", "car_truck", "car_delivery"]
@@ -2227,7 +2259,6 @@ func _gen_parking() -> void:
 		if picked != "":
 			var node := _spawn_model(picked, pos)
 			if node:
-				# 让车沿车位方向停放
 				node.rotation.y = (PI * 0.5 if rng.randf() < 0.5 else 0.0)
 				continue
 		# 兜底：程序化方块车
@@ -2236,10 +2267,9 @@ func _gen_parking() -> void:
 		car.rotation.y = PI * 0.5 if rng.randf() < 0.5 else 0.0
 		add_child(car)
 
-	# 灯管：成排、均匀（停车场是这种照明）。停车场要够亮，
-	# 不然一片黑就看不出"这是停车场"了。
-	for i in range(2, W - 1, 3):
-		for j in range(2, H - 1, 3):
+	# 灯管：成排、均匀，按 col_step 步长布置
+	for i in range(2, W - 1, col_step):
+		for j in range(2, H - 1, col_step):
 			var c := _cell(i, j)
 			var lamp := _make_light(c + Vector3(0, wall_h - 0.25, 0), true)
 			lamp.light_energy *= 1.5
@@ -2248,35 +2278,73 @@ func _gen_parking() -> void:
 	# 可走点：车道中心线（避开柱子）
 	for i in range(W):
 		for j in range(H):
-			if i % 3 == 1 and j % 3 == 1:
+			if i % col_step == 1 and j % col_step == 1:
 				continue
 			walk_pts.append(_cell(i, j))
 
-	# 坡道装饰（往上/往下的入口意象）+ 缴费亭
+	# 坡道装饰与附加结构
 	_garage_extras()
 
 	# 出生点
 	spawn_cell = _cell(W / 2, H / 2)
 	player_spawn = spawn_cell + Vector3(0, 0.2, 0)
 
-## 停车场的附加结构：坡道口、缴费亭、指示牌
+## 停车场的附加结构：坡道口、下层平台、缴费亭、指示牌
 func _garage_extras() -> void:
 	var tw := W * cell
 	var th := H * cell
-	# 坡道：一段斜面板，视觉上像是通往别的楼层
-	var ramp_b := Geom.Builder.new()
-	ramp_b.mat = Geom.pbr("concrete", Color(0.45, 0.45, 0.44), rng.randi())
-	var rx := tw * 0.5
-	var rz := cell * 2.0
-	var steps := 10
-	for k in range(steps):
-		var t0 := float(k) / float(steps)
-		var t1 := float(k + 1) / float(steps)
-		ramp_b.box(Vector3(rx - 3.0, t0 * 1.2, rz + t0 * 6.0),
-			Vector3(rx + 3.0, t1 * 1.2, rz + t1 * 6.0))
-	var rmi: MeshInstance3D = ramp_b.build(ramp_b.mat)
-	add_child(rmi)
-	rmi.add_child(Geom.add_collision(rmi))
+	var has_ramp := bool(def.get("gar_ramp", false))
+	if has_ramp:
+		# 通向低半层的坡道（第二层车位）：缓坡 + 下层平台
+		var ramp_b := Geom.Builder.new()
+		ramp_b.mat = Geom.pbr("concrete", Color(0.45, 0.45, 0.44), rng.randi())
+		var rx := tw * 0.5
+		var rz := cell * 2.0
+		var ramp_len := 12.0
+		var ramp_drop := -1.8
+		var steps := 12
+		for k in range(steps):
+			var t0 := float(k) / float(steps)
+			var t1 := float(k + 1) / float(steps)
+			var y0 := ramp_drop * t0
+			var y1 := ramp_drop * t1
+			ramp_b.box(Vector3(rx - 3.2, y1, rz + t0 * ramp_len),
+				Vector3(rx + 3.2, y0 + 0.1, rz + t1 * ramp_len))
+		# 坡道两侧护栏矮墙
+		ramp_b.box(Vector3(rx - 3.5, ramp_drop, rz), Vector3(rx - 3.2, 0.9, rz + ramp_len))
+		ramp_b.box(Vector3(rx + 3.2, ramp_drop, rz), Vector3(rx + 3.5, 0.9, rz + ramp_len))
+
+		# 下层平台（第二层车位）
+		var plat_z0 := rz + ramp_len
+		var plat_z1 := plat_z0 + 16.0
+		ramp_b.box(Vector3(rx - 10.0, ramp_drop - 0.5, plat_z0), Vector3(rx + 10.0, ramp_drop, plat_z1))
+		# 下层四周挡土墙
+		ramp_b.box(Vector3(rx - 10.5, ramp_drop, plat_z0), Vector3(rx - 10.0, 0, plat_z1))
+		ramp_b.box(Vector3(rx + 10.0, ramp_drop, plat_z0), Vector3(rx + 10.5, 0, plat_z1))
+		ramp_b.box(Vector3(rx - 10.5, ramp_drop, plat_z1), Vector3(rx + 10.5, 0, plat_z1 + 0.5))
+		# 北侧围墙（留出坡道口宽 6.4m）
+		ramp_b.box(Vector3(rx - 10.5, ramp_drop, plat_z0 - 0.5), Vector3(rx - 3.2, 0, plat_z0))
+		ramp_b.box(Vector3(rx + 3.2, ramp_drop, plat_z0 - 0.5), Vector3(rx + 10.5, 0, plat_z0))
+
+		var rmi: MeshInstance3D = ramp_b.build(ramp_b.mat)
+		add_child(rmi)
+		rmi.add_child(Geom.add_collision(rmi))
+
+		# 坡道与下层可走点
+		for k in range(steps):
+			var t := float(k) / float(steps)
+			walk_pts.append(Vector3(rx, ramp_drop * t + 0.5, rz + t * ramp_len))
+		for px in [-6.0, 0.0, 6.0]:
+			for pz in [4.0, 8.0, 12.0]:
+				walk_pts.append(Vector3(rx + px, ramp_drop + 0.5, plat_z0 + pz))
+
+		# 下层车位放车与照明
+		var low_car_pos := Vector3(rx - 5.0, ramp_drop, plat_z0 + 8.0)
+		var low_car := Props.container("car", ["cloth", "plastic", "alcohol", "ration"])
+		low_car.position = low_car_pos
+		add_child(low_car)
+		var low_lamp := _make_light(Vector3(rx, ramp_drop + wall_h - 0.4, plat_z0 + 8.0), true)
+		low_lamp.light_energy *= 1.4
 
 	# 缴费亭（用现成的售货机当岗亭意象）
 	var booth := Props.vending(Color(0.35, 0.38, 0.42))
@@ -2432,68 +2500,245 @@ func _street_light(c: Vector3) -> void:
 
 func _gen_field() -> void:
 	var tw := W * cell
+	var total_h := H * cell
+
+	var road_off := float(def.get("field_road_off", 0.5))
+	var road_bend := float(def.get("field_road_bend", 0.0))
+	var crop_kind := str(def.get("field_crop", "wheat"))
+	var has_fence := bool(def.get("field_fence", false))
+	var hay_count := int(def.get("field_hay", 0))
+	var has_silo := bool(def.get("field_silo", false))
+
+	var road_base_x := tw * road_off
+	var road_x_fn := func(z: float) -> float:
+		var mid := total_h * 0.5
+		var t: float
+		if z <= mid:
+			t = clampf((z - (-2.0)) / (mid - (-2.0)), 0.0, 1.0)
+		else:
+			t = clampf((total_h + 2.0 - z) / (total_h + 2.0 - mid), 0.0, 1.0)
+		return road_base_x + road_bend * t
+
+	# 土路构建（支持直线与折线）
 	var fb := Geom.Builder.new()
 	fb.use_col = true
-	# 土路在 x 中线，南向 Level 11
-	var road_x := tw * 0.5
 	fb.base_col = Color(0.42, 0.33, 0.22)
 	fb.mat = Geom.make_material("road10", Color(0.42, 0.33, 0.22), "noise", 5, 1.0, 1.6)
-	fb.box(Vector3(road_x - 1.4, -0.02, -2), Vector3(road_x + 1.4, 0.01, H * cell + 2))
+	if is_zero_approx(road_bend):
+		fb.box(Vector3(road_base_x - 1.4, -0.02, -2), Vector3(road_base_x + 1.4, 0.01, total_h + 2))
+	else:
+		var road_slices := 24
+		var z_step := (total_h + 4.0) / float(road_slices)
+		for s in range(road_slices):
+			var z0 := -2.0 + float(s) * z_step
+			var z1 := -2.0 + float(s + 1) * z_step
+			var rx0 := float(road_x_fn.call(z0))
+			var rx1 := float(road_x_fn.call(z1))
+			# 顶面（法线朝上）
+			fb.quad(
+				Vector3(rx0 - 1.4, 0.01, z0),
+				Vector3(rx0 + 1.4, 0.01, z0),
+				Vector3(rx1 + 1.4, 0.01, z1),
+				Vector3(rx1 - 1.4, 0.01, z1),
+				Vector3.UP
+			)
+			# 底面（法线朝下）
+			fb.quad(
+				Vector3(rx1 - 1.4, -0.02, z1),
+				Vector3(rx1 + 1.4, -0.02, z1),
+				Vector3(rx0 + 1.4, -0.02, z0),
+				Vector3(rx0 - 1.4, -0.02, z0),
+				Vector3.DOWN
+			)
+
 	# 大地
 	var gb := Geom.Builder.new()
 	gb.use_col = true
 	gb.vert_hash = 0.1
 	gb.base_col = Color(0.5, 0.45, 0.28)
 	gb.mat = Geom.make_material("field10", Color(0.5, 0.45, 0.28), "noise", 6, 1.0, 3.0)
-	gb.box(Vector3(-tw * 0.5, -0.6, -tw * 0.5), Vector3(tw * 1.5, 0, H * cell + tw * 0.5), 4 | 8)
+	gb.box(Vector3(-tw * 0.5, -0.6, -tw * 0.5), Vector3(tw * 1.5, 0, total_h + tw * 0.5), 4 | 8)
 	var ground_mi: MeshInstance3D = gb.build(gb.mat)
 	add_child(ground_mi)
 	ground_mi.add_child(Geom.add_collision(ground_mi))
 	var road_mi: MeshInstance3D = fb.build(fb.mat)
 	add_child(road_mi)
 	road_mi.add_child(Geom.add_collision(road_mi))
+
 	# 边界墙（远）
 	var boundary_builder := Geom.Builder.new()
 	boundary_builder.box(Vector3(-20, -2, -20), Vector3(tw * 1.5 + 20, 0, -19))
-	boundary_builder.box(Vector3(-20, -2, H * cell + 19), Vector3(tw * 1.5 + 20, 0, H * cell + 20))
+	boundary_builder.box(Vector3(-20, -2, total_h + 19), Vector3(tw * 1.5 + 20, 0, total_h + 20))
 	var boundary_mi: MeshInstance3D = boundary_builder.build(Geom.plain_material("field_boundary", Color(0.3, 0.28, 0.2)))
 	add_child(boundary_mi)
 	boundary_mi.add_child(Geom.add_collision(boundary_mi))
-	# 麦田 MultiMesh
-	_wheat(tw, road_x)
+
+	# 简易谷仓屋位置
+	var shed_z := total_h * 0.4
+	var sc := Vector3(float(road_x_fn.call(shed_z)) + 12.0, 0, shed_z)
+
+	# 筒仓位置（若配置）
+	var silo_pos := Vector3.INF
+	if has_silo:
+		var silo_z := total_h * 0.65
+		var silo_x: float = float(road_x_fn.call(silo_z)) - 22.0
+		if silo_x < 12.0:
+			silo_x = float(road_x_fn.call(silo_z)) + 22.0
+		silo_pos = Vector3(silo_x, 0, silo_z)
+
+		var silo := Node3D.new()
+		silo.position = silo_pos
+		var body_m := CylinderMesh.new()
+		body_m.top_radius = 2.4
+		body_m.bottom_radius = 2.4
+		body_m.height = 9.0
+		var body_mi := MeshInstance3D.new()
+		body_mi.mesh = body_m
+		body_mi.position = Vector3(0, 4.5, 0)
+		body_mi.material_override = Geom.pbr("concrete", Color(0.72, 0.72, 0.70), rng.randi())
+		silo.add_child(body_mi)
+
+		var roof_m := CylinderMesh.new()
+		roof_m.top_radius = 0.0
+		roof_m.bottom_radius = 2.6
+		roof_m.height = 3.2
+		var roof_mi := MeshInstance3D.new()
+		roof_mi.mesh = roof_m
+		roof_mi.position = Vector3(0, 10.6, 0)
+		roof_mi.material_override = Geom.plain_material("silo_roof", Color(0.38, 0.40, 0.44), 0.8)
+		silo.add_child(roof_mi)
+
+		var s_body := StaticBody3D.new()
+		s_body.collision_layer = Geom.LAYER_WORLD
+		var s_col := CollisionShape3D.new()
+		var c_shape := CylinderShape3D.new()
+		c_shape.radius = 2.5
+		c_shape.height = 10.0
+		s_col.shape = c_shape
+		s_col.position = Vector3(0, 5.0, 0)
+		s_body.add_child(s_col)
+		silo.add_child(s_body)
+		add_child(silo)
+
+	# 作物生成（wheat / corn / none）
+	if crop_kind != "none":
+		_crops(tw, total_h, road_x_fn, crop_kind, sc, silo_pos)
+
+	# 栅栏批处理生成（木桩 + 双层横杆）
+	if has_fence:
+		var fb_fence := Geom.Builder.new()
+		fb_fence.mat = Geom.plain_material("wood_fence", Color(0.48, 0.35, 0.22), 0.95)
+		var dz := 3.0
+		var n_posts := int(total_h / dz)
+		for side in [-1.0, 1.0]:
+			for k in range(n_posts + 1):
+				var z0 := float(k) * dz
+				var rx0: float = float(road_x_fn.call(z0)) + side * 1.8
+				# 立柱
+				fb_fence.box(Vector3(rx0 - 0.06, 0, z0 - 0.06), Vector3(rx0 + 0.06, 1.2, z0 + 0.06))
+				# 两道横杆
+				if k < n_posts:
+					var z1 := float(k + 1) * dz
+					var rx1: float = float(road_x_fn.call(z1)) + side * 1.8
+					var rx_min := minf(rx0, rx1)
+					var rx_max := maxf(rx0, rx1)
+					fb_fence.box(Vector3(rx_min - 0.04, 0.45, z0), Vector3(rx_max + 0.04, 0.55, z1))
+					fb_fence.box(Vector3(rx_min - 0.04, 0.88, z0), Vector3(rx_max + 0.04, 0.98, z1))
+		var fence_mi: MeshInstance3D = fb_fence.build(fb_fence.mat)
+		add_child(fence_mi)
+		fence_mi.add_child(Geom.add_collision(fence_mi))
+
+	# 散落干草捆（MultiMesh 批处理 + 躺倒圆柱体）
+	if hay_count > 0:
+		var hay_mm := MultiMesh.new()
+		hay_mm.transform_format = MultiMesh.TRANSFORM_3D
+		var cyl_m := CylinderMesh.new()
+		cyl_m.top_radius = 0.6
+		cyl_m.bottom_radius = 0.6
+		cyl_m.height = 1.4
+		cyl_m.material = Geom.plain_material("hay_mat", Color(0.80, 0.68, 0.35), 0.95)
+		hay_mm.mesh = cyl_m
+		hay_mm.instance_count = hay_count
+		var hay_body := StaticBody3D.new()
+		hay_body.collision_layer = Geom.LAYER_WORLD
+		var placed_hay := 0
+		for _try in range(hay_count * 10):
+			if placed_hay >= hay_count:
+				break
+			var hx := rng.randf_range(cell * 2.0, tw - cell * 2.0)
+			var hz := rng.randf_range(cell * 2.0, total_h - cell * 2.0)
+			var rx := float(road_x_fn.call(hz))
+			if absf(hx - rx) < 3.2:
+				continue
+			if absf(hx - sc.x) < 5.0 and absf(hz - sc.z) < 5.0:
+				continue
+			if has_silo and absf(hx - silo_pos.x) < 5.0 and absf(hz - silo_pos.z) < 5.0:
+				continue
+			var t := Transform3D()
+			t.origin = Vector3(hx, 0.6, hz)
+			t = t.rotated(Vector3.FORWARD, PI * 0.5)
+			t = t.rotated(Vector3.UP, rng.randf() * TAU)
+			hay_mm.set_instance_transform(placed_hay, t)
+			var col_node := CollisionShape3D.new()
+			var c_shape := BoxShape3D.new()
+			c_shape.size = Vector3(1.4, 1.2, 1.2)
+			col_node.shape = c_shape
+			col_node.transform = t
+			hay_body.add_child(col_node)
+			placed_hay += 1
+		for k in range(placed_hay, hay_count):
+			hay_mm.set_instance_transform(k, Transform3D(Basis().scaled(Vector3.ZERO), Vector3(0, -50, 0)))
+		var hay_mmi := MultiMeshInstance3D.new()
+		hay_mmi.multimesh = hay_mm
+		add_child(hay_mmi)
+		hay_mmi.add_child(hay_body)
+
 	# 可走点位沿路与田间
 	for i in range(W):
 		for j in range(H):
 			var c := _cell(i, j)
-			if absf(c.x - road_x) < 3.0:
+			if absf(c.x - float(road_x_fn.call(c.z))) < 3.0:
 				walk_pts.append(c + Vector3(0, 1, 0))
 	for n2 in range(80):
-		walk_pts.append(Vector3(rng.randf() * tw, 1, rng.randf() * H * cell))
-	spawn_cell = Vector3(road_x, 0, 4)
+		var rx := rng.randf() * tw
+		var rz := rng.randf() * total_h
+		walk_pts.append(Vector3(rx, 1, rz))
+
+	spawn_cell = Vector3(float(road_x_fn.call(4.0)), 0, 4)
 	main_axis = Vector3.FORWARD
-	# 草门（L9 方向）
-	# 风车与谷仓由 _place_bases 放；简易谷仓屋
+
+	# 简易谷仓屋
 	var shed := Geom.Builder.new()
 	shed.mat = Geom.plain_material("shed10", Color(0.5, 0.35, 0.25), 0.95)
-	var sc := Vector3(road_x + 12, 0, H * cell * 0.4)
 	shed.box(sc + Vector3(-3, 0, -2.5), sc + Vector3(3, 3, 2.5))
-	add_child(shed.build(shed.mat))
+	var shed_mi: MeshInstance3D = shed.build(shed.mat)
+	add_child(shed_mi)
+	shed_mi.add_child(Geom.add_collision(shed_mi))
+
 	# 路牌
 	var s := Props.sign("土路 → 城区", "Dirt road → City", 2.3)
-	s.position = Vector3(road_x + 2, 0, 12)
+	s.position = Vector3(float(road_x_fn.call(12.0)) + 2.0, 0, 12)
 	add_child(s)
 
-func _wheat(tw: float, road_x: float) -> void:
-	# 三片交叉面小麦：每株由 3 个互成 60° 的四边形组成，贴图裁形
+func _crops(tw: float, th: float, road_x_fn: Callable, crop_kind: String, shed_pos: Vector3, silo_pos: Vector3) -> void:
+	# 三片交叉面作物：每株由 3 个互成 60° 的四边形组成，贴图裁形
 	var wmat := ShaderMaterial.new()
 	wmat.shader = load("res://assets/shaders/wheat.gdshader")
 	wmat.set_shader_parameter("wheat_tex", Geom.wheat_albedo())
 	wmat.set_shader_parameter("alpha_scissor", 0.45)
 
+	var hw := 0.62          # 半宽
+	var hh := 0.55          # 半高
+	if crop_kind == "corn":
+		# 玉米：更高杆状作物，调高 hh 并换青绿色
+		hh = 1.10
+		hw = 0.50
+		wmat.set_shader_parameter("tint_color", Color(0.40, 0.56, 0.22, 1.0))
+	else:
+		wmat.set_shader_parameter("tint_color", Color(1.0, 1.0, 1.0, 1.0))
+
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var hw := 0.62          # 半宽：一丛约 1.24 米
-	var hh := 0.55          # 半高（整株约 1.1 米）
 	for k in range(3):
 		var a := float(k) * PI / 3.0
 		var dx := cos(a) * hw
@@ -2503,7 +2748,6 @@ func _wheat(tw: float, road_x: float) -> void:
 		var p2 := Vector3(dx, hh, dz)
 		var p3 := Vector3(-dx, hh, -dz)
 		var n := Vector3(-sin(a), 0.0, cos(a))
-		# 两个三角形：注意 UV 下边是根部
 		st.set_normal(n); st.set_uv(Vector2(0, 1)); st.add_vertex(p0)
 		st.set_normal(n); st.set_uv(Vector2(1, 1)); st.add_vertex(p1)
 		st.set_normal(n); st.set_uv(Vector2(1, 0)); st.add_vertex(p2)
@@ -2516,25 +2760,27 @@ func _wheat(tw: float, road_x: float) -> void:
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
 	mm.mesh = mesh
-	# 一"株"其实是一小丛（贴图里约 18 根麦秆）。网格 1.1 米一格，
-	# 每格 1~2 丛，接近真实的麦田密度（密到能挡住视线）。
 	var count := 52000
 	mm.instance_count = count
 	var step := 1.15
 	var placed := 0
 	for i in range(count):
 		var x := rng.randf_range(-8.0, tw + 8.0)
-		var z := rng.randf_range(-8.0, H * cell + 8.0)
-		if absf(x - road_x) < 2.2:
+		var z := rng.randf_range(-8.0, th + 8.0)
+		var rx := float(road_x_fn.call(z))
+		if absf(x - rx) < 2.2:
 			continue                       # 不种在路上
+		if shed_pos.is_finite() and absf(x - shed_pos.x) < 4.0 and absf(z - shed_pos.z) < 4.0:
+			continue
+		if silo_pos.is_finite() and absf(x - silo_pos.x) < 4.0 and absf(z - silo_pos.z) < 4.0:
+			continue
 		var t: Transform3D = Transform3D()
-		t.origin = Vector3(x, 0.55, z)
+		t.origin = Vector3(x, hh, z)
 		t = t.rotated(Vector3.UP, rng.randf() * TAU)
 		var s := rng.randf_range(0.85, 1.25) * (step / 1.15)
 		t = t.scaled(Vector3(s, s * rng.randf_range(0.9, 1.15), s))
 		mm.set_instance_transform(placed, t)
 		placed += 1
-	# 路上跳过的那些格子留了空实例（默认在原点、可见），缩到 0 让它们不出现
 	for i in range(placed, count):
 		mm.set_instance_transform(i, Transform3D(Basis().scaled(Vector3.ZERO), Vector3(0, -50, 0)))
 	var mmi := MultiMeshInstance3D.new()
@@ -2543,46 +2789,178 @@ func _wheat(tw: float, road_x: float) -> void:
 	add_child(mmi)
 
 func _gen_corridor() -> void:
-	# Level !：长走廊，多转弯，安全灯
-	var segs := 8
-	var seg_len := cell * (W / segs)
-	var width := cell * 2.0
+	# 走廊生成器：支持段数、宽度、转向策略、侧房与大厅段配置
+	var segs := int(def.get("corr_segs", 8))
+	var corr_width_factor := float(def.get("corr_width", 2.0))
+	var base_width := cell * corr_width_factor
+	var turn_mode := str(def.get("corr_turn", "alt"))
+	var corr_rooms := int(def.get("corr_rooms", 0))
+	var corr_hall := int(def.get("corr_hall", 0))
+	var seg_len := cell * (float(W) / float(segs))
+
 	var b := _b("wall")
 	var fb := _b("floor")
 	var cb := _b("ceil")
 	var pos := Vector3(cell * 2, 0, cell * 2)
 	var dir := Vector3.RIGHT
+
+	# 规划大厅段位置（避开首段，均匀分布）
+	var hall_segs := {}
+	if corr_hall > 0 and segs > 1:
+		for h in range(corr_hall):
+			var idx := int(roundf(float(h + 1) * float(segs) / float(corr_hall + 1)))
+			idx = clampi(idx, 1, segs - 1)
+			hall_segs[idx] = true
+
+	# 规划侧房位置（避开首段与大厅段）
+	var room_segs := {}
+	if corr_rooms > 0 and segs > 1:
+		for r in range(corr_rooms):
+			var idx := int(roundf(float(r + 1) * float(segs) / float(corr_rooms + 1)))
+			idx = clampi(idx, 1, segs - 1)
+			if hall_segs.has(idx):
+				if idx + 1 < segs and not hall_segs.has(idx + 1):
+					idx += 1
+				elif idx - 1 > 0 and not hall_segs.has(idx - 1):
+					idx -= 1
+			room_segs[idx] = true
+
+	var rand_last_turn := 0
+	var rand_consec_turn := 0
+
 	for s in range(segs):
+		var is_hall := hall_segs.has(s)
+		var width := base_width * (2.5 if is_hall else 1.0)
 		var len := seg_len
-		# 画走廊两侧墙
+		if turn_mode == "spiral":
+			len = seg_len + floori(s / 2.0) * (base_width * 2.5)
+
 		var right := dir.rotated(Vector3.UP, -PI / 2)
 		var p0 := pos
 		var p1 := pos + dir * len
+
+		# 走廊地面与天花板
 		fb.box(Vector3(minf(p0.x, p1.x) - width, -0.6, minf(p0.z, p1.z) - width),
 			Vector3(maxf(p0.x, p1.x) + width, 0, maxf(p0.z, p1.z) + width), 4 | 8)
 		cb.box(Vector3(minf(p0.x, p1.x) - width, wall_h, minf(p0.z, p1.z) - width),
 			Vector3(maxf(p0.x, p1.x) + width, wall_h + 0.6, maxf(p0.z, p1.z) + width), 8 | 4)
-		# 侧墙段
+
+		# 大厅段：中间两根柱子
+		if is_hall:
+			var col1 := p0 + dir * (len * 0.33)
+			var col2 := p0 + dir * (len * 0.67)
+			b.box(col1 + Vector3(-0.4, 0, -0.4), col1 + Vector3(0.4, wall_h, 0.4), 63)
+			b.box(col2 + Vector3(-0.4, 0, -0.4), col2 + Vector3(0.4, wall_h, 0.4), 63)
+
 		var steps := int(len / cell)
+		var k_mid := int(steps / 2)
+		var has_room := room_segs.has(s)
+		var room_side := 1.0 if s % 2 == 0 else -1.0
+		var side_v := right * room_side
+
+		# 侧房生成（3x3 格小房间，带门洞、一盏灯）
+		if has_room:
+			var room_door_center := p0 + dir * cell * k_mid
+			var room_w := cell * 3.0
+			var room_d := cell * 3.0
+			var room_center := room_door_center + side_v * (width + room_d * 0.5)
+
+			var c_a := room_door_center - dir * (room_w * 0.5) + side_v * width
+			var c_b := room_door_center + dir * (room_w * 0.5) + side_v * (width + room_d)
+			var r_min_x := minf(c_a.x, c_b.x)
+			var r_max_x := maxf(c_a.x, c_b.x)
+			var r_min_z := minf(c_a.z, c_b.z)
+			var r_max_z := maxf(c_a.z, c_b.z)
+
+			# 侧房地面与天花板
+			fb.box(Vector3(r_min_x, -0.6, r_min_z), Vector3(r_max_x, 0, r_max_z), 4 | 8)
+			cb.box(Vector3(r_min_x, wall_h, r_min_z), Vector3(r_max_x, wall_h + 0.6, r_max_z), 8 | 4)
+
+			# 侧房后墙（远离走廊侧）
+			var far_c := room_center + side_v * (room_d * 0.5)
+			var f_p1 := far_c - dir * (room_w * 0.5)
+			var f_p2 := far_c + dir * (room_w * 0.5)
+			b.box(Vector3(minf(f_p1.x, f_p2.x) - 0.3, 0, minf(f_p1.z, f_p2.z) - 0.3),
+				Vector3(maxf(f_p1.x, f_p2.x) + 0.3, wall_h, maxf(f_p1.z, f_p2.z) + 0.3), 63)
+
+			# 侧房左侧墙
+			var s1_a := room_door_center - dir * (room_w * 0.5) + side_v * width
+			var s1_b := s1_a + side_v * room_d
+			b.box(Vector3(minf(s1_a.x, s1_b.x) - 0.3, 0, minf(s1_a.z, s1_b.z) - 0.3),
+				Vector3(maxf(s1_a.x, s1_b.x) + 0.3, wall_h, maxf(s1_a.z, s1_b.z) + 0.3), 63)
+
+			# 侧房右侧墙
+			var s2_a := room_door_center + dir * (room_w * 0.5) + side_v * width
+			var s2_b := s2_a + side_v * room_d
+			b.box(Vector3(minf(s2_a.x, s2_b.x) - 0.3, 0, minf(s2_a.z, s2_b.z) - 0.3),
+				Vector3(maxf(s2_a.x, s2_b.x) + 0.3, wall_h, maxf(s2_a.z, s2_b.z) + 0.3), 63)
+
+			# 侧房前墙（门洞两侧的墙面）
+			var fw1_a := room_door_center - dir * (room_w * 0.5) + side_v * width
+			var fw1_b := room_door_center - dir * (cell * 0.6) + side_v * width
+			b.box(Vector3(minf(fw1_a.x, fw1_b.x) - 0.3, 0, minf(fw1_a.z, fw1_b.z) - 0.3),
+				Vector3(maxf(fw1_a.x, fw1_b.x) + 0.3, wall_h, maxf(fw1_a.z, fw1_b.z) + 0.3), 63)
+			var fw2_a := room_door_center + dir * (cell * 0.6) + side_v * width
+			var fw2_b := room_door_center + dir * (room_w * 0.5) + side_v * width
+			b.box(Vector3(minf(fw2_a.x, fw2_b.x) - 0.3, 0, minf(fw2_a.z, fw2_b.z) - 0.3),
+				Vector3(maxf(fw2_a.x, fw2_b.x) + 0.3, wall_h, maxf(fw2_a.z, fw2_b.z) + 0.3), 63)
+
+			# 侧房可走点
+			for ix in [-1, 0, 1]:
+				for iz in [-1, 0, 1]:
+					var rpt := room_center + dir * (float(ix) * cell * 0.7) + side_v * (float(iz) * cell * 0.7)
+					walk_pts.append(Vector3(rpt.x, 1, rpt.z))
+
+			# 侧房灯光
+			_make_light(room_center + Vector3(0, wall_h - 0.3, 0), false)
+
+		# 侧墙段与可走点
 		for k in range(steps + 1):
 			var cp := p0 + dir * cell * k
 			var w1 := cp + right * width
 			var w2 := cp - right * width
-			b.box(w1 + Vector3(-0.3, 0, -0.3) if dir == Vector3.RIGHT else w1 + Vector3(-0.3, 0, -0.3),
-				w1 + Vector3(0.3, wall_h, 0.3), 63)
-			b.box(w2 + Vector3(-0.3, 0, -0.3),
-				w2 + Vector3(0.3, wall_h, 0.3), 63)
+			# 若本处是侧房门洞，跳过对应侧的墙柱
+			var skip_w1 := has_room and room_side > 0 and absi(k - k_mid) <= 0
+			var skip_w2 := has_room and room_side < 0 and absi(k - k_mid) <= 0
+			if not skip_w1:
+				b.box(w1 + Vector3(-0.3, 0, -0.3), w1 + Vector3(0.3, wall_h, 0.3), 63)
+			if not skip_w2:
+				b.box(w2 + Vector3(-0.3, 0, -0.3), w2 + Vector3(0.3, wall_h, 0.3), 63)
 			walk_pts.append(Vector3(cp.x, 1, cp.z))
+			if is_hall:
+				walk_pts.append(Vector3(cp.x, 1, cp.z) + right * (width * 0.45))
+				walk_pts.append(Vector3(cp.x, 1, cp.z) - right * (width * 0.45))
 			if k % 3 == 0:
 				_make_light(Vector3(cp.x, wall_h - 0.3, cp.z), false)
+
 		# 安全灯：走廊中段的一盏强白灯，灯下是安全区
 		if s % 2 == 1:
 			var sp := p0 + dir * len * 0.5
 			safe_pts.append(sp)
 			_make_light(Vector3(sp.x, wall_h - 0.4, sp.z), true)
+
 		pos = p1
-		# 转向
-		dir = dir.rotated(Vector3.UP, PI / 2.0 * (1 if s % 2 == 0 else -1))
+
+		# 转向策略
+		if turn_mode == "rand":
+			var options: Array[int] = [-1, 0, 1]
+			if rand_consec_turn >= 2:
+				if rand_last_turn == 1:
+					options.erase(1)
+				elif rand_last_turn == -1:
+					options.erase(-1)
+			var turn_choice: int = options[rng.randi() % options.size()]
+			if turn_choice == rand_last_turn and turn_choice != 0:
+				rand_consec_turn += 1
+			else:
+				rand_last_turn = turn_choice
+				rand_consec_turn = 1 if turn_choice != 0 else 0
+			dir = dir.rotated(Vector3.UP, PI / 2.0 * float(turn_choice))
+		elif turn_mode == "spiral":
+			dir = dir.rotated(Vector3.UP, PI / 2.0)
+		else:  # "alt"（默认，保持原有交替转向）
+			dir = dir.rotated(Vector3.UP, PI / 2.0 * (1.0 if s % 2 == 0 else -1.0))
+
 	_commit(b, fb, cb)
 	spawn_cell = Vector3(cell * 2, 0, cell * 2)
 	main_axis = Vector3.RIGHT

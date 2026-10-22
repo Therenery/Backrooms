@@ -71,6 +71,7 @@ const LEVELS := [
 	{
 		"id": "L1", "num": "1", "title_zh": "可居区", "title_en": "The Habitable Zone",
 		"cls": 1, "builder": "garage", "wiki": "level-1",
+		"gar_col_step": 3, "gar_cars": 0.5, "gar_zone": "blue",
 		"desc_zh": "水泥 halls 与停车场。头顶管道会响；这里有 M.E.G. 阿尔法基地、商人之堡和汤姆餐馆。",
 		"desc_en": "Concrete halls and parking decks. Pipes knock overhead. Home to Base Alpha, Trader's Keep and Tom's Diner.",
 		"size": [20, 20], "cell": 8.0, "wall_h": 3.3, "density": 0.30,
@@ -270,6 +271,7 @@ const LEVELS := [
 	{
 		"id": "L10", "num": "10", "title_zh": "麦田", "title_en": "Bumper Crop",
 		"cls": 1, "builder": "field", "no_ceil": true, "wheat": true, "wiki": "level-10",
+		"field_road_off": 0.5, "field_crop": "wheat", "field_fence": true, "field_silo": true,
 		"desc_zh": "无边的麦田，永远的阴天正午，偶有细雨。沿土路走，可能走到 Level 11。",
 		"desc_en": "Endless wheat under a fixed overcast noon, occasional light rain. The dirt road may lead to Level 11.",
 		"size": [40, 40], "cell": 6.4, "wall_h": 2.4, "density": 0.0,
@@ -374,6 +376,7 @@ const LEVELS := [
 	{
 		"id": "LEX", "num": "!", "title_zh": "逃命", "title_en": "Run for Your Life",
 		"cls": 5, "builder": "corridor", "safe_light": true, "wiki": "level-run",
+		"corr_turn": "spiral", "corr_segs": 10, "corr_rooms": 2,
 		"desc_zh": "红色警报下的无限走廊，身后是实体潮。路灯下是安全的——它们不敢进光里。别停。",
 		"desc_en": "Red-alert infinite corridor with a horde behind you. Lit spots are safe — they won't enter light. Don't stop.",
 		"size": [60, 8], "cell": 3.4, "wall_h": 2.6, "density": 0.0,
@@ -430,6 +433,7 @@ const LEVELS := [
 	{
 		"id": "L3999", "num": "3999", "title_zh": "真正的结局", "title_en": "The True Ending",
 		"cls": 0, "builder": "corridor", "safe_light": true, "wiki": "level-3999",
+		"corr_turn": "rand", "corr_segs": 14, "corr_width": 1.5, "corr_hall": 1,
 		"desc_zh": "霓虹的走廊，一杯温热的咖啡。没有实体，没有危险。传说看过'效果检查清单'的人可以许下回家的愿望。",
 		"desc_en": "Neon corridors and a warm cup of coffee. No entities, no danger. Legend says those who clear the 'effects checklist' may wish themselves home.",
 		"size": [40, 6], "cell": 3.4, "wall_h": 2.8, "density": 0.0,
@@ -466,6 +470,7 @@ const LEVELS := [
 	{
 		"id": "L404", "num": "404", "title_zh": "我亲爱的碎片", "title_en": "my dearly fragmented",
 		"cls": 3, "builder": "field", "no_ceil": true, "outdoor": true, "wiki": "level-404",
+		"field_road_off": 0.22, "field_road_bend": 6.0, "field_crop": "none", "field_hay": 12,
 		"desc_zh": "声音被撕成音符。红色的方块浮在半空,像是谁遗忘的未加载区域。别久留——这里记得每一双眼睛。",
 		"desc_en": "Sound torn into notes. Red cubes drift mid-air like forgotten unloaded chunks. It remembers every pair of eyes.",
 		"size": [26, 26], "cell": 5.0, "wall_h": 2.4, "density": 0.1,
@@ -525,6 +530,7 @@ const LEVELS := [
 	{
 		"id": "L906", "num": "906", "title_zh": "树屋", "title_en": "The Treehouse",
 		"cls": 1, "builder": "field", "no_ceil": true, "outdoor": true, "wiki": "level-906",
+		"field_road_off": 0.72, "field_crop": "corn", "field_fence": true,
 		"desc_zh": "悬浮的麦田上空挂着一座巨大的树屋。绳梯通上去——里面有木的人偶和永远不会响的收音机。",
 		"desc_en": "A giant treehouse hangs over suspended wheat fields. A rope ladder leads up — home to wooden dolls and a radio that never makes a sound.",
 		"size": [20, 20], "cell": 5.0, "wall_h": 2.6, "density": 0.2,
@@ -542,6 +548,7 @@ const LEVELS := [
 	{
 		"id": "L21", "num": "21", "title_zh": "编号之门", "title_en": "Numbered Doors",
 		"cls": 1, "builder": "corridor", "wiki": "level-21",
+		"corr_turn": "alt", "corr_segs": 8, "corr_width": 2.0,
 		"desc_zh": "一条长廊,两边是带编号的门。有些门后是空的,有些门……会通向完全意想不到的地方。",
 		"desc_en": "A corridor of numbered doors. Some open onto nothing; others lead somewhere completely unexpected.",
 		"size": [80, 4], "cell": 3.0, "wall_h": 2.6, "density": 0.0,
@@ -558,6 +565,7 @@ const LEVELS := [
 	{
 		"id": "L33", "num": "33", "title_zh": "无尽购物之旅", "title_en": "An Infinite Shopping Experience",
 		"cls": 1, "builder": "garage", "wiki": "level-33",
+		"gar_col_step": 5, "gar_ramp": true, "gar_cars": 0.3, "gar_zone": "green",
 		"desc_zh": "废弃的购物中心,自动扶梯停在半空。地下一层的水池里有发光的水母群(无害)。三楼有 M.E.G. 前哨。",
 		"desc_en": "An abandoned mall with frozen escalators. Glowing jellyfish (harmless) drift in the basement pool. M.E.G. outpost on floor three.",
 		"size": [20, 20], "cell": 4.4, "wall_h": 3.4, "density": 0.35,
@@ -575,6 +583,7 @@ const LEVELS := [
 	{
 		"id": "L810", "num": "810", "title_zh": "终究", "title_en": "Terminus",
 		"cls": 2, "builder": "garage", "wiki": "level-810",
+		"gar_col_step": 4, "gar_cars": 0.7, "gar_zone": "yellow",
 		"desc_zh": "灰白色的无限候机厅。座位成排,登机牌的日期模糊。广播偶尔会念出悲伤的航班名。",
 		"desc_en": "A gray-white infinite departure lounge. Rows of seats, the flight dates faded. The intercom sometimes reads out sorrowful flight names.",
 		"size": [22, 22], "cell": 4.6, "wall_h": 3.2, "density": 0.35,
@@ -591,6 +600,7 @@ const LEVELS := [
 	{
 		"id": "L388", "num": "388", "title_zh": "日落", "title_en": "Sunset",
 		"cls": 0, "builder": "field", "no_ceil": true, "outdoor": true, "wiki": "level-388",
+		"field_road_off": 0.35, "field_road_bend": -4.0, "field_crop": "wheat", "field_hay": 6,
 		"desc_zh": "永远的黄昏。草是橘红色的,风里没有方向。它记得你什么时候离开——别错过末班车。",
 		"desc_en": "Perpetual dusk. The grass is orange-red, the wind has no direction. It remembers when you leave — don't miss the last train.",
 		"size": [26, 26], "cell": 5.2, "wall_h": 2.2, "density": 0.05,
