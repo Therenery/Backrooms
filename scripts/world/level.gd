@@ -5732,6 +5732,91 @@ func _gen_city() -> void:
 	var b_lantern := Geom.Builder.new()
 	b_lantern.mat = Geom.plain_material("lantern_emissive", Color(0.88, 0.92, 0.98), 0.3, 1.2)
 
+	# L11 城市专属批量 Builder（核心区黑曜石幕墙、中层自发光窗、巷道设施、室内货架、街道车辆）
+	var b_obsidian := Geom.Builder.new()
+	var b_win_lit := Geom.Builder.new()
+	var b_alley_green := Geom.Builder.new()
+	var b_alley_grey := Geom.Builder.new()
+	var b_alley_brick := Geom.Builder.new()
+	var b_shelf := Geom.Builder.new()
+	var b_car_black := Geom.Builder.new()
+	var b_car_blue := Geom.Builder.new()
+	var b_car_grey := Geom.Builder.new()
+	var b_car_wheel := Geom.Builder.new()
+	var b_car_headlight := Geom.Builder.new()
+	var city_built_cells := {}
+	var city_shop_rooms: Array = []
+	if builder == "city":
+		var obs_mat := StandardMaterial3D.new()
+		obs_mat.albedo_color = Color(0.04, 0.05, 0.08)
+		obs_mat.roughness = 0.06
+		obs_mat.metallic = 0.88
+		obs_mat.specular_mode = BaseMaterial3D.SPECULAR_SCHLICK_GGX
+		obs_mat.metallic_specular = 0.95
+		b_obsidian.mat = obs_mat
+
+		var win_lit_mat := StandardMaterial3D.new()
+		win_lit_mat.albedo_color = Color(1.0, 0.92, 0.72)
+		win_lit_mat.roughness = 0.25
+		win_lit_mat.emission_enabled = true
+		win_lit_mat.emission = Color(1.0, 0.88, 0.60)
+		win_lit_mat.emission_energy_multiplier = 1.8
+		b_win_lit.mat = win_lit_mat
+
+		var dg_mat := StandardMaterial3D.new()
+		dg_mat.albedo_color = Color(0.10, 0.25, 0.14)
+		dg_mat.roughness = 0.65
+		dg_mat.metallic = 0.25
+		b_alley_green.mat = dg_mat
+
+		var dgr_mat := StandardMaterial3D.new()
+		dgr_mat.albedo_color = Color(0.20, 0.22, 0.24)
+		dgr_mat.roughness = 0.65
+		dgr_mat.metallic = 0.30
+		b_alley_grey.mat = dgr_mat
+
+		var brick_mat := StandardMaterial3D.new()
+		brick_mat.albedo_color = Color(0.46, 0.23, 0.19)
+		brick_mat.roughness = 0.90
+		b_alley_brick.mat = brick_mat
+
+		var shelf_mat := StandardMaterial3D.new()
+		shelf_mat.albedo_color = Color(0.32, 0.34, 0.37)
+		shelf_mat.roughness = 0.55
+		shelf_mat.metallic = 0.35
+		b_shelf.mat = shelf_mat
+
+		var car_blk_mat := StandardMaterial3D.new()
+		car_blk_mat.albedo_color = Color(0.05, 0.05, 0.06)
+		car_blk_mat.roughness = 0.24
+		car_blk_mat.metallic = 0.65
+		b_car_black.mat = car_blk_mat
+
+		var car_blu_mat := StandardMaterial3D.new()
+		car_blu_mat.albedo_color = Color(0.06, 0.11, 0.24)
+		car_blu_mat.roughness = 0.24
+		car_blu_mat.metallic = 0.65
+		b_car_blue.mat = car_blu_mat
+
+		var car_gry_mat := StandardMaterial3D.new()
+		car_gry_mat.albedo_color = Color(0.18, 0.20, 0.22)
+		car_gry_mat.roughness = 0.28
+		car_gry_mat.metallic = 0.58
+		b_car_grey.mat = car_gry_mat
+
+		var wheel_mat := StandardMaterial3D.new()
+		wheel_mat.albedo_color = Color(0.08, 0.08, 0.09)
+		wheel_mat.roughness = 0.90
+		b_car_wheel.mat = wheel_mat
+
+		var hl_mat := StandardMaterial3D.new()
+		hl_mat.albedo_color = Color(1.0, 0.96, 0.82)
+		hl_mat.roughness = 0.20
+		hl_mat.emission_enabled = true
+		hl_mat.emission = Color(1.0, 0.94, 0.76)
+		hl_mat.emission_energy_multiplier = 2.4
+		b_car_headlight.mat = hl_mat
+
 	# -------------------- 1. 建筑地块与立面生成 --------------------
 	for bi in range(int(ceil(W / float(road_every)))):
 		for bj in range(int(ceil(H / float(road_every)))):
@@ -5748,62 +5833,12 @@ func _gen_city() -> void:
 					var c := _cell(gx, gz)
 
 					if builder == "city":
-						var bw := cell * 0.92
-						var bd := cell * 0.92
-						var x0 := c.x - bw * 0.5
-						var x1 := c.x + bw * 0.5
-						var z0 := c.z - bd * 0.5
-						var z1 := c.z + bd * 0.5
-						var floor_h := 3.0
-						var floors := rng.randi_range(4, 7)
-						var bh := float(floors) * floor_h
-
-						# 建筑主体
-						b_wall.box(Vector3(x0, 0, z0), Vector3(x1, bh, z1))
-
-						# 楼层挑檐线（每层之间 15cm 挑檐，向外挑出 10cm）
-						for f in range(1, floors + 1):
-							var fy := float(f) * floor_h
-							b_cornice.box(Vector3(x0 - 0.10, fy - 0.15, z0 - 0.10), Vector3(x1 + 0.10, fy, z1 + 0.10))
-
-						# 窗格切分与深色玻璃窗洞（按 3 米层高、2.5 米开间布局）
-						var win_w := 1.25
-						var win_h := 1.55
-						for f in range(1, floors):
-							var floor_base_y := float(f) * floor_h
-							var win_y := floor_base_y + 0.85
-							# 四面立面沿开间分布窗格
-							for off: float in [-1.25, 1.25]:
-								# +Z 立面窗
-								var wx: float = c.x + off
-								b_glass.box(Vector3(wx - win_w*0.5, win_y, z1 - 0.03), Vector3(wx + win_w*0.5, win_y + win_h, z1 + 0.03))
-								b_cornice.box(Vector3(wx - win_w*0.5 - 0.08, win_y - 0.10, z1 - 0.05), Vector3(wx + win_w*0.5 + 0.08, win_y, z1 + 0.10))
-								# -Z 立面窗
-								b_glass.box(Vector3(wx - win_w*0.5, win_y, z0 - 0.03), Vector3(wx + win_w*0.5, win_y + win_h, z0 + 0.03))
-								b_cornice.box(Vector3(wx - win_w*0.5 - 0.08, win_y - 0.10, z0 - 0.10), Vector3(wx + win_w*0.5 + 0.08, win_y, z0 + 0.05))
-								# +X 立面窗
-								var wz: float = c.z + off
-								b_glass.box(Vector3(x1 - 0.03, win_y, wz - win_w*0.5), Vector3(x1 + 0.03, win_y + win_h, wz + win_w*0.5))
-								b_cornice.box(Vector3(x1 - 0.05, win_y - 0.10, wz - win_w*0.5 - 0.08), Vector3(x1 + 0.10, win_y, wz + win_w*0.5 + 0.08))
-								# -X 立面窗
-								b_glass.box(Vector3(x0 - 0.03, win_y, wz - win_w*0.5), Vector3(x0 + 0.03, win_y + win_h, wz + win_w*0.5))
-								b_cornice.box(Vector3(x0 - 0.10, win_y - 0.10, wz - win_w*0.5 - 0.08), Vector3(x0 + 0.05, win_y, wz + win_w*0.5 + 0.08))
-
-						# 底层商铺门面（卷帘门、玻璃门、招牌位置）
-						# 招牌位置 (y = 2.25 ~ 2.85)
-						b_sign.box(Vector3(c.x - 1.8, 2.25, z1 + 0.02), Vector3(c.x + 1.8, 2.85, z1 + 0.14))
-						b_shop.box(Vector3(c.x - 1.85, 2.20, z1 + 0.01), Vector3(c.x + 1.85, 2.90, z1 + 0.03))
-
-						# 门面形式（50% 卷帘门，50% 双开玻璃门）
-						if rng.randf() < 0.5:
-							b_shutter.box(Vector3(c.x - 1.6, 0.0, z1 - 0.02), Vector3(c.x + 1.6, 2.20, z1 + 0.04))
-							b_shop.box(Vector3(c.x - 1.65, 0.0, z1), Vector3(c.x - 1.55, 2.22, z1 + 0.05))
-							b_shop.box(Vector3(c.x + 1.55, 0.0, z1), Vector3(c.x + 1.65, 2.22, z1 + 0.05))
-						else:
-							b_glass.box(Vector3(c.x - 1.5, 0.10, z1 - 0.02), Vector3(c.x + 1.5, 2.15, z1 + 0.03))
-							b_shop.box(Vector3(c.x - 1.55, 0.0, z1 - 0.01), Vector3(c.x + 1.55, 0.10, z1 + 0.05))
-							b_shop.box(Vector3(c.x - 0.04, 0.0, z1 - 0.01), Vector3(c.x + 0.04, 2.18, z1 + 0.05))
-							b_shop.box(Vector3(c.x - 0.15, 0.95, z1 + 0.03), Vector3(c.x + 0.15, 1.05, z1 + 0.07))
+						_city_build_building_at(
+							gx, gz, ci, cj, c, tw, th,
+							b_wall, b_obsidian, b_cornice, b_glass, b_win_lit,
+							b_shop, b_shutter, b_sign,
+							city_built_cells, city_shop_rooms
+						)
 
 					elif builder == "toon":
 						b_wall.base_col = Color(0.65, 0.5 + rng.randf() * 0.3, 0.35) * rng.randf_range(0.8, 1.2)
@@ -5856,6 +5891,27 @@ func _gen_city() -> void:
 			for j in range(0, H, road_every):
 				var c_int := _cell(i, j)
 				b_iron.box(c_int - Vector3(0.42, 0, 0.42), c_int + Vector3(0.42, 0.02, 0.42))
+
+		# 补密核心区摩天楼、生成巷道细节、室内货架与补货、街道车辆、地铁口
+		_city_fill_core_zone(
+			road_every, tw, th,
+			b_wall, b_obsidian, b_cornice, b_glass, b_win_lit,
+			b_shop, b_shutter, b_sign,
+			city_built_cells, city_shop_rooms
+		)
+		_city_build_alleys(
+			road_every, tw, th,
+			city_built_cells, b_alley_green, b_alley_grey, b_alley_brick, b_iron
+		)
+		_city_build_shop_interiors(
+			road_every, tw, th,
+			city_built_cells, city_shop_rooms, b_wall, b_shelf, b_win_lit
+		)
+		_city_build_cars(
+			road_every, tw, th,
+			b_car_black, b_car_blue, b_car_grey, b_car_wheel, b_car_headlight
+		)
+		_city_build_subway(tw, th, b_sidewalk, b_curb, b_iron)
 
 	# -------------------- 3. 路灯点位与可走点 --------------------
 	for i in range(0, W, road_every):
@@ -5923,11 +5979,26 @@ func _gen_city() -> void:
 			we.position = w2 + Vector3(rng.randf_range(-2, 2), 1.4, rng.randf_range(-2, 2))
 			add_child(we)
 	if builder == "city":
-		# 商店货架
-		for n2 in range(12):
-			var c4: Vector3 = walk_pts[rng.randi() % walk_pts.size()]
+		_commit_boxes(b_obsidian)
+		if not b_win_lit.is_empty():
+			add_child(b_win_lit.build(b_win_lit.mat))
+		_commit_boxes(b_alley_green)
+		_commit_boxes(b_alley_grey)
+		_commit_boxes(b_alley_brick)
+		_commit_boxes(b_shelf)
+		_commit_boxes(b_car_black)
+		_commit_boxes(b_car_blue)
+		_commit_boxes(b_car_grey)
+		_commit_boxes(b_car_wheel)
+		if not b_car_headlight.is_empty():
+			add_child(b_car_headlight.build(b_car_headlight.mat))
+		# 商店交互货架（摆在可进入商铺室内）
+		var n_shop_shelves := mini(8, city_shop_rooms.size())
+		for n2 in range(n_shop_shelves):
+			var rm: Dictionary = city_shop_rooms[n2]
+			var rc: Vector3 = rm.get("center", Vector3.ZERO)
 			var sh := Props.shelf()
-			sh.position = c4 + Vector3(rng.randf_range(-1.2, 1.2), 0.15, rng.randf_range(-1.2, 1.2))
+			sh.position = Vector3(rc.x, 0.02, rc.z - float(rm.get("half_d", 1.8)) + 0.55)
 			add_child(sh)
 	if builder == "toon":
 		var wt := Props.passage("tower", "", {"w": 2.0, "h": 2.6})
@@ -5942,6 +6013,604 @@ func _city_wall_material() -> Material:
 	if builder == "toon":
 		return Geom.plain_material("citytoon", Color(1, 1, 1), 1.0)
 	return _pbr("beige_wall_001", 2.0, Color(0.5, 0.45, 0.4))
+
+## 按离地图中心的距离计算楼高与分区（0=核心区 40~60m，1=中层带 15~25m，2=外围带 6~10m）
+func _city_calc_height(c: Vector3, tw: float, th: float) -> Array:
+	var center := Vector2(tw * 0.5, th * 0.5)
+	var radius := minf(tw, th) * 0.5
+	var dist := Vector2(c.x, c.z).distance_to(center)
+	var r := dist / maxf(radius, 1.0)
+	if r < 1.0 / 3.0:
+		var t := r / (1.0 / 3.0)
+		var bh := clampf(lerpf(58.0, 42.0, t) + rng.randf_range(-3.5, 3.5), 40.0, 60.0)
+		return [bh, 0]
+	elif r <= 2.0 / 3.0:
+		var t := (r - 1.0 / 3.0) / (1.0 / 3.0)
+		var bh := clampf(lerpf(24.0, 16.0, t) + rng.randf_range(-2.0, 2.0), 15.0, 25.0)
+		return [bh, 1]
+	else:
+		var t := clampf((r - 2.0 / 3.0) / (1.0 / 3.0), 0.0, 1.0)
+		var bh := clampf(lerpf(9.5, 6.5, t) + rng.randf_range(-0.8, 0.8), 6.0, 10.0)
+		return [bh, 2]
+
+## 生成单栋城市建筑（占地 cell*0.72 留出 1.5m 巷道；四面墙 + 顶，底层留门洞）
+func _city_build_building_at(
+	gx: int, gz: int, ci: int, cj: int, c: Vector3, tw: float, th: float,
+	b_wall: Geom.Builder, b_obsidian: Geom.Builder, b_cornice: Geom.Builder,
+	b_glass: Geom.Builder, b_win_lit: Geom.Builder,
+	b_shop: Geom.Builder, b_shutter: Geom.Builder, b_sign: Geom.Builder,
+	city_built_cells: Dictionary, city_shop_rooms: Array
+) -> void:
+	var key := "%d,%d" % [gx, gz]
+	if city_built_cells.has(key):
+		return
+	var bw := cell * 0.72
+	var bd := cell * 0.72
+	var x0 := c.x - bw * 0.5
+	var x1 := c.x + bw * 0.5
+	var z0 := c.z - bd * 0.5
+	var z1 := c.z + bd * 0.5
+	var floor_h := 3.0
+	var h_info := _city_calc_height(c, tw, th)
+	var bh: float = float(h_info[0])
+	var zone_idx: int = int(h_info[1])
+	var floors := maxi(2, int(bh / floor_h))
+
+	# 核心区使用黑曜石镜面幕墙，其余使用混凝土墙面
+	var b_main: Geom.Builder = b_obsidian if zone_idx == 0 else b_wall
+	var along_street := (ci == 0 or ci == 2 or cj == 0 or cj == 2)
+	var is_open_shop := along_street and (rng.randf() < 0.62)
+
+	# 建筑结构：四面墙 + 一层顶棚 + 屋顶，底层 +Z 侧留门洞（不再用实心方块）
+	var wt := 0.16
+	var door_half := 0.82
+	var door_h := 2.20
+	# 一层三面实墙（-Z、-X、+X）
+	b_main.box(Vector3(x0, 0.0, z0), Vector3(x1, floor_h, z0 + wt))
+	b_main.box(Vector3(x0, 0.0, z0 + wt), Vector3(x0 + wt, floor_h, z1 - wt))
+	b_main.box(Vector3(x1 - wt, 0.0, z0 + wt), Vector3(x1, floor_h, z1 - wt))
+	# 一层正面墙（+Z）左右门垛与门楣，中间留出 1.64m x 2.20m 门洞
+	b_main.box(Vector3(x0, 0.0, z1 - wt), Vector3(c.x - door_half, floor_h, z1))
+	b_main.box(Vector3(c.x + door_half, 0.0, z1 - wt), Vector3(x1, floor_h, z1))
+	b_main.box(Vector3(c.x - door_half, door_h, z1 - wt), Vector3(c.x + door_half, floor_h, z1))
+	# 一层室内顶板与建筑总屋顶
+	b_main.box(Vector3(x0, floor_h - 0.12, z0), Vector3(x1, floor_h, z1))
+	b_main.box(Vector3(x0, bh - 0.20, z0), Vector3(x1, bh, z1))
+	# 二层及以上四面外墙
+	b_main.box(Vector3(x0, floor_h, z0), Vector3(x1, bh, z0 + wt))
+	b_main.box(Vector3(x0, floor_h, z1 - wt), Vector3(x1, bh, z1))
+	b_main.box(Vector3(x0, floor_h, z0 + wt), Vector3(x0 + wt, bh, z1 - wt))
+	b_main.box(Vector3(x1 - wt, floor_h, z0 + wt), Vector3(x1, bh, z1 - wt))
+
+	# 楼层挑檐线（每层之间 15cm 挑檐，向外挑出 10cm）
+	for f in range(1, floors + 1):
+		var fy := float(f) * floor_h
+		b_cornice.box(Vector3(x0 - 0.10, fy - 0.15, z0 - 0.10), Vector3(x1 + 0.10, fy, z1 + 0.10))
+
+	# 窗格切分：中层带写字楼透出零星自发光灯窗，核心区密集深色镜面幕墙窗
+	var win_w := 1.08
+	var win_h := 1.55
+	var lit_prob := 0.24 if zone_idx == 1 else (0.07 if zone_idx == 0 else 0.04)
+	for f in range(1, floors):
+		var floor_base_y := float(f) * floor_h
+		var win_y := floor_base_y + 0.85
+		for off: float in [-1.05, 1.05]:
+			var wx: float = c.x + off
+			var wz: float = c.z + off
+			var wb_zp: Geom.Builder = b_win_lit if rng.randf() < lit_prob else b_glass
+			var wb_zn: Geom.Builder = b_win_lit if rng.randf() < lit_prob else b_glass
+			var wb_xp: Geom.Builder = b_win_lit if rng.randf() < lit_prob else b_glass
+			var wb_xn: Geom.Builder = b_win_lit if rng.randf() < lit_prob else b_glass
+			# +Z 立面窗
+			wb_zp.box(Vector3(wx - win_w * 0.5, win_y, z1 - 0.03), Vector3(wx + win_w * 0.5, win_y + win_h, z1 + 0.03))
+			b_cornice.box(Vector3(wx - win_w * 0.5 - 0.06, win_y - 0.10, z1 - 0.05), Vector3(wx + win_w * 0.5 + 0.06, win_y, z1 + 0.10))
+			# -Z 立面窗
+			wb_zn.box(Vector3(wx - win_w * 0.5, win_y, z0 - 0.03), Vector3(wx + win_w * 0.5, win_y + win_h, z0 + 0.03))
+			b_cornice.box(Vector3(wx - win_w * 0.5 - 0.06, win_y - 0.10, z0 - 0.10), Vector3(wx + win_w * 0.5 + 0.06, win_y, z0 + 0.05))
+			# +X 立面窗
+			wb_xp.box(Vector3(x1 - 0.03, win_y, wz - win_w * 0.5), Vector3(x1 + 0.03, win_y + win_h, wz + win_w * 0.5))
+			b_cornice.box(Vector3(x1 - 0.05, win_y - 0.10, wz - win_w * 0.5 - 0.06), Vector3(x1 + 0.10, win_y, wz + win_w * 0.5 + 0.06))
+			# -X 立面窗
+			wb_xn.box(Vector3(x0 - 0.03, win_y, wz - win_w * 0.5), Vector3(x0 + 0.03, win_y + win_h, wz + win_w * 0.5))
+			b_cornice.box(Vector3(x0 - 0.10, win_y - 0.10, wz - win_w * 0.5 - 0.06), Vector3(x0 + 0.05, win_y, wz + win_w * 0.5 + 0.06))
+
+	# 底层商铺招牌 (y = 2.25 ~ 2.85)
+	b_sign.box(Vector3(c.x - 1.72, 2.25, z1 + 0.02), Vector3(c.x + 1.72, 2.85, z1 + 0.14))
+	b_shop.box(Vector3(c.x - 1.78, 2.20, z1 + 0.01), Vector3(c.x + 1.78, 2.90, z1 + 0.03))
+
+	if not is_open_shop:
+		# 卷帘门闭合商铺/仓库
+		b_shutter.box(Vector3(c.x - door_half, 0.0, z1 - 0.08), Vector3(c.x + door_half, door_h, z1 + 0.04))
+		b_shop.box(Vector3(c.x - door_half - 0.08, 0.0, z1), Vector3(c.x - door_half, door_h + 0.02, z1 + 0.05))
+		b_shop.box(Vector3(c.x + door_half, 0.0, z1), Vector3(c.x + door_half + 0.08, door_h + 0.02, z1 + 0.05))
+	else:
+		# 敞开可进入的沿街底层商铺：两侧玻璃门扇敞开，中间留出通畅门洞
+		b_glass.box(Vector3(c.x - 1.55, 0.10, z1 - 0.02), Vector3(c.x - door_half, 2.15, z1 + 0.03))
+		b_glass.box(Vector3(c.x + door_half, 0.10, z1 - 0.02), Vector3(c.x + 1.55, 2.15, z1 + 0.03))
+		b_shop.box(Vector3(c.x - door_half - 0.06, 0.0, z1 - wt), Vector3(c.x - door_half, door_h, z1 + 0.05))
+		b_shop.box(Vector3(c.x + door_half, 0.0, z1 - wt), Vector3(c.x + door_half + 0.06, door_h, z1 + 0.05))
+		b_win_lit.box(Vector3(c.x - 0.6, floor_h - 0.16, c.z - 0.6), Vector3(c.x + 0.6, floor_h - 0.12, c.z + 0.6))
+		city_shop_rooms.append({
+			"center": Vector3(c.x, 0.0, c.z),
+			"half_w": bw * 0.5 - wt,
+			"half_d": bd * 0.5 - wt,
+			"is_6x6": false
+		})
+
+	city_built_cells[key] = {
+		"gx": gx, "gz": gz, "ci": ci, "cj": cj,
+		"c": c, "bh": bh, "zone": zone_idx,
+		"x0": x0, "x1": x1, "z0": z0, "z1": z1,
+		"open": is_open_shop
+	}
+
+## 核心区（距离中心 < 1/3 半径）补密：确保中央商务区超高层黑曜石摩天楼密集林立
+func _city_fill_core_zone(
+	road_every: int, tw: float, th: float,
+	b_wall: Geom.Builder, b_obsidian: Geom.Builder, b_cornice: Geom.Builder,
+	b_glass: Geom.Builder, b_win_lit: Geom.Builder,
+	b_shop: Geom.Builder, b_shutter: Geom.Builder, b_sign: Geom.Builder,
+	city_built_cells: Dictionary, city_shop_rooms: Array
+) -> void:
+	var center := Vector2(tw * 0.5, th * 0.5)
+	var core_r := minf(tw, th) * 0.5 / 3.0
+	for bi in range(int(ceil(W / float(road_every)))):
+		for bj in range(int(ceil(H / float(road_every)))):
+			var bx := bi * road_every
+			var bz := bj * road_every
+			for ci in range(road_every - 1):
+				for cj in range(road_every - 1):
+					var gx := bx + ci + 1
+					var gz := bz + cj + 1
+					if gx >= W or gz >= H:
+						continue
+					var key := "%d,%d" % [gx, gz]
+					if city_built_cells.has(key):
+						continue
+					var c := _cell(gx, gz)
+					if Vector2(c.x, c.z).distance_to(center) < core_r and rng.randf() < 0.88:
+						_city_build_building_at(
+							gx, gz, ci, cj, c, tw, th,
+							b_wall, b_obsidian, b_cornice, b_glass, b_win_lit,
+							b_shop, b_shutter, b_sign,
+							city_built_cells, city_shop_rooms
+						)
+
+## 巷道细节：约 1.5m 巷子内的深绿/深灰垃圾箱（BoxMesh）、墙面消防梯（双竖杆+横档）、尽头砖墙死路
+func _city_build_alleys(
+	road_every: int, _tw: float, _th: float,
+	city_built_cells: Dictionary,
+	b_alley_green: Geom.Builder, b_alley_grey: Geom.Builder,
+	b_alley_brick: Geom.Builder, b_iron: Geom.Builder
+) -> void:
+	var dump_mesh := BoxMesh.new()
+	dump_mesh.size = Vector3(0.68, 0.90, 1.22)
+	var dump_count := 0
+
+	for key in city_built_cells.keys():
+		var info: Dictionary = city_built_cells[key]
+		var gx: int = int(info["gx"])
+		var gz: int = int(info["gz"])
+		var ci: int = int(info["ci"])
+		var cj: int = int(info["cj"])
+		var c: Vector3 = info["c"]
+		var bh: float = float(info["bh"])
+		var x0: float = float(info["x0"])
+		var x1: float = float(info["x1"])
+		var z0: float = float(info["z0"])
+		var z1: float = float(info["z1"])
+
+		# 1. 墙面消防梯（两根竖杆 + 一排横档，挂在朝向巷道的侧面墙上）
+		if rng.randf() < 0.42:
+			var side_sign := -1.0 if (ci > 0) else 1.0
+			var wall_x := x0 if side_sign < 0.0 else x1
+			var rail_x := wall_x + side_sign * 0.16
+			var lad_y0 := 1.35
+			var lad_y1 := minf(bh - 0.6, 18.0)
+			if lad_y1 > lad_y0 + 1.5:
+				var rail_z0 := c.z - 0.28
+				var rail_z1 := c.z + 0.28
+				# 两根竖杆
+				b_iron.box(Vector3(rail_x - 0.025, lad_y0, rail_z0 - 0.025), Vector3(rail_x + 0.025, lad_y1, rail_z0 + 0.025))
+				b_iron.box(Vector3(rail_x - 0.025, lad_y0, rail_z1 - 0.025), Vector3(rail_x + 0.025, lad_y1, rail_z1 + 0.025))
+				# 固定在墙体上的锚固支架
+				b_iron.box(Vector3(minf(wall_x, rail_x), lad_y0 + 0.2, rail_z0 - 0.02), Vector3(maxf(wall_x, rail_x), lad_y0 + 0.26, rail_z1 + 0.02))
+				b_iron.box(Vector3(minf(wall_x, rail_x), lad_y1 - 0.2, rail_z0 - 0.02), Vector3(maxf(wall_x, rail_x), lad_y1 - 0.14, rail_z1 + 0.02))
+				# 一排横档（每隔 0.35m 一级）
+				var ry := lad_y0 + 0.20
+				while ry < lad_y1 - 0.10:
+					b_iron.box(Vector3(rail_x - 0.02, ry - 0.02, rail_z0), Vector3(rail_x + 0.02, ry + 0.02, rail_z1))
+					ry += 0.35
+
+		# 2. 相邻建筑之间的 ~1.5m 巷道：垃圾箱与砖墙死路
+		if ci < road_every - 2:
+			var right_key := "%d,%d" % [gx + 1, gz]
+			var alley_cx := c.x + cell * 0.5
+			walk_pts.append(Vector3(alley_cx, 0.2, c.z))
+			if city_built_cells.has(right_key):
+				var r_info: Dictionary = city_built_cells[right_key]
+				var rx0: float = float(r_info["x0"])
+				# 巷子尽头偶尔是一堵砖墙（死路）
+				if (cj == 0 or cj == road_every - 2) and rng.randf() < 0.30:
+					var wall_z := z0 + 0.14 if cj == 0 else z1 - 0.14
+					b_alley_brick.box(Vector3(x1, 0.0, wall_z - 0.12), Vector3(rx0, 2.65, wall_z + 0.12))
+				# 巷子里放垃圾箱（BoxMesh，深绿/深灰）
+				elif rng.randf() < 0.45:
+					var d_pos := Vector3(x1 + 0.38, 0.45, c.z + rng.randf_range(-0.6, 0.6))
+					var is_green := rng.randf() < 0.5
+					var d_builder: Geom.Builder = b_alley_green if is_green else b_alley_grey
+					d_builder.box(d_pos - Vector3(0.34, 0.45, 0.61), d_pos + Vector3(0.34, 0.45, 0.61))
+					if dump_count < 18:
+						var d_mi := MeshInstance3D.new()
+						d_mi.mesh = dump_mesh
+						d_mi.material_override = d_builder.mat
+						d_mi.position = d_pos
+						add_child(d_mi)
+						dump_count += 1
+
+		if cj < road_every - 2:
+			var back_key := "%d,%d" % [gx, gz + 1]
+			var alley_cz := c.z + cell * 0.5
+			walk_pts.append(Vector3(c.x, 0.2, alley_cz))
+			if city_built_cells.has(back_key):
+				var b_info: Dictionary = city_built_cells[back_key]
+				var bz0: float = float(b_info["z0"])
+				if (ci == 0 or ci == road_every - 2) and rng.randf() < 0.25:
+					var wall_x2 := x0 + 0.14 if ci == 0 else x1 - 0.14
+					b_alley_brick.box(Vector3(wall_x2 - 0.12, 0.0, z1), Vector3(wall_x2 + 0.12, 2.65, bz0))
+
+## 可进入的商铺室内：6x6 小房间 + 沿街商铺内摆 2~3 排货架（BoxMesh + 碰撞体）与远距（>25m）补货机制
+func _city_build_shop_interiors(
+	road_every: int, _tw: float, _th: float,
+	city_built_cells: Dictionary, city_shop_rooms: Array,
+	b_wall: Geom.Builder, b_shelf: Geom.Builder, b_win_lit: Geom.Builder
+) -> void:
+	# 在空置的街角地块建造标准 6x6m 独立便利店小房间（只有四面墙 + 顶，底层留门洞）
+	var built_6x6 := 0
+	for bi in range(int(ceil(W / float(road_every)))):
+		for bj in range(int(ceil(H / float(road_every)))):
+			if built_6x6 >= 6:
+				break
+			var gx := bi * road_every + 1
+			var gz := bj * road_every + 2
+			if gx + 1 >= W or gz + 1 >= H:
+				continue
+			var k00 := "%d,%d" % [gx, gz]
+			var k10 := "%d,%d" % [gx + 1, gz]
+			var k01 := "%d,%d" % [gx, gz + 1]
+			var k11 := "%d,%d" % [gx + 1, gz + 1]
+			if not city_built_cells.has(k00) and not city_built_cells.has(k10) and not city_built_cells.has(k01) and not city_built_cells.has(k11):
+				var rc := (_cell(gx, gz) + _cell(gx + 1, gz + 1)) * 0.5
+				var rx0 := rc.x - 3.0
+				var rx1 := rc.x + 3.0
+				var rz0 := rc.z - 3.0
+				var rz1 := rc.z + 3.0
+				var rh := 3.2
+				var wt := 0.18
+				var dh := 2.25
+				var dw_half := 0.90
+				# 6x6 小房间：四面墙 + 顶，+Z 侧留门洞
+				b_wall.box(Vector3(rx0, 0.0, rz0), Vector3(rx1, rh, rz0 + wt))
+				b_wall.box(Vector3(rx0, 0.0, rz0 + wt), Vector3(rx0 + wt, rh, rz1 - wt))
+				b_wall.box(Vector3(rx1 - wt, 0.0, rz0 + wt), Vector3(rx1, rh, rz1 - wt))
+				b_wall.box(Vector3(rx0, 0.0, rz1 - wt), Vector3(rc.x - dw_half, rh, rz1))
+				b_wall.box(Vector3(rc.x + dw_half, 0.0, rz1 - wt), Vector3(rx1, rh, rz1))
+				b_wall.box(Vector3(rc.x - dw_half, dh, rz1 - wt), Vector3(rc.x + dw_half, rh, rz1))
+				b_wall.box(Vector3(rx0, rh - 0.18, rz0), Vector3(rx1, rh, rz1))
+				b_win_lit.box(Vector3(rc.x - 1.0, rh - 0.22, rc.z - 1.0), Vector3(rc.x + 1.0, rh - 0.18, rc.z + 1.0))
+				city_shop_rooms.insert(0, {
+					"center": Vector3(rc.x, 0.0, rc.z),
+					"half_w": 3.0 - wt,
+					"half_d": 3.0 - wt,
+					"is_6x6": true
+				})
+				built_6x6 += 1
+
+	var shelf_box_6x6 := BoxMesh.new()
+	shelf_box_6x6.size = Vector3(2.4, 1.65, 0.42)
+	var shelf_box_std := BoxMesh.new()
+	shelf_box_std.size = Vector3(1.5, 1.60, 0.36)
+	var shelf_slots: Array = []
+	var mesh_node_budget := 36
+
+	for idx in range(city_shop_rooms.size()):
+		var rm: Dictionary = city_shop_rooms[idx]
+		var rc: Vector3 = rm["center"]
+		var is_6x6: bool = bool(rm.get("is_6x6", false))
+		walk_pts.append(rc + Vector3(0.0, 0.2, 0.0))
+
+		# 室内摆放 2~3 排货架（BoxMesh + b_shelf 碰撞体）
+		var rows := 3 if is_6x6 else rng.randi_range(2, 3)
+		var sw := 2.4 if is_6x6 else 1.5
+		var sd := 0.42 if is_6x6 else 0.36
+		var sh_h := 1.65 if is_6x6 else 1.60
+		var z_span := 1.65 if is_6x6 else 1.05
+
+		for r_idx in range(rows):
+			var t_row := float(r_idx) / float(maxi(1, rows - 1)) - 0.5
+			var sz := rc.z - 0.25 + t_row * z_span * 1.4
+			var s_pos := Vector3(rc.x, 0.0, sz)
+			# 分层货架层板与立柱加入 b_shelf（统一生成碰撞体）
+			b_shelf.box(Vector3(s_pos.x - sw * 0.5, 0.0, sz - sd * 0.5), Vector3(s_pos.x + sw * 0.5, 0.12, sz + sd * 0.5))
+			b_shelf.box(Vector3(s_pos.x - sw * 0.5, 0.72, sz - sd * 0.5), Vector3(s_pos.x + sw * 0.5, 0.82, sz + sd * 0.5))
+			b_shelf.box(Vector3(s_pos.x - sw * 0.5, 1.42, sz - sd * 0.5), Vector3(s_pos.x + sw * 0.5, sh_h, sz + sd * 0.5))
+			b_shelf.box(Vector3(s_pos.x - sw * 0.5, 0.0, sz - sd * 0.5), Vector3(s_pos.x - sw * 0.5 + 0.08, sh_h, sz + sd * 0.5))
+			b_shelf.box(Vector3(s_pos.x + sw * 0.5 - 0.08, 0.0, sz - sd * 0.5), Vector3(s_pos.x + sw * 0.5, sh_h, sz + sd * 0.5))
+
+			if mesh_node_budget > 0:
+				var smi := MeshInstance3D.new()
+				smi.mesh = shelf_box_6x6 if is_6x6 else shelf_box_std
+				smi.material_override = b_shelf.mat
+				smi.position = Vector3(s_pos.x, sh_h * 0.5, sz)
+				add_child(smi)
+				mesh_node_budget -= 1
+
+			if shelf_slots.size() < 24 and r_idx == 0:
+				shelf_slots.append({
+					"pos": Vector3(s_pos.x + rng.randf_range(-0.4, 0.4), 0.90, sz),
+					"pickup": null,
+					"initialized": false
+				})
+
+	set_meta("city_shop_slots", shelf_slots)
+	if not bool(get_meta("is_tile", false)) and not shelf_slots.is_empty():
+		var restock_timer := Timer.new()
+		restock_timer.name = "CityShopRestockTimer"
+		restock_timer.wait_time = 2.0
+		restock_timer.autostart = true
+		restock_timer.timeout.connect(_city_tick_shop_restock)
+		add_child(restock_timer)
+
+## 货架补货轮询：玩家离远（> 25m）时货架上的物品用现有掉落系统重新出现
+func _city_tick_shop_restock() -> void:
+	if bool(get_meta("is_tile", false)):
+		return
+	if Net.connected and not Net.is_server:
+		return
+	var slots: Array = get_meta("city_shop_slots", [])
+	if slots.is_empty():
+		return
+	var p = get_tree().get_first_node_in_group("player")
+	for slot in slots:
+		var cur_pickup = slot.get("pickup", null)
+		if cur_pickup != null and is_instance_valid(cur_pickup):
+			continue
+		var slot_pos: Vector3 = slot["pos"]
+		var inited: bool = bool(slot.get("initialized", false))
+		if inited:
+			if p == null or p.global_position.distance_to(slot_pos) <= 25.0:
+				continue
+		slot["initialized"] = true
+		slot["pickup"] = _city_spawn_shelf_item(slot_pos)
+
+## 用现有掉落系统（spawn_pickup / PickupsScript / loot 权重表）在货架位置生成单个物品
+func _city_spawn_shelf_item(pos: Vector3) -> Node:
+	var loot_table: Dictionary = def.get("loot", {})
+	var pick := _roll_loot_id(loot_table)
+	if pick == "":
+		pick = "almond"
+	var meta := {}
+	if pick == "level_key":
+		var pool := Levels.all_ids(false)
+		meta = {"level": pool[rng.randi() % pool.size()]}
+	var before_uid := loot_uid
+	spawn_pickup(pick, 1, pos, meta)
+	for c in get_children():
+		if c is PickupClass and int(c.get_meta("loot_uid", -1)) == before_uid:
+			return c
+	return null
+
+## 街道车辆批量生成：BoxMesh 车身 + 4 个 CylinderMesh 车轮，深色，自发光前灯面片（不开 OmniLight3D），部分歪停 15~30 度
+func _city_build_cars(
+	road_every: int, tw: float, th: float,
+	b_car_black: Geom.Builder, b_car_blue: Geom.Builder, b_car_grey: Geom.Builder,
+	b_car_wheel: Geom.Builder, b_car_headlight: Geom.Builder
+) -> void:
+	var chassis_mesh := BoxMesh.new()
+	chassis_mesh.size = Vector3(1.72, 0.56, 3.85)
+	var cabin_mesh := BoxMesh.new()
+	cabin_mesh.size = Vector3(1.48, 0.50, 1.95)
+	var hl_mesh := BoxMesh.new()
+	hl_mesh.size = Vector3(0.28, 0.14, 0.04)
+	var wheel_mesh := CylinderMesh.new()
+	wheel_mesh.top_radius = 0.30
+	wheel_mesh.bottom_radius = 0.30
+	wheel_mesh.height = 0.22
+	wheel_mesh.radial_segments = 10
+	wheel_mesh.rings = 1
+
+	var car_builders: Array[Geom.Builder] = [b_car_black, b_car_blue, b_car_grey]
+	var wheel_offs := [
+		Vector3(-0.82, 0.30, 1.18),
+		Vector3(0.82, 0.30, 1.18),
+		Vector3(-0.82, 0.30, -1.18),
+		Vector3(0.82, 0.30, -1.18),
+	]
+	var wheel_rot_z := Basis(Vector3.FORWARD, PI * 0.5)
+	var spawn_p := _cell(0, 0)
+
+	# 沿南北向与东西向马路布置车辆
+	var car_spots: Array[Dictionary] = []
+	for i in range(0, W, road_every):
+		var rx := _cell(i, 0).x
+		for bj in range(int(ceil(H / float(road_every)))):
+			if rng.randf() < 0.65:
+				var z_mid := _cell(i, bj * road_every + 2).z
+				if z_mid < th - 4.0:
+					car_spots.append({"pos": Vector3(rx, 0.0, z_mid), "base_yaw": 0.0 if rng.randf() < 0.5 else PI, "axis": "z"})
+	for j in range(0, H, road_every):
+		var rz := _cell(0, j).z
+		for bi in range(int(ceil(W / float(road_every)))):
+			if rng.randf() < 0.55:
+				var x_mid := _cell(bi * road_every + 2, j).x
+				if x_mid < tw - 4.0:
+					car_spots.append({"pos": Vector3(x_mid, 0.0, rz), "base_yaw": PI * 0.5 if rng.randf() < 0.5 else -PI * 0.5, "axis": "x"})
+
+	for sp in car_spots:
+		var base_pos: Vector3 = sp["pos"]
+		if base_pos.distance_to(spawn_p) < 9.0:
+			continue
+		var base_yaw: float = float(sp["base_yaw"])
+		var skewed := rng.randf() < 0.45
+		var yaw := base_yaw
+		var car_pos := base_pos
+		if skewed:
+			# 歪停在路中间（旋转 15~30 度）
+			var skew_deg := rng.randf_range(15.0, 30.0) * (1.0 if rng.randf() < 0.5 else -1.0)
+			yaw = base_yaw + deg_to_rad(skew_deg)
+		else:
+			# 靠路边停放
+			var lane_off := 0.58 if rng.randf() < 0.5 else -0.58
+			if str(sp["axis"]) == "z":
+				car_pos.x += lane_off
+			else:
+				car_pos.z += lane_off
+
+		var car_basis := Basis(Vector3.UP, yaw)
+		var cb: Geom.Builder = car_builders[rng.randi() % car_builders.size()]
+
+		# 车身主体（下车体 + 车顶座舱）
+		_city_append_mesh(cb, chassis_mesh, Transform3D(car_basis, car_pos + car_basis * Vector3(0.0, 0.46, 0.0)))
+		_city_append_mesh(cb, cabin_mesh, Transform3D(car_basis, car_pos + car_basis * Vector3(0.0, 0.96, -0.18)))
+
+		# 4 个 CylinderMesh 车轮
+		for wo: Vector3 in wheel_offs:
+			var w_xf := Transform3D(car_basis * wheel_rot_z, car_pos + car_basis * wo)
+			_city_append_mesh(b_car_wheel, wheel_mesh, w_xf)
+
+		# 前灯自发光面片（无 OmniLight3D）
+		for hl_x: float in [-0.55, 0.55]:
+			var hl_xf := Transform3D(car_basis, car_pos + car_basis * Vector3(hl_x, 0.50, 1.93))
+			_city_append_mesh(b_car_headlight, hl_mesh, hl_xf)
+
+## 将 PrimitiveMesh（BoxMesh / CylinderMesh）经变换烘焙进 Geom.Builder 合并批次
+func _city_append_mesh(b: Geom.Builder, prim: PrimitiveMesh, xf: Transform3D) -> void:
+	var arr := prim.get_mesh_arrays()
+	if arr.is_empty():
+		return
+	var p_verts: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+	var p_norms: PackedVector3Array = arr[Mesh.ARRAY_NORMAL]
+	var p_uvs: PackedVector2Array = arr[Mesh.ARRAY_TEX_UV]
+	var p_idx: PackedInt32Array = arr[Mesh.ARRAY_INDEX]
+	var has_uv := p_uvs.size() == p_verts.size()
+	if p_idx.size() >= 3:
+		for k in range(0, p_idx.size(), 3):
+			for ti in [p_idx[k], p_idx[k + 1], p_idx[k + 2]]:
+				var v := xf * p_verts[ti]
+				var n := (xf.basis * p_norms[ti]).normalized()
+				b.verts.append(v)
+				b.norms.append(n)
+				b.uvs.append(p_uvs[ti] if has_uv else Vector2(v.x, v.z))
+	else:
+		for ti in range(p_verts.size()):
+			var v := xf * p_verts[ti]
+			var n := (xf.basis * p_norms[ti]).normalized()
+			b.verts.append(v)
+			b.norms.append(n)
+			b.uvs.append(p_uvs[ti] if has_uv else Vector2(v.x, v.z))
+
+## 地铁口：人行道上向下的楼梯口、铁艺栏杆围一圈、上方发光站名牌、作为通往 Level 9 的出口
+func _city_build_subway(_tw: float, _th: float, b_sidewalk: Geom.Builder, b_curb: Geom.Builder, b_iron: Geom.Builder) -> void:
+	# 按 levels_db.gd 的 exits 与 Game.resolve_exit_target 解析出口目标（通往 Level 9）
+	var exit_entry := {"to": "L9", "kind": "stairs", "style": "dark", "w": 1, "chance": 1.0}
+	for e in def.get("exits", []):
+		if str(e.get("to", "")) == "L9" or str(e.get("kind", "")) == "stairs":
+			exit_entry = e
+			break
+	var target := Game.resolve_exit_target(str(def.get("id", "L11")), exit_entry)
+	if target == "" or target not in Levels.all_ids(true):
+		target = "L9"
+
+	var subway_spots := [
+		Vector3(_cell(0, 0).x + 2.25, 0.15, 16.5),
+		Vector3(_cell(12, 0).x + 2.25, 0.15, 41.25),
+	]
+	var sign_mat := StandardMaterial3D.new()
+	sign_mat.albedo_color = Color(0.10, 0.28, 0.55)
+	sign_mat.roughness = 0.25
+	sign_mat.emission_enabled = true
+	sign_mat.emission = Color(0.20, 0.55, 0.98)
+	sign_mat.emission_energy_multiplier = 2.2
+	var pit_mat := StandardMaterial3D.new()
+	pit_mat.albedo_color = Color(0.02, 0.02, 0.03)
+	pit_mat.roughness = 1.0
+
+	for sp_pos: Vector3 in subway_spots:
+		var hw := 0.85
+		var hd := 1.55
+		var x0 := sp_pos.x - hw
+		var x1 := sp_pos.x + hw
+		var z0 := sp_pos.z - hd
+		var z1 := sp_pos.z + hd
+		var y0 := sp_pos.y
+
+		# 1. 向下的楼梯口基座挡墙与下行阶梯
+		b_curb.box(Vector3(x0 - 0.12, y0, z0), Vector3(x0, y0 + 0.22, z1 + 0.12))
+		b_curb.box(Vector3(x1, y0, z0), Vector3(x1 + 0.12, y0 + 0.22, z1 + 0.12))
+		b_curb.box(Vector3(x0 - 0.12, y0, z1), Vector3(x1 + 0.12, y0 + 0.22, z1 + 0.12))
+		var steps := 7
+		for s in range(steps):
+			var tz0 := lerpf(z0 + 0.15, z1 - 0.15, float(s) / float(steps))
+			var tz1 := lerpf(z0 + 0.15, z1 - 0.15, float(s + 1) / float(steps))
+			var sy := y0 - 0.18 * float(s)
+			b_sidewalk.box(Vector3(x0 + 0.04, sy - 0.16, tz0), Vector3(x1 - 0.04, sy + 0.04, tz1))
+
+		# 楼梯口深暗井口地面遮罩
+		var pit_mi := Props.box_mesh(Vector3(hw * 1.9, 0.04, hd * 1.85), pit_mat, Vector3(sp_pos.x, y0 + 0.02, sp_pos.z + 0.1))
+		add_child(pit_mi)
+
+		# 2. 铁艺栏杆围一圈（左、右、后三面立柱 + 上下横梁 + 竖向铁艺栏杆条，前侧敞开供进入）
+		var rail_h := 1.05
+		b_iron.box(Vector3(x0 - 0.06, y0, z0 - 0.03), Vector3(x0, y0 + rail_h, z0 + 0.03))
+		b_iron.box(Vector3(x1, y0, z0 - 0.03), Vector3(x1 + 0.06, y0 + rail_h, z0 + 0.03))
+		b_iron.box(Vector3(x0 - 0.06, y0, z1), Vector3(x0, y0 + rail_h, z1 + 0.06))
+		b_iron.box(Vector3(x1, y0, z1), Vector3(x1 + 0.06, y0 + rail_h, z1 + 0.06))
+		# 铁艺顶栏与底栏
+		b_iron.box(Vector3(x0 - 0.07, y0 + rail_h - 0.05, z0), Vector3(x0 + 0.03, y0 + rail_h, z1 + 0.06))
+		b_iron.box(Vector3(x1 - 0.03, y0 + rail_h - 0.05, z0), Vector3(x1 + 0.07, y0 + rail_h, z1 + 0.06))
+		b_iron.box(Vector3(x0 - 0.07, y0 + rail_h - 0.05, z1), Vector3(x1 + 0.07, y0 + rail_h, z1 + 0.07))
+		b_iron.box(Vector3(x0 - 0.06, y0 + 0.22, z0), Vector3(x0 + 0.02, y0 + 0.27, z1 + 0.06))
+		b_iron.box(Vector3(x1 - 0.02, y0 + 0.22, z0), Vector3(x1 + 0.06, y0 + 0.27, z1 + 0.06))
+		b_iron.box(Vector3(x0 - 0.06, y0 + 0.22, z1), Vector3(x1 + 0.06, y0 + 0.27, z1 + 0.06))
+		# 加密竖向铁艺花杆
+		var bz := z0 + 0.22
+		while bz < z1:
+			b_iron.box(Vector3(x0 - 0.04, y0 + 0.22, bz - 0.02), Vector3(x0 + 0.02, y0 + rail_h - 0.05, bz + 0.02))
+			b_iron.box(Vector3(x1 - 0.02, y0 + 0.22, bz - 0.02), Vector3(x1 + 0.04, y0 + rail_h - 0.05, bz + 0.02))
+			bz += 0.22
+		var bx := x0 + 0.20
+		while bx < x1:
+			b_iron.box(Vector3(bx - 0.02, y0 + 0.22, z1 - 0.02), Vector3(bx + 0.02, y0 + rail_h - 0.05, z1 + 0.04))
+			bx += 0.22
+
+		# 3. 口子上方发光的站名牌（门架立柱 + 自发光站名灯箱 + 文字标识）
+		var arch_h := 2.60
+		b_iron.box(Vector3(x0 - 0.06, y0, z0 - 0.05), Vector3(x0 + 0.04, y0 + arch_h, z0 + 0.05))
+		b_iron.box(Vector3(x1 - 0.04, y0, z0 - 0.05), Vector3(x1 + 0.06, y0 + arch_h, z0 + 0.05))
+		var sign_mi := Props.box_mesh(Vector3(hw * 2.15, 0.42, 0.14), sign_mat, Vector3(sp_pos.x, y0 + arch_h - 0.15, z0))
+		add_child(sign_mi)
+		var sign_lbl := Props.make_label3d("SUBWAY · 地铁站 → Level 9", 26, Color(0.94, 0.98, 1.0))
+		sign_lbl.position = Vector3(sp_pos.x, y0 + arch_h - 0.15, z0 - 0.09)
+		add_child(sign_lbl)
+
+		# 4. 通往 Level 9 的下行楼梯出口（接 Props.passage 与步入触发器）
+		if not bool(get_meta("is_tile", false)):
+			var st := Props.passage("stairs", target, {"down": true, "w": 1.6, "h": 2.2})
+			st.position = Vector3(sp_pos.x, y0, sp_pos.z)
+			add_child(st)
+			var trig := Area3D.new()
+			trig.position = Vector3(sp_pos.x, y0 + 0.5, sp_pos.z + 0.35)
+			var t_cs := CollisionShape3D.new()
+			var t_box := BoxShape3D.new()
+			t_box.size = Vector3(1.4, 1.6, 1.6)
+			t_cs.shape = t_box
+			trig.add_child(t_cs)
+			add_child(trig)
+			trig.body_entered.connect(_city_on_subway_entered.bind(target))
+
+func _city_on_subway_entered(body: Node3D, target: String) -> void:
+	if body != null and body.is_in_group("player"):
+		get_tree().call_group("game", "request_travel", target, "stairs")
 
 func _street_light(c: Vector3) -> void:
 	if bool(get_meta("is_tile", false)):
