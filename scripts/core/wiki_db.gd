@@ -10,7 +10,7 @@ const PAGE_ORDER := [
 	"level-404","level-601","level-666","level-906","the-hub","entity-2","entity-3",
 	"entity-4","entity-5","entity-6","entity-7","entity-8","entity-9","entity-10",
 	"entity-15","entity-67","object-1","object-2","object-15","object-16","object-44",
-	"object-48","object-93","object-100","group-meg","group-bntg", "level-0-1", "level-0-2", "level-6-1", "level-52", "level-232", "level-421", "level-974", "entity-1", "entity-11", "entity-24", "entity-35", "entity-46"]
+	"object-48","object-93","object-100","group-meg","group-bntg", "level-0-1", "level-0-2", "level-6-1", "level-52", "level-232", "level-421", "level-974", "entity-1", "entity-11", "entity-24", "entity-35", "entity-46", "entity-63"]
 
 const BASE_URL := "https://backrooms-wiki.wikidot.com/"
 
@@ -401,6 +401,17 @@ const PAGES := {
 			"Paper cranes folded from high-quality origami paper, one to five inches across, in varied patterns and colours. Formerly classified as Object 33.",
 			"Passive and non-hostile; they let wanderers pick them up and handle them, and are generally stationary.",
 			"The only time they turn hostile: when a colony is threatened, the whole swarm strikes at once."]},
+	"entity-63": {"cat": "entity", "title": "Entity 63 — 残缺者 | The Mangled",
+		"body_zh": [
+			"传闻出现在新近接入的郊区层级。蜘蛛状的生物，大小接近一栋房子，周身裹着浓密的烟幕，从远处看不见它。",
+			"它出现之前，周围的温度会先降下来。这是唯一可靠的预警。",
+			"关于体型的报告差别极大——有人说是单一实体，有人说是整整一个物种。M.E.G. 至今没能验证任何一种说法。",
+			"它更像是一段传闻，而不是一份档案。相信它的人越来越多了。"],
+		"body_en": [
+			"Rumoured to inhabit the newly accessed suburban level. A spider-like creature roughly the size of a house, wrapped in a thick smokescreen that hides it from a distance.",
+			"Before it appears, the temperature around you drops. That is the only reliable warning.",
+			"Reports of its size vary wildly — a single entity, or an entire species. The M.E.G. has never been able to verify either claim.",
+			"It reads more like a rumour than a file. More people believe in it every year."]},
 }
 
 func get_page(id: String) -> Dictionary:
