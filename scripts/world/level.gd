@@ -331,6 +331,7 @@ func _place_real_props() -> void:
 	if indoor:
 		recipe = {
 			"trashcan": 2.0, "trashbag": 2.0, "box": 2.4,
+			"prop_crate_wood": 0.7,
 			"wet_floor_sign": 1.2, "extinguisher": 1.0,
 		}
 		if id in ["L4", "L11", "L1", "L33"]:
@@ -428,6 +429,14 @@ func _place_real_props() -> void:
 		total += float(usable[k])
 	# 数量控制在合理范围，小物件已由 MultiMesh 批处理托管
 	var n := clampi(int(walk_pts.size() * 0.02), 4, 12)
+	# 小杂物不配碰撞（会挡脚），只有大件才给盒碰撞
+	var big := {
+		"desk": true, "office_desk": true, "shelf": true, "cabinet": true,
+		"ladder": true, "barrel": true,
+		"user_office": true, "user_parking": true, "user_hotelhall": true,
+		"user_house94": true, "user_car": true,
+	}
+	var pb = PropBatch.new()
 	for _i in range(n):
 		var pos: Vector3 = walk_pts[rng.randi() % walk_pts.size()]
 		if pos.distance_to(player_spawn) < 4.0:
@@ -441,7 +450,8 @@ func _place_real_props() -> void:
 				break
 		if pick == "":
 			continue
-		_spawn_model(pick, pos)
+		pb.add(pick, pos, rng.randf() * TAU, big.has(pick))
+	pb.flush(self)
 	_place_wall_mounted()
 
 ## 挂墙的东西：挂钟、挂画、壁灯、插座、监控、灭火器。
@@ -2292,6 +2302,25 @@ func _gen_station() -> void:
 				continue
 			leds.box(Vector3(c2.x + 0.43, 1.2, c2.z - 0.9), Vector3(c2.x + 0.46, 1.25, c2.z - 0.8))
 	_commit_boxes(leds)
+
+	# 站台候车区：长椅（没有长椅模型，保留程序化几何）+ 真金属垃圾桶
+	# 长椅塞在机柜排之间的过道里，靠 x 方向的空档摆，不挡机柜也不挡出生点
+	var bench_b := Geom.Builder.new()
+	bench_b.mat = Geom.plain_material("bench_wood", Color(0.36, 0.26, 0.18), 0.75)
+	var trash_pb = PropBatch.new()
+	for k in range(4):
+		var bx := float(5 + k * 6) * cell
+		var bz := float(3) * cell + 1.8
+		if Vector3(bx, 0, bz).distance_to(player_spawn) < 2.0:
+			continue
+		# 座板 + 靠背 + 两条腿
+		bench_b.box(Vector3(bx - 0.9, 0.42, bz - 0.22), Vector3(bx + 0.9, 0.48, bz + 0.22))
+		bench_b.box(Vector3(bx - 0.9, 0.48, bz - 0.28), Vector3(bx + 0.9, 0.92, bz - 0.22))
+		bench_b.box(Vector3(bx - 0.8, 0, bz - 0.18), Vector3(bx - 0.72, 0.42, bz + 0.18))
+		bench_b.box(Vector3(bx + 0.72, 0, bz - 0.18), Vector3(bx + 0.8, 0.42, bz + 0.18))
+		trash_pb.add("prop_trash_can_metal", Vector3(bx + 1.35, 0, bz), 0.0, false)
+	trash_pb.flush(self)
+	_commit_boxes(bench_b)
 
 	# 天花线缆桥架（长条，架在机柜上方）
 	var tray := Geom.Builder.new()
