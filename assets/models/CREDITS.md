@@ -117,3 +117,23 @@
 | pp_toilet | 马桶 | Poly by Google | https://poly.pizza/m/1Xudt9ErVxm |
 
 > 注：pp_bathroom_sink 在 poly.pizza 上标注为 CC0，这里按来源页的 CC-BY 3.0 一并署名，避免漏署。
+## UI 图标（2026-10-22 添加）
+
+### game-icons.net（**CC BY 3.0，必须署名**）
+
+Icons by game-icons.net (Lorc, Delapouite, Skoll, Sbed, Zeromancer) — CC BY 3.0
+
+- 来源：https://game-icons.net
+- 许可：CC BY 3.0（https://creativecommons.org/licenses/by/3.0/）
+- 作者：Lorc、Delapouite、Skoll、Sbed、Zeromancer
+- 位置：`assets/ui/icons/game_icons/`，共 20 个（4 个状态图标 + 16 个物品图标）
+- 修改：未改动图形，仅在运行时按物品颜色 modulate 染色
+- 逐文件清单与署名细节：`assets/ui/icons/MANIFEST.md`
+- 游戏内署名：主菜单 →「鸣谢 / Credits」
+
+### Kenney（UI 图标与血条切片，CC0）
+
+- 来源：https://kenney.nl/assets
+- 包：UI Pack 2.0 / Game Icons / UI Pack RPG Expansion
+- 许可：CC0 1.0（无需署名，游戏内仍致谢）
+- 位置：`assets/ui/icons/ui/`，共 28 个（24 个界面图标 + 4 个血条九宫格切片）

@@ -381,9 +381,10 @@ func _process(delta: float) -> void:
 		return
 	# 互动提示
 	if not paused and not chat_ui.is_chat_open():
-		hud.set_interact(player.interact_label())
+		var info: Dictionary = player.interact_info()
+		hud.set_interact_info(str(info.get("icon", "")), str(info.get("text", "")))
 	else:
-		hud.set_interact("")
+		hud.set_interact_info("", "")
 	# 理智归零 → 死亡
 	if Game.sanity <= 0.0 and not player.dead and not Game.is_creative() and not Game.is_spectator():
 		player.die("sanity", "")

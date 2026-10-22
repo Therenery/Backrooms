@@ -3,12 +3,15 @@ extends CanvasLayer
 
 ## 菜单视觉风格（参考「参考/」里的网页设计截图）
 const MenuStyle := preload("res://scripts/ui/menu_style.gd")
+## 图标总表
+const Icons := preload("res://scripts/ui/ui_icons.gd")
 
 var root: Control
 var main_panel: Control
 var sub_panel: Control
 var pause_panel: Control
 var death_panel: Control
+var credits_panel: Control
 var mp_status_lbl: Label
 var dim: ColorRect
 
@@ -27,6 +30,7 @@ func _ready() -> void:
 	# 之前漏了这步，导致 show_main_menu() 拿到 null 直接崩。
 	_build_main()
 	_build_death()
+	_build_credits()
 	Audio.hook_buttons(self)
 	show_main_menu()
 
@@ -57,6 +61,38 @@ func _bind_scene() -> void:
 	_connect_btn(btns.get_node_or_null("LanBtn"), _show_open_lan)
 	_connect_btn(btns.get_node_or_null("QuitBtn"),
 		func(): get_tree().call_group("game", "quit_to_menu", true))
+	# 语义明确的按钮才挂图标：继续=确认、设置=齿轮、保存并退出=存档
+	_icon_btn(btns.get_node_or_null("ResumeBtn"), "checkmark")
+	_icon_btn(btns.get_node_or_null("SettingsBtn"), "gear")
+	_icon_btn(btns.get_node_or_null("QuitBtn"), "save")
+	_add_pause_close()
+
+func _icon_btn(b: Node, key: String, px := 16) -> void:
+	if b is Button:
+		Icons.apply_button_icon(b as Button, key, px)
+
+## 暂停菜单右上角的关闭（×）：语义等同"回到游戏"。
+func _add_pause_close() -> void:
+	if pause_panel == null or pause_panel.get_node_or_null("CloseBtn") != null:
+		return
+	var b := Button.new()
+	b.name = "CloseBtn"
+	b.flat = true
+	b.text = ""
+	b.custom_minimum_size = Vector2(30, 30)
+	b.size = Vector2(30, 30)
+	b.tooltip_text = L.t("close")
+	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	Icons.apply_button_icon(b, "cross", 16, MenuStyle.GOLD_DIM)
+	b.pressed.connect(func(): get_tree().call_group("game", "resume"))
+	pause_panel.add_child(b)
+	# 注意：Control.position 是相对父节点左上角的绝对坐标，设了锚点也会被反算，
+	# 所以这里用 anchors + offsets 定位（锚在屏幕中心，再往右上偏）。
+	b.set_anchors_preset(Control.PRESET_CENTER)
+	b.offset_left = 298
+	b.offset_top = -206
+	b.offset_right = 328
+	b.offset_bottom = -176
 
 func _connect_btn(b: Node, cb: Callable) -> void:
 	if b == null or not (b is Button):
@@ -86,7 +122,7 @@ func _clear(node: Control) -> Control:
 		c.queue_free()
 	return node
 
-func _btn(text: String, cb: Callable, w := 260) -> Button:
+func _btn(text: String, cb: Callable, w := 260, icon := "") -> Button:
 	var b := Button.new()
 	b.text = text
 	b.custom_minimum_size = Vector2(w, 38)
@@ -96,6 +132,8 @@ func _btn(text: String, cb: Callable, w := 260) -> Button:
 	elif "start" in t_lower or "开始" in text or "confirm" in t_lower or "确定" in text or "确认" in text or "进入" in text or "resume" in t_lower:
 		b.set_meta("sfx_click", "confirm")
 	MenuStyle.apply_button(b)
+	if icon != "":
+		Icons.apply_button_icon(b, icon, 16)
 	Audio.hook_button(b)
 	b.pressed.connect(cb)
 	return b
@@ -195,7 +233,13 @@ func show_main_menu() -> void:
 	var b3 := _btn(L.t("menu_settings"), func(): _show_settings_from("menu"), 110)
 	b3.name = "SettingsBtn"
 	MenuStyle.apply_button(b3)
+	Icons.apply_button_icon(b3, "gear", 16)
 	btns.add_child(b3)
+	# 鸣谢：CC-BY 素材必须在游戏内可见署名
+	var bc := _btn(L.t("menu_credits"), _show_credits, 110, "information")
+	bc.name = "CreditsBtn"
+	MenuStyle.apply_button(bc)
+	btns.add_child(bc)
 	var b4 := _btn(L.t("menu_quit"), func(): get_tree().quit(), 100)
 	b4.name = "QuitBtn"
 	MenuStyle.apply_button(b4)
@@ -229,6 +273,8 @@ func show_main_menu() -> void:
 	sub_panel.visible = false
 	pause_panel.visible = false
 	death_panel.visible = false
+	if credits_panel != null and is_instance_valid(credits_panel):
+		credits_panel.visible = false
 
 func _show_new_game() -> void:
 	main_panel.visible = false
@@ -275,8 +321,9 @@ func _show_new_game() -> void:
 			["survival", "creative", "spectator"][mode.selected],
 			sd, name_edit.text))
 	start.custom_minimum_size.y = 44
+	Icons.apply_button_icon(start, "checkmark", 16)
 	box.add_child(start)
-	box.add_child(_btn(L.t("back"), show_main_menu))
+	box.add_child(_btn(L.t("back"), show_main_menu, 260, "arrow_left"))
 
 func _show_multiplayer() -> void:
 	main_panel.visible = false
@@ -311,7 +358,7 @@ func _show_multiplayer() -> void:
 		get_tree().call_group("game", "join_multiplayer", addr_edit.text, int(port_edit.text))))
 	mp_status_lbl = _small("")
 	box.add_child(mp_status_lbl)
-	box.add_child(_btn(L.t("back"), show_main_menu))
+	box.add_child(_btn(L.t("back"), show_main_menu, 260, "arrow_left"))
 
 func mp_status(t: String) -> void:
 	if mp_status_lbl and is_instance_valid(mp_status_lbl):
@@ -414,10 +461,12 @@ func _build_pause() -> void:
 	var b1 := _btn(L.t("pause_resume"), func(): get_tree().call_group("game", "resume"), 150)
 	b1.name = "ResumeBtn"
 	MenuStyle.apply_button(b1, true)
+	Icons.apply_button_icon(b1, "checkmark", 16)
 	btns.add_child(b1)
 	var b2 := _btn(L.t("menu_settings"), func(): _show_settings_from("pause"), 110)
 	b2.name = "SettingsBtn"
 	MenuStyle.apply_button(b2)
+	Icons.apply_button_icon(b2, "gear", 16)
 	btns.add_child(b2)
 	var b3 := _btn(L.t("mp_open_lan"), _show_open_lan, 110)
 	b3.name = "LanBtn"
@@ -426,11 +475,13 @@ func _build_pause() -> void:
 	var b4 := _btn(L.t("pause_save_quit"), func(): get_tree().call_group("game", "quit_to_menu", true), 200)
 	b4.name = "QuitBtn"
 	MenuStyle.apply_button(b4)
+	Icons.apply_button_icon(b4, "save", 16)
 	btns.add_child(b4)
 	# 底部右侧的种子提示（参考图的 "SEED: RANDOM"）
 	var seed_lbl := MenuStyle.make_eyebrow("SEED  ·  " + L.t("pause_seed_random"))
 	seed_lbl.name = "SeedLbl"
 	box.add_child(seed_lbl)
+	_add_pause_close()
 
 func show_pause(v: bool) -> void:
 	if pause_panel:
@@ -458,12 +509,18 @@ func _show_open_lan() -> void:
 	box.add_child(_title(L.t("mp_open_lan"), 24))
 	var port_edit := _line(L.t("port"), str(Settings.last_port))
 	box.add_child(port_edit)
-	box.add_child(_btn(L.t("confirm"), func():
-		Settings.last_port = int(port_edit.text)
-		Settings.save_cfg()
-		sub_panel.visible = false
-		get_tree().call_group("game", "open_lan", int(port_edit.text))))
-	box.add_child(_btn(L.t("cancel"), func(): sub_panel.visible = false))
+	var ok_btn := _btn(L.t("confirm"), func(): _confirm_open_lan(port_edit))
+	Icons.apply_button_icon(ok_btn, "checkmark", 16)
+	box.add_child(ok_btn)
+	var cancel_btn := _btn(L.t("cancel"), func(): sub_panel.visible = false)
+	Icons.apply_button_icon(cancel_btn, "cross", 16)
+	box.add_child(cancel_btn)
+
+func _confirm_open_lan(port_edit: LineEdit) -> void:
+	Settings.last_port = int(port_edit.text)
+	Settings.save_cfg()
+	sub_panel.visible = false
+	get_tree().call_group("game", "open_lan", int(port_edit.text))
 
 func _show_settings_from(from2: String) -> void:
 	get_tree().call_group("ui_settings", "open_settings", from2)
@@ -510,6 +567,95 @@ func show_death(cause: String) -> void:
 	death_panel.visible = true
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
+# ---------------- 鸣谢 / Credits ----------------
+
+## CC-BY 素材的可见署名页（商业发行的硬性要求）。
+## 面板骨架建一次，内容每次打开重建（换语言要跟着变）。
+func _build_credits() -> void:
+	if credits_panel != null and is_instance_valid(credits_panel):
+		return
+	credits_panel = Control.new()
+	credits_panel.name = "CreditsPanel"
+	credits_panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	credits_panel.visible = false
+	root.add_child(credits_panel)
+	var bg := ColorRect.new()
+	bg.name = "Bg"
+	bg.color = Color(0.02, 0.02, 0.03, 0.94)
+	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	credits_panel.add_child(bg)
+	var scroll := ScrollContainer.new()
+	scroll.name = "Scroll"
+	scroll.set_anchors_preset(Control.PRESET_CENTER)
+	scroll.position = Vector2(-420, -300)
+	scroll.size = Vector2(840, 580)
+	credits_panel.add_child(scroll)
+	var box := VBoxContainer.new()
+	box.name = "Box"
+	box.custom_minimum_size = Vector2(800, 0)
+	box.add_theme_constant_override("separation", 10)
+	scroll.add_child(box)
+	var close := Button.new()
+	close.name = "CloseBtn"
+	close.text = ""
+	close.flat = true
+	close.custom_minimum_size = Vector2(30, 30)
+	close.size = Vector2(30, 30)
+	close.tooltip_text = L.t("close")
+	Icons.apply_button_icon(close, "cross", 16, MenuStyle.GOLD_DIM)
+	close.pressed.connect(func():
+		credits_panel.visible = false
+		show_main_menu())
+	credits_panel.add_child(close)
+	# 右上角：锚在父节点右上，用负 offset 往内收
+	close.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	close.offset_left = -46
+	close.offset_top = 16
+	close.offset_right = -16
+	close.offset_bottom = 46
+
+func _show_credits() -> void:
+	if credits_panel == null or not is_instance_valid(credits_panel):
+		_build_credits()
+	main_panel.visible = false
+	sub_panel.visible = false
+	pause_panel.visible = false
+	death_panel.visible = false
+	credits_panel.visible = true
+	var box := credits_panel.get_node("Scroll/Box") as VBoxContainer
+	for c in box.get_children():
+		c.queue_free()
+	box.add_child(MenuStyle.make_eyebrow("CC BY 3.0"))
+	box.add_child(MenuStyle.make_title(L.t("credits_title"), 40))
+	box.add_child(MenuStyle.make_body(L.t("credits_note"), 12, MenuStyle.MUTED))
+	box.add_child(MenuStyle.make_rule(780))
+
+	box.add_child(MenuStyle.make_eyebrow(L.t("credits_icons")))
+	box.add_child(MenuStyle.make_body(
+		"Icons by game-icons.net (Lorc, Delapouite, Skoll, Sbed, Zeromancer) — CC BY 3.0", 13))
+	box.add_child(MenuStyle.make_body(
+		"https://game-icons.net/about.html#license", 12, MenuStyle.GOLD_DIM))
+	box.add_child(MenuStyle.make_body(L.t("credits_icons_detail"), 12, MenuStyle.MUTED))
+
+	box.add_child(MenuStyle.make_rule(780))
+	box.add_child(MenuStyle.make_eyebrow(L.t("credits_models")))
+	box.add_child(MenuStyle.make_body(
+		"Animated Base Character — Quaternius — CC BY 3.0 — https://poly.pizza/m/cwYvO5UauX", 13))
+	box.add_child(MenuStyle.make_body(
+		"Animated Zombie — Quaternius — CC BY 3.0 — https://poly.pizza/m/jkrEvQZb8J", 13))
+	box.add_child(MenuStyle.make_body(
+		"Wolf — Quaternius — CC BY 3.0 — https://poly.pizza/m/P1gU3Qkr9r", 13))
+	box.add_child(MenuStyle.make_body(
+		"Giant — Quaternius — CC BY 3.0 — https://poly.pizza/m/BldaiPtyJa", 13))
+
+	box.add_child(MenuStyle.make_rule(780))
+	box.add_child(MenuStyle.make_body(L.t("credits_cc0"), 12, MenuStyle.MUTED))
+	box.add_child(_btn(L.t("back"), _close_credits, 240, "arrow_left"))
+
+func _close_credits() -> void:
+	credits_panel.visible = false
+	show_main_menu()
+
 # ---------------- 通用开关 ----------------
 
 func hide_all() -> void:
@@ -517,6 +663,8 @@ func hide_all() -> void:
 	sub_panel.visible = false
 	pause_panel.visible = false
 	death_panel.visible = false
+	if credits_panel != null and is_instance_valid(credits_panel):
+		credits_panel.visible = false
 	dim.visible = false
 
 func show_dim(v: bool) -> void:

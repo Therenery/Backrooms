@@ -90,6 +90,42 @@ static func execute(tree: SceneTree, w_root: Window, is_scene_mode := false) -> 
 	cam.fov = 75.0
 	w_root.add_child(cam)
 
+	# --with-hud：把真实 HUD 场景挂进来，并塞一组演示数据。
+	# 以前这个参数只是"不隐藏 HUD"，但截图工具根本不加载 UI，等于没效果；
+	# 现在主动实例化 hud.tscn，才能真的核对状态条/快捷栏/交互提示的排版。
+	var demo_hud: Node = null
+	if with_hud:
+		var hud_packed := load("res://scenes/ui/hud.tscn") as PackedScene
+		if hud_packed != null:
+			demo_hud = hud_packed.instantiate()
+			w_root.add_child(demo_hud)
+			var game_node = w_root.get_node_or_null("/root/Game")
+			if game_node != null:
+				game_node.hp = 78.0
+				game_node.hunger = 46.0
+				game_node.sanity = 63.0
+				game_node.stamina = 88.0
+			var demo_inv: Array = []
+			for _i in range(36):
+				demo_inv.append({})
+			demo_inv[27] = {"id": "flashlight", "n": 1}
+			demo_inv[28] = {"id": "almond", "n": 3}
+			demo_inv[29] = {"id": "bandage", "n": 2}
+			demo_inv[30] = {"id": "fire_axe", "n": 1}
+			demo_inv[31] = {"id": "level_key", "n": 1}
+			demo_inv[32] = {"id": "radio", "n": 1}
+			demo_inv[33] = {"id": "cloth", "n": 12}
+			demo_inv[34] = {"id": "battery", "n": 4}
+			demo_inv[35] = {"id": "water_bottle", "n": 2}
+			if demo_hud.has_method("refresh_hotbar"):
+				demo_hud.refresh_hotbar({"inv": demo_inv, "hot": 0})
+			if demo_hud.has_method("set_interact_info"):
+				demo_hud.set_interact_info("door", "开门")
+			await tree.process_frame
+			print("[SHOT] --with-hud：已挂载 HUD 场景并填入演示数据")
+		else:
+			print("[SHOT ERROR] 加载 res://scenes/ui/hud.tscn 失败，--with-hud 无效")
+
 	var success_levels: Array = []
 	var failed_levels: Array = []
 	var small_images: Array = []

@@ -8,8 +8,12 @@ extends CanvasLayer
 
 ## 菜单视觉风格（和主菜单/暂停菜单/设置页同一套设计令牌）
 const MenuStyle := preload("res://scripts/ui/menu_style.gd")
+## 图标总表
+const Icons := preload("res://scripts/ui/ui_icons.gd")
 
 var panel: Control
+var wrap_ref: Control
+var close_btn: Button
 var grid_ui := {}
 var result_ui := {}
 var cursor := {}           # 光标堆 {id,n,meta}
@@ -29,10 +33,12 @@ func _ready() -> void:
 		_bind_scene()
 	else:
 		_build()
+	_add_close_button()
 
 ## 引用场景里已有的节点（名字与 _build() 里起的名字一一对应）
 func _bind_scene() -> void:
 	panel = $Panel
+	wrap_ref = $Panel/Wrap
 	title_ref = $Panel/Wrap/Root/Title
 	inv_box = $Panel/Wrap/Root/Cols/Left/InvGrid
 	craft_box = $Panel/Wrap/Root/Cols/Left/CraftRow/CraftBox
@@ -76,6 +82,7 @@ func _build() -> void:
 	panel.add_child(bg)
 	var wrap := PanelContainer.new()
 	wrap.name = "Wrap"
+	wrap_ref = wrap
 	wrap.set_anchors_preset(Control.PRESET_CENTER)
 	wrap.position = Vector2(-360, -260)
 	wrap.custom_minimum_size = Vector2(720, 520)
@@ -183,6 +190,31 @@ func _build() -> void:
 	cursor_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(cursor_lbl)
 
+## 右上角关闭按钮（×）。浮在面板上，位置跟着 Wrap 的尺寸走。
+func _add_close_button() -> void:
+	if close_btn != null or panel == null:
+		return
+	close_btn = Button.new()
+	close_btn.name = "CloseBtn"
+	close_btn.flat = true
+	close_btn.text = ""
+	close_btn.custom_minimum_size = Vector2(26, 26)
+	close_btn.size = Vector2(26, 26)
+	close_btn.tooltip_text = L.t("close")
+	close_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	Icons.apply_button_icon(close_btn, "cross", 16, MenuStyle.GOLD_DIM)
+	close_btn.pressed.connect(close)
+	panel.add_child(close_btn)
+	if wrap_ref != null:
+		wrap_ref.resized.connect(_place_close)
+		wrap_ref.item_rect_changed.connect(_place_close)
+	_place_close.call_deferred()
+
+func _place_close() -> void:
+	if close_btn == null or wrap_ref == null:
+		return
+	close_btn.position = wrap_ref.position + Vector2(wrap_ref.size.x - 38, 8)
+
 func _slot_button(zone: String, idx: int) -> Button:
 	var b := Button.new()
 	b.custom_minimum_size = Vector2(56, 56)
@@ -265,39 +297,59 @@ func refresh(inv_only := false) -> void:
 	_cursor_text()
 
 func _style_slot(b: Button, slot: Dictionary) -> void:
-	var txt := ""
-	var tt := ""
-	# 清理旧的图标子节点
 	for child in b.get_children():
 		child.queue_free()
-	if not slot.is_empty():
-		var id: String = slot["id"]
-		txt = Items.name_of(id) + ("\n×" + str(slot["n"]) if slot["n"] > 1 else "")
-		tt = Items.display_name(id)
-		var d2 := Items.desc_of(id)
-		if d2 != "":
-			tt += "\n" + d2
-		# 物品颜色图标
-		var idef := Items.get_def(id)
-		var col: Color = idef.get("color", Color(0.5, 0.5, 0.5))
-		var icon := ColorRect.new()
-		icon.color = col
-		icon.custom_minimum_size = Vector2(36, 36)
-		icon.set_anchors_preset(Control.PRESET_CENTER)
-		icon.position = Vector2(10, 4)
-		icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		b.add_child(icon)
-		# 物品形状轮廓（小标记）
-		var shape_str: String = str(idef.get("shape", ""))
-		if shape_str in ["bottle", "can"]:
-			icon.custom_minimum_size = Vector2(20, 40)
-			icon.position.x = 18
-		elif shape_str in ["key", "tool"]:
-			icon.custom_minimum_size = Vector2(32, 16)
-			icon.position.y = 14
-	b.text = txt
+	b.text = ""
+	if slot.is_empty():
+		b.tooltip_text = ""
+		return
+	var id: String = slot["id"]
+	var tt := Items.display_name(id)
+	var d2 := Items.desc_of(id)
+	if d2 != "":
+		tt += "\n" + d2
 	b.tooltip_text = tt
-	b.add_theme_font_size_override("font_size", 10)
+	b.add_theme_font_size_override("font_size", 8)
+	# 图标：有对应图标就用单色图染色；没有就保留原来的程序化色块
+	var ic_px := 30.0
+	var t := Icons.item_tex(id)
+	if t != null:
+		var icon := Icons.make_icon(t, ic_px, Icons.item_color(id))
+		b.add_child(icon)
+		# TextureRect 进树后会被贴图原尺寸（256px）撑大，必须在 add_child 之后定尺寸
+		icon.position = Vector2((56.0 - ic_px) * 0.5, 3.0)
+		icon.size = Vector2(ic_px, ic_px)
+	else:
+		var block := ColorRect.new()
+		block.color = Items.get_def(id).get("color", Color(0.5, 0.5, 0.5))
+		block.position = Vector2(18, 8)
+		block.size = Vector2(20, 20)
+		block.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		b.add_child(block)
+	# 名字压到底部（小字号，图标优先）
+	var nm := Label.new()
+	nm.text = Icons.short_name(id)
+	nm.position = Vector2(1, 36)
+	nm.size = Vector2(54, 14)
+	nm.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	nm.add_theme_font_size_override("font_size", 8)
+	nm.add_theme_color_override("font_color", Color(1, 1, 1, 0.85))
+	nm.clip_text = true
+	nm.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	b.add_child(nm)
+	# 数量（右上角）
+	if int(slot["n"]) > 1:
+		var cnt := Label.new()
+		cnt.text = str(slot["n"])
+		cnt.position = Vector2(30, 1)
+		cnt.size = Vector2(24, 14)
+		cnt.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		cnt.add_theme_font_size_override("font_size", 9)
+		cnt.add_theme_color_override("font_color", Color(0.95, 0.80, 0.42))
+		cnt.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.8))
+		cnt.add_theme_constant_override("outline_size", 3)
+		cnt.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		b.add_child(cnt)
 
 func _get_craft_grid() -> Array:
 	var main = get_tree().get_first_node_in_group("game")
@@ -384,9 +436,9 @@ func _refresh_result() -> void:
 	if r.is_empty():
 		b.text = ""
 		b.tooltip_text = ""
+		_style_slot(b, {})
 	else:
-		b.text = Items.name_of(r[1]) + ("\n×" + str(r[2]) if r[2] > 1 else "")
-		b.tooltip_text = Items.display_name(r[1])
+		_style_slot(b, {"id": r[1], "n": r[2]})
 
 func _craft_click() -> void:
 	var r := _craft()
