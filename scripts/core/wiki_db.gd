@@ -10,7 +10,7 @@ const PAGE_ORDER := [
 	"level-404","level-601","level-666","level-906","the-hub","entity-2","entity-3",
 	"entity-4","entity-5","entity-6","entity-7","entity-8","entity-9","entity-10",
 	"entity-15","entity-67","object-1","object-2","object-15","object-16","object-44",
-	"object-48","object-93","object-100","group-meg","group-bntg", "level-0-1", "level-0-2", "level-6-1", "level-52", "level-232", "level-421", "level-974"]
+	"object-48","object-93","object-100","group-meg","group-bntg", "level-0-1", "level-0-2", "level-6-1", "level-52", "level-232", "level-421", "level-974", "entity-1", "entity-11", "entity-24", "entity-35", "entity-46"]
 
 const BASE_URL := "https://backrooms-wiki.wikidot.com/"
 
@@ -352,6 +352,55 @@ const PAGES := {
 			"There is no physical door leading outside. The windows show only artwork depicting what outdoors would look like.",
 			"Wanderers carrying something 'cute' have a chance of ending up here when they no-clip.",
 			"Difficulty 0: safe, secure, devoid of harmful entities. The owner is called Kitty."]},
+	"entity-1": {"cat": "entity", "title": "Entity 1 — 人类 | Humans",
+		"body_zh": [
+			"智人。智能、几乎无毛、两足，是后室里分布最广、最有影响力的智慧生物之一。",
+			"解决问题能力强、学东西快、高度社会化。你遇到的每一个流浪者都属于这一族。",
+			"大多数只想活下去：有人组队，有人做买卖，有人替 M.E.G. 跑腿。别默认他们是安全的——绝望的人比实体更难预测。"],
+		"body_en": [
+			"Homo sapiens. Intelligent, nearly hairless, bipedal — among the most widespread and influential sapient lifeforms in the Backrooms.",
+			"Strong problem-solvers, fast learners, highly social. Every wanderer you meet belongs to this species.",
+			"Most just want to survive: some group up, some trade, some run errands for the M.E.G. Don't assume they're safe — desperate people are harder to predict than entities."]},
+
+	"entity-11": {"cat": "entity", "title": "Entity 11 — 爆裂者 | Burster",
+		"body_zh": [
+			"只出现在 Level 3。外形隐约像人，四肢着地爬行，后腿结构更像犬类。",
+			"背上长满胼胝，被激怒或捕猎时会爆开，喷出酸性液体——通常糊在脸上，导致视力受损。",
+			"平时蜷缩成胎儿状一动不动，很容易被当成尸体。靠近它、或者只是从旁边跑过，都可能触发。"],
+		"body_en": [
+			"Found only on Level 3. Vaguely humanoid, crawling on all fours, with hind legs built more like a canine's.",
+			"Its back is covered in calluses that burst when agitated or hunting, spraying acidic fluid — usually into the victim's face, impairing their vision.",
+			"It normally lies curled in a fetal position, easily mistaken for a corpse. Approaching it — or merely running past — can set it off."]},
+
+	"entity-24": {"cat": "entity", "title": "Entity 24 — 死亡鼠 | Death Rat",
+		"body_zh": [
+			"分布在各层，每个层级的种群都不一样——Level 2 的死亡鼠是无毛的，为了适应那里的高温。",
+			"它们原本是普通老鼠，在各自的环境里慢慢变了样子。大多数死亡鼠是无害的。",
+			"会触发「尖叫事件」：你听见尖叫，但那不是人的声音，是鼠群在追别的实体。尖叫期间灯会闪，直到追逐结束或猎物死掉。"],
+		"body_en": [
+			"Present on most levels, with a distinct population on each — the Death Rats of Level 2 are hairless, adapted to the heat.",
+			"They began as ordinary rats and slowly reshaped themselves to fit each environment. Most are harmless.",
+			"They trigger the Screaming Event: you hear screaming, but it isn't human — it's rats chasing another entity. Lights flicker for the duration, until the chase ends or the prey dies."]},
+
+	"entity-35": {"cat": "entity", "title": "Entity 35 — 光导 | Light Guide",
+		"body_zh": [
+			"无限小的发光点，聚成光球，像一颗奇点。非常罕见。",
+			"它会把你引向补给，也帮你避开危险的东西。能自由改变方向，能穿墙。",
+			"完全无害，从未记录过敌意。有初级交流能力——会像跳舞一样移动，会变色。跟着它走。"],
+		"body_en": [
+			"Infinitely small points of light gathered into an orb, like a singularity. Very rare.",
+			"It leads wanderers toward supplies and helps them avoid danger. It moves freely, changes direction at will, and phases through walls.",
+			"Entirely docile; no hostility has ever been recorded. It has rudimentary communication — moving in a dance-like way and changing colour. Follow it."]},
+
+	"entity-46": {"cat": "entity", "title": "Entity 46 — 幸运纸鹤 | Lucky Crane",
+		"body_zh": [
+			"高级折纸做的纸鹤，一英寸到五英寸不等，颜色花纹各异。以前被归类为 Object 33。",
+			"被动的、不伤人，允许你把它捡起来把玩，基本不动。",
+			"唯一会变敌对的情况：在群落里受到威胁时，整群会一起扑上来。"],
+		"body_en": [
+			"Paper cranes folded from high-quality origami paper, one to five inches across, in varied patterns and colours. Formerly classified as Object 33.",
+			"Passive and non-hostile; they let wanderers pick them up and handle them, and are generally stationary.",
+			"The only time they turn hostile: when a colony is threatened, the whole swarm strikes at once."]},
 }
 
 func get_page(id: String) -> Dictionary:
