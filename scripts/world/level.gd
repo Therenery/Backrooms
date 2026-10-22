@@ -5817,6 +5817,10 @@ func _gen_city() -> void:
 		hl_mat.emission_energy_multiplier = 2.4
 		b_car_headlight.mat = hl_mat
 
+	var suburb_state := {}
+	if builder == "suburb":
+		suburb_state = _suburb_init_builders(b_wall, b_pole, b_iron)
+
 	# -------------------- 1. 建筑地块与立面生成 --------------------
 	for bi in range(int(ceil(W / float(road_every)))):
 		for bj in range(int(ceil(H / float(road_every)))):
@@ -5846,8 +5850,11 @@ func _gen_city() -> void:
 						b_wall.triangle(c + Vector3(-cell*0.42, wall_h + 0.5, -cell*0.42), c + Vector3(cell*0.42, wall_h + 0.5, -cell*0.42), c + Vector3(0, wall_h + 1.1, -cell*0.42), Vector3(0, 0, -1))
 						b_wall.triangle(c + Vector3(-cell*0.42, wall_h + 0.5, cell*0.42), c + Vector3(0, wall_h + 1.1, cell*0.42), c + Vector3(cell*0.42, wall_h + 0.5, cell*0.42), Vector3(0, 0, 1))
 					else:  # suburb 小房
-						b_wall.base_col = Color(0.4, 0.36, 0.3) * rng.randf_range(0.7, 1.3)
-						b_wall.box(c + Vector3(-cell*0.4, 0, -cell*0.4), c + Vector3(cell*0.4, wall_h + rng.randf() * 0.8, cell*0.4))
+						_suburb_build_house_at(
+							gx, gz, ci, cj, c,
+							b_wall, b_cornice, b_shutter, b_sign, b_sidewalk, b_pole, b_iron,
+							suburb_state
+						)
 
 	# -------------------- 2. 街道基础设施：人行道、路缘石、井盖、电线杆 --------------------
 	if builder == "city":
@@ -5912,6 +5919,13 @@ func _gen_city() -> void:
 			b_car_black, b_car_blue, b_car_grey, b_car_wheel, b_car_headlight
 		)
 		_city_build_subway(tw, th, b_sidewalk, b_curb, b_iron)
+
+	if builder == "suburb":
+		_suburb_build_environment(
+			road_every, tw, th,
+			b_sidewalk, b_curb, b_pole, b_iron,
+			suburb_state
+		)
 
 	# -------------------- 3. 路灯点位与可走点 --------------------
 	for i in range(0, W, road_every):
@@ -5978,6 +5992,7 @@ func _gen_city() -> void:
 			var we := Props.window_entity()
 			we.position = w2 + Vector3(rng.randf_range(-2, 2), 1.4, rng.randf_range(-2, 2))
 			add_child(we)
+		_suburb_commit_builders(suburb_state)
 	if builder == "city":
 		_commit_boxes(b_obsidian)
 		if not b_win_lit.is_empty():
@@ -6611,6 +6626,832 @@ func _city_build_subway(_tw: float, _th: float, b_sidewalk: Geom.Builder, b_curb
 func _city_on_subway_entered(body: Node3D, target: String) -> void:
 	if body != null and body.is_in_group("player"):
 		get_tree().call_group("game", "request_travel", target, "stairs")
+
+# ------------------------------------------------------------------ Level 9 郊区专属辅助函数
+
+## 初始化 Level 9 郊区批量 Builder 与共享 PrimitiveMesh
+func _suburb_init_builders(b_wall: Geom.Builder, b_pole: Geom.Builder, _b_iron: Geom.Builder) -> Dictionary:
+	b_wall.use_col = true
+	if b_wall.mat is StandardMaterial3D:
+		var wmat := (b_wall.mat as StandardMaterial3D).duplicate() as StandardMaterial3D
+		wmat.vertex_color_use_as_albedo = true
+		b_wall.mat = wmat
+
+	b_pole.use_col = true
+	if b_pole.mat is StandardMaterial3D:
+		var pmat := (b_pole.mat as StandardMaterial3D).duplicate() as StandardMaterial3D
+		pmat.vertex_color_use_as_albedo = true
+		b_pole.mat = pmat
+
+	var b_roof := Geom.Builder.new()
+	var roof_mat := StandardMaterial3D.new()
+	roof_mat.albedo_color = Color(0.18, 0.19, 0.21)
+	roof_mat.roughness = 0.88
+	roof_mat.vertex_color_use_as_albedo = true
+	b_roof.use_col = true
+	b_roof.mat = roof_mat
+
+	var b_win_void := Geom.Builder.new()
+	var void_mat := StandardMaterial3D.new()
+	void_mat.albedo_color = Color(0.015, 0.015, 0.022)
+	void_mat.roughness = 0.98
+	void_mat.metallic = 0.0
+	b_win_void.mat = void_mat
+
+	var b_win_warm := Geom.Builder.new()
+	var warm_mat := StandardMaterial3D.new()
+	warm_mat.albedo_color = Color(0.42, 0.32, 0.16)
+	warm_mat.roughness = 0.65
+	warm_mat.emission_enabled = true
+	warm_mat.emission = Color(0.85, 0.62, 0.28)
+	warm_mat.emission_energy_multiplier = 0.42
+	b_win_warm.mat = warm_mat
+
+	var b_wood := Geom.Builder.new()
+	var wood_mat := StandardMaterial3D.new()
+	wood_mat.albedo_color = Color(0.38, 0.26, 0.16)
+	wood_mat.roughness = 0.85
+	wood_mat.vertex_color_use_as_albedo = true
+	b_wood.use_col = true
+	b_wood.mat = wood_mat
+
+	var b_door := Geom.Builder.new()
+	var door_mat := StandardMaterial3D.new()
+	door_mat.albedo_color = Color(0.35, 0.23, 0.14)
+	door_mat.roughness = 0.82
+	door_mat.vertex_color_use_as_albedo = true
+	b_door.use_col = true
+	b_door.mat = door_mat
+
+	var b_floor_in := Geom.Builder.new()
+	var fl_mat := StandardMaterial3D.new()
+	fl_mat.albedo_color = Color(0.28, 0.21, 0.15)
+	fl_mat.roughness = 0.88
+	b_floor_in.mat = fl_mat
+
+	var b_sofa := Geom.Builder.new()
+	var sofa_mat := StandardMaterial3D.new()
+	sofa_mat.albedo_color = Color(0.32, 0.22, 0.20)
+	sofa_mat.roughness = 0.92
+	b_sofa.mat = sofa_mat
+
+	var b_tree := Geom.Builder.new()
+	var tree_mat := StandardMaterial3D.new()
+	tree_mat.albedo_color = Color(0.23, 0.19, 0.16)
+	tree_mat.roughness = 0.95
+	tree_mat.vertex_color_use_as_albedo = true
+	b_tree.use_col = true
+	b_tree.mat = tree_mat
+
+	var b_leaf := Geom.Builder.new()
+	var leaf_mat := StandardMaterial3D.new()
+	leaf_mat.albedo_color = Color(1.0, 1.0, 1.0)
+	leaf_mat.roughness = 0.92
+	leaf_mat.vertex_color_use_as_albedo = true
+	b_leaf.use_col = true
+	b_leaf.mat = leaf_mat
+
+	return {
+		"b_roof": b_roof,
+		"b_win_void": b_win_void,
+		"b_win_warm": b_win_warm,
+		"b_wood": b_wood,
+		"b_door": b_door,
+		"b_floor_in": b_floor_in,
+		"b_sofa": b_sofa,
+		"b_tree": b_tree,
+		"b_leaf": b_leaf,
+		"house_count": 0,
+		"house_cells": {},
+		"house_centers": []
+	}
+
+## 生成单栋郊区房屋：4 种外观变体、坡屋顶、门廊、黑洞窗与弱暖光窗、半开门、1/5 可进入室内、邮箱、篱笆、车库
+func _suburb_build_house_at(
+	gx: int, gz: int, ci: int, cj: int, c: Vector3,
+	b_wall: Geom.Builder, b_cornice: Geom.Builder, b_shutter: Geom.Builder,
+	b_sign: Geom.Builder, b_sidewalk: Geom.Builder, b_pole: Geom.Builder, b_iron: Geom.Builder,
+	suburb_state: Dictionary
+) -> void:
+	var house_cells: Dictionary = suburb_state["house_cells"]
+	var house_centers: Array = suburb_state["house_centers"]
+	var key := "%d,%d" % [gx, gz]
+	if house_cells.has(key):
+		return
+
+	var house_idx: int = int(suburb_state["house_count"]) + 1
+	suburb_state["house_count"] = house_idx
+	house_cells[key] = true
+	house_centers.append(c)
+
+	# 朝向最近的道路（局部 +Z 为房屋正面）
+	var yaw := 0.0
+	if cj == 2:
+		yaw = 0.0
+	elif cj == 0:
+		yaw = PI
+	elif ci == 2:
+		yaw = PI * 0.5
+	elif ci == 0:
+		yaw = -PI * 0.5
+	else:
+		yaw = 0.0 if ((gx + gz) % 2 == 0) else PI
+	var house_xf := Transform3D(Basis(Vector3.UP, yaw), Vector3(c.x, 0.0, c.z))
+
+	# 4 种外观变体（墙色、屋顶角度、有无门廊）
+	var variant := rng.randi() % 4
+	var wall_colors := [
+		Color(0.86, 0.80, 0.72),
+		Color(0.66, 0.73, 0.82),
+		Color(0.72, 0.75, 0.67),
+		Color(0.84, 0.69, 0.60),
+	]
+	var roof_heights := [1.05, 1.42, 0.78, 1.24]
+	var wall_heights := [wall_h + 0.35, wall_h + 0.55, wall_h + 0.25, wall_h + 0.65]
+	var porch_flags := [true, true, false, rng.randf() < 0.65]
+
+	var wall_col: Color = wall_colors[variant] * rng.randf_range(0.90, 1.08)
+	var roof_h: float = float(roof_heights[variant])
+	var wh: float = float(wall_heights[variant])
+	var has_porch: bool = bool(porch_flags[variant])
+
+	# 大约每 5 栋房子有 1 栋门是开着的、能走进去
+	var is_open := (house_idx % 5 == 1)
+	var has_garage := (not is_open) and (rng.randf() < 0.42)
+	var has_fence := rng.randf() < 0.52
+	var has_mailbox := rng.randf() < 0.82
+
+	var x0 := -2.05 if has_garage else -1.82
+	var x1 := 0.85 if has_garage else 1.82
+	var z0 := -2.00
+	var z1 := 1.05
+	var wt := 0.15
+	var door_cx := (x0 + x1) * 0.5
+	var door_half := 0.55
+	var door_h := 2.05
+
+	b_wall.base_col = wall_col
+
+	if is_open:
+		# 可进入房屋：四面空心墙 + 顶板，正面留门洞
+		_suburb_local_box(b_wall, house_xf, Vector3(x0, 0.0, z0), Vector3(x1, wh, z0 + wt))
+		_suburb_local_box(b_wall, house_xf, Vector3(x0, 0.0, z0 + wt), Vector3(x0 + wt, wh, z1 - wt))
+		_suburb_local_box(b_wall, house_xf, Vector3(x1 - wt, 0.0, z0 + wt), Vector3(x1, wh, z1 - wt))
+		_suburb_local_box(b_wall, house_xf, Vector3(x0, 0.0, z1 - wt), Vector3(door_cx - door_half, wh, z1))
+		_suburb_local_box(b_wall, house_xf, Vector3(door_cx + door_half, 0.0, z1 - wt), Vector3(x1, wh, z1))
+		_suburb_local_box(b_wall, house_xf, Vector3(door_cx - door_half, door_h, z1 - wt), Vector3(door_cx + door_half, wh, z1))
+		_suburb_local_box(b_wall, house_xf, Vector3(x0, wh - 0.12, z0), Vector3(x1, wh, z1))
+		_suburb_build_interior(house_xf, x0, x1, z0, z1, wt, wh, b_iron, suburb_state)
+	else:
+		# 非进入房屋：正面门洞处留出深暗玄关凹槽以配合半开门效果
+		_suburb_local_box(b_wall, house_xf, Vector3(x0, 0.0, z0), Vector3(x1, wh, z1 - 0.18))
+		_suburb_local_box(b_wall, house_xf, Vector3(x0, 0.0, z1 - 0.18), Vector3(door_cx - door_half, wh, z1))
+		_suburb_local_box(b_wall, house_xf, Vector3(door_cx + door_half, 0.0, z1 - 0.18), Vector3(x1, wh, z1))
+		_suburb_local_box(b_wall, house_xf, Vector3(door_cx - door_half, door_h, z1 - 0.18), Vector3(door_cx + door_half, wh, z1))
+		var b_void_recess: Geom.Builder = suburb_state["b_win_void"]
+		_suburb_local_box(b_void_recess, house_xf, Vector3(door_cx - door_half, 0.02, z1 - 0.19), Vector3(door_cx + door_half, door_h, z1 - 0.12))
+
+	_suburb_build_roof_and_porch(
+		house_xf, x0, x1, z0, z1, wh, roof_h, door_cx, variant, has_porch,
+		b_wall, b_sidewalk, b_pole, suburb_state
+	)
+	_suburb_build_windows_and_door(
+		house_xf, x0, x1, z0, z1, wh, door_cx, door_half, door_h, is_open, has_garage,
+		b_cornice, b_iron, suburb_state
+	)
+	_suburb_build_garage_and_yard(
+		house_xf, x0, x1, z0, z1, door_cx, has_garage, has_fence, has_mailbox, wall_col,
+		b_wall, b_cornice, b_shutter, b_sign, b_pole, b_iron, suburb_state
+	)
+
+## 坡屋顶（两个倾斜 BoxMesh 人字顶 + b_wall.triangle 山墙，深灰瓦色，屋檐外挑 0.3m）与门前 2m 门廊
+func _suburb_build_roof_and_porch(
+	house_xf: Transform3D, x0: float, x1: float, z0: float, z1: float,
+	wh: float, roof_h: float, door_cx: float, variant: int, has_porch: bool,
+	b_wall: Geom.Builder, b_sidewalk: Geom.Builder, b_pole: Geom.Builder,
+	suburb_state: Dictionary
+) -> void:
+	var b_roof: Geom.Builder = suburb_state["b_roof"]
+	var b_wood: Geom.Builder = suburb_state["b_wood"]
+	var cx := (x0 + x1) * 0.5
+	var cz := (z0 + z1) * 0.5
+	var hw := (x1 - x0) * 0.5
+	var hd := (z1 - z0) * 0.5
+	var eave := 0.30
+
+	var roof_tints := [
+		Color(0.95, 0.95, 1.0),
+		Color(0.82, 0.85, 0.90),
+		Color(1.05, 1.02, 0.98),
+		Color(0.88, 0.84, 0.82),
+	]
+	b_roof.base_col = roof_tints[variant]
+
+	if variant % 2 == 0:
+		# 屋脊沿 X 方向，前后坡面倾斜，左右两侧山墙三角面
+		var n_right := (house_xf.basis * Vector3(1, 0, 0)).normalized()
+		var n_left := (house_xf.basis * Vector3(-1, 0, 0)).normalized()
+		b_wall.triangle(house_xf * Vector3(x1, wh, z0), house_xf * Vector3(x1, wh, z1), house_xf * Vector3(x1, wh + roof_h, cz), n_right)
+		b_wall.triangle(house_xf * Vector3(x1, wh, z1), house_xf * Vector3(x1, wh, z0), house_xf * Vector3(x1, wh + roof_h, cz), -n_right)
+		b_wall.triangle(house_xf * Vector3(x0, wh, z1), house_xf * Vector3(x0, wh, z0), house_xf * Vector3(x0, wh + roof_h, cz), n_left)
+		b_wall.triangle(house_xf * Vector3(x0, wh, z0), house_xf * Vector3(x0, wh, z1), house_xf * Vector3(x0, wh + roof_h, cz), -n_left)
+
+		var run := hd + eave
+		var theta := atan2(roof_h, hd)
+		var drop := run * (roof_h / hd)
+		var slope_len := sqrt(run * run + drop * drop) + 0.06
+		var ridge_len := (hw + eave) * 2.0
+		var slab_mesh := BoxMesh.new()
+		slab_mesh.size = Vector3(ridge_len, 0.12, slope_len)
+
+		var back_xf := Transform3D(Basis(Vector3.RIGHT, -theta), Vector3(cx, wh + roof_h - drop * 0.5, cz - run * 0.5))
+		var front_xf := Transform3D(Basis(Vector3.RIGHT, theta), Vector3(cx, wh + roof_h - drop * 0.5, cz + run * 0.5))
+		_suburb_append_mesh(b_roof, slab_mesh, house_xf * back_xf)
+		_suburb_append_mesh(b_roof, slab_mesh, house_xf * front_xf)
+	else:
+		# 屋脊沿 Z 方向，左右坡面倾斜，前后两侧山墙三角面
+		var n_front := (house_xf.basis * Vector3(0, 0, 1)).normalized()
+		var n_back := (house_xf.basis * Vector3(0, 0, -1)).normalized()
+		b_wall.triangle(house_xf * Vector3(x0, wh, z1), house_xf * Vector3(cx, wh + roof_h, z1), house_xf * Vector3(x1, wh, z1), n_front)
+		b_wall.triangle(house_xf * Vector3(x0, wh, z1), house_xf * Vector3(x1, wh, z1), house_xf * Vector3(cx, wh + roof_h, z1), -n_front)
+		b_wall.triangle(house_xf * Vector3(x0, wh, z0), house_xf * Vector3(x1, wh, z0), house_xf * Vector3(cx, wh + roof_h, z0), n_back)
+		b_wall.triangle(house_xf * Vector3(x0, wh, z0), house_xf * Vector3(cx, wh + roof_h, z0), house_xf * Vector3(x1, wh, z0), -n_back)
+
+		var run := hw + eave
+		var theta := atan2(roof_h, hw)
+		var drop := run * (roof_h / hw)
+		var slope_len := sqrt(run * run + drop * drop) + 0.06
+		var ridge_len := (hd + eave) * 2.0
+		var slab_mesh := BoxMesh.new()
+		slab_mesh.size = Vector3(slope_len, 0.12, ridge_len)
+
+		var left_xf := Transform3D(Basis(Vector3(0, 0, 1), theta), Vector3(cx - run * 0.5, wh + roof_h - drop * 0.5, cz))
+		var right_xf := Transform3D(Basis(Vector3(0, 0, 1), -theta), Vector3(cx + run * 0.5, wh + roof_h - drop * 0.5, cz))
+		_suburb_append_mesh(b_roof, slab_mesh, house_xf * left_xf)
+		_suburb_append_mesh(b_roof, slab_mesh, house_xf * right_xf)
+
+	# 门廊：门前 2m 雨棚（扁 BoxMesh）+ 两根细柱子 + 门阶地台
+	if has_porch:
+		var canopy_w := 2.0
+		var canopy_d := 1.25
+		var canopy_y := 2.14
+		var canopy_mesh := BoxMesh.new()
+		canopy_mesh.size = Vector3(canopy_w, 0.12, canopy_d)
+		_suburb_append_mesh(b_roof, canopy_mesh, house_xf * Transform3D(Basis.IDENTITY, Vector3(door_cx, canopy_y, z1 + canopy_d * 0.5)))
+
+		var col_mesh := BoxMesh.new()
+		col_mesh.size = Vector3(0.10, canopy_y - 0.06, 0.10)
+		b_pole.base_col = Color(0.82, 0.80, 0.76)
+		b_wood.base_col = Color(0.78, 0.74, 0.68)
+		for side_s: float in [-1.0, 1.0]:
+			var col_pos := Vector3(door_cx + side_s * (canopy_w * 0.5 - 0.10), (canopy_y - 0.06) * 0.5 + 0.06, z1 + canopy_d - 0.10)
+			_suburb_append_mesh(b_pole, col_mesh, house_xf * Transform3D(Basis.IDENTITY, col_pos))
+		_suburb_local_box(b_sidewalk, house_xf, Vector3(door_cx - canopy_w * 0.5, 0.0, z1), Vector3(door_cx + canopy_w * 0.5, 0.06, z1 + canopy_d))
+
+## 窗户（近黑深色黑洞面片 + 少量极弱暖光自发光窗）与木门（部分半开旋转 30 度）
+func _suburb_build_windows_and_door(
+	house_xf: Transform3D, x0: float, x1: float, z0: float, z1: float,
+	_wh: float, door_cx: float, door_half: float, door_h: float,
+	is_open: bool, has_garage: bool,
+	b_cornice: Geom.Builder, b_iron: Geom.Builder,
+	suburb_state: Dictionary
+) -> void:
+	var b_win_void: Geom.Builder = suburb_state["b_win_void"]
+	var b_win_warm: Geom.Builder = suburb_state["b_win_warm"]
+	var b_door: Geom.Builder = suburb_state["b_door"]
+	var b_wood: Geom.Builder = suburb_state["b_wood"]
+
+	var win_front_mesh := BoxMesh.new()
+	win_front_mesh.size = Vector3(0.76, 0.92, 0.04)
+	var win_side_mesh := BoxMesh.new()
+	win_side_mesh.size = Vector3(0.04, 0.92, 0.82)
+	var warm_chance := 0.14
+
+	# 正面窗户（门两侧）
+	for wx: float in [x0 + 0.58, x1 - 0.58]:
+		if absf(wx - door_cx) < door_half + 0.42:
+			continue
+		var wb: Geom.Builder = b_win_warm if rng.randf() < warm_chance else b_win_void
+		_suburb_append_mesh(wb, win_front_mesh, house_xf * Transform3D(Basis.IDENTITY, Vector3(wx, 1.32, z1 + 0.01)))
+		_suburb_local_box(b_cornice, house_xf, Vector3(wx - 0.42, 0.80, z1 - 0.02), Vector3(wx + 0.42, 0.86, z1 + 0.06))
+
+	# 背面窗户
+	for wx: float in [x0 + 0.72, x1 - 0.72]:
+		var wb_b: Geom.Builder = b_win_warm if rng.randf() < warm_chance else b_win_void
+		_suburb_append_mesh(wb_b, win_front_mesh, house_xf * Transform3D(Basis.IDENTITY, Vector3(wx, 1.32, z0 - 0.01)))
+		_suburb_local_box(b_cornice, house_xf, Vector3(wx - 0.42, 0.80, z0 - 0.06), Vector3(wx + 0.42, 0.86, z0 + 0.02))
+
+	# 左侧面窗户
+	for wz: float in [-1.15, 0.15]:
+		var wb_l: Geom.Builder = b_win_warm if rng.randf() < warm_chance else b_win_void
+		_suburb_append_mesh(wb_l, win_side_mesh, house_xf * Transform3D(Basis.IDENTITY, Vector3(x0 - 0.01, 1.32, wz)))
+		_suburb_local_box(b_cornice, house_xf, Vector3(x0 - 0.06, 0.80, wz - 0.45), Vector3(x0 + 0.02, 0.86, wz + 0.45))
+
+	# 右侧面窗户（无侧面车库时）
+	if not has_garage:
+		for wz: float in [-1.15, 0.15]:
+			var wb_r: Geom.Builder = b_win_warm if rng.randf() < warm_chance else b_win_void
+			_suburb_append_mesh(wb_r, win_side_mesh, house_xf * Transform3D(Basis.IDENTITY, Vector3(x1 + 0.01, 1.32, wz)))
+			_suburb_local_box(b_cornice, house_xf, Vector3(x1 - 0.02, 0.80, wz - 0.45), Vector3(x1 + 0.06, 0.86, wz + 0.45))
+
+	# 门框
+	b_wood.base_col = Color(0.85, 0.80, 0.74)
+	_suburb_local_box(b_wood, house_xf, Vector3(door_cx - door_half - 0.06, 0.0, z1 - 0.16), Vector3(door_cx - door_half, door_h + 0.05, z1 + 0.04))
+	_suburb_local_box(b_wood, house_xf, Vector3(door_cx + door_half, 0.0, z1 - 0.16), Vector3(door_cx + door_half + 0.06, door_h + 0.05, z1 + 0.04))
+	_suburb_local_box(b_wood, house_xf, Vector3(door_cx - door_half - 0.06, door_h, z1 - 0.16), Vector3(door_cx + door_half + 0.06, door_h + 0.06, z1 + 0.04))
+
+	# 木色门板：可进入房敞开、约 40% 房门半开（旋转 30 度）、其余闭合
+	var door_w := door_half * 2.0 - 0.04
+	var door_mesh := BoxMesh.new()
+	door_mesh.size = Vector3(door_w, door_h - 0.04, 0.05)
+	b_door.base_col = Color(1.0, 0.96, 0.90) * rng.randf_range(0.88, 1.12)
+
+	var door_angle := 0.0
+	if is_open:
+		door_angle = deg_to_rad(78.0)
+	elif rng.randf() < 0.42:
+		door_angle = deg_to_rad(30.0)
+
+	var hinge_pos := Vector3(door_cx - door_w * 0.5, 0.02, z1 - 0.04)
+	var d_basis := Basis(Vector3.UP, door_angle)
+	var d_center := hinge_pos + d_basis * Vector3(door_w * 0.5, (door_h - 0.04) * 0.5, 0.0)
+	_suburb_append_mesh(b_door, door_mesh, house_xf * Transform3D(d_basis, d_center))
+
+	# 门把手
+	var knob_mesh := BoxMesh.new()
+	knob_mesh.size = Vector3(0.06, 0.04, 0.10)
+	var knob_pos := hinge_pos + d_basis * Vector3(door_w - 0.12, 0.95, 0.02)
+	_suburb_append_mesh(b_iron, knob_mesh, house_xf * Transform3D(d_basis, knob_pos))
+
+## 可进入的室内小房间：地板与碰撞体、沙发、电视柜、餐桌、吊灯（PrimitiveMesh 拼装）与极暗吊灯光源
+func _suburb_build_interior(
+	house_xf: Transform3D, x0: float, x1: float, z0: float, z1: float,
+	wt: float, wh: float, b_iron: Geom.Builder,
+	suburb_state: Dictionary
+) -> void:
+	var b_floor_in: Geom.Builder = suburb_state["b_floor_in"]
+	var b_sofa: Geom.Builder = suburb_state["b_sofa"]
+	var b_wood: Geom.Builder = suburb_state["b_wood"]
+	var b_win_warm: Geom.Builder = suburb_state["b_win_warm"]
+
+	var cx := (x0 + x1) * 0.5
+	var cz := (z0 + z1) * 0.5
+
+	# 1. 室内地板（带碰撞体，合并在 b_floor_in）
+	_suburb_local_box(b_floor_in, house_xf, Vector3(x0 + wt, 0.0, z0 + wt), Vector3(x1 - wt, 0.04, z1 - 0.02))
+	walk_pts.append(house_xf * Vector3(cx, 0.2, cz))
+
+	# 2. 沙发（靠左墙摆放，用 BoxMesh 拼出座垫、靠背、两侧扶手）
+	var sx := x0 + wt + 0.36
+	var sz := cz + 0.25
+	var sofa_seat := BoxMesh.new()
+	sofa_seat.size = Vector3(0.62, 0.34, 1.36)
+	var sofa_back := BoxMesh.new()
+	sofa_back.size = Vector3(0.16, 0.48, 1.36)
+	var sofa_arm := BoxMesh.new()
+	sofa_arm.size = Vector3(0.64, 0.50, 0.15)
+	_suburb_append_mesh(b_sofa, sofa_seat, house_xf * Transform3D(Basis.IDENTITY, Vector3(sx, 0.21, sz)))
+	_suburb_append_mesh(b_sofa, sofa_back, house_xf * Transform3D(Basis.IDENTITY, Vector3(sx - 0.23, 0.48, sz)))
+	_suburb_append_mesh(b_sofa, sofa_arm, house_xf * Transform3D(Basis.IDENTITY, Vector3(sx, 0.29, sz - 0.61)))
+	_suburb_append_mesh(b_sofa, sofa_arm, house_xf * Transform3D(Basis.IDENTITY, Vector3(sx, 0.29, sz + 0.61)))
+
+	# 3. 电视柜与老式显像管电视（靠右墙正对沙发，用 BoxMesh 拼装）
+	var tx := x1 - wt - 0.24
+	var tz := cz + 0.25
+	b_wood.base_col = Color(0.75, 0.65, 0.55)
+	var tv_cab := BoxMesh.new()
+	tv_cab.size = Vector3(0.40, 0.46, 1.12)
+	var tv_box := BoxMesh.new()
+	tv_box.size = Vector3(0.32, 0.40, 0.52)
+	_suburb_append_mesh(b_wood, tv_cab, house_xf * Transform3D(Basis.IDENTITY, Vector3(tx, 0.27, tz)))
+	_suburb_append_mesh(b_iron, tv_box, house_xf * Transform3D(Basis.IDENTITY, Vector3(tx, 0.70, tz)))
+
+	# 4. 餐桌与餐椅（靠房间后侧，桌面 + 四条桌腿 BoxMesh）
+	var dtx := cx - 0.28
+	var dtz := z0 + wt + 0.56
+	b_wood.base_col = Color(0.92, 0.84, 0.74)
+	var tab_top := BoxMesh.new()
+	tab_top.size = Vector3(0.96, 0.06, 0.72)
+	var tab_leg := BoxMesh.new()
+	tab_leg.size = Vector3(0.06, 0.70, 0.06)
+	_suburb_append_mesh(b_wood, tab_top, house_xf * Transform3D(Basis.IDENTITY, Vector3(dtx, 0.74, dtz)))
+	for lx_off: float in [-0.42, 0.42]:
+		for lz_off: float in [-0.30, 0.30]:
+			_suburb_append_mesh(b_wood, tab_leg, house_xf * Transform3D(Basis.IDENTITY, Vector3(dtx + lx_off, 0.39, dtz + lz_off)))
+
+	var chair_seat := BoxMesh.new()
+	chair_seat.size = Vector3(0.38, 0.42, 0.38)
+	_suburb_append_mesh(b_wood, chair_seat, house_xf * Transform3D(Basis.IDENTITY, Vector3(dtx + 0.68, 0.25, dtz)))
+
+	# 5. 吊灯（细吊杆 CylinderMesh + 灯罩 CylinderMesh + 极暗室内点光源）
+	var lamp_rod := CylinderMesh.new()
+	lamp_rod.top_radius = 0.018
+	lamp_rod.bottom_radius = 0.018
+	lamp_rod.height = 0.40
+	lamp_rod.radial_segments = 6
+	var lamp_shade := CylinderMesh.new()
+	lamp_shade.top_radius = 0.07
+	lamp_shade.bottom_radius = 0.24
+	lamp_shade.height = 0.16
+	lamp_shade.radial_segments = 8
+	var lamp_bulb := BoxMesh.new()
+	lamp_bulb.size = Vector3(0.08, 0.08, 0.08)
+
+	var l_pos := Vector3(cx, wh - 0.32, cz)
+	_suburb_append_mesh(b_iron, lamp_rod, house_xf * Transform3D(Basis.IDENTITY, Vector3(cx, wh - 0.30, cz)))
+	_suburb_append_mesh(b_iron, lamp_shade, house_xf * Transform3D(Basis.IDENTITY, Vector3(cx, wh - 0.50, cz)))
+	_suburb_append_mesh(b_win_warm, lamp_bulb, house_xf * Transform3D(Basis.IDENTITY, Vector3(cx, wh - 0.56, cz)))
+
+	if not bool(get_meta("is_tile", false)):
+		var rl := OmniLight3D.new()
+		rl.position = house_xf * (l_pos + Vector3(0.0, -0.28, 0.0))
+		rl.light_color = Color(1.0, 0.80, 0.50)
+		rl.light_energy = 0.48
+		rl.omni_range = 3.6
+		rl.shadow_enabled = false
+		add_child(rl)
+
+## 郊区标志物：侧面车库（带横向条纹卷帘门 BoxMesh）、前院矮木栅栏（部分歪倒）、门口邮箱（细杆+小盒子）
+func _suburb_build_garage_and_yard(
+	house_xf: Transform3D, x0: float, x1: float, z0: float, z1: float,
+	door_cx: float, has_garage: bool, has_fence: bool, has_mailbox: bool, wall_col: Color,
+	b_wall: Geom.Builder, b_cornice: Geom.Builder, b_shutter: Geom.Builder,
+	b_sign: Geom.Builder, b_pole: Geom.Builder, b_iron: Geom.Builder,
+	suburb_state: Dictionary
+) -> void:
+	var b_wood: Geom.Builder = suburb_state["b_wood"]
+
+	# 1. 车库：房子侧面连接的扁平方形附属建筑 + 横向条纹 BoxMesh 卷帘门
+	if has_garage:
+		var gx0 := x1
+		var gx1 := x1 + 1.42
+		var gz0 := z0 + 0.22
+		var gz1 := z1 - 0.15
+		var gh := 2.08
+		b_wall.base_col = wall_col * 0.94
+		_suburb_local_box(b_wall, house_xf, Vector3(gx0, 0.0, gz0), Vector3(gx1, gh, gz1))
+		_suburb_local_box(b_cornice, house_xf, Vector3(gx0 - 0.04, gh, gz0 - 0.10), Vector3(gx1 + 0.12, gh + 0.12, gz1 + 0.12))
+
+		var g_cx := (gx0 + gx1) * 0.5
+		var g_w := 1.12
+		var g_h := 1.82
+		_suburb_local_box(b_shutter, house_xf, Vector3(g_cx - g_w * 0.5, 0.04, gz1 - 0.02), Vector3(g_cx + g_w * 0.5, g_h, gz1 + 0.03))
+		# 卷帘门横向条纹 BoxMesh
+		var stripe_mesh := BoxMesh.new()
+		stripe_mesh.size = Vector3(g_w - 0.04, 0.13, 0.04)
+		for s_idx in range(8):
+			var sy := 0.16 + float(s_idx) * 0.21
+			var sb: Geom.Builder = b_iron if (s_idx % 2 == 0) else b_cornice
+			_suburb_append_mesh(sb, stripe_mesh, house_xf * Transform3D(Basis.IDENTITY, Vector3(g_cx, sy, gz1 + 0.04)))
+
+	# 2. 门口邮箱：一根细杆 + 一个小盒子
+	if has_mailbox:
+		var mb_x := clampf(door_cx + 1.05, -2.15, 2.15)
+		var mb_z := z1 + 1.38
+		var post_mesh := BoxMesh.new()
+		post_mesh.size = Vector3(0.06, 1.02, 0.06)
+		var box_mesh := BoxMesh.new()
+		box_mesh.size = Vector3(0.24, 0.20, 0.42)
+		var flag_mesh := BoxMesh.new()
+		flag_mesh.size = Vector3(0.02, 0.14, 0.05)
+
+		b_pole.base_col = Color(0.55, 0.54, 0.52)
+		_suburb_append_mesh(b_pole, post_mesh, house_xf * Transform3D(Basis.IDENTITY, Vector3(mb_x, 0.51, mb_z)))
+		_suburb_append_mesh(b_iron, box_mesh, house_xf * Transform3D(Basis.IDENTITY, Vector3(mb_x, 1.10, mb_z)))
+		_suburb_append_mesh(b_sign, flag_mesh, house_xf * Transform3D(Basis.IDENTITY, Vector3(mb_x + 0.13, 1.16, mb_z + 0.08)))
+
+	# 3. 前院矮木栅栏：细长 BoxMesh 竖条 + 横档，有的歪倒
+	if has_fence:
+		var fz := z1 + 1.32
+		var fx0 := x0 + 0.05
+		var fx1 := (x1 + 1.35) if has_garage else (x1 - 0.05)
+		var gate_l := door_cx - 0.62
+		var gate_r := door_cx + 0.62
+
+		var picket_mesh := BoxMesh.new()
+		picket_mesh.size = Vector3(0.07, 0.74, 0.03)
+		var side_picket_mesh := BoxMesh.new()
+		side_picket_mesh.size = Vector3(0.03, 0.74, 0.07)
+		b_wood.base_col = Color(0.88, 0.82, 0.74) * rng.randf_range(0.82, 1.05)
+
+		# 前侧左右两段栅栏（偶有整段歪倒）
+		for seg in [[fx0, gate_l], [gate_r, fx1]]:
+			var sx0: float = float(seg[0])
+			var sx1: float = float(seg[1])
+			if sx1 - sx0 < 0.35:
+				continue
+			var seg_tilted := rng.randf() < 0.32
+			var seg_tilt_x := rng.randf_range(0.32, 1.05) * (1.0 if rng.randf() < 0.5 else -1.0) if seg_tilted else 0.0
+			var seg_basis := Basis(Vector3.RIGHT, seg_tilt_x)
+			var rail_len := sx1 - sx0
+			var rail_mesh := BoxMesh.new()
+			rail_mesh.size = Vector3(rail_len, 0.05, 0.04)
+			var seg_pivot := Vector3((sx0 + sx1) * 0.5, 0.0, fz)
+
+			for ry: float in [0.22, 0.56]:
+				var r_pos := seg_pivot + seg_basis * Vector3(0.0, ry, 0.0)
+				_suburb_append_mesh(b_wood, rail_mesh, house_xf * Transform3D(seg_basis, r_pos))
+
+			var px := sx0 + 0.06
+			while px <= sx1 - 0.04:
+				var p_tilt_z := rng.randf_range(-0.34, 0.34) if (rng.randf() < 0.28) else 0.0
+				var p_basis := seg_basis * Basis(Vector3(0, 0, 1), p_tilt_z)
+				var p_pos := seg_pivot + seg_basis * Vector3(px - seg_pivot.x, 0.37, 0.0)
+				_suburb_append_mesh(b_wood, picket_mesh, house_xf * Transform3D(p_basis, p_pos))
+				px += 0.22
+
+		# 两侧连接围栏
+		var side_len := fz - z1
+		if side_len > 0.3:
+			var side_rail := BoxMesh.new()
+			side_rail.size = Vector3(0.04, 0.05, side_len)
+			for side_x: float in [fx0, fx1]:
+				for ry: float in [0.22, 0.56]:
+					_suburb_append_mesh(b_wood, side_rail, house_xf * Transform3D(Basis.IDENTITY, Vector3(side_x, ry, (z1 + fz) * 0.5)))
+				var pz := z1 + 0.14
+				while pz <= fz - 0.08:
+					var sp_tilt := rng.randf_range(-0.28, 0.28) if (rng.randf() < 0.22) else 0.0
+					var sp_basis := Basis(Vector3.RIGHT, sp_tilt)
+					_suburb_append_mesh(b_wood, side_picket_mesh, house_xf * Transform3D(sp_basis, Vector3(side_x, 0.37, pz)))
+					pz += 0.24
+
+## 郊区街道环境生成：人行道、路缘石、电线杆、井盖、枯树、落叶与椭圆水洼
+func _suburb_build_environment(
+	road_every: int, tw: float, th: float,
+	b_sidewalk: Geom.Builder, b_curb: Geom.Builder, b_pole: Geom.Builder, b_iron: Geom.Builder,
+	suburb_state: Dictionary
+) -> void:
+	b_pole.base_col = Color(0.75, 0.72, 0.68)
+	for i in range(0, W, road_every):
+		var rx := _cell(i, 0).x
+		b_sidewalk.box(Vector3(rx - cell * 0.5, 0.0, 0.0), Vector3(rx - 1.65, 0.14, th))
+		b_curb.box(Vector3(rx - 1.65, 0.0, 0.0), Vector3(rx - 1.50, 0.14, th))
+		b_sidewalk.box(Vector3(rx + 1.65, 0.0, 0.0), Vector3(rx + cell * 0.5, 0.14, th))
+		b_curb.box(Vector3(rx + 1.50, 0.0, 0.0), Vector3(rx + 1.65, 0.14, th))
+
+		for pz in range(6, int(th - 6.0), 18):
+			var px := rx - 1.85
+			b_pole.box(Vector3(px - 0.09, 0.0, float(pz) - 0.09), Vector3(px + 0.09, 6.2, float(pz) + 0.09))
+			b_pole.box(Vector3(px - 0.72, 5.6, float(pz) - 0.05), Vector3(px + 0.72, 5.72, float(pz) + 0.05))
+
+	for j in range(0, H, road_every):
+		var rz := _cell(0, j).z
+		b_sidewalk.box(Vector3(0.0, 0.0, rz - cell * 0.5), Vector3(tw, 0.14, rz - 1.65))
+		b_curb.box(Vector3(0.0, 0.0, rz - 1.65), Vector3(tw, 0.14, rz - 1.50))
+		b_sidewalk.box(Vector3(0.0, 0.0, rz + 1.65), Vector3(tw, 0.14, rz + cell * 0.5))
+		b_curb.box(Vector3(0.0, 0.0, rz + 1.50), Vector3(tw, 0.14, rz + 1.65))
+
+	for i in range(0, W, road_every):
+		for j in range(0, H, road_every):
+			var c_int := _cell(i, j)
+			b_iron.box(c_int - Vector3(0.40, 0.0, 0.40), c_int + Vector3(0.40, 0.02, 0.40))
+
+	var tree_positions := _suburb_build_trees(road_every, tw, th, suburb_state)
+	_suburb_build_leaves_and_puddles(road_every, tw, th, tree_positions, suburb_state)
+
+## 枯树：20~30 棵，rng 非网格散落在房子之间与人行道旁，CylinderMesh 深灰褐倾斜树干 + 3~5 根无叶斜枝
+func _suburb_build_trees(
+	road_every: int, tw: float, th: float,
+	suburb_state: Dictionary
+) -> Array[Vector3]:
+	var b_tree: Geom.Builder = suburb_state["b_tree"]
+	var house_centers: Array = suburb_state["house_centers"]
+	var tree_target := rng.randi_range(22, 28)
+	var tree_positions: Array[Vector3] = []
+
+	var candidates: Array[Vector3] = []
+	# 候选点 1：空置地块与房屋之间空隙（加随机偏移打破网格）
+	var house_cells: Dictionary = suburb_state["house_cells"]
+	for bi in range(int(ceil(W / float(road_every)))):
+		for bj in range(int(ceil(H / float(road_every)))):
+			for ci in range(road_every - 1):
+				for cj in range(road_every - 1):
+					var gx := bi * road_every + ci + 1
+					var gz := bj * road_every + cj + 1
+					if gx >= W or gz >= H:
+						continue
+					var key := "%d,%d" % [gx, gz]
+					if not house_cells.has(key):
+						var c := _cell(gx, gz)
+						candidates.append(c + Vector3(rng.randf_range(-1.5, 1.5), 0.0, rng.randf_range(-1.5, 1.5)))
+
+	# 候选点 2：沿人行道旁绿化带随机散落
+	for _k in range(45):
+		var road_idx := (rng.randi() % maxi(1, int(ceil(W / float(road_every))))) * road_every
+		var rx := _cell(mini(W - 1, road_idx), 0).x
+		var side := -1.0 if rng.randf() < 0.5 else 1.0
+		var tx := clampf(rx + side * rng.randf_range(2.05, 2.55), 2.0, tw - 2.0)
+		var tz := rng.randf_range(3.5, th - 3.5)
+		candidates.append(Vector3(tx, 0.0, tz))
+
+	var attempts := 0
+	while tree_positions.size() < tree_target and attempts < 180 and not candidates.is_empty():
+		attempts += 1
+		var pick_idx := rng.randi() % candidates.size()
+		var pos: Vector3 = candidates[pick_idx]
+		candidates.remove_at(pick_idx)
+
+		var too_close := false
+		for hc_v in house_centers:
+			var hc: Vector3 = hc_v
+			if pos.distance_to(hc) < 2.35:
+				too_close = true
+				break
+		if too_close:
+			continue
+		for tp: Vector3 in tree_positions:
+			if pos.distance_to(tp) < 3.6:
+				too_close = true
+				break
+		if too_close:
+			continue
+		tree_positions.append(pos)
+
+	for t_pos: Vector3 in tree_positions:
+		var trunk_h := rng.randf_range(3.0, 6.0)
+		var trunk_r0 := rng.randf_range(0.16, 0.23)
+		var trunk_r1 := rng.randf_range(0.07, 0.11)
+		var trunk_mesh := CylinderMesh.new()
+		trunk_mesh.bottom_radius = trunk_r0
+		trunk_mesh.top_radius = trunk_r1
+		trunk_mesh.height = trunk_h
+		trunk_mesh.radial_segments = 7
+		trunk_mesh.rings = 1
+
+		var tilt_ang := rng.randf_range(0.05, 0.14)
+		var tilt_yaw := rng.randf_range(0.0, TAU)
+		var trunk_basis := Basis(Vector3.UP, tilt_yaw) * Basis(Vector3.RIGHT, tilt_ang)
+		var trunk_center := t_pos + trunk_basis * Vector3(0.0, trunk_h * 0.5 - 0.08, 0.0)
+		b_tree.base_col = Color(1.0, 0.98, 0.95) * rng.randf_range(0.86, 1.14)
+		_suburb_append_mesh(b_tree, trunk_mesh, Transform3D(trunk_basis, trunk_center))
+
+		# 3~5 根斜枝从树干上部伸出，无树叶
+		var n_branches := rng.randi_range(3, 5)
+		for b_idx in range(n_branches):
+			var attach_h := trunk_h * rng.randf_range(0.55, 0.90)
+			var attach_pt := t_pos + trunk_basis * Vector3(0.0, attach_h, 0.0)
+			var br_len := rng.randf_range(1.15, 2.25)
+			var br_mesh := CylinderMesh.new()
+			br_mesh.bottom_radius = rng.randf_range(0.05, 0.075)
+			br_mesh.top_radius = rng.randf_range(0.015, 0.028)
+			br_mesh.height = br_len
+			br_mesh.radial_segments = 5
+			br_mesh.rings = 1
+
+			var br_yaw := (TAU * float(b_idx) / float(n_branches)) + rng.randf_range(-0.42, 0.42)
+			var br_pitch := rng.randf_range(0.52, 1.02)
+			var br_basis := trunk_basis * Basis(Vector3.UP, br_yaw) * Basis(Vector3.RIGHT, br_pitch)
+			var br_center := attach_pt + br_basis * Vector3(0.0, br_len * 0.5 - 0.05, 0.0)
+			_suburb_append_mesh(b_tree, br_mesh, Transform3D(br_basis, br_center))
+
+	return tree_positions
+
+## 地面落叶（大量枯黄/枯褐小扁 BoxMesh，树下更密集，Builder 批量合并）与 2~4 个椭圆反光水洼（CylinderMesh 缩放 Y/X/Z）
+func _suburb_build_leaves_and_puddles(
+	road_every: int, tw: float, th: float,
+	tree_positions: Array[Vector3],
+	suburb_state: Dictionary
+) -> void:
+	var b_leaf: Geom.Builder = suburb_state["b_leaf"]
+	var house_centers: Array = suburb_state["house_centers"]
+
+	var leaf_mesh := BoxMesh.new()
+	leaf_mesh.size = Vector3(0.15, 0.012, 0.09)
+	var leaf_palette := [
+		Color(0.52, 0.40, 0.15),
+		Color(0.45, 0.33, 0.14),
+		Color(0.35, 0.23, 0.12),
+		Color(0.28, 0.18, 0.10),
+	]
+
+	# 1. 树下密集落叶簇
+	for tp: Vector3 in tree_positions:
+		var cluster_n := rng.randi_range(16, 24)
+		for _i in range(cluster_n):
+			var dist := rng.randf_range(0.25, 2.35)
+			var ang := rng.randf_range(0.0, TAU)
+			var l_pos := Vector3(tp.x + cos(ang) * dist, 0.145, tp.z + sin(ang) * dist)
+			var l_yaw := rng.randf_range(0.0, TAU)
+			var l_scl := rng.randf_range(0.75, 1.35)
+			var l_basis := Basis(Vector3.UP, l_yaw).scaled(Vector3(l_scl, 1.0, l_scl))
+			b_leaf.base_col = leaf_palette[rng.randi() % leaf_palette.size()]
+			_suburb_append_mesh(b_leaf, leaf_mesh, Transform3D(l_basis, l_pos))
+
+	# 2. 街道与庭院零散落叶
+	for _k in range(220):
+		var lx := rng.randf_range(2.0, tw - 2.0)
+		var lz := rng.randf_range(2.0, th - 2.0)
+		var l_pos := Vector3(lx, 0.015, lz)
+		var inside_house := false
+		for hc_v in house_centers:
+			var hc: Vector3 = hc_v
+			if Vector2(lx - hc.x, lz - hc.z).length() < 2.1:
+				inside_house = true
+				break
+		if inside_house:
+			continue
+		var l_yaw := rng.randf_range(0.0, TAU)
+		var l_scl := rng.randf_range(0.75, 1.40)
+		var l_basis := Basis(Vector3.UP, l_yaw).scaled(Vector3(l_scl, 1.0, l_scl))
+		b_leaf.base_col = leaf_palette[rng.randi() % leaf_palette.size()]
+		_suburb_append_mesh(b_leaf, leaf_mesh, Transform3D(l_basis, l_pos))
+
+	# 3. 水洼：2~4 个薄薄的反光面（低粗糙度、深色、略反光），扁 CylinderMesh，缩放变成椭圆
+	var puddle_count := rng.randi_range(2, 4)
+	var puddle_mat := StandardMaterial3D.new()
+	puddle_mat.albedo_color = Color(0.04, 0.05, 0.07)
+	puddle_mat.roughness = 0.05
+	puddle_mat.metallic = 0.35
+	puddle_mat.specular_mode = BaseMaterial3D.SPECULAR_SCHLICK_GGX
+	puddle_mat.metallic_specular = 0.90
+
+	for p_idx in range(puddle_count):
+		var road_i := (p_idx * 2 % maxi(1, int(ceil(W / float(road_every))))) * road_every
+		var px := _cell(mini(W - 1, road_i), 0).x + rng.randf_range(-0.85, 0.85)
+		var pz := rng.randf_range(8.0, th - 8.0)
+
+		var cyl := CylinderMesh.new()
+		cyl.top_radius = 1.15
+		cyl.bottom_radius = 1.15
+		cyl.height = 0.014
+		cyl.radial_segments = 18
+		cyl.rings = 1
+
+		var puddle_mi := MeshInstance3D.new()
+		puddle_mi.mesh = cyl
+		puddle_mi.material_override = puddle_mat
+		puddle_mi.position = Vector3(px, 0.008, pz)
+		puddle_mi.rotation.y = rng.randf_range(0.0, TAU)
+		puddle_mi.scale = Vector3(rng.randf_range(1.30, 1.85), rng.randf_range(0.40, 0.65), rng.randf_range(0.65, 0.92))
+		add_child(puddle_mi)
+
+## 提交 Level 9 郊区专属合并几何与碰撞体
+func _suburb_commit_builders(suburb_state: Dictionary) -> void:
+	if suburb_state.is_empty():
+		return
+	var b_roof: Geom.Builder = suburb_state["b_roof"]
+	var b_win_void: Geom.Builder = suburb_state["b_win_void"]
+	var b_win_warm: Geom.Builder = suburb_state["b_win_warm"]
+	var b_wood: Geom.Builder = suburb_state["b_wood"]
+	var b_door: Geom.Builder = suburb_state["b_door"]
+	var b_floor_in: Geom.Builder = suburb_state["b_floor_in"]
+	var b_sofa: Geom.Builder = suburb_state["b_sofa"]
+	var b_tree: Geom.Builder = suburb_state["b_tree"]
+	var b_leaf: Geom.Builder = suburb_state["b_leaf"]
+
+	if not b_roof.is_empty():
+		add_child(b_roof.build(b_roof.mat))
+	if not b_win_void.is_empty():
+		add_child(b_win_void.build(b_win_void.mat))
+	if not b_win_warm.is_empty():
+		add_child(b_win_warm.build(b_win_warm.mat))
+	if not b_door.is_empty():
+		add_child(b_door.build(b_door.mat))
+	if not b_leaf.is_empty():
+		add_child(b_leaf.build(b_leaf.mat))
+
+	_commit_boxes(b_floor_in)
+	_commit_boxes(b_wood)
+	_commit_boxes(b_sofa)
+	_commit_boxes(b_tree)
+
+## 将房屋局部坐标系下的轴对齐盒子变换到世界坐标并写入 Geom.Builder
+func _suburb_local_box(b: Geom.Builder, house_xf: Transform3D, p0: Vector3, p1: Vector3) -> void:
+	var wa := house_xf * p0
+	var wb := house_xf * p1
+	var wmin := Vector3(minf(wa.x, wb.x), minf(wa.y, wb.y), minf(wa.z, wb.z))
+	var wmax := Vector3(maxf(wa.x, wb.x), maxf(wa.y, wb.y), maxf(wa.z, wb.z))
+	b.box(wmin, wmax)
+
+## 将 PrimitiveMesh（BoxMesh / CylinderMesh）经变换烘焙进 Geom.Builder（支持顶点色）
+func _suburb_append_mesh(b: Geom.Builder, prim: PrimitiveMesh, xf: Transform3D) -> void:
+	var arr := prim.get_mesh_arrays()
+	if arr.is_empty():
+		return
+	var p_verts: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+	var p_norms: PackedVector3Array = arr[Mesh.ARRAY_NORMAL]
+	var p_uvs: PackedVector2Array = arr[Mesh.ARRAY_TEX_UV]
+	var p_idx: PackedInt32Array = arr[Mesh.ARRAY_INDEX]
+	var has_uv := p_uvs.size() == p_verts.size()
+	if p_idx.size() >= 3:
+		for k in range(0, p_idx.size(), 3):
+			for ti in [p_idx[k], p_idx[k + 1], p_idx[k + 2]]:
+				var v := xf * p_verts[ti]
+				var n := (xf.basis * p_norms[ti]).normalized()
+				b.verts.append(v)
+				b.norms.append(n)
+				b.uvs.append(p_uvs[ti] if has_uv else Vector2(v.x, v.z))
+				if b.use_col:
+					b.cols.append(b.base_col)
+	else:
+		for ti in range(p_verts.size()):
+			var v := xf * p_verts[ti]
+			var n := (xf.basis * p_norms[ti]).normalized()
+			b.verts.append(v)
+			b.norms.append(n)
+			b.uvs.append(p_uvs[ti] if has_uv else Vector2(v.x, v.z))
+			if b.use_col:
+				b.cols.append(b.base_col)
 
 func _street_light(c: Vector3) -> void:
 	if bool(get_meta("is_tile", false)):
