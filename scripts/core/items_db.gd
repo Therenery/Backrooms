@@ -89,6 +89,23 @@ var ITEMS := {
 		"use_tool": {"repel_kind": "smiler", "range": 4.0},
 		"is_backrooms": true,
 	},
+	"lucky_soy": {
+		"name_zh": "幸运豆奶", "name_en": "Lucky Soy Milk", "num": "",
+		"kind": "drink", "shape": "bottle", "color": Color(0.92, 0.88, 0.75),
+		"stack": 16,
+		"desc_zh": "Wikidot 未收录编号",
+		"desc_en": "Wikidot 未收录编号",
+		"use": {"sanity": 25, "hp": 10, "hunger": 10},
+		"is_backrooms": true,
+	},
+	"backos": {
+		"name_zh": "BackOS", "name_en": "BackOS", "num": "",
+		"kind": "device", "shape": "device", "color": Color(0.25, 0.55, 0.75),
+		"stack": 1,
+		"desc_zh": "后室便携式计算机安装的操作系统。",
+		"desc_en": "The operating system installed on portable Backrooms computers.",
+		"is_backrooms": true,
+	},
 	# ---- 现实物品 ----
 	"blasting_cap": {
 		"name_zh": "雷管", "name_en": "Blasting Cap",

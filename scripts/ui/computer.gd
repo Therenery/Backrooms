@@ -1,7 +1,7 @@
 extends CanvasLayer
 ## 电脑与手持设备系统：ReactOS 风 / Win95 风 / Haiku 风 / Kolibri 风 /
 ## 经典 Mac 风 / FreeDOS 命令行 / B.u.R.S(Object 93) / 手机平板(Pocket)。
-## 内置资料库（游戏内 Wiki 摘要 + 原文链接）、终端、记事本。
+## 内置资料库（游戏内 Wiki 摘要 + 原文链接）、终端、记事本、文件管理器。
 
 const THEMES := {
 	"reactos": {"name": "ReactOS", "bg": Color(0.23, 0.43, 0.65), "taskbar": Color(0.75, 0.75, 0.78),
@@ -32,6 +32,8 @@ var cli_log: RichTextLabel
 var cli_input: LineEdit
 var is_cli := false
 var battery_lbl: Label
+var net_lbl: Label
+var handheld_carrier: Label
 
 func _ready() -> void:
 	add_to_group("ui")
@@ -130,9 +132,6 @@ func THEME_BOOT(seq: Array) -> void:
 		_:
 			seq.append_array(["boot"])
 
-## 按"屏幕矩形"摆放一个控件：rect 是设备屏幕在视口里的位置和尺寸。
-## 之前的代码用 size.y - 34 这种写死的屏幕坐标，但手机屏幕只有 400x640、
-## 真实视口是 1280x720 —— 结果任务栏、窗口全都跑到屏幕外，看着像坏的。
 func _fill_screen(c: Control, r: Rect2) -> void:
 	c.position = r.position
 	c.size = r.size
@@ -143,7 +142,7 @@ func _build_screen() -> void:
 	layer_root = Control.new()
 	layer_root.set_anchors_preset(Control.PRESET_FULL_RECT)
 	add_child(layer_root)
-	# 半透明背景，让设备从 3D 画面里"浮"出来
+	# 半透明背景
 	var dim := ColorRect.new()
 	dim.color = Color(0, 0, 0, 0.55)
 	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -160,7 +159,7 @@ func _build_screen() -> void:
 		_build_handheld(t, rect)
 		return
 
-	# ---- 桌面系统：原来的观感，但坐标全部改成相对 rect ----
+	# ---- 桌面系统 ----
 	var scr := ColorRect.new()
 	scr.color = t["bg"]
 	_fill_screen(scr, rect)
@@ -177,8 +176,9 @@ func _build_screen() -> void:
 	desktop = screen
 	var icons := [
 		["pc_wiki", "📚", _open_wiki],
+		["pc_files", "📁", _open_files_app],
 		["pc_terminal", "⌨", _open_terminal_app],
-		["pc_notepad", "📝", _open_notepad],
+		["pc_notepad", "📝", func(): _open_notepad()],
 		["pc_about", "ℹ", _open_about],
 	]
 	var ix := 30
@@ -198,7 +198,7 @@ func _build_screen() -> void:
 			iy = 30
 			ix += 100
 
-	# 任务栏（贴在屏幕底部内侧）
+	# 任务栏
 	var bar_h := 34.0
 	var tb := ColorRect.new()
 	tb.color = t["taskbar"]
@@ -209,27 +209,36 @@ func _build_screen() -> void:
 	taskbar.position = Vector2(6, size.y - bar_h + 2)
 	taskbar.size = Vector2(size.x - 12, bar_h - 4)
 	scr.add_child(taskbar)
+
 	var os_lbl := Label.new()
 	os_lbl.text = t["name"]
 	os_lbl.add_theme_color_override("font_color", t["text"])
 	taskbar.add_child(os_lbl)
+
 	var spacer := Control.new()
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	taskbar.add_child(spacer)
+
+	net_lbl = Label.new()
+	net_lbl.add_theme_font_size_override("font_size", 12)
+	taskbar.add_child(net_lbl)
+	_update_net_status()
+
 	if handheld:
 		battery_lbl = Label.new()
 		battery_lbl.add_theme_color_override("font_color", t["text"])
 		taskbar.add_child(battery_lbl)
 		_update_battery()
+
 	var shut := Button.new()
 	shut.text = "⏻ " + L.t("pc_shutdown")
 	shut.pressed.connect(close_all)
 	taskbar.add_child(shut)
 
-## 手机 / 平板的类安卓界面：外壳 + 状态栏 + 应用网格 + 底部返回条
+## 手机 / 平板的类安卓界面
 func _build_handheld(t: Dictionary, rect: Rect2) -> void:
 	var size := rect.size
-	# 外壳（比屏幕大一圈，像握在手里的机器）
+	# 外壳
 	var shell := PanelContainer.new()
 	var bezel := 10.0 if device == "phone" else 14.0
 	shell.position = rect.position - Vector2(bezel, bezel * 2.2)
@@ -274,12 +283,15 @@ func _build_handheld(t: Dictionary, rect: Rect2) -> void:
 	status.position = Vector2.ZERO
 	status.size = Vector2(size.x, sb_h)
 	root.add_child(status)
+
 	var carrier := Label.new()
-	carrier.text = "  PocketOS   ·   " + L.t("os_no_service")
 	carrier.add_theme_font_size_override("font_size", 11)
 	carrier.add_theme_color_override("font_color", t["text"])
 	carrier.position = Vector2(4, 5)
 	status.add_child(carrier)
+	handheld_carrier = carrier
+	_update_net_status()
+
 	battery_lbl = Label.new()
 	battery_lbl.add_theme_font_size_override("font_size", 11)
 	battery_lbl.add_theme_color_override("font_color", t["text"])
@@ -287,7 +299,7 @@ func _build_handheld(t: Dictionary, rect: Rect2) -> void:
 	status.add_child(battery_lbl)
 	_update_battery()
 
-	# 应用区（窗口挂在这里，坐标相对它）
+	# 应用区
 	var apps := Control.new()
 	apps.position = Vector2(0, sb_h)
 	apps.size = Vector2(size.x, size.y - sb_h - 30.0)
@@ -300,8 +312,9 @@ func _build_handheld(t: Dictionary, rect: Rect2) -> void:
 	var cols := maxi(2, int(apps.size.x / (cell.x + 8.0)))
 	var icons := [
 		["app_wiki", "📖", _open_wiki],
+		["app_files", "📁", _open_files_app],
 		["app_terminal", ">_", _open_terminal_app],
-		["app_notepad", "📝", _open_notepad],
+		["app_notepad", "📝", func(): _open_notepad()],
 		["app_flashlight", "🔦", _toggle_phone_light],
 		["app_about", "ℹ", _open_about],
 	]
@@ -356,6 +369,41 @@ func _update_battery() -> void:
 	var p = get_tree().get_first_node_in_group("player")
 	if p:
 		battery_lbl.text = " " + L.tf("device_battery", [int(p.battery)]) + " "
+
+func _update_net_status() -> void:
+	var online := false
+	var latency_ms := 0
+	if get_node_or_null("/root/NetState"):
+		online = NetState.net_available()
+		latency_ms = NetState.net_latency_ms()
+	elif get_node_or_null("/root/VFS"):
+		online = VFS.net_available()
+		latency_ms = int(VFS.net_latency() * 1000.0)
+
+	var net_str := ""
+	var col := Color.WHITE
+	if online:
+		net_str = "📶 " + str(latency_ms) + " ms"
+		col = Color(0.2, 0.85, 0.3)
+	else:
+		net_str = "✖ " + L.t("pc_net_offline")
+		col = Color(0.85, 0.35, 0.35)
+
+	if net_lbl and is_instance_valid(net_lbl):
+		net_lbl.text = "  " + net_str + "  "
+		net_lbl.add_theme_color_override("font_color", col)
+
+	if handheld_carrier and is_instance_valid(handheld_carrier):
+		var t: Dictionary = _theme()
+		handheld_carrier.text = "  PocketOS   ·   " + net_str
+		handheld_carrier.add_theme_color_override("font_color", t["text"])
+
+func _format_size(sz: int) -> String:
+	if sz < 1024:
+		return str(sz) + " B"
+	elif sz < 1048576:
+		return str(snappedf(float(sz) / 1024.0, 0.1)) + " KB"
+	return str(snappedf(float(sz) / 1048576.0, 0.1)) + " MB"
 
 func _build_cli(scr: ColorRect, t: Dictionary) -> void:
 	cli_log = RichTextLabel.new()
@@ -415,6 +463,12 @@ func _terminal_run(cmd: String) -> String:
 				return "?"
 			OS.shell_open(WikiDB.url_of(parts[1]))
 			return "…"
+		"cat", "type":
+			if parts.size() < 2:
+				return "?"
+			if get_node_or_null("/root/VFS"):
+				return VFS.fs_read(parts[1])
+			return ""
 		"ver":
 			return "FreeDOS 1.3 / B-NET terminal client 2.1"
 		"cls":
@@ -438,7 +492,6 @@ func _page_text(id: String) -> String:
 
 func _make_window(title: String, size2: Vector2) -> PanelContainer:
 	var t: Dictionary = _theme()
-	# 窗口尺寸不能超过所在屏幕（手机上原来会溢出到屏幕外）
 	if desktop:
 		size2.x = minf(size2.x, desktop.size.x - 12.0)
 		size2.y = minf(size2.y, desktop.size.y - 12.0)
@@ -478,7 +531,6 @@ func _make_window(title: String, size2: Vector2) -> PanelContainer:
 	bx.pressed.connect(func():
 		windows.erase(win)
 		win.queue_free())
-	# 拖动
 	barbg.gui_input.connect(func(ev):
 		if ev is InputEventMouseMotion and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
 			win.position += ev.relative)
@@ -489,11 +541,8 @@ func _make_window(title: String, size2: Vector2) -> PanelContainer:
 	var body := PanelContainer.new()
 	body.custom_minimum_size = size2 - Vector2(10, 34)
 	v.add_child(body)
-	# 窗口的正确父节点是 desktop。原来写成 (desktop if desktop else self)，
-	# desktop 为 null 时会挂到 CanvasLayer 上，坐标系统完全不同、窗口会乱飞。
 	(desktop if desktop else layer_root).add_child(win)
 	windows.append(win)
-	# 给窗口内容返回 body
 	var inner := VBoxContainer.new()
 	inner.add_theme_constant_override("separation", 6)
 	var pad := MarginContainer.new()
@@ -524,15 +573,21 @@ func _open_wiki() -> void:
 	var body := _make_window(L.t("pc_wiki"), Vector2(680, 480))
 	var inner := _win_inner(body)
 	var top := HBoxContainer.new()
+	top.add_theme_constant_override("separation", 6)
 	inner.add_child(top)
 	var search := LineEdit.new()
 	search.placeholder_text = L.t("pc_search")
-	search.custom_minimum_size = Vector2(220, 30)
+	search.custom_minimum_size = Vector2(200, 30)
 	top.add_child(search)
 	var cat := OptionButton.new()
 	for ck in [["pc_pages_levels", "level"], ["pc_pages_entities", "entity"], ["pc_pages_objects", "object"], ["pc_pages_groups", "group"]]:
 		cat.add_item(L.t(ck[0]))
 	top.add_child(cat)
+
+	var download_btn := Button.new()
+	download_btn.text = "⬇ " + L.t("pc_download_page")
+	top.add_child(download_btn)
+
 	var cols := HBoxContainer.new()
 	cols.add_theme_constant_override("separation", 8)
 	inner.add_child(cols)
@@ -556,37 +611,401 @@ func _open_wiki() -> void:
 	inner.add_child(open_btn)
 
 	var current := {"id": ""}
+
+	var is_page_downloaded := func(pid: String) -> bool:
+		if get_node_or_null("/root/VFS"):
+			return VFS.fs_read("/wiki/" + pid + ".txt") != ""
+		return false
+
 	var show_page := func(id: String):
 		current["id"] = id
-		right.clear()
-		right.add_text(WikiDB.title_of(id) + "\n\n")
-		for line in WikiDB.body_of(id):
-			right.add_text("  " + line + "\n\n")
-		right.add_text("— " + WikiDB.url_of(id))
-		open_btn.visible = true
-		open_btn.text = L.t("pc_open_wiki") + " ↗  " + id
-	var fill := func(filter: String):
+		var is_cached: bool = is_page_downloaded.call(id)
+		var is_online: bool = false
+		if get_node_or_null("/root/NetState"):
+			is_online = NetState.net_available()
+		elif get_node_or_null("/root/VFS"):
+			is_online = VFS.net_available()
+
+		if is_online:
+			right.clear()
+			right.add_text(WikiDB.title_of(id) + "\n\n")
+			for line in WikiDB.body_of(id):
+				right.add_text("  " + line + "\n\n")
+			right.add_text("— " + WikiDB.url_of(id))
+			open_btn.visible = true
+			open_btn.text = L.t("pc_open_wiki") + " ↗  " + id
+			download_btn.visible = true
+			if is_cached:
+				download_btn.text = "✓ " + L.t("pc_downloaded")
+				download_btn.disabled = true
+			else:
+				download_btn.text = "⬇ " + L.t("pc_download_page")
+				download_btn.disabled = false
+		else:
+			if is_cached:
+				var local_text := ""
+				if get_node_or_null("/root/VFS"):
+					local_text = VFS.fs_read("/wiki/" + id + ".txt")
+				right.clear()
+				right.add_text(local_text)
+				open_btn.visible = false
+				download_btn.visible = true
+				download_btn.text = "✓ " + L.t("pc_downloaded")
+				download_btn.disabled = true
+			else:
+				right.clear()
+				right.add_text(WikiDB.title_of(id) + "\n\n")
+				right.add_text("[ " + L.t("pc_offline_not_downloaded") + " ]\n")
+				open_btn.visible = false
+				download_btn.visible = false
+
+	var fill: Array[Callable] = []
+	var actual_fill := func(filter: String):
 		for c in listbox.get_children():
 			c.queue_free()
 		var ids := WikiDB.pages_in([["level", 0], ["entity", 1], ["object", 2], ["group", 3]][cat.selected][0]) if filter == "" else WikiDB.search(filter)
 		for id in ids:
 			var b := Button.new()
-			b.text = WikiDB.title_of(id).split("—")[0].split("|")[0].strip_edges()
+			var has_c: bool = is_page_downloaded.call(id)
+			var marker := "● " if has_c else "○ "
+			b.text = marker + WikiDB.title_of(id).split("—")[0].split("|")[0].strip_edges()
 			b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 			var id2: String = str(id)
 			b.pressed.connect(func(): show_page.call(id2))
 			listbox.add_child(b)
+
+	fill.append(actual_fill)
+
+	download_btn.pressed.connect(func():
+		var pid: String = str(current["id"])
+		if pid == "":
+			return
+		download_btn.disabled = true
+		download_btn.text = "⏳ " + L.t("pc_downloading")
+		var content := ""
+		if get_node_or_null("/root/NetState"):
+			content = await NetState.fetch_wiki(pid)
+		elif get_node_or_null("/root/VFS"):
+			content = await VFS.fetch_wiki(pid)
+
+		if content != "":
+			if get_node_or_null("/root/VFS"):
+				VFS.fs_write("/wiki/" + pid + ".txt", content)
+			download_btn.text = "✓ " + L.t("pc_downloaded")
+			download_btn.disabled = true
+			fill[0].call(search.text)
+		else:
+			download_btn.text = "✖ " + L.t("pc_download_page")
+			download_btn.disabled = false
+	)
+
 	open_btn.pressed.connect(func():
 		if current["id"] != "":
 			OS.shell_open(WikiDB.url_of(current["id"])))
-	cat.item_selected.connect(func(_i): fill.call(""))
-	search.text_submitted.connect(func(q): fill.call(q))
+	cat.item_selected.connect(func(_i): fill[0].call(""))
+	search.text_submitted.connect(func(q): fill[0].call(q))
 	search.text_changed.connect(func(q):
 		if q == "":
-			fill.call(""))
-	fill.call("")
+			fill[0].call(""))
+	actual_fill.call("")
 	if WikiDB.PAGE_ORDER.size() > 0:
 		show_page.call("level-0")
+
+func _open_files_app() -> void:
+	var t: Dictionary = _theme()
+	var body := _make_window(L.t("pc_files"), Vector2(640, 440))
+	var inner := _win_inner(body)
+
+	var cur_path: Array[String] = ["/home"]
+	var selected_name: Array[String] = [""]
+	var selected_is_dir: Array[bool] = [false]
+
+	# 顶部工具栏
+	var top := HBoxContainer.new()
+	top.add_theme_constant_override("separation", 6)
+	inner.add_child(top)
+
+	var up_btn := Button.new()
+	up_btn.text = "▲ " + L.t("pc_up_dir")
+	top.add_child(up_btn)
+
+	var path_lbl := Label.new()
+	path_lbl.add_theme_color_override("font_color", t["text"])
+	path_lbl.add_theme_font_size_override("font_size", 13)
+	top.add_child(path_lbl)
+
+	var spacer := Control.new()
+	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	top.add_child(spacer)
+
+	var open_btn := Button.new()
+	open_btn.text = "▶ " + L.t("pc_open")
+	open_btn.disabled = true
+	top.add_child(open_btn)
+
+	var new_folder_btn := Button.new()
+	new_folder_btn.text = "+ " + L.t("pc_new_folder")
+	top.add_child(new_folder_btn)
+
+	var del_btn := Button.new()
+	del_btn.text = "✕ " + L.t("pc_delete")
+	del_btn.disabled = true
+	top.add_child(del_btn)
+
+	# 主体区域：左侧快捷目录树，右侧文件列表
+	var main_box := HBoxContainer.new()
+	main_box.add_theme_constant_override("separation", 8)
+	main_box.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	inner.add_child(main_box)
+
+	# 左侧栏
+	var left_scroll := ScrollContainer.new()
+	left_scroll.custom_minimum_size = Vector2(130, 320)
+	main_box.add_child(left_scroll)
+	var left_box := VBoxContainer.new()
+	left_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	left_scroll.add_child(left_box)
+
+	# 右侧栏
+	var right_scroll := ScrollContainer.new()
+	right_scroll.custom_minimum_size = Vector2(460, 320)
+	right_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	main_box.add_child(right_scroll)
+	var right_box := VBoxContainer.new()
+	right_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	right_scroll.add_child(right_box)
+
+	# 底部状态栏
+	var status_bar := Label.new()
+	status_bar.add_theme_color_override("font_color", t["text"])
+	status_bar.add_theme_font_size_override("font_size", 11)
+	inner.add_child(status_bar)
+
+	var refresh: Array[Callable] = []
+
+	var do_open := func(fname: String, is_d: bool):
+		if fname == "":
+			return
+		if is_d:
+			var next_p := cur_path[0]
+			if next_p == "/":
+				next_p = "/" + fname
+			else:
+				next_p = next_p + "/" + fname
+			cur_path[0] = next_p
+			selected_name[0] = ""
+			selected_is_dir[0] = false
+			refresh[0].call()
+		else:
+			var full_p := cur_path[0]
+			if full_p == "/":
+				full_p = "/" + fname
+			else:
+				full_p = full_p + "/" + fname
+			_open_notepad(full_p)
+
+	open_btn.pressed.connect(func():
+		do_open.call(selected_name[0], selected_is_dir[0])
+	)
+
+	up_btn.pressed.connect(func():
+		if cur_path[0] == "/":
+			return
+		var idx := cur_path[0].rfind("/")
+		if idx <= 0:
+			cur_path[0] = "/"
+		else:
+			cur_path[0] = cur_path[0].substr(0, idx)
+		selected_name[0] = ""
+		selected_is_dir[0] = false
+		refresh[0].call()
+	)
+
+	var actual_refresh := func():
+		path_lbl.text = L.t("pc_path") + ": " + cur_path[0]
+		up_btn.disabled = (cur_path[0] == "/")
+		selected_name[0] = ""
+		selected_is_dir[0] = false
+		open_btn.disabled = true
+		del_btn.disabled = true
+
+		# 填充左侧快捷目录
+		for c in left_box.get_children():
+			c.queue_free()
+		var quick_dirs: Array[String] = ["/", "/home", "/home/notes", "/wiki", "/logs"]
+		for qd in quick_dirs:
+			var qb := Button.new()
+			qb.text = "📁 " + qd
+			qb.alignment = HORIZONTAL_ALIGNMENT_LEFT
+			if qd == cur_path[0]:
+				var active_sb := StyleBoxFlat.new()
+				active_sb.bg_color = Color(1, 1, 1, 0.2)
+				qb.add_theme_stylebox_override("normal", active_sb)
+			var target_d: String = qd
+			qb.pressed.connect(func():
+				cur_path[0] = target_d
+				refresh[0].call()
+			)
+			left_box.add_child(qb)
+
+		# 填充右侧文件列表
+		for c in right_box.get_children():
+			c.queue_free()
+
+		var items: Array[Dictionary] = []
+		if get_node_or_null("/root/VFS"):
+			items = VFS.fs_list(cur_path[0])
+
+		status_bar.text = L.tf("pc_items_count", [items.size()])
+		if items.is_empty():
+			var empty_lbl := Label.new()
+			empty_lbl.text = L.t("pc_folder_empty")
+			empty_lbl.add_theme_color_override("font_color", Color(0.6, 0.6, 0.6))
+			right_box.add_child(empty_lbl)
+			return
+
+		for it in items:
+			var fname: String = str(it.get("name", ""))
+			var is_d: bool = bool(it.get("dir", false))
+			var sz: int = int(it.get("size", 0))
+
+			var row_btn := Button.new()
+			var icon := "📁 " if is_d else "📄 "
+			var sz_str := "<DIR>" if is_d else _format_size(sz)
+			row_btn.text = icon + fname + "   (" + sz_str + ")"
+			row_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+			row_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+
+			var this_name := fname
+			var this_is_dir := is_d
+
+			row_btn.gui_input.connect(func(ev: InputEvent):
+				if ev is InputEventMouseButton and ev.button_index == MOUSE_BUTTON_LEFT and ev.pressed:
+					if ev.double_click:
+						do_open.call(this_name, this_is_dir)
+					else:
+						selected_name[0] = this_name
+						selected_is_dir[0] = this_is_dir
+						open_btn.disabled = false
+						del_btn.disabled = false
+						for b in right_box.get_children():
+							if b is Button:
+								b.modulate = Color(1, 1, 1, 1)
+						row_btn.modulate = Color(0.7, 0.9, 1.2, 1)
+			)
+			right_box.add_child(row_btn)
+
+	refresh.append(actual_refresh)
+	actual_refresh.call()
+
+	# 新建文件夹弹窗
+	new_folder_btn.pressed.connect(func():
+		var prompt_win := PanelContainer.new()
+		prompt_win.set_anchors_preset(Control.PRESET_CENTER)
+		prompt_win.custom_minimum_size = Vector2(280, 100)
+		var psb := StyleBoxFlat.new()
+		psb.bg_color = t["win"].darkened(0.05)
+		psb.border_color = Color(0.1, 0.1, 0.1)
+		psb.border_width_bottom = 2
+		psb.border_width_top = 2
+		psb.border_width_left = 2
+		psb.border_width_right = 2
+		prompt_win.add_theme_stylebox_override("panel", psb)
+		inner.add_child(prompt_win)
+
+		var pv := VBoxContainer.new()
+		pv.add_theme_constant_override("separation", 6)
+		prompt_win.add_child(pv)
+
+		var pl := Label.new()
+		pl.text = L.t("pc_new_folder")
+		pl.add_theme_color_override("font_color", t["text"])
+		pv.add_child(pl)
+
+		var le := LineEdit.new()
+		le.placeholder_text = L.t("pc_folder_name_prompt")
+		pv.add_child(le)
+		le.grab_focus()
+
+		var pbtns := HBoxContainer.new()
+		pv.add_child(pbtns)
+		var ok_btn := Button.new()
+		ok_btn.text = L.t("confirm")
+		pbtns.add_child(ok_btn)
+		var cancel_btn := Button.new()
+		cancel_btn.text = L.t("cancel")
+		pbtns.add_child(cancel_btn)
+
+		ok_btn.pressed.connect(func():
+			var n: String = le.text.strip_edges()
+			if n != "" and get_node_or_null("/root/VFS"):
+				var target_dir := cur_path[0]
+				if target_dir == "/":
+					target_dir = "/" + n
+				else:
+					target_dir = target_dir + "/" + n
+				VFS.mkdir(target_dir)
+				refresh[0].call()
+			prompt_win.queue_free()
+		)
+		cancel_btn.pressed.connect(func():
+			prompt_win.queue_free()
+		)
+	)
+
+	# 删除确认弹窗
+	del_btn.pressed.connect(func():
+		if selected_name[0] == "":
+			return
+		var confirm_win := PanelContainer.new()
+		confirm_win.set_anchors_preset(Control.PRESET_CENTER)
+		confirm_win.custom_minimum_size = Vector2(300, 90)
+		var csb := StyleBoxFlat.new()
+		csb.bg_color = t["win"].darkened(0.05)
+		csb.border_color = Color(0.1, 0.1, 0.1)
+		csb.border_width_bottom = 2
+		csb.border_width_top = 2
+		csb.border_width_left = 2
+		csb.border_width_right = 2
+		confirm_win.add_theme_stylebox_override("panel", csb)
+		inner.add_child(confirm_win)
+
+		var cv := VBoxContainer.new()
+		cv.add_theme_constant_override("separation", 8)
+		confirm_win.add_child(cv)
+
+		var cl := Label.new()
+		cl.text = L.tf("pc_confirm_delete", [selected_name[0]])
+		cl.add_theme_color_override("font_color", t["text"])
+		cl.autowrap_mode = TextServer.AUTOWRAP_WORD
+		cv.add_child(cl)
+
+		var cbtns := HBoxContainer.new()
+		cv.add_child(cbtns)
+		var yes_btn := Button.new()
+		yes_btn.text = L.t("confirm")
+		cbtns.add_child(yes_btn)
+		var no_btn := Button.new()
+		no_btn.text = L.t("cancel")
+		cbtns.add_child(no_btn)
+
+		yes_btn.pressed.connect(func():
+			if get_node_or_null("/root/VFS"):
+				var target_file := cur_path[0]
+				if target_file == "/":
+					target_file = "/" + selected_name[0]
+				else:
+					target_file = target_file + "/" + selected_name[0]
+				VFS.fs_delete(target_file)
+				selected_name[0] = ""
+				selected_is_dir[0] = false
+				refresh[0].call()
+			confirm_win.queue_free()
+		)
+		no_btn.pressed.connect(func():
+			confirm_win.queue_free()
+		)
+	)
 
 func _open_terminal_app() -> void:
 	var t: Dictionary = _theme()
@@ -612,28 +1031,54 @@ func _open_terminal_app() -> void:
 		line.grab_focus())
 	line.grab_focus()
 
-func _open_notepad() -> void:
+func _open_notepad(file_path: String = "") -> void:
 	var t: Dictionary = _theme()
-	var body := _make_window(L.t("pc_notepad"), Vector2(480, 360))
+	var win_title := L.t("pc_notepad")
+	if file_path != "":
+		win_title += " — " + file_path.get_file()
+	var body := _make_window(win_title, Vector2(500, 380))
 	var inner := _win_inner(body)
 	var edit := TextEdit.new()
-	edit.custom_minimum_size = Vector2(440, 270)
+	edit.custom_minimum_size = Vector2(460, 270)
 	edit.add_theme_color_override("font_color", t["text"])
 	var bg := StyleBoxFlat.new()
 	bg.bg_color = t["win"].darkened(0.12)
 	edit.add_theme_stylebox_override("normal", bg)
-	if FileAccess.file_exists("user://backrooms_notes.txt"):
-		var f := FileAccess.open("user://backrooms_notes.txt", FileAccess.READ)
-		edit.text = f.get_as_text()
-		f.close()
+
+	var target_path := file_path
+	if target_path != "":
+		if get_node_or_null("/root/VFS"):
+			edit.text = VFS.fs_read(target_path)
+	else:
+		target_path = "/home/notes/untitled.txt"
+		if get_node_or_null("/root/VFS"):
+			var c: String = VFS.fs_read(target_path)
+			if c == "" and FileAccess.file_exists("user://backrooms_notes.txt"):
+				var f := FileAccess.open("user://backrooms_notes.txt", FileAccess.READ)
+				if f:
+					c = f.get_as_text()
+					f.close()
+			edit.text = c
 	inner.add_child(edit)
+
+	var bar := HBoxContainer.new()
+	inner.add_child(bar)
 	var save := Button.new()
 	save.text = L.t("save")
+	bar.add_child(save)
+	var status_lbl := Label.new()
+	status_lbl.add_theme_color_override("font_color", Color(0.2, 0.8, 0.3))
+	bar.add_child(status_lbl)
+
 	save.pressed.connect(func():
+		if get_node_or_null("/root/VFS"):
+			VFS.fs_write(target_path, edit.text)
 		var f2 := FileAccess.open("user://backrooms_notes.txt", FileAccess.WRITE)
-		f2.store_string(edit.text)
-		f2.close())
-	inner.add_child(save)
+		if f2:
+			f2.store_string(edit.text)
+			f2.close()
+		status_lbl.text = " ✓ " + L.t("pc_notepad_saved")
+	)
 
 func _open_about() -> void:
 	var t: Dictionary = _theme()
@@ -654,5 +1099,7 @@ func _toggle_phone_light() -> void:
 		p.hand_light_node.light_color = Color(0.9, 0.95, 1.0)
 
 func _process(_delta: float) -> void:
-	if visible and battery_lbl:
-		_update_battery()
+	if visible:
+		if battery_lbl:
+			_update_battery()
+		_update_net_status()

@@ -52,6 +52,7 @@ const GRAPH := {
 const LEVELS := [
 	{
 		"id": "L0", "num": "0", "title_zh": "黄色的房间", "title_en": "The Yellow Rooms",
+		"net": false, "net_ms": 0,
 		"cls": 1, "builder": "maze", "infinite": true, "wiki": "level-0",
 		"desc_zh": "潮湿地毯、黄色墙纸、荧光灯的嗡鸣。这里不直线工作——你走过的路会在背后改变。",
 		"desc_en": "Damp carpet, yellow wallpaper, fluorescent hum. Non-linear: halls shift behind you.",
@@ -70,6 +71,7 @@ const LEVELS := [
 	},
 	{
 		"id": "L1", "num": "1", "title_zh": "可居区", "title_en": "The Habitable Zone",
+		"net": true, "net_ms": 120,
 		"cls": 1, "builder": "garage", "wiki": "level-1",
 		"gar_col_step": 3, "gar_cars": 0.5, "gar_zone": "blue",
 		"desc_zh": "水泥 halls 与停车场。头顶管道会响；这里有 M.E.G. 阿尔法基地、商人之堡和汤姆餐馆。",
@@ -101,6 +103,7 @@ const LEVELS := [
 	},
 	{
 		"id": "L2", "num": "2", "title_zh": "管道", "title_en": "Abandoned Utility Halls",
+		"net": true, "net_ms": 350,
 		"cls": 2, "builder": "pipes", "infinite": true, "no_volfog": true, "ssao_i": 0.9, "exposure": 0.95, "wiki": "level-2",
 		"desc_zh": "闷热的维修走廊，机器与管线。最常见的出口是通往 Level 1、3、4 的未上锁的门。",
 		"desc_en": "Sweltering utility halls of machinery and pipes. Exits: unlocked doors to Levels 1, 3, 4.",
@@ -123,6 +126,7 @@ const LEVELS := [
 	},
 	{
 		"id": "L3", "num": "3", "title_zh": "电站", "title_en": "Electrical Station",
+		"net": true, "net_ms": 180,
 		"cls": 3, "builder": "station", "infinite": true, "wiki": "level-3",
 		"desc_zh": "砖石机房与电线隧道。越往里越热，墙壁周期性地泛紫——他们管那叫“紫化”。",
 		"desc_en": "Brick machine rooms and cable tunnels; hotter deeper in, walls cycle purple — 'purpification'.",
@@ -145,6 +149,7 @@ const LEVELS := [
 	},
 	{
 		"id": "L4", "num": "4", "title_zh": "空办公室", "title_en": "Abandoned Office",
+		"net": true, "net_ms": 90,
 		"cls": 1, "builder": "office", "infinite": true, "office": true, "wiki": "level-4",
 		"desc_zh": "无限延伸的空办公室。售货机、饮水机和喷泉是杏仁水最好的来源；和所有后室出口一样，出口会在你移开视线时消失。",
 		"desc_en": "Endless empty offices. Vending machines, coolers and fountains — the best Almond Water source. Exits vanish when unobserved.",
@@ -169,6 +174,7 @@ const LEVELS := [
 	},
 	{
 		"id": "L5", "num": "5", "title_zh": "恐怖酒店", "title_en": "Terror Hotel",
+		"net": true, "net_ms": 280,
 		"cls": 2, "builder": "hotel", "hotel": true, "halluc": true, "wiki": "level-5",
 		"desc_zh": "1930 年代的无限酒店，干净得不正常。耳语、拍肩、画像里的视线；锅炉房的深处通向下层。",
 		"desc_en": "A 1930s infinite hotel, unnaturally clean. Whispers, shoulder taps, staring paintings; the boiler room leads down.",
@@ -191,6 +197,7 @@ const LEVELS := [
 	},
 	{
 		"id": "L6", "num": "6", "title_zh": "熄灯", "title_en": "Lights Out",
+		"net": false, "net_ms": 0,
 		"cls": -1, "builder": "lightsout", "infinite": true, "ambient_floor": 0.0, "no_flash": true, "silence": true, "wiki": "level-6",
 		"desc_zh": "纯粹的黑。带入的光源全部失效；没有发现实体，但很少有人走出去。听——海浪声。一直走。",
 		"desc_en": "Pure dark. All light fails here; no entities confirmed, few return. Listen for waves. Keep walking.",
@@ -208,6 +215,7 @@ const LEVELS := [
 	},
 	{
 		"id": "L7", "num": "7", "title_zh": "深海恐惧", "title_en": "Thalassophobia",
+		"net": true, "net_ms": 2200,
 		"cls": 4, "builder": "water", "water_h": 1.35, "wiki": "level-7",
 		"desc_zh": "淹没的黑暗大厅，水深及胸。恐惧不在实体，而在水面之下。",
 		"desc_en": "Drowned dark halls, chest-deep water. The fear isn't entities — it's what's below.",
@@ -227,6 +235,7 @@ const LEVELS := [
 	},
 	{
 		"id": "L8", "num": "8", "title_zh": "洞穴系统", "title_en": "Cave Systems",
+		"net": false, "net_ms": 0,
 		"cls": 4, "builder": "cave", "infinite": true, "no_volfog": true, "ssao_i": 1.1, "exposure": 0.92, "no_ceil": true, "bias_floor": true, "wiki": "level-8",
 		"desc_zh": "潮湿的岩石洞穴。进 Level 9 最常见的方式是在这层的地板上掉穿过去。",
 		"desc_en": "Damp rock caves. The common way to Level 9 is falling straight through this level's floor.",
@@ -248,6 +257,7 @@ const LEVELS := [
 	},
 	{
 		"id": "L9", "num": "9", "title_zh": "郊区", "title_en": "The Suburbs",
+		"net": true, "net_ms": 1800,
 		"cls": 3, "builder": "suburb", "no_volfog": true, "ssao_i": 1.1, "exposure": 0.95, "no_ceil": true, "halluc": true, "wiki": "level-9",
 		"desc_zh": "永夜的郊区。跟着带箭头的街牌走，一百到两百英里——游戏里按比例缩短了。",
 		"desc_en": "Evernight suburbs. Follow the arrowed street signs a hundred miles — compressed in-game.",
@@ -270,6 +280,7 @@ const LEVELS := [
 	},
 	{
 		"id": "L10", "num": "10", "title_zh": "麦田", "title_en": "Bumper Crop",
+		"net": true, "net_ms": 650,
 		"cls": 1, "builder": "field", "no_ceil": true, "wheat": true, "wiki": "level-10",
 		"field_road_off": 0.5, "field_crop": "wheat", "field_fence": true, "field_silo": true,
 		"desc_zh": "无边的麦田，永远的阴天正午，偶有细雨。沿土路走，可能走到 Level 11。",
@@ -289,6 +300,7 @@ const LEVELS := [
 	},
 	{
 		"id": "L11", "num": "11", "title_zh": "不夜城", "title_en": "The City That Never Sleeps",
+		"net": true, "net_ms": 80,
 		"cls": 2, "builder": "city", "exposure": 1.0, "no_ceil": true, "hub_doors": true, "wiki": "level-11",
 		"desc_zh": "无人的不夜城，安全的贸易中枢。商店永远有货——在你不看它们的时候补满。本层的切出点能通向几乎任何层级。",
 		"desc_en": "An empty sleepless city and a safe trade hub. Shops restock while unwatched. Noclip spots here can lead almost anywhere.",
@@ -317,6 +329,7 @@ const LEVELS := [
 	},
 	{
 		"id": "L37", "num": "37", "title_zh": "浅水", "title_en": "Sublimity",
+		"net": false, "net_ms": 0,
 		"cls": 0, "builder": "water", "water_h": 0.26, "calm": true, "wiki": "level-37",
 		"desc_zh": "纯白瓷砖与浅池，完全无生命。水里有泻盐——泡一会儿，理智会自己回来。",
 		"desc_en": "White tile and shallow pools, utterly lifeless. Epsom salt in the water quietly restores sanity.",
@@ -336,6 +349,7 @@ const LEVELS := [
 	},
 	{
 		"id": "HUB", "num": "Hub", "title_zh": "枢纽厅", "title_en": "The Hub",
+		"net": true, "net_ms": 150,
 		"cls": 1, "builder": "hub", "recovers": true, "wiki": "the-hub",
 		"desc_zh": "无限的中转隧道。门后几乎通向每一层——但大多数门需要对应的层级钥匙。地上偶尔会开出去往 94 的洞。",
 		"desc_en": "An endless transit tunnel. Doors lead to nearly every level — most need their Level Key. Holes to Level 94 open in the floor.",
@@ -356,6 +370,7 @@ const LEVELS := [
 	},
 	{
 		"id": "LFUN", "num": "Fun", "title_zh": "派对 =)", "title_en": "Level Fun =)",
+		"net": false, "net_ms": 0,
 		"cls": 4, "builder": "fun", "fun": true, "wiki": "level-fun",
 		"desc_zh": "彩带、气球、音乐和笑脸。他们都那么友善——友善得过头了。别吃蛋糕。",
 		"desc_en": "Streamers, balloons, music and smiles. Everyone's so friendly — too friendly. Don't eat the cake.",
@@ -375,6 +390,7 @@ const LEVELS := [
 	},
 	{
 		"id": "LEX", "num": "!", "title_zh": "逃命", "title_en": "Run for Your Life",
+		"net": false, "net_ms": 0,
 		"cls": 5, "builder": "corridor", "safe_light": true, "wiki": "level-run",
 		"corr_turn": "spiral", "corr_segs": 10, "corr_rooms": 2,
 		"desc_zh": "红色警报下的无限走廊，身后是实体潮。路灯下是安全的——它们不敢进光里。别停。",
@@ -392,6 +408,7 @@ const LEVELS := [
 	},
 	{
 		"id": "L94", "num": "94", "title_zh": "动画镇", "title_en": "Motion",
+		"net": true, "net_ms": 2500,
 		"cls": 3, "builder": "toon", "no_ceil": true, "toon": true, "dnight": true, "outdoor": true, "wiki": "level-94",
 		"desc_zh": "定格动画里的卡通小镇。入夜，放映开始，它们从角落里走出来。水塔里存着整桶的杏仁水。",
 		"desc_en": "A stop-motion cartoon town. At night the screening starts and they step out. The water tower stores Almond Water.",
@@ -412,6 +429,7 @@ const LEVELS := [
 	},
 	{	# 《逃离后室》强调过的浴室层；序章前的搞笑又危险的一段
 		"id": "L189", "num": "189", "title_zh": "浴室", "title_en": "Bathroom Fantasy",
+		"net": false, "net_ms": 0,
 		"cls": 2, "builder": "bathroom", "infinite": true, "wiki": "level-189",
 		"desc_zh": "白瓷砖、粉红的隔断、永远湿漉漉的地板。洗手池里偶尔有皇家口粮。别在隔间前逗留。",
 		"desc_en": "White tiles, pink stall walls, eternally wet floor. Royal Rations sometimes turn up at the sinks. Don't linger by the stalls.",
@@ -432,6 +450,7 @@ const LEVELS := [
 	},
 	{
 		"id": "L3999", "num": "3999", "title_zh": "真正的结局", "title_en": "The True Ending",
+		"net": true, "net_ms": 100,
 		"cls": 0, "builder": "corridor", "safe_light": true, "wiki": "level-3999",
 		"corr_turn": "rand", "corr_segs": 14, "corr_width": 1.5, "corr_hall": 1,
 		"desc_zh": "霓虹的走廊，一杯温热的咖啡。没有实体，没有危险。传说看过'效果检查清单'的人可以许下回家的愿望。",
@@ -449,6 +468,7 @@ const LEVELS := [
 	},
 	{
 		"id": "L666", "num": "666", "title_zh": "欢迎来到地狱", "title_en": "Welcome to Hell",
+		"net": false, "net_ms": 0,
 		"cls": 5, "builder": "dark", "wiki": "level-666",
 		"desc_zh": "温度在爬升。铁门后传来的不是蜂鸣，是心跳。'它知道你做了什么。'——别回应任何名字。",
 		"desc_en": "The heat climbs. Behind the iron doors is a heartbeat, not a hum. 'It knows what you did.' — Don't answer any name.",
@@ -469,6 +489,7 @@ const LEVELS := [
 	},
 	{
 		"id": "L404", "num": "404", "title_zh": "我亲爱的碎片", "title_en": "my dearly fragmented",
+		"net": false, "net_ms": 0,
 		"cls": 3, "builder": "field", "no_ceil": true, "outdoor": true, "wiki": "level-404",
 		"field_road_off": 0.22, "field_road_bend": 6.0, "field_crop": "none", "field_hay": 12,
 		"desc_zh": "声音被撕成音符。红色的方块浮在半空,像是谁遗忘的未加载区域。别久留——这里记得每一双眼睛。",
@@ -491,6 +512,7 @@ const LEVELS := [
 	},
 	{
 		"id": "LEND", "num": "≡", "title_zh": "终点", "title_en": "The End",
+		"net": true, "net_ms": 320,
 		"cls": -1, "builder": "library", "infinite": true, "ssao_i": 1.2, "exposure": 0.95, "wiki": "the-end",
 		"desc_zh": "无尽图书馆里的老式终端机。它假装任务已经完成。输入 truth 试试。据说这里能听到'猎犬'从书页里翻身。",
 		"desc_en": "A library of endless shelves and a CRT terminal claiming the task is complete. Try typing truth. Rumor says the Archives echo hounds turning in their pages.",
@@ -508,6 +530,7 @@ const LEVELS := [
 	},
 	{
 		"id": "L283", "num": "283", "title_zh": "腐坏之地", "title_en": "Playland",
+		"net": false, "net_ms": 0,
 		"cls": 4, "builder": "playland", "infinite": true, "wiki": "level-283",
 		"desc_zh": "空荡的儿童乐园：旋转木马、糖果店、充气城堡。白天还算友好；入夜后,别靠近旋转木马。",
 		"desc_en": "A deserted indoor amusement park: carousels, candy shops, bounce houses. Friendly by day; keep away from the carousel at night.",
@@ -529,6 +552,7 @@ const LEVELS := [
 	},
 	{
 		"id": "L906", "num": "906", "title_zh": "树屋", "title_en": "The Treehouse",
+		"net": true, "net_ms": 160,
 		"cls": 1, "builder": "field", "no_ceil": true, "outdoor": true, "wiki": "level-906",
 		"field_road_off": 0.72, "field_crop": "corn", "field_fence": true,
 		"desc_zh": "悬浮的麦田上空挂着一座巨大的树屋。绳梯通上去——里面有木的人偶和永远不会响的收音机。",
@@ -547,6 +571,7 @@ const LEVELS := [
 	},
 	{
 		"id": "L21", "num": "21", "title_zh": "编号之门", "title_en": "Numbered Doors",
+		"net": false, "net_ms": 0,
 		"cls": 1, "builder": "corridor", "wiki": "level-21",
 		"corr_turn": "alt", "corr_segs": 8, "corr_width": 2.0,
 		"desc_zh": "一条长廊,两边是带编号的门。有些门后是空的,有些门……会通向完全意想不到的地方。",
@@ -564,6 +589,7 @@ const LEVELS := [
 	},
 	{
 		"id": "L33", "num": "33", "title_zh": "无尽购物之旅", "title_en": "An Infinite Shopping Experience",
+		"net": true, "net_ms": 220,
 		"cls": 1, "builder": "garage", "wiki": "level-33",
 		"gar_col_step": 5, "gar_ramp": true, "gar_cars": 0.3, "gar_zone": "green",
 		"desc_zh": "废弃的购物中心,自动扶梯停在半空。地下一层的水池里有发光的水母群(无害)。三楼有 M.E.G. 前哨。",
@@ -582,6 +608,7 @@ const LEVELS := [
 	},
 	{
 		"id": "L810", "num": "810", "title_zh": "终究", "title_en": "Terminus",
+		"net": true, "net_ms": 1600,
 		"cls": 2, "builder": "garage", "wiki": "level-810",
 		"gar_col_step": 4, "gar_cars": 0.7, "gar_zone": "yellow",
 		"desc_zh": "灰白色的无限候机厅。座位成排,登机牌的日期模糊。广播偶尔会念出悲伤的航班名。",
@@ -599,6 +626,7 @@ const LEVELS := [
 	},
 	{
 		"id": "L388", "num": "388", "title_zh": "日落", "title_en": "Sunset",
+		"net": true, "net_ms": 2100,
 		"cls": 0, "builder": "field", "no_ceil": true, "outdoor": true, "wiki": "level-388",
 		"field_road_off": 0.35, "field_road_bend": -4.0, "field_crop": "wheat", "field_hay": 6,
 		"desc_zh": "永远的黄昏。草是橘红色的,风里没有方向。它记得你什么时候离开——别错过末班车。",
@@ -616,6 +644,7 @@ const LEVELS := [
 	},
 	{
 		"id": "L93", "num": "93", "title_zh": "山地洞穴", "title_en": "Mountain Caves",
+		"net": false, "net_ms": 0,
 		"cls": 3, "builder": "dark", "wiki": "level-93",
 		"desc_zh": "潮湿的洞穴,回声会吃掉半句话。'访客取物员'在这层下过着简单的日子。听见歌声别跟。",
 		"desc_en": "Damp caves where echoes eat half a sentence. The Beanieman trades in a simple life below this. Don't follow any singing.",
@@ -654,6 +683,12 @@ func class_of(id: String) -> String:
 	var c: int = d.get("cls", -1)
 	var e: Array = CLASS_TEXT.get(c, CLASS_TEXT[-1])
 	return e[0] if L.current == "zh" else e[1]
+
+func has_net(id: String) -> bool:
+	return get_def(id).get("net", false)
+
+func net_ms(id: String) -> int:
+	return get_def(id).get("net_ms", 0)
 
 func wiki_url(id: String) -> String:
 	var d := get_def(id)

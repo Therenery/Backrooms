@@ -34,6 +34,7 @@ func save_game(player: Node3D) -> bool:
 		"pos": null, "spawn": null,
 		"inventory": inv,
 		"time": Time.get_unix_time_from_system(),
+		"vfs": VFS.to_dict() if get_node_or_null("/root/VFS") else {},
 	}
 	if player:
 		data["pos"] = [player.global_position.x, player.global_position.y, player.global_position.z]
@@ -78,4 +79,9 @@ func apply_loaded(data: Dictionary) -> void:
 		Game.spawn_point = Vector3(sp[0], sp[1], sp[2])
 	else:
 		Game.spawn_point = Vector3.INF
+	if get_node_or_null("/root/VFS"):
+		if data.has("vfs") and typeof(data["vfs"]) == TYPE_DICTIONARY:
+			VFS.from_dict(data["vfs"])
+		else:
+			VFS.reset_to_initial()
 	Game.in_game = true

@@ -72,6 +72,8 @@ func new_world(seed: int, diff: String, mode: String, wname := "") -> void:
 	spawn_point = Vector3.INF
 	in_game = true
 	starting_items_given = false    # 新世界重新发一次初始装备
+	if get_node_or_null("/root/VFS"):
+		VFS.reset_to_initial()
 
 func respawn_stats() -> void:
 	hp = 100.0; hunger = 90.0; sanity = 60.0; stamina = 100.0
