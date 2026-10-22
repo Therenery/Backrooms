@@ -391,7 +391,7 @@ const LEVELS := [
 	{
 		"id": "LEX", "num": "!", "title_zh": "逃命", "title_en": "Run for Your Life",
 		"net": false, "net_ms": 0, "hidden": true,
-		"cls": 5, "builder": "corridor", "safe_light": true, "wiki": "level-run",
+		"cls": 5, "builder": "corridor", "safe_light": true, "wiki": "", "noncanon": true,
 		"corr_turn": "spiral", "corr_segs": 10, "corr_rooms": 2,
 		"desc_zh": "红色警报下的无限走廊，身后是实体潮。路灯下是安全的——它们不敢进光里。别停。",
 		"desc_en": "Red-alert infinite corridor with a horde behind you. Lit spots are safe — they won't enter light. Don't stop.",
@@ -728,7 +728,11 @@ func net_ms(id: String) -> int:
 
 func wiki_url(id: String) -> String:
 	var d := get_def(id)
-	return "https://backrooms-wiki.wikidot.com/" + str(d.get("wiki", ""))
+	var slug := str(d.get("wiki", ""))
+	# 空 slug 表示 Wikidot 上没有对应页面（非正典内容），不要拼出一个必然 404 的链接。
+	if slug == "":
+		return ""
+	return "https://backrooms-wiki.wikidot.com/" + slug
 
 func fallback_targets(id: String) -> Array:
 	return GRAPH.get(id, [])
