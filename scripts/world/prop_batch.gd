@@ -19,6 +19,8 @@ const ModelsDB := preload("res://scripts/world/models.gd")
 var _xf: Dictionary = {}
 ## 逻辑名 -> Array[Transform3D]，需要碰撞的那部分
 var _solid: Dictionary = {}
+## 已经提示过"拆不出单表面"的模型（避免刷屏）
+static var _warned: Dictionary = {}
 
 ## 摆一个模型。yaw 是绕 Y 轴的角度（弧度），collide 决定要不要盒碰撞。
 func add(name: String, pos: Vector3, yaw := 0.0, collide := false) -> bool:
@@ -73,20 +75,33 @@ func _flush_one(parent: Node3D, name: String, xfs: Array, solids: Array) -> void
 		var m: Mesh = mi.mesh
 		if m == null:
 			continue
-		for s in range(m.get_surface_count()):
+		# 单表面网格直接交给 MultiMesh（不用重建，省一份内存，也避开个别网格
+		# 数组重建失败的问题）。多表面才拆，拆不出来就整块退回逐实例画，
+		# 免得同一块网格画两遍。
+		var n_surf := m.get_surface_count()
+		if n_surf == 1:
+			_add_multimesh(parent, name, 0, m, rel, ground, xfs)
+			continue
+		var singles: Array = []
+		var ok := true
+		for s in range(n_surf):
 			var single := _single_surface(m, s)
 			if single == null:
-				continue
-			var mm := MultiMesh.new()
-			mm.transform_format = MultiMesh.TRANSFORM_3D
-			mm.mesh = single
-			mm.instance_count = xfs.size()
-			for i in range(xfs.size()):
-				mm.set_instance_transform(i, (xfs[i] as Transform3D) * ground * rel)
-			var mmi := MultiMeshInstance3D.new()
-			mmi.name = "batch_%s_%d" % [name, s]
-			mmi.multimesh = mm
-			parent.add_child(mmi)
+				ok = false
+				break
+			singles.append(single)
+		if not ok:
+			if not _warned.has(name):
+				_warned[name] = true
+				print("[PropBatch] %s 的网格无法拆成单表面，退回逐实例 MeshInstance3D" % name)
+			for xf in xfs:
+				var inst := MeshInstance3D.new()
+				inst.mesh = m
+				inst.transform = (xf as Transform3D) * ground * rel
+				parent.add_child(inst)
+			continue
+		for s in range(singles.size()):
+			_add_multimesh(parent, name, s, singles[s], rel, ground, xfs)
 	proto.free()
 	# 碰撞：每个实例一个盒（静态，不占 draw call）
 	if solids.is_empty():
@@ -106,6 +121,20 @@ func _flush_one(parent: Node3D, name: String, xfs: Array, solids: Array) -> void
 		body.add_child(cs)
 		parent.add_child(body)
 
+## 把一个网格（单表面）铺成 MultiMesh，每个摆放位置一个实例。
+func _add_multimesh(parent: Node3D, name: String, idx: int, mesh: Mesh,
+		rel: Transform3D, ground: Transform3D, xfs: Array) -> void:
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = mesh
+	mm.instance_count = xfs.size()
+	for i in range(xfs.size()):
+		mm.set_instance_transform(i, (xfs[i] as Transform3D) * ground * rel)
+	var mmi := MultiMeshInstance3D.new()
+	mmi.name = "batch_%s_%d" % [name, idx]
+	mmi.multimesh = mm
+	parent.add_child(mmi)
+
 ## 递归收集网格节点。xf 是"模型空间 -> 缩放后空间"的累积变换。
 func _collect(n: Node, xf: Transform3D, out: Array) -> void:
 	if n is MeshInstance3D:
@@ -122,7 +151,14 @@ func _single_surface(m: Mesh, s: int) -> ArrayMesh:
 	var arrays := m.surface_get_arrays(s)
 	if arrays.is_empty():
 		return null
+	if arrays[Mesh.ARRAY_VERTEX] == null:
+		return null
+	if (arrays[Mesh.ARRAY_VERTEX] as PackedVector3Array).is_empty():
+		return null
 	var am := ArrayMesh.new()
 	am.add_surface_from_arrays(m.surface_get_primitive_type(s), arrays)
+	# 有些网格的数组重建失败（索引越界之类），这时会得到 0 个表面
+	if am.get_surface_count() == 0:
+		return null
 	am.surface_set_material(0, m.surface_get_material(s))
 	return am
