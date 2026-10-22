@@ -90,6 +90,8 @@ func setup(def_in: Dictionary, seed_in: int) -> void:
 			_gen_snack()
 		"ballpit":
 			_gen_ballpit()
+		"house":
+			_gen_house()
 		"garage":
 			_gen_parking()
 		"office":
@@ -871,6 +873,8 @@ func _wall_material_info() -> Dictionary:
 			return {"id": "concrete_slab_wall_02", "tile_meters": 2.0, "tint": col}
 		"L421":
 			return {"id": "concrete_slab_wall_02", "tile_meters": 2.0, "tint": col}
+		"L974":
+			return {"id": "beige_wall_001", "tile_meters": 2.0, "tint": col}
 		"L0", "LEX":
 			# L0 黄墙纸 / 废弃层墙纸
 			return {"id": "decrepit_wallpaper", "tile_meters": 2.0, "tint": col}
@@ -924,6 +928,8 @@ func _floor_material_info() -> Dictionary:
 			return {"id": "brushed_concrete_04", "tile_meters": 2.0, "tint": col, "kind": "concrete_desolate"}
 		"L421":
 			return {"id": "brushed_concrete_04", "tile_meters": 2.0, "tint": col, "kind": "plastic_pit"}
+		"L974":
+			return {"id": "caban", "tile_meters": 2.0, "tint": col, "kind": "carpet_pink"}
 		"L0", "L26":
 			# L0 潮湿地毯、废弃层地毯
 			return {"id": "dirty_carpet", "tile_meters": 2.0, "tint": col, "kind": "carpet_l0"}
@@ -985,6 +991,8 @@ func _ceil_material_info() -> Dictionary:
 		return {"id": "concrete_slab_wall_02", "tile_meters": 2.0, "tint": col}
 	if id == "L421":
 		return {"id": "concrete_slab_wall_02", "tile_meters": 2.0, "tint": col}
+	if id == "L974":
+		return {"id": "ceiling_interior", "tile_meters": 2.0, "tint": col}
 	if id == "L232":
 		return {"id": "wood", "tile_meters": 2.0, "tint": col}
 	if id == "L5":
@@ -5442,6 +5450,137 @@ func _process(delta: float) -> void:
 			l.omni_range = 9.0
 
 	spawn_cell = Vector3(plat_w * 0.7, 1.2, plat_w * 0.7)
+	player_spawn = spawn_cell + Vector3(0, 0.2, 0)
+
+
+func _gen_house() -> void:
+	_init_grid_open()
+	# 约 90 平方米的小屋：9.6m x 9.6m（3x3 格子，每格 3.2m）
+	var house_w := 9.6
+	var house_d := 9.6
+	var origin := Vector3(2.0, 0, 2.0)
+	var h_max := origin + Vector3(house_w, 0, house_d)
+	var mid_x := origin.x + house_w * 0.5
+	var mid_z := origin.z + house_d * 0.5
+
+	var fb := _b("floor")
+	var cb := _b("ceil")
+	var wb := _b("wall")
+
+	# 地面与天花板
+	fb.box(origin + Vector3(-0.5, -0.4, -0.5), h_max + Vector3(0.5, 0, 0.5), 4 | 8)
+	cb.box(origin + Vector3(-0.5, wall_h, -0.5), h_max + Vector3(0.5, wall_h + 0.4, 0.5), 8 | 4)
+
+	# 外墙：完全封闭，绝对没有通向外面的实体大门！
+	wb.box(origin + Vector3(-0.25, 0, -0.25), Vector3(h_max.x + 0.25, wall_h, origin.z), 63) # 北外墙
+	wb.box(Vector3(origin.x - 0.25, 0, h_max.z), Vector3(h_max.x + 0.25, wall_h, h_max.z + 0.25), 63) # 南外墙
+	wb.box(origin + Vector3(-0.25, 0, -0.25), Vector3(origin.x, wall_h, h_max.z + 0.25), 63) # 西外墙
+	wb.box(Vector3(h_max.x, 0, origin.z - 0.25), Vector3(h_max.x + 0.25, wall_h, h_max.z + 0.25), 63) # 东外墙
+
+	# 室内十字隔墙（划分客厅、卧室、厨房、卫生间）
+	# 留出 1.4m 宽的室内拱门通道
+	# 东西中隔墙 (Z = mid_z)
+	wb.box(Vector3(origin.x, 0, mid_z - 0.12), Vector3(mid_x - 0.7, wall_h, mid_z + 0.12), 63)
+	wb.box(Vector3(mid_x + 0.7, 0, mid_z - 0.12), Vector3(h_max.x, wall_h, mid_z + 0.12), 63)
+	# 南北中隔墙 (X = mid_x)
+	wb.box(Vector3(mid_x - 0.12, 0, origin.z), Vector3(mid_x + 0.12, wall_h, mid_z - 0.7), 63)
+	wb.box(Vector3(mid_x - 0.12, 0, mid_z + 0.7), Vector3(mid_x + 0.12, wall_h, h_max.z), 63)
+
+	_commit(wb, fb, cb)
+
+	# 2. 伪造窗户（描绘室外景色的画，发光 coquette 风格画框）
+	var b_win_frame := Geom.Builder.new()
+	b_win_frame.mat = Geom.plain_material("pink_frame", Color(0.96, 0.78, 0.84), 0.3, 0.1)
+	var win_coords: Array[Dictionary] = [
+		{"pos": Vector3(origin.x + 2.4, 1.4, origin.z + 0.04), "rot": 0.0},
+		{"pos": Vector3(mid_x + 2.4, 1.4, origin.z + 0.04), "rot": 0.0},
+		{"pos": Vector3(origin.x + 0.04, 1.4, origin.z + 2.4), "rot": PI * 0.5},
+		{"pos": Vector3(origin.x + 0.04, 1.4, mid_z + 2.4), "rot": PI * 0.5},
+		{"pos": Vector3(h_max.x - 0.04, 1.4, origin.z + 2.4), "rot": -PI * 0.5},
+	]
+	for w_info in win_coords:
+		var wp: Vector3 = w_info["pos"]
+		# 窗框
+		b_win_frame.box(wp + Vector3(-0.7, -0.6, -0.04), wp + Vector3(0.7, 0.6, 0.04))
+		# 画作发光画布（描绘日光白云与粉系花园的假窗景）
+		var canvas_mi := MeshInstance3D.new()
+		var pm := QuadMesh.new()
+		pm.size = Vector2(1.2, 1.0)
+		var c_mat := StandardMaterial3D.new()
+		c_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		c_mat.albedo_color = Color(1.0, 0.88, 0.94)
+		canvas_mi.mesh = pm
+		canvas_mi.material_override = c_mat
+		canvas_mi.position = wp + Vector3(0, 0, 0.02)
+		canvas_mi.rotation.y = float(w_info["rot"])
+		add_child(canvas_mi)
+
+		# 假窗发散出的温馨假日光
+		var w_light := OmniLight3D.new()
+		w_light.light_color = Color(1.0, 0.94, 0.96)
+		w_light.light_energy = 1.2
+		w_light.omni_range = 4.0
+		w_light.position = wp + Vector3(0, 0, 0.3)
+		add_child(w_light)
+
+	_commit_boxes(b_win_frame)
+
+	# 3. 房间家具全套粉色软装
+	# (1) 客厅 (西南区): 沙发、茶几、电视
+	var pb_house := PropBatch.new()
+	var lr_center := Vector3(origin.x + 2.4, 0, mid_z + 2.4)
+	if ModelsDB.has("prop_sofa"):
+		pb_house.add("prop_sofa", lr_center + Vector3(0, 0, 0.8), 0.0, true)
+	if ModelsDB.has("prop_coffee_table"):
+		pb_house.add("prop_coffee_table", lr_center, 0.0, true)
+	if ModelsDB.has("tv"):
+		_spawn_model("tv", lr_center + Vector3(0, 0, -1.5), true, PI)
+	elif ModelsDB.has("user_crt"):
+		_spawn_model("user_crt", lr_center + Vector3(0, 0, -1.5), true, PI)
+
+	# (2) 卧室 (西北区): 双人床、床头柜、衣柜、梳妆镜
+	var br_center := Vector3(origin.x + 2.4, 0, origin.z + 2.4)
+	if ModelsDB.has("prop_bed"):
+		pb_house.add("prop_bed", br_center + Vector3(0, 0, -0.6), 0.0, true)
+	if ModelsDB.has("prop_nightstand"):
+		pb_house.add("prop_nightstand", br_center + Vector3(-1.4, 0, -1.2), 0.0, true)
+	if ModelsDB.has("prop_mirror"):
+		_spawn_model("prop_mirror", Vector3(origin.x + 0.3, 0.9, origin.z + 3.2), false, PI * 0.5)
+
+	# (3) 厨房 (东南区): 餐桌、椅子、餐具
+	var kt_center := Vector3(mid_x + 2.4, 0, mid_z + 2.4)
+	if ModelsDB.has("prop_table_wood"):
+		pb_house.add("prop_table_wood", kt_center, 0.0, true)
+	if ModelsDB.has("prop_chair_school"):
+		pb_house.add("prop_chair_school", kt_center + Vector3(0, 0, 0.8), 0.0, false)
+		pb_house.add("prop_chair_school", kt_center + Vector3(0, 0, -0.8), PI, false)
+
+	# (4) 卫生间 (东北区): 马桶、洗手台
+	var ba_center := Vector3(mid_x + 2.4, 0, origin.z + 2.4)
+	if ModelsDB.has("prop_toilet"):
+		pb_house.add("prop_toilet", ba_center + Vector3(1.2, 0, -1.2), PI, true)
+	if ModelsDB.has("prop_sink"):
+		pb_house.add("prop_sink", ba_center + Vector3(-1.0, 0, -1.2), 0.0, true)
+
+	pb_house.flush(self)
+
+	# 4. 行走点与室内温馨粉白吊灯
+	var room_centers: Array[Vector3] = [lr_center, br_center, kt_center, ba_center]
+	for rc in room_centers:
+		walk_pts.append(rc + Vector3(0, 1.0, 0))
+		var l := _make_light(rc + Vector3(0, wall_h - 0.25, 0), false)
+		l.light_color = Color(1.0, 0.94, 0.96)
+		l.light_energy = 2.4
+		l.omni_range = 6.0
+
+	# 门厅走道行走点
+	walk_pts.append(Vector3(mid_x, 1.0, mid_z))
+	walk_pts.append(Vector3(mid_x, 1.0, origin.z + 2.4))
+	walk_pts.append(Vector3(mid_x, 1.0, mid_z + 2.4))
+	walk_pts.append(Vector3(origin.x + 2.4, 1.0, mid_z))
+	walk_pts.append(Vector3(mid_x + 2.4, 1.0, mid_z))
+
+	spawn_cell = Vector3(mid_x, 0, mid_z)
 	player_spawn = spawn_cell + Vector3(0, 0.2, 0)
 
 # ------------------------------------------------------------------ 水

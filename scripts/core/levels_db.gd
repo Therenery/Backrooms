@@ -18,7 +18,7 @@ const CLASS_TEXT := {
 # 通用随机切出点的兜底去向（当出口目标层尚未实装时，也不生成虚假专属门）；
 # 只用于 noTearExits=false 的层，权重按主群邻接设置。
 const GRAPH := {
-	"L0": ["L1", "L0A", "L0B"],
+	"L0": ["L1", "L0A", "L0B", "L974"],
 	"L0B": ["L1"],
 	"L0A": ["L0", "L1"],
 	"L1": ["L2", "HUB"],
@@ -35,7 +35,8 @@ const GRAPH := {
 	"L906": ["L10"],
 	"L93": ["L8"],
 	"L21": ["L9", "L388"],
-	"L283": ["L11", "L404", "L421"],
+	"L283": ["L11", "L404", "L421", "L974"],
+	"L974": ["L0"],
 	"L421": ["L283"],
 	"L388": ["L21", "L404"],
 	"L404": ["L283", "L388"],
@@ -76,7 +77,7 @@ const LEVELS := [
 		# 开局先撒一批：Level 0 是新手层，Wiki 里杏仁水也是这里最常见的补给
 		"initial_loot": {"almond": 8, "sticky_note": 2, "chalk": 2, "paper_pen": 2},
 		"bases": [],
-		"exits": [{"to": "L1", "kind": "noclip", "surface": "wall", "w": 1, "chance": 1.0}, {"to": "L0A", "kind": "noclip", "surface": "wall", "w": 1, "chance": 0.15}, {"to": "L0B", "kind": "door", "style": "wood", "w": 1, "chance": 0.2}],
+		"exits": [{"to": "L1", "kind": "noclip", "surface": "wall", "w": 1, "chance": 1.0}, {"to": "L0A", "kind": "noclip", "surface": "wall", "w": 1, "chance": 0.15}, {"to": "L0B", "kind": "door", "style": "wood", "w": 1, "chance": 0.2}, {"to": "L974", "kind": "noclip", "surface": "wall", "w": 1, "chance": 0.05}],
 	},
 	{
 		"id": "L0A", "num": "0.1", "title_zh": "天顶站", "title_en": "Zenith Station",
@@ -432,7 +433,7 @@ const LEVELS := [
 		"bases": [],
 		"exits": [
 			{"to": "L11", "kind": "noclip", "surface": "wall", "w": 1, "chance": 1.0},
-			{"to": "L421", "kind": "hole", "style": "ballpit", "w": 1, "chance": 0.25},
+			{"to": "L421", "kind": "hole", "style": "ballpit", "w": 1, "chance": 0.25}, {"to": "L974", "kind": "noclip", "surface": "wall", "w": 1, "chance": 0.1},
 			{"to": "L7", "kind": "water", "style": "pool", "w": 1, "chance": 1.0},
 		],
 	},
@@ -782,6 +783,26 @@ const LEVELS := [
 		"bases": [],
 		"exits": [{"to": "L8", "kind": "door", "style": "cave", "w": 1, "chance": 1.0}, {"to": "L8", "kind": "noclip", "surface": "wall", "w": 1, "chance": 1.0}],
 	},
+	{
+		"id": "L974", "num": "974", "title_zh": "凯蒂的家", "title_en": "Kitty's House",
+		"net": true, "net_ms": 20,
+		"cls": 0, "builder": "house", "infinite": false, "wiki": "level-974",
+		"desc_zh": "约 90 平方米的全粉色小屋，家具齐备，整洁温馨。没有通向外面的实体门，窗户里显示的都是描绘外界的画作。屋主名为 Kitty。",
+		"desc_en": "A 970 sq ft house, pink-themed in every detail. Fully furnished with no outside doors; windows hold only paintings of the outdoors. Owned by Kitty.",
+		"size": [10, 10], "cell": 3.2, "wall_h": 2.8, "density": 0.0,
+		"col_wall": Color(0.98, 0.84, 0.89), "col_floor": Color(0.94, 0.76, 0.82), "col_ceil": Color(0.99, 0.92, 0.95),
+		"fog": Color(0.95, 0.88, 0.92), "fog_d": 0.005, "ambient": 0.85, "exposure": 1.0,
+		"light_chance": 0.60, "light_col": Color(1.0, 0.94, 0.96), "light_e": 2.5, "flicker": 0.0,
+		"sanity_drain": 0.0, "tear_max": 1, "tear_wall_only": true, "tear_dark_bias": false,
+		"anim": {"freq": 40.0, "wave": 0, "gain": 0.008, "noise": 0.003},
+		"entities": [],
+		"loot": {"almond": 0.10, "ration": 0.08, "squirt": 0.05, "paper_pen": 0.05},
+		"bases": [],
+		"exits": [
+			{"to": "L0", "kind": "noclip", "surface": "wall", "w": 1, "chance": 0.15},
+		],
+	},
+
 ]
 
 var by_id := {}
