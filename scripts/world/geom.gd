@@ -91,6 +91,17 @@ static func surface(kind: String, base: Color, seed := 1, size := 512) -> Dictio
 		"asphalt": _pat_asphalt(h, seed)
 		"wood": _pat_wood(h, seed)
 		"brick": _pat_brick(h, seed)
+		# ---- 分层专属材质 ----
+		"carpet_l0": _pat_carpet_l0(h, base, seed)
+		"carpet_office": _pat_carpet_office(h, base, seed)
+		"carpet_hotel": _pat_carpet_hotel(h, base, seed)
+		"concrete_garage": _pat_concrete_garage(h, base, seed)
+		"terrazzo": _pat_terrazzo(h, base, seed)
+		"asphalt_street": _pat_asphalt_street(h, base, seed)
+		"wallpaper_l0": _pat_wallpaper_l0(h, base, seed)
+		"paint_office": _pat_paint_office(h, base, seed)
+		"damask_hotel": _pat_damask_hotel(h, base, seed)
+		"concrete_wall": _pat_concrete_wall(h, base, seed)
 		_: pass
 
 	# --- 2) 高度图 -> 贴图（albedo 带明暗，normal 带凹凸，rough 带磨损差异）---
@@ -109,21 +120,22 @@ static func surface(kind: String, base: Color, seed := 1, size := 512) -> Dictio
 	return res
 
 static func kind_uv_meters(kind: String) -> float:
-	# 一张贴图铺多少米。写字楼吊顶板/墙纸/地毯按真实尺寸来。
+	# 一张贴图铺多少米。真实尺寸：地面 2.0m，墙面 2.0m，吊顶 2.4m
 	match kind:
-		"wallpaper": return 1.2    # 1.2m x 1.2m，花纹不会被缩成噪点
-		"carpet": return 2.0
-		"ceiling", "ceiling_mineral", "ceiling_office": return 2.4 # 矿棉板 1.2x0.6 / 办公室方格 0.6x0.6，一张贴图铺 2.4 米
+		"wallpaper", "wallpaper_l0", "damask_hotel", "paint_office", "concrete_wall":
+			return 2.0    # 墙面 1 张 = 2 米
+		"carpet", "carpet_l0", "carpet_office", "carpet_hotel":
+			return 2.0    # 地面 1 张 = 2 米
+		"concrete_garage", "terrazzo", "asphalt_street", "concrete", "concrete_floor", "asphalt":
+			return 2.0    # 硬地 1 张 = 2 米
+		"ceiling", "ceiling_mineral", "ceiling_office":
+			return 2.4    # 矿棉板 1.2x0.6 / 办公室方格 0.6x0.6，一张贴图铺 2.4 米
 		"tile": return 1.0
-		"concrete": return 3.0
-		"asphalt": return 4.0
 		"wood": return 1.6
-		"brick": return 1.5
+		"brick", "brick_patch": return 2.0
 		# ---- 追加的下载材质 ----
 		"plaster": return 2.0           # 破损灰泥：一整面墙铺 2 米
-		"painted_concrete": return 2.5  # 刷漆混凝土
-		"brick_patch": return 2.0       # 红砖补丁
-		"concrete_floor": return 3.5    # 混凝土地面（比墙面尺度大）
+		"painted_concrete": return 2.0  # 刷漆混凝土
 		"sand": return 3.0              # 砂石
 		"grass": return 2.6             # 草地
 		_: return 2.0
@@ -132,7 +144,16 @@ static func kind_normal_strength(kind: String) -> float:
 	# 注意：高度值是 0..1 的慢变化场，梯度很小。要得到可见凹凸，
 	# 这个强度必须给到 5~20 这个量级，而不是 1 上下。
 	match kind:
-		"carpet": return 9.0     # 绒面：细密的毛糙
+		"carpet", "carpet_l0": return 7.5
+		"carpet_office": return 6.0
+		"carpet_hotel": return 8.0
+		"concrete_garage": return 5.0
+		"terrazzo": return 2.0
+		"asphalt_street": return 14.0
+		"wallpaper_l0": return 7.0
+		"paint_office": return 2.2
+		"damask_hotel": return 6.5
+		"concrete_wall": return 8.5
 		"ceiling", "ceiling_mineral": return 6.0    # 矿棉板吊顶
 		"ceiling_office": return 8.0               # 办公室方格跌级吊顶
 		"tile": return 12.0
@@ -148,11 +169,20 @@ static func kind_normal_strength(kind: String) -> float:
 		"concrete_floor": return 2.5
 		"sand": return 4.0
 		"grass": return 4.0
-		_: return 10.0
+		_: return 8.0
 
 static func kind_rough_base(kind: String) -> float:
 	match kind:
-		"carpet": return 0.95
+		"carpet", "carpet_l0": return 0.94
+		"carpet_office": return 0.90
+		"carpet_hotel": return 0.88
+		"concrete_garage": return 0.92
+		"terrazzo": return 0.35
+		"asphalt_street": return 0.94
+		"wallpaper_l0": return 0.90
+		"paint_office": return 0.88
+		"damask_hotel": return 0.85
+		"concrete_wall": return 0.92
 		"ceiling", "ceiling_mineral": return 0.92
 		"ceiling_office": return 0.88
 		"tile": return 0.35
@@ -161,7 +191,7 @@ static func kind_rough_base(kind: String) -> float:
 		"plaster": return 0.88
 		"wood": return 0.6
 		"brick": return 0.9
-		_: return 0.9
+		_: return 0.90
 
 # ---------------------------------------------------------------- 图案
 
@@ -533,6 +563,551 @@ static func _pat_brick(h: Dictionary, seed: int) -> void:
 		_blob(img, size, rng.randf() * size, rng.randf() * size,
 			rng.randf_range(8.0, 40.0), rng.randf_range(-0.22, 0.10))
 
+## Level 0 潮黄旧地毯：低饱和潮黄、老旧纵横磨损亮纹、潮湿浸润暗黄暗绿斑块
+static func _pat_carpet_l0(h: Dictionary, base: Color, seed: int) -> void:
+	var size: int = h["size"]
+	var height_img: Image = h["img"]
+	var alb := Image.create(size, size, false, Image.FORMAT_RGB8)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed
+	var noise := FastNoiseLite.new()
+	noise.seed = seed + 101
+	noise.frequency = 0.04
+
+	var col_base := Color(0.66, 0.60, 0.38)
+	if base != Color.WHITE and base != Color(0.5, 0.5, 0.45):
+		col_base = col_base.lerp(base, 0.45)
+
+	for y in range(size):
+		var fy := float(y)
+		for x in range(size):
+			var fx := float(x)
+			var pile := rng.randf_range(-0.035, 0.035)
+			var n_val := noise.get_noise_2d(fx, fy) * 0.12
+			var cur_h := 0.88 + pile + n_val * 0.5
+			var c := col_base.darkened(n_val * 0.5)
+
+			var u := fx / float(size)
+			var w := fy / float(size)
+			var wear := exp(-pow((u - 0.48) * 4.5, 2.0)) * 0.08
+			wear += exp(-pow((w - 0.52) * 5.0, 2.0)) * 0.06
+			c = c.lerp(Color(0.74, 0.68, 0.44), wear * 1.4)
+			cur_h += wear * 0.06
+
+			alb.set_pixel(x, y, Color(clampf(c.r, 0.0, 1.0), clampf(c.g, 0.0, 1.0), clampf(c.b, 0.0, 1.0)))
+			height_img.set_pixel(x, y, Color(clampf(cur_h, 0.0, 1.0), clampf(cur_h, 0.0, 1.0), clampf(cur_h, 0.0, 1.0)))
+
+	for k in range(16):
+		var bx := rng.randf() * float(size)
+		var by := rng.randf() * float(size)
+		var br := rng.randf_range(24.0, 75.0)
+		var b_dark := rng.randf_range(0.14, 0.28)
+		var ibr := int(br)
+		for dy in range(-ibr, ibr + 1):
+			for dx in range(-ibr, ibr + 1):
+				var d := sqrt(float(dx * dx + dy * dy)) / br
+				if d > 1.0:
+					continue
+				var falloff := (1.0 - d) * (1.0 - d) * b_dark
+				var px := (int(bx) + dx + size * 2) % size
+				var py := (int(by) + dy + size * 2) % size
+				var old_c := alb.get_pixel(px, py)
+				var wet_c := old_c.darkened(falloff).lerp(Color(0.42, 0.38, 0.22), falloff * 0.6)
+				alb.set_pixel(px, py, wet_c)
+				var old_h := height_img.get_pixel(px, py).r
+				var nh := clampf(old_h - falloff * 0.12, 0.0, 1.0)
+				height_img.set_pixel(px, py, Color(nh, nh, nh))
+
+	h["albedo"] = alb
+	h["height"] = height_img
+
+## Level 4 深灰办公地毯：50x50cm 方块拼缝、短圈绒经纬朝向反光差、深灰色调
+static func _pat_carpet_office(h: Dictionary, base: Color, seed: int) -> void:
+	var size: int = h["size"]
+	var height_img: Image = h["img"]
+	var alb := Image.create(size, size, false, Image.FORMAT_RGB8)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed
+
+	var tile_px := size / 4
+	var seam_w := 2
+	var col_base := Color(0.29, 0.30, 0.32)
+	if base != Color.WHITE and base != Color(0.5, 0.5, 0.45):
+		col_base = col_base.lerp(base, 0.35)
+
+	for y in range(size):
+		var row := y / tile_px
+		var dy_seam := mini(y % tile_px, tile_px - (y % tile_px))
+		for x in range(size):
+			var col := x / tile_px
+			var dx_seam := mini(x % tile_px, tile_px - (x % tile_px))
+			var d_seam := mini(dx_seam, dy_seam)
+
+			if d_seam <= seam_w:
+				alb.set_pixel(x, y, Color(0.12, 0.12, 0.14))
+				height_img.set_pixel(x, y, Color(0.10, 0.10, 0.10))
+			else:
+				var checker := ((row + col) % 2 == 0)
+				var orient_shift := 0.035 if checker else -0.035
+				var pile := rng.randf_range(-0.025, 0.025)
+				var c := Color(clampf(col_base.r + orient_shift + pile, 0.0, 1.0),
+							   clampf(col_base.g + orient_shift + pile, 0.0, 1.0),
+							   clampf(col_base.b + orient_shift + pile, 0.0, 1.0))
+				var cur_h := 0.86 + pile
+				alb.set_pixel(x, y, c)
+				height_img.set_pixel(x, y, Color(cur_h, cur_h, cur_h))
+
+	for k in range(8):
+		var bx := rng.randf() * float(size)
+		var by := rng.randf() * float(size)
+		var br := rng.randf_range(16.0, 45.0)
+		var b_dark := rng.randf_range(0.04, 0.08)
+		var ibr := int(br)
+		for dy in range(-ibr, ibr + 1):
+			for dx in range(-ibr, ibr + 1):
+				var d := sqrt(float(dx * dx + dy * dy)) / br
+				if d <= 1.0:
+					var px := (int(bx) + dx + size * 2) % size
+					var py := (int(by) + dy + size * 2) % size
+					var old_c := alb.get_pixel(px, py)
+					alb.set_pixel(px, py, old_c.darkened((1.0 - d) * b_dark))
+
+	h["albedo"] = alb
+	h["height"] = height_img
+
+## Level 5 暗红旅馆地毯：1930s 酒店古典暗红提花、菱格花纹、家具压痕
+static func _pat_carpet_hotel(h: Dictionary, base: Color, seed: int) -> void:
+	var size: int = h["size"]
+	var height_img: Image = h["img"]
+	var alb := Image.create(size, size, false, Image.FORMAT_RGB8)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed
+
+	var col_base := Color(0.36, 0.13, 0.13)
+	if base != Color.WHITE and base != Color(0.5, 0.5, 0.45):
+		col_base = col_base.lerp(base, 0.40)
+
+	var pat_period := size / 4
+	for y in range(size):
+		var fy := float(y)
+		for x in range(size):
+			var fx := float(x)
+			var pile := rng.randf_range(-0.025, 0.025)
+			var mx := fmod(fx, float(pat_period)) - float(pat_period) * 0.5
+			var my := fmod(fy, float(pat_period)) - float(pat_period) * 0.5
+			var d_diag := (absf(mx) + absf(my)) / (float(pat_period) * 0.5)
+
+			var c := col_base
+			var cur_h := 0.85 + pile
+
+			if absf(d_diag - 0.70) < 0.08:
+				c = c.lerp(Color(0.52, 0.28, 0.14), 0.55)
+				cur_h += 0.08
+			elif d_diag < 0.35:
+				c = c.darkened(0.12)
+				cur_h += 0.04
+			else:
+				c = c.darkened(0.05 * sin(fx * 0.1) * cos(fy * 0.1))
+
+			alb.set_pixel(x, y, Color(clampf(c.r + pile, 0.0, 1.0), clampf(c.g + pile, 0.0, 1.0), clampf(c.b + pile, 0.0, 1.0)))
+			height_img.set_pixel(x, y, Color(cur_h, cur_h, cur_h))
+
+	for k in range(4):
+		var rx := rng.randf_range(60.0, float(size - 60))
+		var ry := rng.randf_range(60.0, float(size - 60))
+		var rw := rng.randf_range(28.0, 52.0)
+		var rh := rng.randf_range(20.0, 38.0)
+		for dy in range(int(-rh * 0.5), int(rh * 0.5) + 1):
+			for dx in range(int(-rw * 0.5), int(rw * 0.5) + 1):
+				var px := (int(rx) + dx + size) % size
+				var py := (int(ry) + dy + size) % size
+				var old_c := alb.get_pixel(px, py)
+				alb.set_pixel(px, py, old_c.darkened(0.18))
+				var old_h := height_img.get_pixel(px, py).r
+				var nh := clampf(old_h - 0.18, 0.0, 1.0)
+				height_img.set_pixel(px, py, Color(nh, nh, nh))
+
+	h["albedo"] = alb
+	h["height"] = height_img
+
+## Level 1 车库水泥：哑光水泥抹平、深色刹车轮胎轨迹、机油浸润油斑、伸缩切缝
+static func _pat_concrete_garage(h: Dictionary, base: Color, seed: int) -> void:
+	var size: int = h["size"]
+	var height_img: Image = h["img"]
+	var alb := Image.create(size, size, false, Image.FORMAT_RGB8)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed
+	var noise := FastNoiseLite.new()
+	noise.seed = seed + 404
+	noise.frequency = 0.035
+
+	var col_base := Color(0.38, 0.39, 0.40)
+	if base != Color.WHITE and base != Color(0.5, 0.5, 0.45):
+		col_base = col_base.lerp(base, 0.45)
+
+	var seam_w := 2
+	for y in range(size):
+		var dy_seam := mini(y % (size / 2), (size / 2) - (y % (size / 2)))
+		for x in range(size):
+			var dx_seam := mini(x % (size / 2), (size / 2) - (x % (size / 2)))
+			var fx := float(x)
+			var fy := float(y)
+			var n_val := noise.get_noise_2d(fx, fy) * 0.08
+			var micro := rng.randf_range(-0.02, 0.02)
+			var cur_h := 0.88 + n_val + micro
+			var c := col_base.darkened(n_val * 0.5)
+
+			if dx_seam <= seam_w or dy_seam <= seam_w:
+				c = Color(0.14, 0.14, 0.15)
+				cur_h = 0.12
+
+			alb.set_pixel(x, y, Color(clampf(c.r, 0.0, 1.0), clampf(c.g, 0.0, 1.0), clampf(c.b, 0.0, 1.0)))
+			height_img.set_pixel(x, y, Color(clampf(cur_h, 0.0, 1.0), clampf(cur_h, 0.0, 1.0), clampf(cur_h, 0.0, 1.0)))
+
+	for t_track in range(2):
+		var track_y := float(size) * (0.32 + float(t_track) * 0.38)
+		for x in range(size):
+			var tw_noise := sin(float(x) * 0.04) * 8.0
+			for dy in range(-12, 13):
+				var py := int(track_y + tw_noise) + dy
+				if py >= 0 and py < size:
+					var dist := absf(float(dy)) / 12.0
+					var rub_falloff := (1.0 - dist * dist) * 0.22
+					var old_c := alb.get_pixel(x, py)
+					alb.set_pixel(x, py, old_c.darkened(rub_falloff))
+
+	for k in range(5):
+		var ox := rng.randf() * float(size)
+		var oy := rng.randf() * float(size)
+		var orad := rng.randf_range(20.0, 60.0)
+		for dy in range(-int(orad), int(orad) + 1):
+			for dx in range(-int(orad), int(orad) + 1):
+				var d := sqrt(float(dx * dx + dy * dy)) / orad
+				if d <= 1.0:
+					var falloff := (1.0 - d) * (1.0 - d) * 0.40
+					var px := (int(ox) + dx + size) % size
+					var py := (int(oy) + dy + size) % size
+					var old_c := alb.get_pixel(px, py)
+					alb.set_pixel(px, py, old_c.darkened(falloff).lerp(Color(0.12, 0.10, 0.08), falloff * 0.7))
+
+	h["albedo"] = alb
+	h["height"] = height_img
+
+## Level 3 水磨石：打磨平整光滑、嵌入五彩石英/大理石碎骨料、黄铜分隔铜条
+static func _pat_terrazzo(h: Dictionary, base: Color, seed: int) -> void:
+	var size: int = h["size"]
+	var height_img: Image = h["img"]
+	var alb := Image.create(size, size, false, Image.FORMAT_RGB8)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed
+
+	var col_matrix := Color(0.42, 0.40, 0.38)
+	if base != Color.WHITE and base != Color(0.5, 0.5, 0.45):
+		col_matrix = col_matrix.lerp(base, 0.35)
+
+	var brass_interval := size / 2
+	var brass_w := 2
+
+	for y in range(size):
+		for x in range(size):
+			var micro := rng.randf_range(-0.015, 0.015)
+			alb.set_pixel(x, y, Color(clampf(col_matrix.r + micro, 0.0, 1.0),
+									   clampf(col_matrix.g + micro, 0.0, 1.0),
+									   clampf(col_matrix.b + micro, 0.0, 1.0)))
+			height_img.set_pixel(x, y, Color(0.92, 0.92, 0.92))
+
+	var chip_colors := [
+		Color(0.88, 0.88, 0.85),
+		Color(0.18, 0.17, 0.18),
+		Color(0.52, 0.28, 0.22),
+		Color(0.68, 0.58, 0.42),
+		Color(0.32, 0.34, 0.36)
+	]
+	var chip_count := size * size / 18
+	for k in range(chip_count):
+		var cx := rng.randi() % size
+		var cy := rng.randi() % size
+		var c_col: Color = chip_colors[rng.randi() % chip_colors.size()]
+		var rad := rng.randi_range(1, 3)
+		for dy in range(-rad, rad + 1):
+			for dx in range(-rad, rad + 1):
+				if dx * dx + dy * dy <= rad * rad:
+					var px := (cx + dx + size) % size
+					var py := (cy + dy + size) % size
+					alb.set_pixel(px, py, c_col)
+
+	for y in range(size):
+		var dy_brass := mini(y % brass_interval, brass_interval - (y % brass_interval))
+		for x in range(size):
+			var dx_brass := mini(x % brass_interval, brass_interval - (x % brass_interval))
+			if dx_brass <= brass_w or dy_brass <= brass_w:
+				alb.set_pixel(x, y, Color(0.74, 0.58, 0.26))
+				height_img.set_pixel(x, y, Color(0.95, 0.95, 0.95))
+
+	h["albedo"] = alb
+	h["height"] = height_img
+
+## Level 11 城市街道沥青：深灰近黑、粗骨料凹凸、不规则曲折修补裂缝
+static func _pat_asphalt_street(h: Dictionary, base: Color, seed: int) -> void:
+	var size: int = h["size"]
+	var height_img: Image = h["img"]
+	var alb := Image.create(size, size, false, Image.FORMAT_RGB8)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed
+
+	var col_base := Color(0.18, 0.19, 0.20)
+	for y in range(size):
+		for x in range(size):
+			var v := rng.randf_range(-0.03, 0.03)
+			alb.set_pixel(x, y, Color(clampf(col_base.r + v, 0.0, 1.0),
+									   clampf(col_base.g + v, 0.0, 1.0),
+									   clampf(col_base.b + v, 0.0, 1.0)))
+			height_img.set_pixel(x, y, Color(0.5 + v * 3.0, 0.5 + v * 3.0, 0.5 + v * 3.0))
+
+	for k in range(size * 18):
+		var x := rng.randi() % size
+		var y := rng.randi() % size
+		var r := rng.randi_range(1, 3)
+		var g_col := Color(0.28, 0.29, 0.30) if rng.randf() < 0.5 else Color(0.12, 0.12, 0.13)
+		for dy in range(-r, r + 1):
+			for dx in range(-r, r + 1):
+				if dx * dx + dy * dy <= r * r:
+					var px := (x + dx + size) % size
+					var py := (y + dy + size) % size
+					alb.set_pixel(px, py, g_col)
+					var cur_h := 0.72 if g_col.r > 0.2 else 0.32
+					height_img.set_pixel(px, py, Color(cur_h, cur_h, cur_h))
+
+	for k in range(6):
+		var cx := rng.randf() * float(size)
+		var cy := rng.randf() * float(size)
+		var ang := rng.randf() * TAU
+		for st in range(size / 3):
+			ang += rng.randf_range(-0.35, 0.35)
+			cx = fposmod(cx + cos(ang) * 1.5, float(size))
+			cy = fposmod(cy + sin(ang) * 1.5, float(size))
+			var ix := int(cx)
+			var iy := int(cy)
+			alb.set_pixel(ix, iy, Color(0.06, 0.06, 0.07))
+			height_img.set_pixel(ix, iy, Color(0.05, 0.05, 0.05))
+
+	h["albedo"] = alb
+	h["height"] = height_img
+
+## Level 0 黄墙纸：经典细竖条纹（宽细相间）、自上而下渗漏水痕、霉斑
+static func _pat_wallpaper_l0(h: Dictionary, base: Color, seed: int) -> void:
+	var size: int = h["size"]
+	var height_img: Image = h["img"]
+	var alb := Image.create(size, size, false, Image.FORMAT_RGB8)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed
+
+	var col_base := Color(0.82, 0.76, 0.50)
+	if base != Color.WHITE and base != Color(0.7, 0.7, 0.6):
+		col_base = col_base.lerp(base, 0.35)
+
+	var period := 64
+	for y in range(size):
+		for x in range(size):
+			var band := float(x % period) / float(period)
+			var stripe := 0.0
+			var shade := 1.0
+			if band < 0.08:
+				stripe = -0.20
+				shade = 0.82
+			elif band > 0.48 and band < 0.56:
+				stripe = -0.10
+				shade = 0.90
+			elif band > 0.88:
+				stripe = 0.06
+				shade = 1.05
+
+			var micro := rng.randf_range(-0.015, 0.015)
+			var c := Color(clampf(col_base.r * shade + micro, 0.0, 1.0),
+						   clampf(col_base.g * shade + micro, 0.0, 1.0),
+						   clampf(col_base.b * shade + micro, 0.0, 1.0))
+			var cur_h := 0.80 + stripe
+			alb.set_pixel(x, y, c)
+			height_img.set_pixel(x, y, Color(clampf(cur_h, 0.0, 1.0), clampf(cur_h, 0.0, 1.0), clampf(cur_h, 0.0, 1.0)))
+
+	for k in range(4):
+		var cx := rng.randf() * float(size)
+		var w := rng.randf_range(12.0, 30.0)
+		for y in range(size):
+			var fade := 1.0 - float(y) / float(size)
+			for dx in range(-int(w), int(w) + 1):
+				var d := absf(float(dx)) / w
+				if d <= 1.0:
+					var falloff := (1.0 - d) * (1.0 - d) * fade * 0.22
+					var px := (int(cx) + dx + size) % size
+					var old_c := alb.get_pixel(px, y)
+					alb.set_pixel(px, y, old_c.darkened(falloff).lerp(Color(0.50, 0.42, 0.22), falloff * 0.5))
+
+	for k in range(18):
+		var cx := rng.randf() * float(size)
+		var cy := rng.randf() * float(size)
+		var cr := rng.randf_range(12.0, 48.0)
+		var c_amount := rng.randf_range(0.08, 0.18)
+		var icr := int(cr)
+		for dy in range(-icr, icr + 1):
+			for dx in range(-icr, icr + 1):
+				var d := sqrt(float(dx * dx + dy * dy)) / cr
+				if d <= 1.0:
+					var falloff := (1.0 - d) * (1.0 - d) * c_amount
+					var px := (int(cx) + dx + size * 2) % size
+					var py := (int(cy) + dy + size * 2) % size
+					var old_c := alb.get_pixel(px, py)
+					alb.set_pixel(px, py, old_c.darkened(falloff).lerp(Color(0.40, 0.36, 0.18), falloff * 0.7))
+
+	h["albedo"] = alb
+	h["height"] = height_img
+
+## Level 4 米白乳胶漆：细腻砂眼滚涂质感、亚光漫反射、无任何几何花纹/条纹
+static func _pat_paint_office(h: Dictionary, base: Color, seed: int) -> void:
+	var size: int = h["size"]
+	var height_img: Image = h["img"]
+	var alb := Image.create(size, size, false, Image.FORMAT_RGB8)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed
+	var noise := FastNoiseLite.new()
+	noise.seed = seed + 719
+	noise.frequency = 0.12
+
+	var col_base := Color(0.89, 0.88, 0.85)
+	if base != Color.WHITE and base != Color(0.7, 0.7, 0.6):
+		col_base = col_base.lerp(base, 0.30)
+
+	for y in range(size):
+		var fy := float(y)
+		for x in range(size):
+			var fx := float(x)
+			var n_stipple := noise.get_noise_2d(fx, fy) * 0.015
+			var micro := rng.randf_range(-0.012, 0.012)
+			var tone := 0.99 + n_stipple + micro
+			var c := Color(clampf(col_base.r * tone, 0.0, 1.0),
+						   clampf(col_base.g * tone, 0.0, 1.0),
+						   clampf(col_base.b * tone, 0.0, 1.0))
+			var cur_h := 0.88 + n_stipple * 2.0
+			alb.set_pixel(x, y, c)
+			height_img.set_pixel(x, y, Color(cur_h, cur_h, cur_h))
+
+	h["albedo"] = alb
+	h["height"] = height_img
+
+## Level 5 暗红布纹壁纸：暗红织物布纹、古典复古大马士革提花/菱格花草浮雕
+static func _pat_damask_hotel(h: Dictionary, base: Color, seed: int) -> void:
+	var size: int = h["size"]
+	var height_img: Image = h["img"]
+	var alb := Image.create(size, size, false, Image.FORMAT_RGB8)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed
+
+	var col_base := Color(0.42, 0.17, 0.16)
+	if base != Color.WHITE and base != Color(0.7, 0.7, 0.6):
+		col_base = col_base.lerp(base, 0.35)
+
+	var period := size / 4
+	for y in range(size):
+		var fy := float(y)
+		var row_offset := (float(period) * 0.5) if (int(fy / float(period)) % 2 == 1) else 0.0
+		for x in range(size):
+			var fx := float(x)
+			var fabric := (0.018 if (x % 2 == 0) else -0.018) + (0.018 if (y % 2 == 0) else -0.018)
+			var mx := fmod(fx + row_offset, float(period)) - float(period) * 0.5
+			var my := fmod(fy, float(period)) - float(period) * 0.5
+			var d_diamond := (absf(mx) + absf(my)) / (float(period) * 0.5)
+
+			var c := col_base
+			var cur_h := 0.82 + fabric
+
+			if absf(d_diamond - 0.75) < 0.08:
+				c = c.lerp(Color(0.56, 0.28, 0.22), 0.45)
+				cur_h += 0.08
+			elif d_diamond < 0.40:
+				var rad := sqrt(mx * mx + my * my) / (float(period) * 0.25)
+				if rad < 0.8:
+					c = c.lerp(Color(0.54, 0.26, 0.20), 0.35)
+					cur_h += 0.06
+			else:
+				c = c.darkened(0.06)
+
+			alb.set_pixel(x, y, Color(clampf(c.r + fabric, 0.0, 1.0), clampf(c.g + fabric, 0.0, 1.0), clampf(c.b + fabric, 0.0, 1.0)))
+			height_img.set_pixel(x, y, Color(clampf(cur_h, 0.0, 1.0), clampf(cur_h, 0.0, 1.0), clampf(cur_h, 0.0, 1.0)))
+
+	h["albedo"] = alb
+	h["height"] = height_img
+
+## Level 11 建筑外立面混凝土：清水混凝土板缝、螺栓拉杆孔、雨水流痕污渍
+static func _pat_concrete_wall(h: Dictionary, base: Color, seed: int) -> void:
+	var size: int = h["size"]
+	var height_img: Image = h["img"]
+	var alb := Image.create(size, size, false, Image.FORMAT_RGB8)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed
+	var noise := FastNoiseLite.new()
+	noise.seed = seed + 808
+	noise.frequency = 0.03
+
+	var col_base := Color(0.48, 0.49, 0.50)
+	if base != Color.WHITE and base != Color(0.7, 0.7, 0.6):
+		col_base = col_base.lerp(base, 0.40)
+
+	var seam_w := 2
+	for y in range(size):
+		var dy_seam := mini(y % (size / 2), (size / 2) - (y % (size / 2)))
+		for x in range(size):
+			var dx_seam := mini(x % size, size - (x % size))
+			var fx := float(x)
+			var fy := float(y)
+			var n_val := noise.get_noise_2d(fx, fy) * 0.06
+			var micro := rng.randf_range(-0.015, 0.015)
+			var cur_h := 0.88 + n_val + micro
+			var c := col_base.darkened(n_val * 0.6)
+
+			if dy_seam <= seam_w or dx_seam <= seam_w:
+				c = Color(0.18, 0.18, 0.19)
+				cur_h = 0.15
+
+			alb.set_pixel(x, y, Color(clampf(c.r, 0.0, 1.0), clampf(c.g, 0.0, 1.0), clampf(c.b, 0.0, 1.0)))
+			height_img.set_pixel(x, y, Color(clampf(cur_h, 0.0, 1.0), clampf(cur_h, 0.0, 1.0), clampf(cur_h, 0.0, 1.0)))
+
+	var bolt_locs := [
+		Vector2(64, 48), Vector2(size - 64, 48),
+		Vector2(64, size/2 - 48), Vector2(size - 64, size/2 - 48),
+		Vector2(64, size/2 + 48), Vector2(size - 64, size/2 + 48),
+		Vector2(64, size - 48), Vector2(size - 64, size - 48)
+	]
+	for b_pos in bolt_locs:
+		for dy in range(-7, 8):
+			for dx in range(-7, 8):
+				var d := sqrt(float(dx * dx + dy * dy))
+				if d <= 6.5:
+					var px := (int(b_pos.x) + dx + size) % size
+					var py := (int(b_pos.y) + dy + size) % size
+					var old_c := alb.get_pixel(px, py)
+					if d <= 4.0:
+						alb.set_pixel(px, py, Color(0.16, 0.16, 0.17))
+						height_img.set_pixel(px, py, Color(0.10, 0.10, 0.10))
+					else:
+						alb.set_pixel(px, py, old_c.darkened(0.25))
+						height_img.set_pixel(px, py, Color(0.50, 0.50, 0.50))
+
+	for k in range(5):
+		var cx := rng.randf() * float(size)
+		var w := rng.randf_range(8.0, 22.0)
+		for y in range(size):
+			var fade := float(y) / float(size)
+			for dx in range(-int(w), int(w) + 1):
+				var d := absf(float(dx)) / w
+				if d <= 1.0:
+					var falloff := (1.0 - d) * (1.0 - d) * fade * 0.18
+					var px := (int(cx) + dx + size) % size
+					var old_c := alb.get_pixel(px, y)
+					alb.set_pixel(px, y, old_c.darkened(falloff))
+
+	h["albedo"] = alb
+	h["height"] = height_img
+
 ## 径向渐变污斑（自动环绕，无缝）
 static func _blob(img: Image, size: int, cx: float, cy: float, r: float, amount: float) -> void:
 	var ir := int(r)
@@ -688,9 +1263,14 @@ static func pbr(kind: String, base: Color, seed := 1, uv := 0.0) -> ShaderMateri
 	var rough_tex: Texture2D
 	var tint := Color(1, 1, 1)
 	var meters := kind_uv_meters(kind)
-	# 吊顶故意**只用程序化**：矿棉板的 T 型龙骨格用程序化生成才准，
-	# 而 Poly Haven 的 ceiling_interior 是"起皮涂料"，看着像粗糙石面，不像办公楼吊顶。
-	var real := "" if kind in ["ceiling", "ceiling_mineral", "ceiling_office", "plaster"] else _real_files(kind, "albedo")
+	# 专属程序化材质列表：严格走程序化生成，严禁共用或退回外部 CC0 贴图
+	var procedural_kinds := [
+		"ceiling", "ceiling_mineral", "ceiling_office", "plaster",
+		"carpet_l0", "carpet_office", "carpet_hotel",
+		"concrete_garage", "terrazzo", "asphalt_street",
+		"wallpaper_l0", "paint_office", "damask_hotel", "concrete_wall"
+	]
+	var real := "" if kind in procedural_kinds else _real_files(kind, "albedo")
 	if real != "":
 		albedo_tex = load(real)
 		var rn := _real_files(kind, "normal")
@@ -711,11 +1291,15 @@ static func pbr(kind: String, base: Color, seed := 1, uv := 0.0) -> ShaderMateri
 	m.set_shader_parameter("tint", Vector3(tint.r, tint.g, tint.b))
 	m.set_shader_parameter("normal_strength", 1.0)
 	m.set_shader_parameter("rough_scale", 1.0)
-	var spec := 0.22
-	if kind in ["concrete", "concrete_floor", "asphalt"]:
+	var spec := 0.20
+	if kind in ["concrete", "concrete_floor", "asphalt", "asphalt_street", "concrete_garage", "concrete_wall"]:
 		spec = 0.16
-	elif kind in ["plaster", "carpet"]:
-		spec = 0.14
+	elif kind in ["plaster", "carpet", "carpet_l0", "carpet_office", "paint_office"]:
+		spec = 0.12
+	elif kind in ["carpet_hotel", "damask_hotel", "wallpaper_l0"]:
+		spec = 0.16
+	elif kind == "terrazzo":
+		spec = 0.40
 	elif kind == "tile":
 		spec = 0.45
 	m.set_shader_parameter("specular", spec)
@@ -841,14 +1425,26 @@ class Builder:
 			norms.append(n)
 			if use_col:
 				cols.append(base_col * (1.0 - vert_hash * randf()))
-			uvs.append(Vector2(v.x + v.z, v.y) * uv_scale)
+			# 按表面法线朝向准确投射 UV，彻底避免地面/吊顶沿轴向被压缩或拉伸成 1D 细条
+			if absf(n.y) > 0.5:
+				uvs.append(Vector2(v.x, v.z) * uv_scale)
+			elif absf(n.x) > 0.5:
+				uvs.append(Vector2(v.z, v.y) * uv_scale)
+			else:
+				uvs.append(Vector2(v.x, v.y) * uv_scale)
+
 	func triangle(a: Vector3, b: Vector3, c: Vector3, n: Vector3) -> void:
 		for v in [a, b, c]:
 			verts.append(v)
 			norms.append(n)
 			if use_col:
 				cols.append(base_col * (1.0 - vert_hash * randf()))
-			uvs.append(Vector2(v.x + v.z, v.y) * uv_scale)
+			if absf(n.y) > 0.5:
+				uvs.append(Vector2(v.x, v.z) * uv_scale)
+			elif absf(n.x) > 0.5:
+				uvs.append(Vector2(v.z, v.y) * uv_scale)
+			else:
+				uvs.append(Vector2(v.x, v.y) * uv_scale)
 
 	func box(minb: Vector3, maxb: Vector3, faces := 63) -> void:
 		var x0 := minb.x; var y0 := minb.y; var z0 := minb.z

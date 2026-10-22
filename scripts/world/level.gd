@@ -13,6 +13,7 @@ const PickupsScript := preload("res://scripts/world/pickups.gd")
 const PickupClass := preload("res://scripts/world/pickup.gd")
 # 外部 CC0 模型库（preload，不依赖全局类名注册）
 const ModelsDB := preload("res://scripts/world/models.gd")
+const DetailBuilder := preload("res://scripts/world/detail_builder.gd")
 
 var def := {}
 var rng := RandomNumberGenerator.new()
@@ -602,7 +603,7 @@ func _make_env() -> void:
 	# 所以这里必须有下限，靠环境光把基础可见度撑起来。
 	var amb_base := float(def.get("ambient", 0.3))
 	var amb_floor := float(def.get("ambient_floor", 0.48))
-	var amb_mult := 1.0 if outdoor else (0.85 if builder == "office" else 0.42)
+	var amb_mult := 1.0 if outdoor else (0.75 if builder == "garage" else (0.70 if builder == "office" else 0.45))
 	env.ambient_light_energy = maxf(amb_base, amb_floor) * amb_mult
 	# 逼近 UE5 真实感的画面强化配置
 	env.ssao_enabled = true
@@ -818,38 +819,53 @@ func _b(role: String) -> Geom.Builder:
 ## 墙、地、天花各用哪种表面
 func _wall_surface_kind() -> String:
 	match str(def.get("id", "")):
-		"L0", "LEX": return "wallpaper"      # 后室的标志：黄花纹壁纸
-		"L4": return "plaster"                     # 办公室：平整灰泥/石膏板墙（米白）
-		"L5": return "plaster"                     # 恐怖旅馆：高档酒店的破损灰泥墙
-		"L2", "L3": return "brick_patch"           # 工业层：灰泥掉光露砖
+		"L0", "LEX": return "wallpaper_l0"         # 后室标志：潮黄细竖纹壁纸
+		"L4": return "paint_office"                # 办公室：平整米白乳胶漆
+		"L5": return "damask_hotel"                # 恐怖旅馆：暗红布纹古典大马士革墙纸
+		"L1", "L11": return "concrete_wall"        # 车库/城市：模板缝清水混凝土
+		"L2", "L3": return "brick_patch"           # 工业层：破损露砖
 		"L6": return "painted_concrete"            # 熄灯：刷漆混凝土
 		"L8": return "sand"                        # 洞穴：砂石岩壁
-		"L9", "L11", "L94": return "plaster"       # 室外街区：住宅外墙
-		"L37": return "tile"
-		_: return "concrete"
+		"L9", "L94": return "plaster"              # 室外街区：住宅灰泥
+		"L37", "L189": return "tile"               # 泳池/浴室：瓷砖
+		"LEND": return "wood"                      # 图书馆：木墙
+		_:
+			if builder in ["city", "garage"]:
+				return "concrete_wall"
+			return "concrete"
 
 ## 吊顶：室内层用程序化矿棉板，室外层/工业层用混凝土
 func _ceiling_surface_kind() -> String:
-	if builder == "city" or builder == "suburb" or builder == "field":
+	if builder in ["city", "suburb", "field"]:
 		return "concrete"
 	var id := str(def.get("id", ""))
 	if id == "L5":
 		return "plaster"          # 旅馆吊顶：灰泥顶（不是矿棉板）
 	if id == "L4":
 		return "ceiling_office"   # 办公室方格吊顶
+	if id in ["L1", "L33", "L810"]:
+		return "concrete_wall"    # 车库：混凝土井字梁顶
 	return "ceiling_mineral"      # Level 0 与普通室内层：1.2x0.6m 矿棉板吊顶
 
 func _floor_surface_kind() -> String:
 	match str(def.get("id", "")):
-		"L0", "L4", "L5", "LFUN": return "carpet"
-		"L37": return "tile"
-		"L2", "L3", "L6": return "concrete_floor"   # 工业层：混凝土
-		"L8": return "sand"                          # 洞穴：砂石
+		"L0", "LFUN": return "carpet_l0"           # L0：潮黄旧地毯
+		"L4": return "carpet_office"               # L4：50x50cm 办公拼缝短绒地毯
+		"L5": return "carpet_hotel"                # L5：暗红古典提花旅馆地毯
+		"L1": return "concrete_garage"             # L1：车库水泥带胎印油渍
+		"L3": return "terrazzo"                    # L3：五彩碎石黄铜条水磨石
+		"L11": return "asphalt_street"             # L11：裂纹粗骨料城市沥青路
+		"L37", "L189": return "tile"               # 瓷砖
+		"L2", "L6": return "concrete_floor"        # 工业混凝土
+		"L8": return "sand"                        # 洞穴砂石
+		"LEND": return "wood"                      # 木地板
 		_:
-			if builder == "city" or builder == "suburb":
-				return "asphalt"
+			if builder == "garage":
+				return "concrete_garage"
+			if builder in ["city", "suburb"]:
+				return "asphalt_street"
 			if builder == "field":
-				return "grass"                       # 麦田：草地
+				return "grass"                     # 麦田：草地
 			return "concrete_floor"
 
 func _wall_pattern() -> String:
@@ -1073,6 +1089,8 @@ func _server_racks() -> void:
 			rack.add_child(led)
 
 func _office_deco() -> void:
+	if walk_pts.is_empty():
+		return
 	# 工位 + 售货机 + 饮水机
 	for n2 in range(30):
 		var c: Vector3 = walk_pts[rng.randi() % walk_pts.size()]
@@ -1172,8 +1190,12 @@ func _gen_office() -> void:
 	var cub := Geom.Builder.new()
 	cub.mat = wb.mat
 	var desk_b := Geom.Builder.new()
-	desk_b.mat = Geom.plain_material("office_desk_mat", Color(0.68, 0.62, 0.54), 0.7)
+	desk_b.mat = Geom.plain_material("office_desk_mat", Color(0.68, 0.64, 0.58), 0.7)
 	var cubicle_slots: Array = []
+
+	# 办公转椅几何合并构建器（五星脚 + 气压轴 + 人体工学坐垫与靠背 + 扶手）
+	var chair_b := Geom.Builder.new()
+	chair_b.mat = Geom.plain_material("swivel_chair_black", Color(0.18, 0.19, 0.20), 0.8)
 
 	for i in range(2, W - 3, 4):
 		for j in range(2, H - 3, 4):
@@ -1185,12 +1207,27 @@ func _gen_office() -> void:
 			cub.box(Vector3(c.x - 1.6, 0, c.z - 1.6), Vector3(c.x - 1.5, h, c.z + 1.6))
 			cubicle_slots.append(c)
 
-			# 批量构建基础办公桌（桌面 + 支撑柱/挡板），避免生成上百个复杂场景模型
+			# 办公桌
 			var d_center := c + Vector3(0, 0, -0.4)
 			desk_b.box(d_center + Vector3(-0.7, 0.70, -0.35), d_center + Vector3(0.7, 0.74, 0.35))
 			desk_b.box(d_center + Vector3(-0.68, 0.0, -0.32), d_center + Vector3(-0.64, 0.70, 0.32))
 			desk_b.box(d_center + Vector3(0.64, 0.0, -0.32), d_center + Vector3(0.68, 0.70, 0.32))
 			desk_b.box(d_center + Vector3(-0.64, 0.30, -0.34), d_center + Vector3(0.64, 0.70, -0.31))
+
+			# 每个开间至少一把转椅（五星脚 + 气压杆 + 坐垫 + 靠背 + 扶手）
+			var sp := c + Vector3(0, 0, 0.35)
+			# 五星脚滚轮底座
+			chair_b.box(sp - Vector3(0.25, 0.0, 0.035), sp + Vector3(0.25, 0.05, 0.035))
+			chair_b.box(sp - Vector3(0.035, 0.0, 0.25), sp + Vector3(0.035, 0.05, 0.25))
+			# 气压支撑中轴
+			chair_b.box(sp + Vector3(-0.03, 0.05, -0.03), sp + Vector3(0.03, 0.42, 0.03))
+			# 人体工学坐垫 (微倾)
+			chair_b.box(sp + Vector3(-0.24, 0.42, -0.23), sp + Vector3(0.24, 0.48, 0.23))
+			# 靠背
+			chair_b.box(sp + Vector3(-0.22, 0.52, 0.18), sp + Vector3(0.22, 0.94, 0.24))
+			# 左右扶手
+			chair_b.box(sp + Vector3(-0.26, 0.48, -0.12), sp + Vector3(-0.22, 0.64, 0.14))
+			chair_b.box(sp + Vector3(0.22, 0.48, -0.12), sp + Vector3(0.26, 0.64, 0.14))
 
 	if not cub.is_empty():
 		var cmi: MeshInstance3D = cub.build(cub.mat)
@@ -1200,39 +1237,123 @@ func _gen_office() -> void:
 		var dmi: MeshInstance3D = desk_b.build(desk_b.mat)
 		add_child(dmi)
 		dmi.add_child(Geom.add_collision(dmi))
+	if not chair_b.is_empty():
+		var chmi: MeshInstance3D = chair_b.build(chair_b.mat)
+		add_child(chmi)
 
-	# 挑选 4~6 个重点工位摆放精细模型（转椅、CRT电脑、文件柜）
+	# 沿墙每 6 米一个文件柜 (外墙四周与隔墙两侧)
+	var cab_b := Geom.Builder.new()
+	cab_b.mat = Geom.plain_material("filing_cabinet_beige", Color(0.68, 0.66, 0.62), 0.7)
+	var cab_handle_b := Geom.Builder.new()
+	cab_handle_b.mat = Geom.plain_material("cabinet_handles", Color(0.85, 0.85, 0.88), 0.3, 0.8)
+
+	var cab_w := 0.50
+	var cab_d := 0.55
+	var cab_h := 1.30
+	# 外墙沿线
+	for x in range(4, int(tw - 4.0), 6):
+		# 南外墙 (z = 0)
+		cab_b.box(Vector3(float(x) - cab_w*0.5, 0, 0.05), Vector3(float(x) + cab_w*0.5, cab_h, 0.05 + cab_d))
+		cab_handle_b.box(Vector3(float(x) - 0.10, 0.65, 0.05 + cab_d), Vector3(float(x) + 0.10, 0.68, 0.05 + cab_d + 0.03))
+		# 北外墙 (z = th)
+		cab_b.box(Vector3(float(x) - cab_w*0.5, 0, th - 0.05 - cab_d), Vector3(float(x) + cab_w*0.5, cab_h, th - 0.05))
+		cab_handle_b.box(Vector3(float(x) - 0.10, 0.65, th - 0.05 - cab_d - 0.03), Vector3(float(x) + 0.10, 0.68, th - 0.05 - cab_d))
+	for z in range(4, int(th - 4.0), 6):
+		# 西外墙 (x = 0)
+		cab_b.box(Vector3(0.05, 0, float(z) - cab_w*0.5), Vector3(0.05 + cab_d, cab_h, float(z) + cab_w*0.5))
+		# 东外墙 (x = tw)
+		cab_b.box(Vector3(tw - 0.05 - cab_d, 0, float(z) - cab_w*0.5), Vector3(tw - 0.05, cab_h, float(z) + cab_w*0.5))
+	# 内隔墙沿线
+	for k in range(1, 4):
+		var pz := th * float(k) / 4.0
+		for x in range(6, int(tw - 6.0), 6):
+			cab_b.box(Vector3(float(x) - cab_w*0.5, 0, pz + 0.22), Vector3(float(x) + cab_w*0.5, cab_h, pz + 0.22 + cab_d))
+
+	if not cab_b.is_empty():
+		var cbmi: MeshInstance3D = cab_b.build(cab_b.mat)
+		add_child(cbmi)
+		cbmi.add_child(Geom.add_collision(cbmi))
+	if not cab_handle_b.is_empty():
+		var chbmi: MeshInstance3D = cab_handle_b.build(cab_handle_b.mat)
+		add_child(chbmi)
+
+	# 会议室：在开阔区域布置一间带长会议桌 + 一圈会议椅 + 墙面白板的独立会议室
+	var conf_center := _cell(5, 5)
+	var conf_table_b := Geom.Builder.new()
+	conf_table_b.mat = Geom.plain_material("conf_table_wood", Color(0.38, 0.24, 0.16), 0.65)
+	# 长桌 4.2m x 1.4m x 0.74m
+	conf_table_b.box(conf_center + Vector3(-2.1, 0.70, -0.7), conf_center + Vector3(2.1, 0.74, 0.7))
+	conf_table_b.box(conf_center + Vector3(-1.8, 0, -0.3), conf_center + Vector3(-1.5, 0.70, 0.3))
+	conf_table_b.box(conf_center + Vector3(1.5, 0, -0.3), conf_center + Vector3(1.8, 0.70, 0.3))
+	conf_table_b.box(conf_center + Vector3(-1.5, 0.32, -0.05), conf_center + Vector3(1.5, 0.38, 0.05))
+	var c_tmi: MeshInstance3D = conf_table_b.build(conf_table_b.mat)
+	add_child(c_tmi)
+	c_tmi.add_child(Geom.add_collision(c_tmi))
+
+	# 会议室一圈椅子 (10 把)
+	var conf_chair_b := Geom.Builder.new()
+	conf_chair_b.mat = chair_b.mat
+	for side_k in range(4):
+		var x_off := -1.5 + float(side_k) * 1.0
+		# 北侧一排
+		var cp1 := conf_center + Vector3(x_off, 0, -1.05)
+		conf_chair_b.box(cp1 - Vector3(0.22, 0, 0.22), cp1 + Vector3(0.22, 0.46, 0.22))
+		conf_chair_b.box(cp1 + Vector3(-0.20, 0.46, -0.22), cp1 + Vector3(0.20, 0.88, -0.16))
+		# 南侧一排
+		var cp2 := conf_center + Vector3(x_off, 0, 1.05)
+		conf_chair_b.box(cp2 - Vector3(0.22, 0, 0.22), cp2 + Vector3(0.22, 0.46, 0.22))
+		conf_chair_b.box(cp2 + Vector3(-0.20, 0.46, 0.16), cp2 + Vector3(0.20, 0.88, 0.22))
+	# 两端各一把
+	var cp_w := conf_center + Vector3(-2.4, 0, 0)
+	conf_chair_b.box(cp_w - Vector3(0.22, 0, 0.22), cp_w + Vector3(0.22, 0.46, 0.22))
+	conf_chair_b.box(cp_w + Vector3(-0.22, 0.46, -0.20), cp_w + Vector3(-0.16, 0.88, 0.20))
+	var cp_e := conf_center + Vector3(2.4, 0, 0)
+	conf_chair_b.box(cp_e - Vector3(0.22, 0, 0.22), cp_e + Vector3(0.22, 0.46, 0.22))
+	conf_chair_b.box(cp_e + Vector3(0.16, 0.46, -0.20), cp_e + Vector3(0.22, 0.88, 0.20))
+	var ccmi: MeshInstance3D = conf_chair_b.build(conf_chair_b.mat)
+	add_child(ccmi)
+
+	# 会议室墙面白板
+	var wb_node: Node3D = DetailBuilder._build_whiteboard(Vector3(0, 0, 1))
+	wb_node.position = conf_center + Vector3(0, 1.45, -3.2)
+	add_child(wb_node)
+
+	# 每个区域一台饮水机 (共4个分区，每区配置2台，总计8台饮水机)
+	for zone_idx in range(4):
+		var z_min := th * float(zone_idx) / 4.0
+		var z_max := th * float(zone_idx + 1) / 4.0
+		for m in range(2):
+			var wx := tw * (0.30 if m == 0 else 0.70)
+			var wz := (z_min + z_max) * 0.5 + float(m - 0.5) * 4.0
+			var cooler: StaticBody3D = DetailBuilder._build_water_cooler()
+			cooler.position = Vector3(wx, 0, wz)
+			add_child(cooler)
+
+	# 挑选重点工位摆放精细 CRT 终端
 	cubicle_slots.shuffle()
-	var hero_count := mini(5, cubicle_slots.size())
-	for k in range(hero_count):
+	for k in range(mini(6, cubicle_slots.size())):
 		var hc: Vector3 = cubicle_slots[k]
-		var chair_name := "chair" if ModelsDB.has("chair") else "plastic_chair"
-		var c_node := _spawn_model(chair_name, hc + Vector3(0, 0, 0.35))
-		if c_node:
-			c_node.rotation.y = PI + rng.randf_range(-0.3, 0.3)
-		if k < 3 and ModelsDB.has("user_crt"):
+		if ModelsDB.has("user_crt"):
 			var pc_node := _spawn_model("user_crt", hc + Vector3(0, 0.74, -0.4), false)
 			if pc_node:
 				pc_node.rotation.y = 0.0
-		if k < 3 and ModelsDB.has("filing_cabinet"):
-			var f_node := _spawn_model("filing_cabinet", hc + Vector3(1.1, 0, 0.8))
-			if f_node:
-				f_node.rotation.y = -PI * 0.5
 
-	# 日光灯：成排规则分布（办公室的照明就是这么整齐）。办公室要够亮，
-	# 不然看不出"开阔平层 + 工位"这个空间逻辑。
+	# 日光灯：成排规则分布，适度照明避免过曝
 	for i in range(3, W - 1, 4):
 		for j in range(3, H - 1, 4):
-			var lamp := _make_light(_cell(i, j) + Vector3(0, wall_h - 0.3, 0), true)
-			lamp.light_energy *= 1.6
-			lamp.omni_range *= 1.4
+			var lamp := _make_light(_cell(i, j) + Vector3(0, wall_h - 0.35, 0), false)
+			lamp.light_energy = float(def.get("light_e", 2.0))
+			lamp.omni_range = cell * 2.0
 
 	# 可走点：整个平层（避开隔断中心）
 	for i in range(W):
 		for j in range(H):
 			walk_pts.append(_cell(i, j))
 
-	# 天花通风口 + 管道（办公楼典型）
+	# 补齐办公室陈设（售货机、战利品喷泉、电脑终端）
+	_office_deco()
+
+	# 天花通风口 + 管道
 	_pipes()
 	spawn_cell = _cell(2, 2)
 	player_spawn = spawn_cell + Vector3(0, 0.2, 0)
@@ -1613,9 +1734,9 @@ func _hotel_lobby(origin: Vector3) -> void:
 	sb.box(sofa - Vector3(1.1, 0, 0.45), Vector3(sofa.x + 1.1, 0.45, sofa.z + 0.45))
 	sb.box(sofa - Vector3(1.1, 0, 0.45), Vector3(sofa.x + 1.1, 0.85, sofa.z - 0.25))
 	_commit_boxes(sb)
-	_hotel_light(origin + Vector3(0, wall_h - 0.5, 1.5), 2.4)
+	_hotel_light(origin + Vector3(0, wall_h - 0.5, 1.5), 1.2)
 	var rug := Geom.Builder.new()
-	rug.mat = Geom.pbr("carpet", Color(0.42, 0.16, 0.14), rng.randi())
+	rug.mat = Geom.pbr("carpet_hotel", Color(0.42, 0.16, 0.14), rng.randi())
 	rug.box(origin + Vector3(-4.0, 0.016, -2.0), origin + Vector3(4.0, 0.03, 4.0))
 	_commit_boxes(rug)
 
@@ -1645,12 +1766,12 @@ func _hotel_boiler_room(origin: Vector3) -> void:
 	add_child(l)
 
 ## 走廊吊灯：创建实际光源，实体灯具由 DetailBuilder 批处理统一构建
-func _hotel_light(pos: Vector3, energy := 1.3) -> void:
-	var l := _make_light(pos, true)
+func _hotel_light(pos: Vector3, energy := 1.0) -> void:
+	var l := _make_light(pos, false)
 	if l != null:
-		l.light_color = Color(1.0, 0.86, 0.66)
-		l.light_energy *= energy
-		l.omni_range *= 1.3
+		l.light_color = Color(1.0, 0.85, 0.65)
+		l.light_energy = float(def.get("light_e", 1.8)) * energy
+		l.omni_range = cell * 2.2
 
 ## z 是否落在某条主廊的走廊带里
 func _near_corridor_z(z: float, corr_z: Array, half: float) -> bool:
@@ -1684,7 +1805,7 @@ func _gen_hotel() -> void:
 
 	# ---------- 地板 / 天花板 / 地毯 ----------
 	var carpet := Geom.Builder.new()
-	carpet.mat = Geom.pbr("carpet", Color(0.30, 0.13, 0.13), rng.randi())
+	carpet.mat = Geom.pbr("carpet_hotel", Color(0.36, 0.13, 0.13), rng.randi())
 	var ceil_b := Geom.Builder.new()
 	ceil_b.mat = Geom.pbr("plaster", Color(0.62, 0.58, 0.50), rng.randi())
 	for cz in corr_z:
@@ -1715,7 +1836,7 @@ func _gen_hotel() -> void:
 	ns_b.mat = Geom.plain_material("hotelns", Color(0.42, 0.30, 0.20), 0.85)
 
 	var room_carpet_b := Geom.Builder.new()
-	room_carpet_b.mat = Geom.pbr("carpet_room", Color(0.26, 0.24, 0.20), rng.randi())
+	room_carpet_b.mat = Geom.pbr("carpet_hotel", Color(0.30, 0.11, 0.11), rng.randi())
 
 	var room_count := 0
 	for ri in range(corr_z.size()):
@@ -2211,7 +2332,7 @@ func _gen_parking() -> void:
 	# 柱网间距由 def.get("gar_col_step", 3) 控制（3 / 4 / 5）
 	var col_step := int(def.get("gar_col_step", 3))
 	var pb := Geom.Builder.new()
-	pb.mat = Geom.pbr("concrete", Color(0.52, 0.52, 0.51), rng.randi())
+	pb.mat = Geom.pbr("concrete_wall", Color(0.56, 0.56, 0.55), rng.randi())
 	var col_size := 0.45
 	for i in range(col_step, W - 2, col_step):
 		for j in range(col_step, H - 2, col_step):
@@ -2221,6 +2342,23 @@ func _gen_parking() -> void:
 			var cz := c.z + cell * 0.5
 			pb.box(Vector3(cx - col_size, 0, cz - col_size),
 				Vector3(cx + col_size, wall_h, cz + col_size))
+
+	# 结构梁与吊顶井字格：主梁横竖连接所有柱列，形成下沉 35cm 的结构梁格
+	for i in range(col_step, W - 2, col_step):
+		var cx := _cell(i, 0).x + cell * 0.5
+		pb.box(Vector3(cx - 0.35, wall_h - 0.38, 0), Vector3(cx + 0.35, wall_h, th))
+	for j in range(col_step, H - 2, col_step):
+		var cz := _cell(0, j).z + cell * 0.5
+		pb.box(Vector3(0, wall_h - 0.38, cz - 0.35), Vector3(tw, wall_h, cz + 0.35))
+
+	# 次梁：中间间隔 4 米的井字肋梁，使整个车库天花板呈现清晰的结构梁格子
+	for i in range(0, W, 2):
+		var cx := _cell(i, 0).x
+		pb.box(Vector3(cx - 0.10, wall_h - 0.22, 0), Vector3(cx + 0.10, wall_h, th))
+	for j in range(0, H, 2):
+		var cz := _cell(0, j).z
+		pb.box(Vector3(0, wall_h - 0.22, cz - 0.10), Vector3(tw, wall_h, cz + 0.10))
+
 	if not pb.is_empty():
 		var pmi: MeshInstance3D = pb.build(pb.mat)
 		add_child(pmi)
@@ -2301,13 +2439,13 @@ func _gen_parking() -> void:
 		car.rotation.y = PI * 0.5 if rng.randf() < 0.5 else 0.0
 		add_child(car)
 
-	# 灯管：成排、均匀，按 col_step 步长布置
+	# 灯管：成排、均匀，布置于结构梁下方
 	for i in range(2, W - 1, col_step):
 		for j in range(2, H - 1, col_step):
 			var c := _cell(i, j)
-			var lamp := _make_light(c + Vector3(0, wall_h - 0.25, 0), true)
-			lamp.light_energy *= 1.5
-			lamp.omni_range *= 1.35
+			var lamp := _make_light(c + Vector3(0, wall_h - 0.40, 0), false)
+			lamp.light_energy = float(def.get("light_e", 3.2))
+			lamp.omni_range = cell * 1.8
 
 	# 可走点：车道中心线（避开柱子）
 	for i in range(W):
@@ -2430,66 +2568,218 @@ func _decorate_fun() -> void:
 
 func _gen_city() -> void:
 	var tw := W * cell; var th := H * cell
-	# 地面
+	# 地面：中央沥青车道 (y = 0.0，按真实尺寸 2m 平铺)
 	var fb := _b("floor")
 	fb.box(Vector3(-2, -0.6, -2), Vector3(tw + 2, 0, th + 2), 4 | 8)
-	if builder == "suburb":
-		fb.mat = Geom.make_material("road9", Color(0.13, 0.14, 0.15), "noise", 3, 1.0, 3.0)
 	var fmi := fb.build(fb.mat)
 	add_child(fmi)
 	fmi.add_child(Geom.add_collision(fmi))
 
 	var road_every := 4
-	var wall_mat_key := str(def.get("id", "")) + ":wall"
-	# 建筑
-	var b := Geom.Builder.new()
-	b.use_col = true
-	b.vert_hash = 0.15
-	b.uv_scale = 0.15
-	var em_win: Array = []  # 窗
+	var wall_mat := _city_wall_material()
+
+	# 建筑主体墙面（混凝土清水模版缝）
+	var b_wall := Geom.Builder.new()
+	b_wall.mat = wall_mat
+
+	# 楼层挑檐线与窗台（每层 15cm 凸起挑檐色带）
+	var b_cornice := Geom.Builder.new()
+	b_cornice.mat = Geom.plain_material("city_cornice", Color(0.36, 0.37, 0.39), 0.75)
+
+	# 深色反射玻璃窗格（低粗糙度、带金属度反射）
+	var b_glass := Geom.Builder.new()
+	var glass_mat := StandardMaterial3D.new()
+	glass_mat.albedo_color = Color(0.06, 0.08, 0.12)
+	glass_mat.roughness = 0.08
+	glass_mat.metallic = 0.25
+	glass_mat.specular_mode = BaseMaterial3D.SPECULAR_SCHLICK_GGX
+	glass_mat.metallic_specular = 0.85
+	b_glass.mat = glass_mat
+
+	# 底层商铺：金属门框、卷帘门、招牌
+	var b_shop := Geom.Builder.new()
+	b_shop.mat = Geom.plain_material("shop_metal", Color(0.24, 0.25, 0.27), 0.6, 0.3)
+
+	var b_shutter := Geom.Builder.new()
+	b_shutter.mat = Geom.plain_material("shop_shutter", Color(0.55, 0.58, 0.60), 0.65, 0.2)
+
+	var b_sign := Geom.Builder.new()
+	b_sign.mat = Geom.plain_material("shop_sign", Color(0.85, 0.82, 0.72), 0.4, 0.2)
+
+	# 街道设施：人行道（比车道高 15cm）、路缘石、井盖、电线杆
+	var b_sidewalk := Geom.Builder.new()
+	b_sidewalk.mat = Geom.pbr("concrete_garage", Color(0.55, 0.55, 0.53), rng.randi())
+
+	var b_curb := Geom.Builder.new()
+	b_curb.mat = Geom.plain_material("city_curb", Color(0.62, 0.62, 0.60), 0.85)
+
+	var b_iron := Geom.Builder.new()
+	b_iron.mat = Geom.plain_material("city_iron", Color(0.16, 0.16, 0.18), 0.85, 0.1)
+
+	var b_pole := Geom.Builder.new()
+	b_pole.mat = Geom.plain_material("utility_pole", Color(0.38, 0.39, 0.40), 0.85)
+
+	# -------------------- 1. 建筑地块与立面生成 --------------------
 	for bi in range(int(ceil(W / float(road_every)))):
 		for bj in range(int(ceil(H / float(road_every)))):
 			var bx := bi * road_every
 			var bz := bj * road_every
-			# 块内有 road_every-1 x road_every-1 格盖楼（道路格在 road_every 的倍数上）
 			for ci in range(road_every - 1):
 				for cj in range(road_every - 1):
 					var gx := bx + ci + 1
 					var gz := bz + cj + 1
 					if gx >= W or gz >= H:
 						continue
-					if rng.randf() > float(def.get("density", 0.6)):
+					if rng.randf() > float(def.get("density", 0.62)):
 						continue
 					var c := _cell(gx, gz)
-					if builder == "city":
-						var bh := rng.randf_range(9.0, float(def.get("wall_h", 11)) * rng.randf_range(1.2, 2.6))
-						b.base_col = def.get("col_wall", Color(0.3, 0.3, 0.33)) * rng.randf_range(0.8, 1.3)
-						b.box(c + Vector3(-cell/2, 0, -cell/2), c + Vector3(cell/2, bh, cell/2))
-					elif builder == "toon":
-						b.base_col = Color(0.65, 0.5 + rng.randf() * 0.3, 0.35) * rng.randf_range(0.8, 1.2)
-						b.box(c + Vector3(-cell*0.42, 0, -cell*0.42), c + Vector3(cell*0.42, wall_h + rng.randf() * 0.5, cell*0.42))
-						# 尖顶
-						b.triangle(c + Vector3(-cell*0.42, wall_h + 0.5, -cell*0.42), c + Vector3(cell*0.42, wall_h + 0.5, -cell*0.42), c + Vector3(0, wall_h + 1.1, -cell*0.42), Vector3(0, 0, -1))
-						b.triangle(c + Vector3(-cell*0.42, wall_h + 0.5, cell*0.42), c + Vector3(0, wall_h + 1.1, cell*0.42), c + Vector3(cell*0.42, wall_h + 0.5, cell*0.42), Vector3(0, 0, 1))
-					else:  # suburb 小房
-						b.base_col = Color(0.4, 0.36, 0.3) * rng.randf_range(0.7, 1.3)
-						b.box(c + Vector3(-cell*0.4, 0, -cell*0.4), c + Vector3(cell*0.4, wall_h + rng.randf() * 0.8, cell*0.4))
-	var mi := b.build(_city_wall_material())
-	add_child(mi)
-	mi.add_child(Geom.add_collision(mi))
 
-	# 路灯 + 点位
-	# 注意：这里原来写的是 `builder == "city"`，导致 **suburb（L9 郊区）一盏灯都没有**
-	# ——实测 L9 画面 95% 的像素接近全黑。郊区的街上当然也有路灯。
+					if builder == "city":
+						var bw := cell * 0.92
+						var bd := cell * 0.92
+						var x0 := c.x - bw * 0.5
+						var x1 := c.x + bw * 0.5
+						var z0 := c.z - bd * 0.5
+						var z1 := c.z + bd * 0.5
+						var floor_h := 3.0
+						var floors := rng.randi_range(4, 7)
+						var bh := float(floors) * floor_h
+
+						# 建筑主体
+						b_wall.box(Vector3(x0, 0, z0), Vector3(x1, bh, z1))
+
+						# 楼层挑檐线（每层之间 15cm 挑檐，向外挑出 10cm）
+						for f in range(1, floors + 1):
+							var fy := float(f) * floor_h
+							b_cornice.box(Vector3(x0 - 0.10, fy - 0.15, z0 - 0.10), Vector3(x1 + 0.10, fy, z1 + 0.10))
+
+						# 窗格切分与深色玻璃窗洞（按 3 米层高、2.5 米开间布局）
+						var win_w := 1.25
+						var win_h := 1.55
+						for f in range(1, floors):
+							var floor_base_y := float(f) * floor_h
+							var win_y := floor_base_y + 0.85
+							# 四面立面沿开间分布窗格
+							for off: float in [-1.25, 1.25]:
+								# +Z 立面窗
+								var wx: float = c.x + off
+								b_glass.box(Vector3(wx - win_w*0.5, win_y, z1 - 0.03), Vector3(wx + win_w*0.5, win_y + win_h, z1 + 0.03))
+								b_cornice.box(Vector3(wx - win_w*0.5 - 0.08, win_y - 0.10, z1 - 0.05), Vector3(wx + win_w*0.5 + 0.08, win_y, z1 + 0.10))
+								# -Z 立面窗
+								b_glass.box(Vector3(wx - win_w*0.5, win_y, z0 - 0.03), Vector3(wx + win_w*0.5, win_y + win_h, z0 + 0.03))
+								b_cornice.box(Vector3(wx - win_w*0.5 - 0.08, win_y - 0.10, z0 - 0.10), Vector3(wx + win_w*0.5 + 0.08, win_y, z0 + 0.05))
+								# +X 立面窗
+								var wz: float = c.z + off
+								b_glass.box(Vector3(x1 - 0.03, win_y, wz - win_w*0.5), Vector3(x1 + 0.03, win_y + win_h, wz + win_w*0.5))
+								b_cornice.box(Vector3(x1 - 0.05, win_y - 0.10, wz - win_w*0.5 - 0.08), Vector3(x1 + 0.10, win_y, wz + win_w*0.5 + 0.08))
+								# -X 立面窗
+								b_glass.box(Vector3(x0 - 0.03, win_y, wz - win_w*0.5), Vector3(x0 + 0.03, win_y + win_h, wz + win_w*0.5))
+								b_cornice.box(Vector3(x0 - 0.10, win_y - 0.10, wz - win_w*0.5 - 0.08), Vector3(x0 + 0.05, win_y, wz + win_w*0.5 + 0.08))
+
+						# 底层商铺门面（卷帘门、玻璃门、招牌位置）
+						# 招牌位置 (y = 2.25 ~ 2.85)
+						b_sign.box(Vector3(c.x - 1.8, 2.25, z1 + 0.02), Vector3(c.x + 1.8, 2.85, z1 + 0.14))
+						b_shop.box(Vector3(c.x - 1.85, 2.20, z1 + 0.01), Vector3(c.x + 1.85, 2.90, z1 + 0.03))
+
+						# 门面形式（50% 卷帘门，50% 双开玻璃门）
+						if rng.randf() < 0.5:
+							b_shutter.box(Vector3(c.x - 1.6, 0.0, z1 - 0.02), Vector3(c.x + 1.6, 2.20, z1 + 0.04))
+							b_shop.box(Vector3(c.x - 1.65, 0.0, z1), Vector3(c.x - 1.55, 2.22, z1 + 0.05))
+							b_shop.box(Vector3(c.x + 1.55, 0.0, z1), Vector3(c.x + 1.65, 2.22, z1 + 0.05))
+						else:
+							b_glass.box(Vector3(c.x - 1.5, 0.10, z1 - 0.02), Vector3(c.x + 1.5, 2.15, z1 + 0.03))
+							b_shop.box(Vector3(c.x - 1.55, 0.0, z1 - 0.01), Vector3(c.x + 1.55, 0.10, z1 + 0.05))
+							b_shop.box(Vector3(c.x - 0.04, 0.0, z1 - 0.01), Vector3(c.x + 0.04, 2.18, z1 + 0.05))
+							b_shop.box(Vector3(c.x - 0.15, 0.95, z1 + 0.03), Vector3(c.x + 0.15, 1.05, z1 + 0.07))
+
+					elif builder == "toon":
+						b_wall.base_col = Color(0.65, 0.5 + rng.randf() * 0.3, 0.35) * rng.randf_range(0.8, 1.2)
+						b_wall.box(c + Vector3(-cell*0.42, 0, -cell*0.42), c + Vector3(cell*0.42, wall_h + rng.randf() * 0.5, cell*0.42))
+						b_wall.triangle(c + Vector3(-cell*0.42, wall_h + 0.5, -cell*0.42), c + Vector3(cell*0.42, wall_h + 0.5, -cell*0.42), c + Vector3(0, wall_h + 1.1, -cell*0.42), Vector3(0, 0, -1))
+						b_wall.triangle(c + Vector3(-cell*0.42, wall_h + 0.5, cell*0.42), c + Vector3(0, wall_h + 1.1, cell*0.42), c + Vector3(cell*0.42, wall_h + 0.5, cell*0.42), Vector3(0, 0, 1))
+					else:  # suburb 小房
+						b_wall.base_col = Color(0.4, 0.36, 0.3) * rng.randf_range(0.7, 1.3)
+						b_wall.box(c + Vector3(-cell*0.4, 0, -cell*0.4), c + Vector3(cell*0.4, wall_h + rng.randf() * 0.8, cell*0.4))
+
+	# -------------------- 2. 街道基础设施：人行道、路缘石、井盖、电线杆 --------------------
+	if builder == "city":
+		# 南北向道路（X 恒定）人行道与路缘石
+		for i in range(0, W, road_every):
+			var rx := _cell(i, 0).x
+			# 西侧人行道 (高 15cm)
+			b_sidewalk.box(Vector3(rx - cell*0.5, 0, 0), Vector3(rx - 1.65, 0.15, th))
+			b_curb.box(Vector3(rx - 1.65, 0, 0), Vector3(rx - 1.50, 0.15, th))
+			# 东侧人行道 (高 15cm)
+			b_sidewalk.box(Vector3(rx + 1.65, 0, 0), Vector3(rx + cell*0.5, 0.15, th))
+			b_curb.box(Vector3(rx + 1.50, 0, 0), Vector3(rx + 1.65, 0.15, th))
+
+			# 沿人行道布置电线杆 (每 16 米一根)
+			for pz in range(4, int(th - 4.0), 16):
+				var px := rx - 1.85
+				# 杆身 6.5m
+				b_pole.box(Vector3(px - 0.10, 0, float(pz) - 0.10), Vector3(px + 0.10, 6.5, float(pz) + 0.10))
+				# 横担横木
+				b_pole.box(Vector3(px - 0.80, 5.8, float(pz) - 0.05), Vector3(px + 0.80, 5.92, float(pz) + 0.05))
+				# 绝缘子
+				for ins_x in [-0.6, 0.0, 0.6]:
+					b_iron.box(Vector3(px + ins_x - 0.04, 5.92, float(pz) - 0.04), Vector3(px + ins_x + 0.04, 6.10, float(pz) + 0.04))
+
+		# 东西向道路（Z 恒定）人行道与路缘石
+		for j in range(0, H, road_every):
+			var rz := _cell(0, j).z
+			b_sidewalk.box(Vector3(0, 0, rz - cell*0.5), Vector3(tw, 0.15, rz - 1.65))
+			b_curb.box(Vector3(0, 0, rz - 1.65), Vector3(tw, 0.15, rz - 1.50))
+			b_sidewalk.box(Vector3(0, 0, rz + 1.65), Vector3(tw, 0.15, rz + cell*0.5))
+			b_curb.box(Vector3(0, 0, rz + 1.50), Vector3(tw, 0.15, rz + 1.65))
+
+			# 交通指示标牌
+			for px in range(10, int(tw - 10.0), 24):
+				var p_pos := Vector3(float(px), 0.15, rz + 1.85)
+				b_pole.box(p_pos - Vector3(0.03, 0, 0.03), p_pos + Vector3(0.03, 2.4, 0.03))
+				b_iron.box(p_pos + Vector3(-0.35, 1.8, -0.01), p_pos + Vector3(0.35, 2.3, 0.01))
+
+		# 路口铸铁井盖
+		for i in range(0, W, road_every):
+			for j in range(0, H, road_every):
+				var c_int := _cell(i, j)
+				b_iron.box(c_int - Vector3(0.42, 0, 0.42), c_int + Vector3(0.42, 0.02, 0.42))
+
+	# 提交几何构件到场景树
+	var wmi := b_wall.build(b_wall.mat)
+	add_child(wmi)
+	wmi.add_child(Geom.add_collision(wmi))
+
+	if not b_cornice.is_empty():
+		add_child(b_cornice.build(b_cornice.mat))
+	if not b_glass.is_empty():
+		add_child(b_glass.build(b_glass.mat))
+	if not b_shop.is_empty():
+		add_child(b_shop.build(b_shop.mat))
+	if not b_shutter.is_empty():
+		add_child(b_shutter.build(b_shutter.mat))
+	if not b_sign.is_empty():
+		add_child(b_sign.build(b_sign.mat))
+	if not b_sidewalk.is_empty():
+		var swmi := b_sidewalk.build(b_sidewalk.mat)
+		add_child(swmi)
+		swmi.add_child(Geom.add_collision(swmi))
+	if not b_curb.is_empty():
+		add_child(b_curb.build(b_curb.mat))
+	if not b_iron.is_empty():
+		add_child(b_iron.build(b_iron.mat))
+	if not b_pole.is_empty():
+		add_child(b_pole.build(b_pole.mat))
+
+	# -------------------- 3. 路灯点位与可走点 --------------------
 	for i in range(0, W, road_every):
 		for j in range(H):
 			var c := _cell(i, j)
-			walk_pts.append(c + Vector3(0, 1, 0))
-			if builder in ["city", "suburb"] and j % 2 == 0 and rng.randf() < float(def.get("light_chance", 0.4)):
+			walk_pts.append(c + Vector3(0, 0.2, 0))
+			if builder in ["city", "suburb"] and j % 2 == 0 and rng.randf() < float(def.get("light_chance", 0.5)):
 				_street_light(c)
 	for j2 in range(0, H, road_every):
 		for i2 in range(1, W):
-			walk_pts.append(_cell(i2, j2) + Vector3(0, 1, 0))
+			walk_pts.append(_cell(i2, j2) + Vector3(0, 0.2, 0))
 	spawn_cell = _cell(0, 0)
 	main_axis = Vector3.FORWARD
 
@@ -2500,7 +2790,6 @@ func _gen_city() -> void:
 			var s := Props.sign("→ 城区 " + str(200 - k * 18) + " mi", "→ City " + str(200 - k * 18) + " mi", 2.3)
 			s.position = c3 + Vector3(0, 0, 0)
 			add_child(s)
-		# 窗户实体
 		for n2 in range(6):
 			var w2: Vector3 = walk_pts[rng.randi() % walk_pts.size()]
 			var we := Props.window_entity()
@@ -2508,13 +2797,12 @@ func _gen_city() -> void:
 			add_child(we)
 	if builder == "city":
 		# 商店货架
-		for n2 in range(10):
+		for n2 in range(12):
 			var c4: Vector3 = walk_pts[rng.randi() % walk_pts.size()]
 			var sh := Props.shelf()
-			sh.position = c4 + Vector3(rng.randf_range(-1.5, 1.5), 0, rng.randf_range(-1.5, 1.5))
+			sh.position = c4 + Vector3(rng.randf_range(-1.2, 1.2), 0.15, rng.randf_range(-1.2, 1.2))
 			add_child(sh)
 	if builder == "toon":
-		# 水塔
 		var wt := Props.passage("tower", "", {"w": 2.0, "h": 2.6})
 		wt.position = _cell(W / 2, H / 2) + Vector3(2, 0, 2)
 		wt.set_meta("almond_tower", true)
@@ -2523,24 +2811,31 @@ func _gen_city() -> void:
 func _city_wall_material() -> Material:
 	var id := str(def.get("id", ""))
 	if builder == "city":
-		return Geom.make_material(id + ":bld", def.get("col_wall", Color(0.3, 0.3, 0.33)), "noise", 7, 0.8, 0.5)
+		return Geom.pbr("concrete_wall", def.get("col_wall", Color(0.48, 0.49, 0.50)), rng.randi())
 	if builder == "toon":
 		return Geom.plain_material("citytoon", Color(1, 1, 1), 1.0)
-	return Geom.make_material(id + ":house", Color(0.5, 0.45, 0.4), "noise", 8, 0.9, 1.2)
+	return Geom.pbr("plaster", Color(0.5, 0.45, 0.4), rng.randi())
 
 func _street_light(c: Vector3) -> void:
-	# 拼贴副本不建路灯（和 _make_light 同理：几千盏灯会过曝且拖性能）
 	if bool(get_meta("is_tile", false)):
 		return
-	var off := Vector3(2.2, 0, 0)
-	var pole := Props.box_mesh(Vector3(0.12, 5.0, 0.12), Geom.plain_material("pole", Color(0.2, 0.2, 0.22), 0.7), Vector3(0, 2.5, 0))
+	var off := Vector3(1.8, 0, 0)
+	var st_b := Geom.Builder.new()
+	# 立柱
+	st_b.box(Vector3(-0.06, 0, -0.06), Vector3(0.06, 5.0, 0.06))
+	# 悬挑横臂
+	st_b.box(Vector3(-0.75, 4.86, -0.04), Vector3(0.05, 4.94, 0.04))
+	var pole := st_b.build(Geom.plain_material("pole", Color(0.2, 0.2, 0.22), 0.7))
 	pole.position = c + off
 	add_child(pole)
+
+	var lantern := Props.box_mesh(Vector3(0.35, 0.14, 0.25), Geom.plain_material("lantern_emissive", Color(0.88, 0.92, 0.98), 0.3, 1.2), Vector3(-0.65, 4.8, 0))
+	pole.add_child(lantern)
 	var l := OmniLight3D.new()
 	l.light_color = def.get("light_col", Color(0.75, 0.82, 0.91))
-	l.light_energy = float(def.get("light_e", 2.5))
-	l.omni_range = 9.0
-	l.position = c + off + Vector3(0, 4.8, 0)
+	l.light_energy = float(def.get("light_e", 2.8))
+	l.omni_range = 14.0
+	l.position = c + off + Vector3(-0.65, 4.6, 0)
 	add_child(l)
 	light_pts.append(l.position)
 

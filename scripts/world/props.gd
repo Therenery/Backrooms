@@ -637,7 +637,10 @@ static func base_banner(text: String) -> Label3D:
 const MARK_SYMBOLS := ["arrow_r", "arrow_l", "arrow_u", "arrow_d", "x", "o"]
 
 static func mark_symbol_label(sym: String) -> String:
-	return L.t("wall_mark_" + sym)
+	var l_node = Engine.get_main_loop().root.get_node_or_null("/root/L") if Engine.get_main_loop() else null
+	if l_node and l_node.has_method("t"):
+		return l_node.t("wall_mark_" + sym)
+	return sym
 
 static func _plot(img: Image, x: int, y: int, col: Color, w: int, chalk: bool) -> void:
 	for dx in range(-w, w + 1):

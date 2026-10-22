@@ -193,10 +193,12 @@ static func _build_construction(level: Node3D, segments: Array, builder: String,
 	var sign_b := Geom.Builder.new()
 	sign_b.mat = sign_mat
 
-	# 4. 线槽与管道 (沿墙顶走)
+	# 4. 线槽与管道 (沿墙顶走：办公室使用微灰PVC线槽，酒店使用深色胡桃木顶角线，工业层使用镀锌管)
 	var conduit_mat: Material
-	if builder in ["office", "hotel"]:
-		conduit_mat = _get_mat("conduit_pvc", Color(0.85, 0.85, 0.83), 0.55)
+	if builder == "office":
+		conduit_mat = _get_mat("conduit_pvc", Color(0.72, 0.72, 0.70), 0.65)
+	elif builder == "hotel":
+		conduit_mat = _get_mat("trim_hotel_molding", Color(0.24, 0.16, 0.12), 0.75)
 	else:
 		conduit_mat = _get_mat("conduit_galv", Color(0.48, 0.50, 0.52), 0.45, 0.7)
 	var conduit_b := Geom.Builder.new()
@@ -788,8 +790,9 @@ static func _build_light_fixtures(level: Node3D, def: Dictionary, wall_h: float,
 	var fixture_b := Geom.Builder.new()
 	fixture_b.mat = fixture_mat
 
-	# 自发光面罩材质 (与灯光颜色一致)
-	var emit_mat := _get_mat("fixture_emissive", light_col, 0.2, 0.0, light_col, 2.8)
+	# 自发光面罩材质 (反照率压到 0.75 以下，自发光强度 1.2，使 glow 富有层次而不是纯白一片)
+	var emit_col := Color(minf(light_col.r * 0.72, 0.75), minf(light_col.g * 0.72, 0.75), minf(light_col.b * 0.72, 0.75))
+	var emit_mat := _get_mat("fixture_emissive:" + light_col.to_html(false), emit_col, 0.35, 0.0, emit_col, 1.25)
 	var emit_b := Geom.Builder.new()
 	emit_b.mat = emit_mat
 
