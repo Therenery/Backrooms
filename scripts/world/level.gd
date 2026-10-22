@@ -1184,19 +1184,80 @@ func _office_deco() -> void:
 		if ct.distance_to(player_spawn) < 2.0:
 			continue
 		pb.add("prop_trash_can_metal", ct, rng.randf() * TAU, false)
+	# 饮水机：真模型，摆在工位之间的空档
+	for n2 in range(6):
+		var c3: Vector3 = walk_pts[rng.randi() % walk_pts.size()]
+		if c3.distance_to(player_spawn) < 2.0:
+			continue
+		pb.add("prop_water_cooler", c3, rng.randf() * TAU, true)
 	pb.flush(self)
+
+	# 文件柜：沿墙摆，柜背贴墙。在可走格里找四邻中有墙的一侧。
+	var cab_pb = PropBatch.new()
+	var cab_n := 0
+	var cab_try := 0
+	while cab_n < 10 and cab_try < 240:
+		cab_try += 1
+		var ci := rng.randi_range(1, W - 2)
+		var cj := rng.randi_range(1, H - 2)
+		if not bool(grid[ci][cj]):
+			continue
+		var dirs := [[1, 0], [-1, 0], [0, 1], [0, -1]]
+		dirs.shuffle()
+		for d in dirs:
+			var ni: int = ci + int(d[0])
+			var nj: int = cj + int(d[1])
+			if ni < 0 or nj < 0 or ni >= W or nj >= H:
+				continue
+			if bool(grid[ni][nj]):
+				continue
+			var c: Vector3 = _cell(ci, cj)
+			var wn := Vector3(float(d[0]), 0, float(d[1]))
+			# 柜深 0.49 米，柜背离墙留 3 厘米
+			var pos: Vector3 = c + wn * (cell * 0.5 - 0.28)
+			if pos.distance_to(player_spawn) < 2.0:
+				break
+			cab_pb.add("prop_cabinet", pos, atan2(-wn.x, -wn.z), true)
+			cab_n += 1
+			break
+	cab_pb.flush(self)
+
+	# 白板：挂墙，板底 0.95 米。用同一套找墙逻辑，板面朝房间里。
+	var board_pb = PropBatch.new()
+	var board_n := 0
+	var board_try := 0
+	while board_n < 4 and board_try < 240:
+		board_try += 1
+		var bi := rng.randi_range(1, W - 2)
+		var bj := rng.randi_range(1, H - 2)
+		if not bool(grid[bi][bj]):
+			continue
+		var bdirs := [[1, 0], [-1, 0], [0, 1], [0, -1]]
+		bdirs.shuffle()
+		for d in bdirs:
+			var ni: int = bi + int(d[0])
+			var nj: int = bj + int(d[1])
+			if ni < 0 or nj < 0 or ni >= W or nj >= H:
+				continue
+			if bool(grid[ni][nj]):
+				continue
+			var c: Vector3 = _cell(bi, bj)
+			var wn := Vector3(float(d[0]), 0, float(d[1]))
+			var pos: Vector3 = c + wn * (cell * 0.5 - 0.05)
+			if pos.distance_to(player_spawn) < 2.0:
+				break
+			pos.y = 0.95
+			board_pb.add("prop_whiteboard", pos, atan2(-wn.x, -wn.z), false)
+			board_n += 1
+			break
+	board_pb.flush(self)
+
 	# 售货机（没有对应模型，保留程序化）
 	for n2 in range(10):
 		var c2: Vector3 = walk_pts[rng.randi() % walk_pts.size()]
 		var v := Props.vending(Color(0.55 + rng.randf() * 0.2, 0.6, 0.75))
 		v.position = c2 + Vector3(rng.randf_range(-1.5, 1.5), 0, rng.randf_range(-1.5, 1.5))
 		add_child(v)
-	# 饮水机（没有对应模型，保留程序化）
-	for n2 in range(6):
-		var c3: Vector3 = walk_pts[rng.randi() % walk_pts.size()]
-		var f := Props.container("fountain", ["almond", "almond"])
-		f.position = c3 + Vector3(rng.randf_range(-1.5, 1.5), 0, rng.randf_range(-1.5, 1.5))
-		add_child(f)
 	# 办公电脑：有的图形界面，有的只有命令行（Wiki: Object 13 办公终端）
 	for n2 in range(8):
 		var c4: Vector3 = walk_pts[rng.randi() % walk_pts.size()]
