@@ -14,6 +14,7 @@ var death_panel: Control
 var credits_panel: Control
 var mp_status_lbl: Label
 var dim: ColorRect
+var menu_overlay: CanvasLayer
 
 func _ready() -> void:
 	add_to_group("ui")
@@ -32,6 +33,11 @@ func _ready() -> void:
 	_build_death()
 	_build_credits()
 	Audio.hook_buttons(self)
+	if menu_overlay == null or not is_instance_valid(menu_overlay):
+		var overlay_script := load("res://scripts/ui/menu_overlay.gd")
+		if overlay_script != null:
+			menu_overlay = overlay_script.new()
+			add_child(menu_overlay)
 	show_main_menu()
 
 ## 引用 scenes/ui/menus.tscn 里已有的固定节点
@@ -153,6 +159,10 @@ func _build_main() -> void:
 		main_panel = Control.new()
 		main_panel.name = "MainPanel"
 		main_panel.set_anchors_preset(Control.PRESET_FULL_RECT)
+		main_panel.visibility_changed.connect(func():
+			if menu_overlay != null and is_instance_valid(menu_overlay):
+				menu_overlay.visible = main_panel.visible
+		)
 		root.add_child(main_panel)
 	if sub_panel == null or not is_instance_valid(sub_panel):
 		sub_panel = Control.new()
@@ -163,6 +173,8 @@ func _build_main() -> void:
 
 func show_main_menu() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	if menu_overlay != null and is_instance_valid(menu_overlay):
+		menu_overlay.visible = true
 	_clear(main_panel)
 
 	# 参考图一：暖黄旧纸底 + 极细经纬网格，整体像一份"设施档案"
@@ -182,21 +194,30 @@ func show_main_menu() -> void:
 	stats.add_child(MenuStyle.make_rule(170))
 	main_panel.add_child(stats)
 
-	# 标题块（参考图：巨大衬线标题 + 上面一行字距拉开的小标）
-	var title_box := VBoxContainer.new()
+	# 标题块（参考原型：左侧 2px 竖线 + NOCLIP PROTOCOL + BACKROOMS 巨大展示标题）
+	var title_box := HBoxContainer.new()
 	title_box.name = "TitleBox"
 	title_box.set_anchors_and_offsets_preset(Control.PRESET_CENTER_LEFT)
 	title_box.position = Vector2(56, -190)
-	title_box.add_theme_constant_override("separation", 2)
+	title_box.add_theme_constant_override("separation", 16)
+
+	var vline := MenuStyle.make_title_decor_line()
+	title_box.add_child(vline)
+
+	var text_box := VBoxContainer.new()
+	text_box.name = "TextBox"
+	text_box.add_theme_constant_override("separation", 2)
+	title_box.add_child(text_box)
+
 	var eyebrow := MenuStyle.make_eyebrow("NOCLIP PROTOCOL")
 	eyebrow.name = "Eyebrow"
-	title_box.add_child(eyebrow)
-	var big := MenuStyle.make_title(L.t("game_title"), 76)
+	text_box.add_child(eyebrow)
+	var big := MenuStyle.make_big_title(L.t("game_title"), 176)
 	big.name = "BigTitle"
-	title_box.add_child(big)
+	text_box.add_child(big)
 	var sub := MenuStyle.make_body(L.t("game_sub"), 14, MenuStyle.GOLD_DIM)
 	sub.name = "SubTitle"
-	title_box.add_child(sub)
+	text_box.add_child(sub)
 	main_panel.add_child(title_box)
 
 	# 按钮排（参考图里的"切入"主按钮 + 次级按钮）
@@ -413,7 +434,7 @@ func _build_pause() -> void:
 	box.add_child(eyebrow)
 
 	# --- 大标题：暖金大号（参考图的 BACKROOMS）---
-	var t := MenuStyle.make_title(L.t("game_title"), 52)
+	var t := MenuStyle.make_big_title(L.t("game_title"), 96)
 	t.name = "Title"
 	box.add_child(t)
 
@@ -555,7 +576,8 @@ func show_death(cause: String) -> void:
 	var box: VBoxContainer = death_panel.get_meta("box")
 	for c in box.get_children():
 		c.queue_free()
-	var t: Label = _title(L.t("you_died"), 44)
+	var t: Control = MenuStyle.make_big_title(L.t("you_died"), 72, false)
+	t.name = "Title"
 	t.modulate = Color(0.9, 0.2, 0.2)
 	box.add_child(t)
 	if cause != "":
@@ -666,6 +688,8 @@ func hide_all() -> void:
 	if credits_panel != null and is_instance_valid(credits_panel):
 		credits_panel.visible = false
 	dim.visible = false
+	if menu_overlay != null and is_instance_valid(menu_overlay):
+		menu_overlay.visible = false
 
 func show_dim(v: bool) -> void:
 	dim.visible = v
