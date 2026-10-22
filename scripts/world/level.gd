@@ -107,6 +107,8 @@ func setup(def_in: Dictionary, seed_in: int) -> void:
 			_gen_city()
 		"field":
 			_gen_field()
+		"mountain":
+			_gen_mountain()
 		"corridor":
 			_gen_corridor()
 		"hub":
@@ -866,6 +868,8 @@ func _wall_material_info() -> Dictionary:
 			return {"id": "wood", "tile_meters": 1.6, "tint": col}
 		"L8":
 			return {"id": "sand", "tile_meters": 3.0, "tint": col}
+		"L93":
+			return {"id": "concrete_slab_wall_02", "tile_meters": 2.5, "tint": col}
 		_:
 			if builder in ["city", "garage", "pipes"]:
 				return {"id": "concrete_slab_wall_02", "tile_meters": 2.0, "tint": col}
@@ -907,6 +911,8 @@ func _floor_material_info() -> Dictionary:
 			return {"id": "poly_wool_herringbone", "tile_meters": 2.0, "tint": col, "kind": "carpet_archive"}
 		"L8":
 			return {"id": "sand", "tile_meters": 3.0, "tint": col, "kind": "sand"}
+		"L93":
+			return {"id": "sand", "tile_meters": 2.5, "tint": col, "kind": "snow"}
 		"L601":
 			return {"id": "wood", "tile_meters": 1.6, "tint": col, "kind": "wood"}
 		_:
@@ -2137,6 +2143,130 @@ func _gen_cave() -> void:
 	player_spawn = spawn_cell + Vector3(0, 0.2, 0)
 	# 出生点给一盏灯，保证玩家睁眼能看见东西
 	_make_light(spawn_cell + Vector3(0, wall_h - 0.5, 0), true)
+
+## =====================================================================================
+## 山巅（Level 93「The Summit」）
+##
+## 空间逻辑：**无基孤峰**（珠穆朗玛峰意象）：
+## 蜿蜒向上的山脊道路、陡峭积雪斜坡与险峻黑岩壁。强风暴雪呼啸、低能见度，
+## 所有实体在此死亡。
+## =====================================================================================
+func _gen_mountain() -> void:
+	_init_grid_open()
+	var tw := W * cell
+	var th := H * cell
+
+	var heights: Array = []
+	heights.resize(W + 1)
+	for i in range(W + 1):
+		var row: Array = []
+		row.resize(H + 1)
+		row.fill(0.0)
+		heights[i] = row
+
+	var ridge_center_x := tw * 0.5
+	for i in range(W + 1):
+		var x := float(i) * cell
+		for j in range(H + 1):
+			var z := float(j) * cell
+			var ridge_x := ridge_center_x + sin(z * 0.06 + float(rng.seed) * 0.1) * (cell * 2.2)
+			var dist_to_ridge := absf(x - ridge_x)
+			var base_h := (float(j) / float(H)) * 8.0
+			var ridge_h := maxf(0.0, 10.0 - dist_to_ridge * 0.45)
+			var rough := sin(x * 0.15) * cos(z * 0.18) * 1.5 + sin((x + z) * 0.08) * 2.0
+			heights[i][j] = base_h + ridge_h + rough
+
+	var snow_b := _b("floor")
+	var rock_b := _b("wall")
+
+	for i in range(W):
+		for j in range(H):
+			var x0 := float(i) * cell
+			var x1 := float(i + 1) * cell
+			var z0 := float(j) * cell
+			var z1 := float(j + 1) * cell
+
+			var p00 := Vector3(x0, heights[i][j], z0)
+			var p10 := Vector3(x1, heights[i + 1][j], z0)
+			var p11 := Vector3(x1, heights[i + 1][j + 1], z1)
+			var p01 := Vector3(x0, heights[i][j + 1], z1)
+
+			var n1 := (p10 - p00).cross(p01 - p00).normalized()
+			var n2 := (p01 - p11).cross(p10 - p11).normalized()
+			var avg_ny := (n1.y + n2.y) * 0.5
+
+			var target_b: Geom.Builder = snow_b if avg_ny > 0.55 else rock_b
+			target_b.triangle(p00, p10, p01, n1)
+			target_b.triangle(p10, p11, p01, n2)
+
+			var is_walkable: bool = avg_ny > 0.60 and float(heights[i][j]) >= 1.0
+			grid[i][j] = is_walkable
+			if is_walkable:
+				var center_pt := (p00 + p10 + p11 + p01) * 0.25
+				walk_pts.append(center_pt + Vector3(0, 0.2, 0))
+
+	var bed_b := _b("floor")
+	bed_b.box(Vector3(-10, -3.0, -10), Vector3(tw + 10, 0.0, th + 10), 4 | 8)
+	_commit(rock_b, snow_b, bed_b)
+
+	for k in range(int(W * H * 0.04)):
+		var ri := rng.randi_range(2, W - 3)
+		var rj := rng.randi_range(2, H - 3)
+		if grid[ri][rj]:
+			var bp := _cell(ri, rj)
+			bp.y = heights[ri][rj]
+			if ModelsDB.has("blend_boulder"):
+				_spawn_model("blend_boulder", bp, true, rng.randf_range(0, TAU))
+
+	var snow := CPUParticles3D.new()
+	snow.amount = 450
+	snow.lifetime = 3.5
+	snow.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	snow.emission_box_extents = Vector3(tw * 0.55, 12.0, th * 0.55)
+	snow.position = Vector3(tw * 0.5, 14.0, th * 0.5)
+	snow.direction = Vector3(-1.2, -0.7, 0.3).normalized()
+	snow.spread = 18.0
+	snow.gravity = Vector3(0, -9.8, 0)
+	snow.initial_velocity_min = 14.0
+	snow.initial_velocity_max = 24.0
+	var snow_mesh := QuadMesh.new()
+	snow_mesh.size = Vector2(0.1, 0.1)
+	var snow_mat := StandardMaterial3D.new()
+	snow_mat.albedo_color = Color(0.92, 0.96, 1.0, 0.85)
+	snow_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	snow_mat.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+	snow_mesh.material = snow_mat
+	snow.mesh = snow_mesh
+	add_child(snow)
+
+	var light_step := 3
+	for j in range(2, H - 2, light_step):
+		var best_i := W / 2
+		var max_h := -999.0
+		for i in range(1, W - 1):
+			if grid[i][j] and heights[i][j] > max_h:
+				max_h = heights[i][j]
+				best_i = i
+		var lp := _cell(best_i, j) + Vector3(0, max_h + 1.2, 0)
+		var l := _make_light(lp, true)
+		l.light_color = Color(0.85, 0.93, 1.0)
+		l.light_energy = 2.4
+		l.omni_range = 14.0
+
+	if walk_pts.is_empty():
+		walk_pts.append(Vector3(tw * 0.5, heights[W / 2][2], 2 * cell))
+
+	var spawn_pos := Vector3(tw * 0.5, heights[W / 2][2] + 0.3, 2.5 * cell)
+	for wp: Vector3 in walk_pts:
+		if wp.z < cell * 4.0:
+			spawn_pos = wp + Vector3(0, 0.2, 0)
+			break
+	spawn_cell = spawn_pos
+	player_spawn = spawn_pos
+
+	var sl := _make_light(spawn_pos + Vector3(0, 2.0, 0), true)
+	sl.light_color = Color(1.0, 0.85, 0.6)
+	sl.light_energy = 3.0
 
 ## =====================================================================================
 ## 图书馆生成器：Level 601（终点）与 Level 906（天鹅座档案）
