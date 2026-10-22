@@ -429,9 +429,10 @@ const LEVELS := [
 			{"to": "L9", "kind": "noclip", "surface": "wall", "w": 1, "chance": 1.0},
 		],
 	},
-	{	# 《逃离后室》强调过的浴室层；序章前的搞笑又危险的一段
+	{	# Level 268「The Bath Room」：Wiki 里它是一扇永远够不到的门（跨层现象），不是可探索关卡。
+	# 这套无限浴室仅作为素材保留，hidden=true 无任何入口；真正的 268 由跨层随机事件呈现。
 		"id": "L268", "num": "268", "title_zh": "浴室", "title_en": "The Bath Room",
-		"net": false, "net_ms": 0,
+		"net": false, "net_ms": 0, "hidden": true,
 		"cls": 2, "builder": "bathroom", "infinite": true, "wiki": "level-268",
 		"desc_zh": "白瓷砖、粉红的隔断、永远湿漉漉的地板。洗手池里偶尔有皇家口粮。别在隔间前逗留。",
 		"desc_en": "White tiles, pink stall walls, eternally wet floor. Royal Rations sometimes turn up at the sinks. Don't linger by the stalls.",
