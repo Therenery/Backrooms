@@ -53,12 +53,16 @@ static func apply_button(b: Button, big := false) -> void:
 	if b.is_inside_tree():
 		_hook_audio(b)
 	else:
-		b.tree_entered.connect(_hook_audio.bind(b), CONNECT_ONE_SHOT)
+		_hook_audio.call_deferred(b)
 
-## 按钮进树后再挂音频：创建时还不在场景树里，直接 get_node(绝对路径) 会报错
+## 按钮进树后再挂音频：创建时还不在场景树里，直接 get_node(绝对路径) 会报错。
+## 用 call_deferred 而不是 tree_entered 信号，避免重复 connect 报错；meta 保证只挂一次。
 static func _hook_audio(b: Button) -> void:
+	if not is_instance_valid(b) or b.has_meta("_audio_hooked"):
+		return
 	var a: Node = b.get_node_or_null("/root/Audio")
 	if a != null and a.has_method("hook_button"):
+		b.set_meta("_audio_hooked", true)
 		a.call("hook_button", b)
 
 ## 面板：极暗底 + 暗金细边
