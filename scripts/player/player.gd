@@ -14,6 +14,8 @@ extends CharacterBody3D
 
 ## 外部模型库（给玩家加可见的身体模型用）。工程约定：不用 class_name，一律 preload。
 const ModelsDB := preload("res://scripts/world/models.gd")
+## 图标总表（交互提示用哪个图标）
+const Icons := preload("res://scripts/ui/ui_icons.gd")
 
 const WALK_SPEED := 3.4
 const RUN_SPEED := 5.6
@@ -642,6 +644,16 @@ func interact_label() -> String:
 		if s != "":
 			return "[" + Settings.bind_text("interact") + "] " + s
 	return ""
+
+## 给 HUD 用：文案 + 该用哪个图标（图标键见 ui_icons.gd）。
+## 键帽由 HUD 画，这里只给动作文案，避免出现"按 E"这种写死文字。
+func interact_info() -> Dictionary:
+	var t = interact_target()
+	if t and t.has_method("ilabel"):
+		var s: String = t.ilabel(self)
+		if s != "":
+			return {"text": s, "icon": Icons.prompt_icon(t, s)}
+	return {}
 
 # ---- 物品使用 ----
 
