@@ -2128,10 +2128,9 @@ func _gen_library() -> void:
 	var th: float = sh["th"]
 
 	# 书架排：每两格一排，排间是通道（这就是图书馆的空间逻辑）
-	var shelves := Geom.Builder.new()
-	shelves.mat = Geom.pbr("wood", Color(0.34, 0.24, 0.16), rng.randi())
-	var sh_h := 2.3
-	var shelf_b: Array = []
+	# 真货架一节 1.03 米宽，按 1.05 米间距首尾相接铺满每一段，整批合并。
+	var lib_pb = PropBatch.new()
+	var shelf_w := 1.05
 	for j in range(2, H - 2, 2):
 		var z := float(j) * cell
 		# 一条书架中间留几个缺口，避免完全直线
@@ -2141,26 +2140,31 @@ func _gen_library() -> void:
 			if x + seg > tw - 1.0:
 				seg = tw - 1.0 - x
 			if seg > 0.4:
-				shelves.box(Vector3(x, 0, z - 0.35), Vector3(x + seg, sh_h, z + 0.35))
-				shelf_b.append(Vector3(x + seg * 0.5, 0, z))
+				var n := maxi(1, int(seg / shelf_w))
+				for k in range(n):
+					lib_pb.add("prop_shelf_steel", Vector3(x + 0.5 + float(k) * shelf_w, 0, z), 0.0, true)
 			x += seg + rng.randf_range(1.0, 2.4)
-	_commit_boxes(shelves)
+	lib_pb.flush(self)
 	_commit_boxes(wb)
 
-	# 零散的老式终端机（Object 13 / LEND 的"假装任务已完成"）
-	var comp := Geom.Builder.new()
-	comp.mat = Geom.plain_material("libdesk", Color(0.4, 0.32, 0.22), 0.8)
-	for k in range(int(W * H * 0.02)):
+	# 阅览桌 + 椅子（真模型），个别桌上摆一台老式终端机
+	var read_pb = PropBatch.new()
+	var n_tab := clampi(int(W * H * 0.02), 3, 12)
+	for k in range(n_tab):
 		var p := _cell(rng.randi_range(1, W - 2), rng.randi_range(1, H - 2))
-		comp.box(Vector3(p.x - 0.7, 0, p.z - 0.45), Vector3(p.x + 0.7, 0.75, p.z + 0.45))
-		if ModelsDB.has("tv"):
-			_spawn_model("tv", p + Vector3(0, 0.8, 0))
+		var yaw := float(rng.randi() % 4) * PI * 0.5
+		var dir := Vector3(sin(yaw), 0, cos(yaw))
+		read_pb.add("prop_table_wood", p, yaw, true)
+		read_pb.add("prop_chair_school", p + dir * 0.85, yaw + PI, false)
+		read_pb.add("prop_chair_school", p - dir * 0.85, yaw, false)
+		if k % 2 == 0 and ModelsDB.has("tv"):
+			_spawn_model("tv", p + Vector3(0, 0.8, 0), false, yaw)
+	read_pb.flush(self)
 	# 书：散落的小箱子
 	for k in range(int(W * H * 0.03)):
 		var p2 := _cell(rng.randi_range(1, W - 2), rng.randi_range(1, H - 2))
 		if ModelsDB.has("box"):
 			_spawn_model("box", p2)
-	_commit_boxes(comp)
 
 	# 台灯式照明（图书馆是暖黄的台灯 + 顶灯混合）
 	for i in range(2, W - 1, 3):
