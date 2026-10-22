@@ -40,7 +40,7 @@ const GRAPH := {
 	"L33": ["L11"],
 	"L3999": ["L189"],
 	"LEND": ["L283"],
-	"L11": ["HUB", "L1", "L37", "LFUN", "L0", "L2", "L3", "L4", "L5", "L6", "L7", "L8", "L9", "L10", "L94", "LEX", "L189", "L283", "LEND", "L33", "L388"],
+	"L11": ["HUB", "L1", "L37", "LFUN", "L0", "L2", "L3", "L4", "L5", "L6", "L7", "L8", "L9", "L10", "L94", "L189", "L283", "LEND", "L33", "L388"],
 	"L189": ["L11"],
 	"L37": ["L11", "L7"],
 	"HUB": [],
@@ -390,7 +390,7 @@ const LEVELS := [
 	},
 	{
 		"id": "LEX", "num": "!", "title_zh": "逃命", "title_en": "Run for Your Life",
-		"net": false, "net_ms": 0,
+		"net": false, "net_ms": 0, "hidden": true,
 		"cls": 5, "builder": "corridor", "safe_light": true, "wiki": "level-run",
 		"corr_turn": "spiral", "corr_segs": 10, "corr_rooms": 2,
 		"desc_zh": "红色警报下的无限走廊，身后是实体潮。路灯下是安全的——它们不敢进光里。别停。",
@@ -733,10 +733,13 @@ func wiki_url(id: String) -> String:
 func fallback_targets(id: String) -> Array:
 	return GRAPH.get(id, [])
 
-func all_ids(include_hub := true) -> Array:
+func all_ids(include_hub := true, include_hidden := false) -> Array:
+	# 隐藏层（如 Level !）不进任何随机池和列表，只能靠特定条件进入。
 	var out := []
 	for d in LEVELS:
 		if not include_hub and d["id"] == "HUB":
+			continue
+		if not include_hidden and bool(d.get("hidden", false)):
 			continue
 		out.append(d["id"])
 	return out

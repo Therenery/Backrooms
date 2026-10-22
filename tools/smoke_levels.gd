@@ -16,7 +16,7 @@ func _process(_delta: float) -> bool:
 		print("autoload Levels missing")
 		quit(1)
 		return true
-	var ids: Array = lv_db.all_ids(true)
+	var ids: Array = lv_db.all_ids(true, true)
 	print("---- level smoke ----")
 	print("levels: ", ids.size())
 	var seeds := [1, 7777, 424242]
