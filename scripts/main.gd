@@ -181,18 +181,45 @@ func _spawn_player() -> void:
 		Net.my_name = Settings.player_name
 	_give_starting_items()
 
-## 初始装备：一部手机。
-## 手机能查游戏内资料库、开电筒、看时间——后室里最合理的"随身家当"。
-## 只给一次（新世界），重生/读档不重复发。
+## 初始装备：玩家是刚从「前厅」（现实）切进来的普通人，
+## 身上恰好在带着什么纯属运气——所以这里按概率抽，而不是固定发一套。
+## 只抽一次（新世界），重生/读档不重复发。
 func _give_starting_items() -> void:
 	if player == null or Game.starting_items_given:
 		return
 	Game.starting_items_given = true
 	if Game.is_spectator():
 		return
-	player.give("phone", 1)
-	# 顺手给一瓶杏仁水垫底，不然纯生存开局太硬
-	player.give("almond", 1)
+
+	var rng := RandomNumberGenerator.new()
+	rng.randomize()
+	var got_drink := false
+
+	# 手机：还有电，能开电筒、看资料库、当备忘录
+	if rng.randf() < 0.35:
+		player.give("phone", 1)
+	# 水杯 / 瓶装水
+	if rng.randf() < 0.45:
+		player.give("water_bottle", rng.randi_range(1, 2))
+		got_drink = true
+	# 双肩包：里面还能翻出两三样东西
+	if rng.randf() < 0.22:
+		player.give("backpack", 1)
+		var junk_pool := ["water_bottle", "ration", "bandage", "paper_pen", "chalk"]
+		for k in range(rng.randi_range(2, 3)):
+			var junk: String = junk_pool[rng.randi() % junk_pool.size()]
+			player.give(junk, 1)
+			if junk == "water_bottle":
+				got_drink = true
+	# 钱包、家门钥匙：一点用都没有，可你舍不得扔
+	if rng.randf() < 0.18:
+		player.give("wallet", 1)
+	if rng.randf() < 0.20:
+		player.give("house_keys", 1)
+
+	# 保底：至少带点能喝的，否则开局太硬
+	if not got_drink:
+		player.give("water_bottle", 1)
 
 func _load_level(id: String) -> void:
 	if level and is_instance_valid(level):

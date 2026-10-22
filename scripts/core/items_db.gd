@@ -291,6 +291,26 @@ var ITEMS := {
 		"desc_en": "Clean bottled water. Quenches thirst, does nothing for your head.",
 		"use": {"hunger": 6, "hp": 3},
 	},
+
+	# ---- 前厅随身物品：玩家是刚从现实切进来的普通人，身上带着什么纯看运气 ----
+	"backpack": {
+		"name_zh": "双肩包", "name_en": "Backpack",
+		"kind": "misc", "shape": "box", "color": Color(0.22, 0.26, 0.32), "stack": 1,
+		"desc_zh": "从前厅背过来的双肩包，拉链有点卡。里面的东西是你自己装的。",
+		"desc_en": "The backpack you carried in from the Frontrooms. The zipper sticks. Whatever is inside, you packed it yourself.",
+	},
+	"wallet": {
+		"name_zh": "钱包", "name_en": "Wallet",
+		"kind": "misc", "shape": "box", "color": Color(0.28, 0.20, 0.16), "stack": 1,
+		"desc_zh": "几张卡、一点零钱、一张过期的会员卡。在这里一文不值，可你还是揣着。",
+		"desc_en": "A few cards, some loose change, an expired loyalty card. Worthless down here. You keep it anyway.",
+	},
+	"house_keys": {
+		"name_zh": "家门钥匙", "name_en": "House Keys",
+		"kind": "key", "shape": "key", "color": Color(0.75, 0.72, 0.55), "stack": 1,
+		"desc_zh": "一把开不了任何后室门的老钥匙。可它是唯一还连着上面那个世界的东西。",
+		"desc_en": "An old key that opens nothing down here. It is the only thing still connected to the world above.",
+	},
 }
 
 func has(id: String) -> bool:
