@@ -23,6 +23,11 @@ var moth_female := false
 var body_root: Node3D
 var mat: ShaderMaterial = null
 var dead := false
+var anim_player: AnimationPlayer = null
+var current_anim := ""
+var _anim_idle := ""
+var _anim_walk := ""
+var _anim_run := ""
 
 const ENTITY_DEFS := {
 	"smiler": {"name": ["笑魇", "Smiler"], "hp": 30, "dmg": 12, "speed": 2.4, "aggro": 18,
@@ -171,6 +176,13 @@ func setup(kind2: String, level_def: Dictionary) -> void:
 	# 一直停在 2.70 米"。相乘则能让模型缩放和 def 体型叠加。
 	var s := float(def.get("scale", 1.0))
 	body_root.scale = body_root.scale * Vector3(s, s, s)
+	# 模型挂到 body_root 之后，递归查找 AnimationPlayer 并初始化动画
+	anim_player = _find_anim_player(body_root)
+	if anim_player != null:
+		_anim_idle = _pick_anim("idle")
+		_anim_walk = _pick_anim("walk")
+		_anim_run = _pick_anim("run")
+		_update_anim()
 	# 碰撞
 	var cs := CollisionShape3D.new()
 	var cap := CapsuleShape3D.new()
@@ -266,6 +278,10 @@ const USER_MODEL := {
 	"partygoer": "user_partygoer",
 	"smiler": "user_smiley",
 	"skinstealer": "user_skinstealer",
+	"faceling": "user_faceling",
+	"wretch": "user_wretch",
+	"dog": "user_dog",
+	"bone_thief": "user_bone_thief",
 }
 
 ## 用户模型的缩放修正。
@@ -277,6 +293,12 @@ const USER_MODEL_SCALE := {
 	"user_partygoer": 1.16,      # -> 约 2.0 米
 	"user_smiley": 0.62,         # -> 约 1.8 米（飘着的脸）
 	"user_skinstealer": 0.16,    # -> 约 2.2 米
+	# 以下 4 个由 tools/diag_user_model_heights.gd 实测反推（2026-10-22）：
+	#   实测高度 → 目标高度 → 系数
+	"user_faceling": 1.039,      # 1.83m -> 1.9m
+	"user_wretch": 0.221,        # 8.15m -> 1.8m（Quaternius 僵尸导出尺度偏大）
+	"user_dog": 0.336,           # 2.68m -> 0.9m（四足犬，按肩高量）
+	"user_bone_thief": 0.574,    # 4.53m -> 2.6m（MushroomKing 原始偏大）
 }
 
 ## Kenney 角色模型的缩放：实测原尺寸 2.57 米，压到约 1.9 米才像人。
@@ -533,6 +555,127 @@ func _build_toon() -> void:
 		e.position = Vector3(sx, 1.4, -0.3)
 		body_root.add_child(e)
 
+## 递归查找 AnimationPlayer
+func _find_anim_player(n: Node) -> AnimationPlayer:
+	if n == null:
+		return null
+	if n is AnimationPlayer:
+		return n as AnimationPlayer
+	for c in n.get_children():
+		var r := _find_anim_player(c)
+		if r != null:
+			return r
+	return null
+
+## 从 AnimationPlayer 的动画列表中按关键词挑动画并设置循环
+@warning_ignore("shadowed_variable")
+func _pick_anim(kind: String) -> String:
+	if anim_player == null or not is_instance_valid(anim_player):
+		return ""
+	var anims := anim_player.get_animation_list()
+	if anims.is_empty():
+		return ""
+	var k := kind.to_lower()
+	var picked := ""
+	if k in ["idle", "stand", "站立"]:
+		# 站立：优先 "idle"（但别选到 "idle_talking"/"idle_hitreact" 这类，先精确匹配结尾是 idle 的，退而求其次再包含）
+		# ① 精确匹配以 idle 结尾的（如 Rig|Idle, Zombie|ZombieIdle, AnimalArmature|Idle）
+		for a in anims:
+			var l := a.to_lower()
+			if l.ends_with("idle"):
+				if not ("crouch" in l or "sitting" in l or "talking" in l or "hitreact" in l or "sword" in l or "pistol" in l or "spell" in l or "swim" in l):
+					picked = a
+					break
+		# ② 若过滤太严格没挑到，再匹配任意以 idle 结尾的
+		if picked == "":
+			for a in anims:
+				var l := a.to_lower()
+				if l.ends_with("idle"):
+					picked = a
+					break
+		# ③ 退而求其次，包含 idle 的
+		if picked == "":
+			for a in anims:
+				var l := a.to_lower()
+				if "idle" in l and not ("hitreact" in l or "talking" in l):
+					picked = a
+					break
+		if picked == "":
+			for a in anims:
+				var l := a.to_lower()
+				if "idle" in l:
+					picked = a
+					break
+	elif k in ["walk", "行走"]:
+		# 行走：优先 "walk"，其次 "jog_fwd"，其次 "gallop"
+		for a in anims:
+			var l := a.to_lower()
+			if "walk" in l:
+				picked = a
+				break
+		if picked == "":
+			for a in anims:
+				var l := a.to_lower()
+				if "jog_fwd" in l:
+					picked = a
+					break
+		if picked == "":
+			for a in anims:
+				var l := a.to_lower()
+				if "gallop" in l:
+					picked = a
+					break
+	elif k in ["run", "奔跑"]:
+		# 奔跑：优先 "run"，其次 "sprint"，其次 "gallop"
+		for a in anims:
+			var l := a.to_lower()
+			if "run" in l:
+				picked = a
+				break
+		if picked == "":
+			for a in anims:
+				var l := a.to_lower()
+				if "sprint" in l:
+					picked = a
+					break
+		if picked == "":
+			for a in anims:
+				var l := a.to_lower()
+				if "gallop" in l:
+					picked = a
+					break
+
+	if picked != "":
+		var anim: Animation = anim_player.get_animation(picked)
+		if anim != null:
+			anim.loop_mode = Animation.LOOP_LINEAR
+	return picked
+
+## 根据实体当前移动速度更新并播放动画
+func _update_anim() -> void:
+	if anim_player == null or not is_instance_valid(anim_player):
+		return
+	if _anim_idle == "" and _anim_walk == "" and _anim_run == "":
+		_anim_idle = _pick_anim("idle")
+		_anim_walk = _pick_anim("walk")
+		_anim_run = _pick_anim("run")
+
+	var speed := float(def.get("speed", 1.5)) * speed_mult
+	var cur_speed := Vector2(velocity.x, velocity.z).length()
+	var target_anim := ""
+	if speed > 0.0 and cur_speed > speed * 0.55:
+		target_anim = _anim_run if _anim_run != "" else (_anim_walk if _anim_walk != "" else _anim_idle)
+	elif speed > 0.0 and cur_speed > speed * 0.15:
+		target_anim = _anim_walk if _anim_walk != "" else _anim_idle
+	else:
+		target_anim = _anim_idle
+
+	if target_anim == "":
+		return
+	if target_anim != current_anim:
+		current_anim = target_anim
+		anim_player.play(target_anim)
+
 # ---- 行为 ----
 
 func _physics_process(delta: float) -> void:
@@ -725,6 +868,7 @@ func _physics_process(delta: float) -> void:
 	else:
 		velocity.y = 0
 	move_and_slide()
+	_update_anim()
 
 func _dist(p: Node3D) -> float:
 	return global_position.distance_to(p.global_position)

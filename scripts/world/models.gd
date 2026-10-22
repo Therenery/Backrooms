@@ -230,6 +230,15 @@ const CATALOG := {
 	"blend_grass": "imported/grass_bermuda_01_4k/grass_bermuda_01_4k",
 	"blend_periwinkle": "imported/periwinkle_plant_4k/periwinkle_plant_4k",
 	"blend_boulder": "imported/namaqualand_boulder_02_4k/namaqualand_boulder_02_4k",
+	# ---- 用户提供的实体模型（Quaternius，CC-BY 3.0 需署名，来源见 CREDITS.md）----
+	# faceling: Animated Base Character (Quaternius, CC-BY 3.0)
+	# wretch: Animated Zombie (Quaternius, CC-BY 3.0)
+	# dog: Wolf (Quaternius, CC-BY 3.0)
+	# bone_thief: Giant (Quaternius, CC-BY 3.0)
+	"user_faceling": "imported/user/user_faceling",
+	"user_wretch": "imported/user/user_wretch",
+	"user_dog": "imported/user/user_dog",
+	"user_bone_thief": "imported/user/user_bone_thief",
 }
 
 static var _scenes := {}
