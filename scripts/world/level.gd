@@ -1943,6 +1943,8 @@ func _gen_bathroom() -> void:
 	var stalls := Geom.Builder.new()
 	stalls.mat = _pbr("dirty_tiles", 1.5, Color(0.72, 0.76, 0.74))
 	var stall_h := 2.0
+	# 隔间里的马桶、墙上的洗手台和镜子：全用真模型，整批合并
+	var bath_pb = PropBatch.new()
 	for i in range(1, W - 2, 3):
 		for j in range(1, H - 2, 3):
 			var c := _cell(i, j)
@@ -1950,15 +1952,23 @@ func _gen_bathroom() -> void:
 			stalls.box(Vector3(c.x - 0.9, 0, c.z - 0.9), Vector3(c.x + 0.9, stall_h, c.z - 0.8))
 			stalls.box(Vector3(c.x - 0.9, 0, c.z + 0.8), Vector3(c.x + 0.9, stall_h, c.z + 0.9))
 			stalls.box(Vector3(c.x + 0.8, 0, c.z - 0.9), Vector3(c.x + 0.9, stall_h, c.z + 0.9))
-	# 洗手台长排：靠墙一排矮台，上面放水盆意象
-	var sinks := Geom.Builder.new()
-	sinks.mat = Geom.plain_material("sink", Color(0.85, 0.86, 0.85), 0.35)
-	for i in range(1, W - 1, 2):
-		var x := float(i) * cell
-		sinks.box(Vector3(x, 0, 0.35), Vector3(x + 0.9, 0.85, 1.0))
-		sinks.box(Vector3(x, 0, th - 1.0), Vector3(x + 0.9, 0.85, th - 0.35))
+			# 马桶：后背贴隔间后墙（+X），面朝隔间口（-X）
+			bath_pb.add("prop_toilet", c + Vector3(0.5, 0, 0), -PI * 0.5, true)
+	# 洗手台长排：贴南北两面墙，离地 0.55 米挂装（挂墙洁具本来就悬空，不是落地家具）
+	var sink_step := 1.6
+	var sx := 1.2
+	var sink_n := 0
+	while sx < tw - 1.2:
+		bath_pb.add("prop_sink", Vector3(sx, 0.55, 0.3), 0.0, false)
+		bath_pb.add("prop_sink", Vector3(sx, 0.55, th - 0.3), PI, false)
+		# 每三个洗手台配一面镜子（镜子模型面数高，不铺满）
+		if sink_n % 3 == 0:
+			bath_pb.add("prop_mirror", Vector3(sx, 1.15, 0.06), 0.0, false)
+			bath_pb.add("prop_mirror", Vector3(sx, 1.15, th - 0.06), PI, false)
+		sink_n += 1
+		sx += sink_step
+	bath_pb.flush(self)
 	_commit_boxes(stalls)
-	_commit_boxes(sinks)
 	_commit_boxes(wb)
 
 	# 白光、密集（浴室都是这种通亮）
