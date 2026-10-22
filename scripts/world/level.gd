@@ -109,6 +109,8 @@ func setup(def_in: Dictionary, seed_in: int) -> void:
 			_gen_field()
 		"mountain":
 			_gen_mountain()
+		"abstract":
+			_gen_abstract()
 		"corridor":
 			_gen_corridor()
 		"hub":
@@ -870,6 +872,8 @@ func _wall_material_info() -> Dictionary:
 			return {"id": "sand", "tile_meters": 3.0, "tint": col}
 		"L93":
 			return {"id": "concrete_slab_wall_02", "tile_meters": 2.5, "tint": col}
+		"L404":
+			return {"id": "concrete_slab_wall_02", "tile_meters": 2.0, "tint": col}
 		_:
 			if builder in ["city", "garage", "pipes"]:
 				return {"id": "concrete_slab_wall_02", "tile_meters": 2.0, "tint": col}
@@ -905,8 +909,10 @@ func _floor_material_info() -> Dictionary:
 		"L37", "L268":
 			# 泳池与浴室地砖
 			return {"id": "dirty_tiles", "tile_meters": 1.5, "tint": col, "kind": "tile"}
-		"L10", "L404", "L388":
+		"L10", "L388":
 			return {"id": "grass", "tile_meters": 2.6, "tint": col, "kind": "grass"}
+		"L404":
+			return {"id": "brushed_concrete_04", "tile_meters": 2.0, "tint": col, "kind": "concrete_glitch"}
 		"L906":
 			return {"id": "poly_wool_herringbone", "tile_meters": 2.0, "tint": col, "kind": "carpet_archive"}
 		"L8":
@@ -2267,6 +2273,126 @@ func _gen_mountain() -> void:
 	var sl := _make_light(spawn_pos + Vector3(0, 2.0, 0), true)
 	sl.light_color = Color(1.0, 0.85, 0.6)
 	sl.light_energy = 3.0
+
+## =====================================================================================
+## 我亲爱的碎片（Level 404「my dearly fragmented」）
+##
+## 空间逻辑：**抽象折叠与坏硬盘故障空间**：
+## - 平面相交、对折、弯折，空间几何在重压下撕裂
+## - 悬浮走廊突然断在半空，断面暴露
+## - 房间折叠：地板沿垂直轴折叠变为墙面
+## - 过度重复的同一物件（整排密集的椅子、连排老式电视显示器）
+## - 几何体穿插二分，未加载的红色方块悬浮
+## =====================================================================================
+func _gen_abstract() -> void:
+	_init_grid_open()
+	var tw := W * cell
+	var th := H * cell
+
+	var fb := _b("floor")
+	var wb := _b("wall")
+	var cb := _b("ceil")
+
+	# 1. 基础托底层（防掉落保护，保证永远有实底）
+	fb.box(Vector3(-10, -0.6, -10), Vector3(tw + 10, 0, th + 10), 4 | 8)
+
+	# 2. 核心走廊片段 A（地面层）：横向主走廊，但在中途突然截断
+	var h1_y := 0.0
+	var h1_z := th * 0.45
+	var h1_len := tw * 0.65
+	var h1_w := cell * 1.5
+	fb.box(Vector3(0, h1_y - 0.4, h1_z - h1_w * 0.5), Vector3(h1_len, h1_y, h1_z + h1_w * 0.5), 4 | 8)
+	cb.box(Vector3(0, h1_y + wall_h, h1_z - h1_w * 0.5), Vector3(h1_len, h1_y + wall_h + 0.4, h1_z + h1_w * 0.5), 8 | 4)
+	wb.box(Vector3(0, h1_y, h1_z - h1_w * 0.5 - 0.3), Vector3(h1_len, h1_y + wall_h, h1_z - h1_w * 0.5), 63)
+	wb.box(Vector3(0, h1_y, h1_z + h1_w * 0.5), Vector3(h1_len * 0.8, h1_y + wall_h, h1_z + h1_w * 0.5 + 0.3), 63)
+
+	var step_a := int(h1_len / cell)
+	for s in range(step_a):
+		var p := Vector3(float(s) * cell + cell * 0.5, h1_y + 0.2, h1_z)
+		walk_pts.append(p)
+		if s % 2 == 0:
+			var l := _make_light(p + Vector3(0, wall_h - 0.5, 0), true)
+			l.light_color = Color(1.0, 0.28, 0.35)
+			l.light_energy = 2.4
+
+	# 3. 悬浮走廊片段 B（半空断桥，y = 2.8）：突然在空中断裂
+	var h2_y := 2.8
+	var h2_x := tw * 0.55
+	var h2_z0 := th * 0.2
+	var h2_z1 := th * 0.85
+	var h2_w := cell * 1.4
+	fb.box(Vector3(h2_x - h2_w * 0.5, h2_y - 0.4, h2_z0), Vector3(h2_x + h2_w * 0.5, h2_y, h2_z1), 4 | 8)
+	cb.box(Vector3(h2_x - h2_w * 0.5, h2_y + wall_h, h2_z0), Vector3(h2_x + h2_w * 0.5, h2_y + wall_h + 0.4, h2_z1), 8 | 4)
+	wb.box(Vector3(h2_x + h2_w * 0.5, h2_y, h2_z0), Vector3(h2_x + h2_w * 0.5 + 0.3, h2_y + wall_h, h2_z1), 63)
+
+	var step_b := int((h2_z1 - h2_z0) / cell)
+	for s in range(step_b):
+		var p := Vector3(h2_x, h2_y + 0.2, h2_z0 + float(s) * cell + cell * 0.5)
+		walk_pts.append(p)
+		if s % 3 == 0:
+			var l := _make_light(p + Vector3(0, wall_h - 0.4, 0), false)
+			l.light_color = Color(0.25, 0.85, 0.95)
+			l.light_energy = 2.2
+
+	# 阶梯式错位平台连接地面与悬浮走廊
+	for st in range(5):
+		var sp_y := float(st) * (h2_y / 5.0)
+		var sp_pos := Vector3(h1_len - cell * 1.2 + float(st) * 0.8, sp_y, h1_z + float(st - 2) * 1.0)
+		fb.box(sp_pos + Vector3(-0.6, -0.3, -0.6), sp_pos + Vector3(0.6, 0.0, 0.6), 63)
+		walk_pts.append(sp_pos + Vector3(0, 0.2, 0))
+
+	# 4. 对折房间（Folded Room）：地板直角弯折变为墙面
+	var fold_x := tw * 0.15
+	var fold_z := th * 0.15
+	var fold_size := cell * 3.5
+	fb.box(Vector3(fold_x, -0.2, fold_z), Vector3(fold_x + fold_size, 0, fold_z + fold_size), 4 | 8)
+	fb.box(Vector3(fold_x + fold_size, 0, fold_z), Vector3(fold_x + fold_size + 0.3, wall_h * 1.6, fold_z + fold_size), 63)
+	if ModelsDB.has("prop_chair_school"):
+		var chair_p := Vector3(fold_x + fold_size - 0.1, wall_h * 0.8, fold_z + fold_size * 0.5)
+		_spawn_model("prop_chair_school", chair_p, false, 0.0)
+
+	for ix in range(3):
+		for iz in range(3):
+			walk_pts.append(Vector3(fold_x + float(ix + 1) * (fold_size / 4.0), 0.2, fold_z + float(iz + 1) * (fold_size / 4.0)))
+
+	# 5. 斜向相交二分平面（Bisecting Slanted Planes）
+	var slant_center := Vector3(tw * 0.5, 2.0, th * 0.5)
+	var sx_len := cell * 4.0
+	var sz_len := cell * 4.0
+	var p_a := slant_center + Vector3(-sx_len, -2.5, -sz_len)
+	var p_b := slant_center + Vector3(sx_len, 2.5, -sz_len)
+	var p_c := slant_center + Vector3(sx_len, 2.5, sz_len)
+	var p_d := slant_center + Vector3(-sx_len, -2.5, sz_len)
+	var n_slant := (p_b - p_a).cross(p_d - p_a).normalized()
+	wb.quad(p_a, p_b, p_c, p_d, n_slant)
+	wb.quad(p_a, p_d, p_c, p_b, -n_slant)
+
+	# 6. 过度重复的同一物件（Excessive Repetition / Glitch Buffer Overflow）
+	if ModelsDB.has("prop_chair_school"):
+		var chair_pb = PropBatch.new()
+		for c_idx in range(20):
+			var cp := Vector3(h2_x + h2_w * 0.5 - 0.4, h2_y, h2_z0 + 1.0 + float(c_idx) * 0.45)
+			chair_pb.add("prop_chair_school", cp, PI * 0.5, false)
+		chair_pb.flush(self)
+
+	if ModelsDB.has("tv"):
+		for t_idx in range(8):
+			var tp := Vector3(fold_x + 0.8 + float(t_idx) * 1.1, 0, fold_z + 0.5)
+			_spawn_model("tv", tp, false, 0.0)
+
+	_commit(wb, fb, cb)
+
+	for k in range(int(W * H * 0.03)):
+		var ri := rng.randi_range(2, W - 3)
+		var rj := rng.randi_range(2, H - 3)
+		var gpos := _cell(ri, rj) + Vector3(0, 0.2, 0)
+		walk_pts.append(gpos)
+
+	spawn_cell = Vector3(cell * 2.0, h1_y, h1_z)
+	player_spawn = spawn_cell + Vector3(0, 0.2, 0)
+	var sl_spawn := _make_light(spawn_cell + Vector3(0, wall_h - 0.5, 0), true)
+	sl_spawn.light_color = Color(1.0, 0.4, 0.4)
+	sl_spawn.light_energy = 2.8
 
 ## =====================================================================================
 ## 图书馆生成器：Level 601（终点）与 Level 906（天鹅座档案）
