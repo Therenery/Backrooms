@@ -4207,10 +4207,11 @@ func _gen_warehouse() -> void:
 			cargo_pb.add("prop_box_cardboard", Vector3(float(qx) - 3.0, 0.5, float(qz)), -0.2, false)
 	cargo_pb.flush(self)
 
-	# 7. 仓库高棚吊灯布设
-	for lx in range(16, int(tw), 16):
-		for lz in range(16, int(th), 16):
-			_make_light(Vector3(float(lx), wall_h - 0.4, float(lz)), false)
+	# 7. 仓库高棚吊灯布设：密度提升至 12 米一盏，扩大照射范围，确保大仓空间结构清晰可辨
+	for lx in range(12, int(tw) - 4, 12):
+		for lz in range(12, int(th) - 4, 12):
+			var lamp := _make_light(Vector3(float(lx), wall_h - 0.4, float(lz)), false)
+			lamp.omni_range = 22.0
 
 	# 8. 行走点记录
 	for wx in range(8, int(tw) - 8, 8):
@@ -6443,8 +6444,9 @@ func _place_bases() -> void:
 			add_child(v)
 		# NPC
 		var npc: CharacterBody3D = EntityScene.new()
-		npc.setup("npc_wanderer", def)
-		npc.trade_key = str(b.get("trades", "meg"))
+		# 不是单独的商人种类：普通人类里的一部分会做买卖
+		npc.setup("human", def)
+		npc.set_trader(str(b.get("trades", "meg")))
 		npc.position = c + Vector3(0.5, 0, 0.8)
 		add_child(npc)
 		entities.append(npc)
