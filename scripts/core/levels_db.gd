@@ -43,7 +43,8 @@ const GRAPH := {
 	"L33": ["L11"],
 	"L3999": ["L268"],
 	"L601": ["L283"],
-	"L11": ["HUB", "L1", "L37", "L26", "L0", "L2", "L3", "L4", "L5", "L6", "L7", "L8", "L9", "L10", "L94", "L268", "L283", "L601", "L33", "L388", "L52"],
+	"L11": ["HUB", "L1", "L37", "L26", "L0", "L2", "L3", "L4", "L5", "L6", "L7", "L8", "L9", "L10", "L94", "L268", "L283", "L601", "L33", "L388", "L52", "L232"],
+	"L232": ["L11"],
 	"L52": ["L0", "L11"],
 	"L268": ["L11"],
 	"L37": ["L11", "L7"],
@@ -143,6 +144,7 @@ const LEVELS := [
 		"exits": [
 			{"to": "L2", "kind": "noclip", "surface": "wall", "w": 3, "chance": 1.0},
 			{"to": "HUB", "kind": "door", "style": "glyph", "w": 1, "chance": 0.5},
+			{"to": "L232", "kind": "door", "style": "wood", "w": 1, "chance": 0.25},
 		],
 	},
 	{
@@ -667,6 +669,25 @@ const LEVELS := [
 		"bases": [],
 		"exits": [{"to": "L388", "kind": "door", "style": "metal", "w": 1, "chance": 0.5}, {"to": "L9", "kind": "door", "style": "metal", "w": 1, "chance": 0.5}],
 		"special": "l21",
+	},
+	{
+		"id": "L232", "num": "232", "title_zh": "古董店", "title_en": "The Antique Store",
+		"net": false, "net_ms": 0,
+		"cls": -1, "builder": "library", "antique": true, "infinite": true, "wiki": "level-232",
+		"desc_zh": "迷宫般的无尽古董店。狭窄过道两侧是摆满老旧花瓶、黑胶唱片、油画与维多利亚家具的高货架。久留会感到被窥视与低语。难度 Ψ：精神危害。",
+		"desc_en": "A labyrinthine infinite antique shop. High shelves line narrow aisles, loaded with dusty vases, vinyls, paintings and Victorian furniture. Unsettling whispers linger. Difficulty Ψ.",
+		"size": [26, 26], "cell": 3.8, "wall_h": 3.6, "density": 0.40,
+		"col_wall": Color(0.38, 0.24, 0.16), "col_floor": Color(0.28, 0.18, 0.16), "col_ceil": Color(0.32, 0.24, 0.18),
+		"fog": Color(0.18, 0.14, 0.11), "fog_d": 0.035, "ambient": 0.42, "exposure": 0.90,
+		"light_chance": 0.28, "light_col": Color(1.0, 0.82, 0.55), "light_e": 2.2, "flicker": 0.25,
+		"sanity_drain": 2.5, "tear_max": 2, "tear_dark_bias": true,
+		"anim": {"freq": 80.0, "wave": 2, "gain": 0.05, "noise": 0.035},
+		"entities": [{"kind": "faceling", "chance": 0.03}],
+		"loot": {"notebook_item": 0.08, "paper_pen": 0.06, "almond": 0.05, "radio": 0.04, "cloth": 0.06},
+		"bases": [],
+		"exits": [
+			{"to": "L11", "kind": "door", "style": "wood", "w": 1, "chance": 1.0},
+		],
 	},
 	{
 		"id": "L33", "num": "33", "title_zh": "无尽商场", "title_en": "The Infinite Mall",

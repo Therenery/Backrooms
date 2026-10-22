@@ -891,7 +891,7 @@ func _wall_material_info() -> Dictionary:
 		"L37", "L268":
 			# 泳池与卫生间墙砖
 			return {"id": "dirty_tiles", "tile_meters": 1.5, "tint": col}
-		"L601", "L906":
+		"L601", "L906", "L232":
 			return {"id": "wood", "tile_meters": 1.6, "tint": col}
 		"L8":
 			return {"id": "sand", "tile_meters": 3.0, "tint": col}
@@ -948,6 +948,8 @@ func _floor_material_info() -> Dictionary:
 			return {"id": "brushed_concrete_04", "tile_meters": 2.0, "tint": col, "kind": "concrete_glitch"}
 		"L906":
 			return {"id": "poly_wool_herringbone", "tile_meters": 2.0, "tint": col, "kind": "carpet_archive"}
+		"L232":
+			return {"id": "caban", "tile_meters": 2.0, "tint": col, "kind": "carpet_antique"}
 		"L8":
 			return {"id": "sand", "tile_meters": 3.0, "tint": col, "kind": "sand"}
 		"L93":
@@ -975,6 +977,8 @@ func _ceil_material_info() -> Dictionary:
 		return {"id": "ceiling_interior", "tile_meters": 2.0, "tint": col}
 	if id == "L52":
 		return {"id": "concrete_slab_wall_02", "tile_meters": 2.0, "tint": col}
+	if id == "L232":
+		return {"id": "wood", "tile_meters": 2.0, "tint": col}
 	if id == "L5":
 		return {"id": "beige_wall_001", "tile_meters": 2.0, "tint": col}
 	if id in ["L1", "L33", "L810"]:
@@ -2848,6 +2852,7 @@ func _build_metal_letters(b: Geom.Builder, text: String, start_pos: Vector3, h :
 func _gen_library() -> void:
 	_init_grid_open()
 	var is_archive := str(def.get("id", "")) == "L906"
+	var is_antique := bool(def.get("antique", false)) or str(def.get("id", "")) == "L232"
 	var sh := _shell("ceiling" if is_archive else "wood", 0.7)
 	var wb: Geom.Builder = sh["wall"]
 	var tw: float = sh["tw"]
@@ -2855,7 +2860,7 @@ func _gen_library() -> void:
 
 	var lib_pb = PropBatch.new()
 	var shelf_w := 1.05
-	var shelf_model := "display_shelf" if (is_archive and ModelsDB.has("display_shelf")) else "prop_shelf_steel"
+	var shelf_model := "display_shelf" if ((is_archive or is_antique) and ModelsDB.has("display_shelf")) else "prop_shelf_steel"
 
 	var center_i := W / 2
 	var center_j := H / 2
@@ -2893,7 +2898,65 @@ func _gen_library() -> void:
 	_commit_boxes(wb)
 
 	var read_pb = PropBatch.new()
-	if is_archive:
+	if is_antique:
+		# 古董店陈设：老旧维多利亚家具、花瓶、黑胶唱片、油画与偶发低语
+		var ant_pb = PropBatch.new()
+		for k in range(12):
+			var ap := _cell(rng.randi_range(2, W - 3), rng.randi_range(2, H - 3))
+			var yaw := float(rng.randi() % 4) * PI * 0.5
+			if k % 4 == 0 and ModelsDB.has("prop_arm_chair"):
+				ant_pb.add("prop_arm_chair", ap, yaw, true)
+			elif k % 4 == 1 and ModelsDB.has("prop_coffee_table"):
+				ant_pb.add("prop_coffee_table", ap, yaw, true)
+				if ModelsDB.has("pot"):
+					_spawn_model("pot", ap + Vector3(0, 0.46, 0), false, 0.0)
+			elif k % 4 == 2 and ModelsDB.has("prop_sofa"):
+				ant_pb.add("prop_sofa", ap, yaw, true)
+			elif ModelsDB.has("filing_cabinet"):
+				ant_pb.add("filing_cabinet", ap, yaw, true)
+		ant_pb.flush(self)
+
+		# 墙面老油画与挂钟
+		for k in range(10):
+			var fp := _cell(rng.randi_range(1, W - 2), rng.randi_range(1, H - 2))
+			fp.y = 1.9
+			var frame_m := "frame" if (k % 2 == 0 and ModelsDB.has("frame")) else ("frame2" if ModelsDB.has("frame2") else "")
+			if frame_m != "":
+				_spawn_model(frame_m, fp, false, float(rng.randi() % 4) * PI * 0.5)
+
+		# 偶发低语与理智微颤节点
+		var whisper_node := Node.new()
+		whisper_node.name = "AntiqueWhisperTracker"
+		var w_script := GDScript.new()
+		w_script.source_code = """extends Node
+var _timer := 0.0
+func _process(delta: float) -> void:
+	_timer += delta
+	if _timer > 14.0:
+		_timer = randf_range(0.0, 4.0)
+		var a: Node = get_node_or_null("/root/Audio")
+		if a != null and a.has_method("play_world"):
+			a.call("play_world", "ui/whisper", (get_parent() as Node3D).global_position)
+"""
+		w_script.reload()
+		whisper_node.set_script(w_script)
+		add_child(whisper_node)
+
+		# 灯光与行走点
+		for i in range(1, W, 2):
+			for j in range(1, H, 2):
+				if rng.randf() < 0.35:
+					var l := _make_light(_cell(i, j) + Vector3(0, wall_h - 0.4, 0), true)
+					l.light_color = Color(1.0, 0.82, 0.55)
+					l.light_energy = 2.2
+					l.omni_range = 7.0
+
+		for i in range(W):
+			for j in range(H):
+				walk_pts.append(_cell(i, j))
+		spawn_cell = _cell(center_i, center_j)
+		player_spawn = spawn_cell + Vector3(0, 0.2, 0)
+	elif is_archive:
 		var cp := _cell(center_i, center_j)
 		var offsets: Array[Vector3] = [
 			Vector3(0, 0, 0),
