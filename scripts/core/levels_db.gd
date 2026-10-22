@@ -18,7 +18,8 @@ const CLASS_TEXT := {
 # 通用随机切出点的兜底去向（当出口目标层尚未实装时，也不生成虚假专属门）；
 # 只用于 noTearExits=false 的层，权重按主群邻接设置。
 const GRAPH := {
-	"L0": ["L1", "L0A"],
+	"L0": ["L1", "L0A", "L0B"],
+	"L0B": ["L1"],
 	"L0A": ["L0", "L1"],
 	"L1": ["L2", "HUB"],
 	"L2": ["L1", "L3", "L4"],
@@ -71,7 +72,7 @@ const LEVELS := [
 		# 开局先撒一批：Level 0 是新手层，Wiki 里杏仁水也是这里最常见的补给
 		"initial_loot": {"almond": 8, "sticky_note": 2, "chalk": 2, "paper_pen": 2},
 		"bases": [],
-		"exits": [{"to": "L1", "kind": "noclip", "surface": "wall", "w": 1, "chance": 1.0}, {"to": "L0A", "kind": "noclip", "surface": "wall", "w": 1, "chance": 0.15}],
+		"exits": [{"to": "L1", "kind": "noclip", "surface": "wall", "w": 1, "chance": 1.0}, {"to": "L0A", "kind": "noclip", "surface": "wall", "w": 1, "chance": 0.15}, {"to": "L0B", "kind": "door", "style": "wood", "w": 1, "chance": 0.2}],
 	},
 	{
 		"id": "L0A", "num": "0.1", "title_zh": "天顶站", "title_en": "Zenith Station",
@@ -92,6 +93,23 @@ const LEVELS := [
 			{"to": "L0", "kind": "door", "style": "metal", "w": 1, "chance": 0.6},
 			{"to": "L1", "kind": "door", "style": "metal", "w": 1, "chance": 0.4},
 		],
+	},
+	{
+		"id": "L0B", "num": "0.2", "title_zh": "翻新残局", "title_en": "Remodeled Mess",
+		"net": true, "net_ms": 15,
+		"cls": 3, "builder": "maze", "remodel": true, "infinite": true, "wiki": "level-0-2",
+		"desc_zh": "Level 0 的翻新版：干燥红地毯、刷白的墙面、稳定工作的 Wi-Fi 和插座。整洁只是表面——被触碰过的地方会迅速剥落崩坏。偶尔能找到还在运转的卫生间。",
+		"desc_en": "A remodeled Level 0: dry red carpet, freshly painted white walls, working Wi-Fi and outlets. Skin-deep neatness that crumbles on interaction. Occasional functioning bathrooms.",
+		"size": [22, 22], "cell": 4.2, "wall_h": 3.1, "density": 0.40,
+		"col_wall": Color(0.96, 0.96, 0.96), "col_floor": Color(0.72, 0.16, 0.18), "col_ceil": Color(0.95, 0.95, 0.95),
+		"fog": Color(0.85, 0.85, 0.85), "fog_d": 0.015, "ambient": 0.65,
+		"light_chance": 0.55, "light_col": Color(1.0, 1.0, 0.98), "light_e": 2.8, "flicker": 0.05,
+		"sanity_drain": 0.8, "tear_max": 3, "tear_wall_only": true, "tear_dark_bias": false,
+		"anim": {"freq": 120.0, "wave": 0, "gain": 0.012, "noise": 0.008},
+		"entities": [{"kind": "wretch", "chance": 0.02}, {"kind": "duller", "chance": 0.02}],
+		"loot": {"almond": 0.08, "electronics": 0.07, "plastic": 0.05, "paper_pen": 0.04, "cloth": 0.04},
+		"bases": [],
+		"exits": [{"to": "L1", "kind": "door", "style": "wood", "w": 1, "chance": 1.0}],
 	},
 	{
 		"id": "L1", "num": "1", "title_zh": "可居区", "title_en": "The Habitable Zone",

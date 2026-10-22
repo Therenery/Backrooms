@@ -808,6 +808,8 @@ func _gen_maze() -> void:
 	if str(def.get("id", "")) in ["L1", "L2"]:
 		_pipes()
 	# 装饰
+	if bool(def.get("remodel", false)) or str(def.get("id", "")) == "L0B":
+		_remodel_deco()
 	match str(def.get("id", "")):
 		"L0":
 			_wallpaper_trim(Color(0.35, 0.32, 0.28))
@@ -857,6 +859,8 @@ func _wall_material_info() -> Dictionary:
 	match id:
 		"L0A":
 			return {"id": "concrete_slab_wall_02", "tile_meters": 2.0, "tint": col}
+		"L0B":
+			return {"id": "beige_wall_001", "tile_meters": 2.0, "tint": col}
 		"L0", "LEX":
 			# L0 黄墙纸 / 废弃层墙纸
 			return {"id": "decrepit_wallpaper", "tile_meters": 2.0, "tint": col}
@@ -902,6 +906,8 @@ func _floor_material_info() -> Dictionary:
 	match id:
 		"L0A":
 			return {"id": "brushed_concrete_04", "tile_meters": 2.0, "tint": col, "kind": "metal_floor"}
+		"L0B":
+			return {"id": "caban", "tile_meters": 2.0, "tint": col, "kind": "carpet_l0b"}
 		"L0", "L26":
 			# L0 潮湿地毯、废弃层地毯
 			return {"id": "dirty_carpet", "tile_meters": 2.0, "tint": col, "kind": "carpet_l0"}
@@ -953,6 +959,8 @@ func _ceil_material_info() -> Dictionary:
 		return {"id": "concrete_slab_wall_02", "tile_meters": 2.0, "tint": col}
 	if id == "L0A":
 		return {"id": "concrete_slab_wall_02", "tile_meters": 2.0, "tint": col}
+	if id == "L0B":
+		return {"id": "ceiling_interior", "tile_meters": 2.0, "tint": col}
 	if id == "L5":
 		return {"id": "beige_wall_001", "tile_meters": 2.0, "tint": col}
 	if id in ["L1", "L33", "L810"]:
@@ -1128,6 +1136,114 @@ func _pipes() -> void:
 		x += step * rng.randf_range(1.0, 2.3)
 	if not b.is_empty():
 		add_child(b.build(b.mat))
+
+
+func _remodel_deco() -> void:
+	var b_trim := Geom.Builder.new()
+	b_trim.mat = Geom.plain_material("trim_remodel", Color(0.92, 0.92, 0.92), 0.4, 0.1)
+	var outlet_b := Geom.Builder.new()
+	var outlet_mat := StandardMaterial3D.new()
+	outlet_mat.albedo_color = Color(0.98, 0.98, 0.98)
+	outlet_mat.roughness = 0.2
+	outlet_mat.emission_enabled = true
+	outlet_mat.emission = Color(0.2, 0.8, 0.3)
+	outlet_mat.emission_energy_multiplier = 0.6
+	outlet_b.mat = outlet_mat
+
+	var b_decay := Geom.Builder.new()
+	b_decay.mat = _pbr("decrepit_wallpaper", 1.5, Color(0.85, 0.80, 0.54))
+
+	var th := 0.14
+	var td := 0.04
+	var ch := 0.06
+	var wh := float(def.get("wall_h", 3.1))
+	var inf := bool(def.get("infinite", false))
+
+	for i in range(W):
+		for j in range(H):
+			if not grid[i][j]: continue
+			var c := _cell(i, j)
+			if (not inf or i > 0) and _wall_between(i, j, i - 1, j):
+				b_trim.box(Vector3(c.x - cell/2, 0, c.z - cell/2), Vector3(c.x - cell/2 + td, th, c.z + cell/2))
+				b_trim.box(Vector3(c.x - cell/2, wh - ch, c.z - cell/2), Vector3(c.x - cell/2 + td, wh, c.z + cell/2))
+				if j % 3 == 0:
+					outlet_b.box(Vector3(c.x - cell/2, 0.35, c.z - 0.12), Vector3(c.x - cell/2 + 0.03, 0.50, c.z + 0.12))
+				if (i + j) % 5 == 0:
+					b_decay.box(Vector3(c.x - cell/2 + 0.01, 1.2, c.z - 0.4), Vector3(c.x - cell/2 + 0.03, 2.0, c.z + 0.5))
+
+			if (not inf or j > 0) and _wall_between(i, j, i, j - 1):
+				b_trim.box(Vector3(c.x - cell/2, 0, c.z - cell/2), Vector3(c.x + cell/2, th, c.z - cell/2 + td))
+				b_trim.box(Vector3(c.x - cell/2, wh - ch, c.z - cell/2), Vector3(c.x + cell/2, wh, c.z - cell/2 + td))
+				if i % 3 == 0:
+					outlet_b.box(Vector3(c.x - 0.12, 0.35, c.z - cell/2), Vector3(c.x + 0.12, 0.50, c.z - cell/2 + 0.03))
+				if (i * 2 + j) % 7 == 0:
+					b_decay.box(Vector3(c.x - 0.5, 0.9, c.z - cell/2 + 0.01), Vector3(c.x + 0.4, 1.8, c.z - cell/2 + 0.03))
+
+	_commit_boxes(b_trim)
+	_commit_boxes(outlet_b)
+	_commit_boxes(b_decay)
+
+	var bath_pb := PropBatch.new()
+	var bath_count := 0
+	for i in range(2, W - 2):
+		for j in range(2, H - 2):
+			if grid[i][j] and bath_count < 2 and (i + j * 3) % 19 == 0:
+				var bp := _cell(i, j)
+				if ModelsDB.has("prop_toilet"):
+					bath_pb.add("prop_toilet", bp + Vector3(-0.8, 0, -0.8), 0.0, true)
+				if ModelsDB.has("prop_sink"):
+					bath_pb.add("prop_sink", bp + Vector3(0.8, 0, -0.8), 0.0, true)
+				bath_count += 1
+	bath_pb.flush(self)
+
+	var tracker := Node.new()
+	tracker.name = "RemodelMessTracker"
+	var tracker_script := GDScript.new()
+	tracker_script.source_code = """extends Node
+var _last_pos := Vector3.INF
+var _parent: Node3D
+var _step_dist := 0.0
+var _mat_dirt: StandardMaterial3D
+
+func _ready() -> void:
+	_parent = get_parent() as Node3D
+	_mat_dirt = StandardMaterial3D.new()
+	_mat_dirt.albedo_color = Color(0.28, 0.22, 0.18, 0.85)
+	_mat_dirt.roughness = 0.9
+
+func _process(_delta: float) -> void:
+	var p := _parent.get_node_or_null("/root/Player")
+	if p == null:
+		var p_group := get_tree().get_nodes_in_group("player")
+		if not p_group.is_empty():
+			p = p_group[0]
+	if p == null or not (p is Node3D):
+		return
+	var cur: Vector3 = p.global_position
+	if _last_pos == Vector3.INF:
+		_last_pos = cur
+		return
+	var d := cur.distance_to(_last_pos)
+	if d > 0.1:
+		_step_dist += d
+		_last_pos = cur
+		if _step_dist > 2.2:
+			_step_dist = 0.0
+			_spawn_dirt_spot(cur)
+
+func _spawn_dirt_spot(pos: Vector3) -> void:
+	var mi := MeshInstance3D.new()
+	var pm := PlaneMesh.new()
+	pm.size = Vector2(0.55, 0.45)
+	mi.mesh = pm
+	mi.material_override = _mat_dirt
+	mi.position = Vector3(pos.x, 0.02, pos.z)
+	mi.rotation.y = randf() * TAU
+	_parent.add_child(mi)
+"""
+	tracker_script.reload()
+	tracker.set_script(tracker_script)
+	add_child(tracker)
 
 func _wallpaper_trim(col: Color) -> void:
 	# Level 0 的踢脚线、顶角线和插座（哑光深色无发光，避免无限块外墙空绕）
