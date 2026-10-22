@@ -154,7 +154,7 @@ const LEVELS := [
 		"desc_zh": "无限延伸的空办公室。售货机、饮水机和喷泉是杏仁水最好的来源；和所有后室出口一样，出口会在你移开视线时消失。",
 		"desc_en": "Endless empty offices. Vending machines, coolers and fountains — the best Almond Water source. Exits vanish when unobserved.",
 		"size": [24, 24], "cell": 4.6, "wall_h": 2.75, "density": 0.34, "tear_ephemeral": true,
-		"col_wall": Color(0.81, 0.79, 0.71), "col_floor": Color(0.56, 0.54, 0.47), "col_ceil": Color(0.85, 0.83, 0.76),
+		"col_wall": Color(0.89, 0.89, 0.87), "col_floor": Color(0.56, 0.54, 0.47), "col_ceil": Color(0.92, 0.92, 0.90),
 		"fog": Color(0.69, 0.67, 0.57), "fog_d": 0.028, "ambient": 0.62,
 		"light_chance": 0.55, "light_col": Color(0.96, 0.97, 1.0), "light_e": 2.3, "flicker": 0.18,
 		"sanity_drain": 0.7, "tear_max": 2, "tear_dark_bias": false,

@@ -7,3 +7,6 @@ export_presets.cfg
 addons/ziva_agent/**/bin-deps/
 addons/ziva_agent/**/windows_x86_64/
 *.exe
+
+# 截图产物
+docs/shots/

@@ -83,7 +83,8 @@ static func surface(kind: String, base: Color, seed := 1, size := 512) -> Dictio
 	match kind:
 		"wallpaper": _pat_wallpaper(h, seed)
 		"carpet": _pat_carpet(h, seed)
-		"ceiling": _pat_ceiling(h, seed)
+		"ceiling", "ceiling_mineral": _pat_ceiling_mineral(h, base, seed)
+		"ceiling_office": _pat_ceiling_office(h, base, seed)
 		"tile": _pat_tile(h, seed)
 		"concrete": _pat_concrete(h, seed)
 		"asphalt": _pat_asphalt(h, seed)
@@ -111,7 +112,7 @@ static func kind_uv_meters(kind: String) -> float:
 	match kind:
 		"wallpaper": return 1.2    # 1.2m x 1.2m，花纹不会被缩成噪点
 		"carpet": return 2.0
-		"ceiling": return 2.4       # 600x600 矿棉板，一张贴图铺 2.4 米 = 2x2 块
+		"ceiling", "ceiling_mineral", "ceiling_office": return 2.4 # 矿棉板 1.2x0.6 / 办公室方格 0.6x0.6，一张贴图铺 2.4 米
 		"tile": return 1.0
 		"concrete": return 3.0
 		"asphalt": return 4.0
@@ -131,7 +132,8 @@ static func kind_normal_strength(kind: String) -> float:
 	# 这个强度必须给到 5~20 这个量级，而不是 1 上下。
 	match kind:
 		"carpet": return 9.0     # 绒面：细密的毛糙
-		"ceiling": return 5.0    # 吊顶板：只要板缝和轻微麻点，太强会像石面
+		"ceiling", "ceiling_mineral": return 6.0    # 矿棉板吊顶
+		"ceiling_office": return 8.0               # 办公室方格跌级吊顶
 		"tile": return 12.0
 		"brick": return 18.0
 		"wood": return 13.0
@@ -150,7 +152,8 @@ static func kind_normal_strength(kind: String) -> float:
 static func kind_rough_base(kind: String) -> float:
 	match kind:
 		"carpet": return 0.95
-		"ceiling": return 0.92
+		"ceiling", "ceiling_mineral": return 0.92
+		"ceiling_office": return 0.88
 		"tile": return 0.35
 		"concrete": return 0.85
 		"asphalt": return 0.88
@@ -230,30 +233,116 @@ static func _pat_carpet(h: Dictionary, seed: int) -> void:
 		_blob(img, size, rng.randf() * size, rng.randf() * size,
 			rng.randf_range(20.0, 110.0), rng.randf_range(-0.26, 0.08))
 
-## 矿棉板吊顶：600x600 板 + 白色 T 型龙骨 + 麻点
-static func _pat_ceiling(h: Dictionary, seed: int) -> void:
-	var img: Image = h["img"]
+## 矿棉板吊顶（Level 0 等）：1.2x0.6 米板块，白色/浅黄，板块间细黑缝，偶尔 1~2 块污渍
+static func _pat_ceiling_mineral(h: Dictionary, base: Color, seed: int) -> void:
 	var size: int = h["size"]
+	var height_img: Image = h["img"]
+	var alb := Image.create(size, size, false, Image.FORMAT_RGB8)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed
-	var half := size / 2
-	var gp := maxi(2, size / 128)                 # 龙骨宽度
+
+	# 2.4 米贴图内铺 2 列 x 4 行板块（每块 1.2m x 0.6m -> 256 x 128 像素）
+	var seam_w := 2
+	var stain_count := 1 if rng.randf() < 0.5 else 2
+	var stained_panels: Array = []
+	for k in range(stain_count):
+		stained_panels.append([rng.randi() % 2, rng.randi() % 4])
+
 	for y in range(size):
+		var row := y / 128
+		var dy_seam := mini(y % 128, 128 - (y % 128))
 		for x in range(size):
-			var v := _get_h(img, x, y)
-			var edge := 1.0
-			if x < gp or y < gp or absi(x - half) < gp or absi(y - half) < gp:
-				edge = 0.0                          # 龙骨压暗成凹缝
-			_set_h(img, x, y, clampf(v * 0.94 + 0.06 * edge, 0.0, 1.0))
-	# 麻点（矿棉板的孔洞）—— 别太密太深，否则整块吊顶看着像粗糙石面
-	for k in range(size * 3):
-		var x := rng.randi() % size
-		var y := rng.randi() % size
-		_set_h(img, x, y, clampf(_get_h(img, x, y) - rng.randf_range(0.04, 0.12), 0.0, 1.0))
-	# 水渍（吊顶漏水是最典型的后室细节）
-	for k in range(10):
-		_blob(img, size, rng.randf() * size, rng.randf() * size,
-			rng.randf_range(24.0, 96.0), rng.randf_range(0.05, 0.30))
+			var col := x / 256
+			var dx_seam := mini(x % 256, 256 - (x % 256))
+			var d_seam := mini(dx_seam, dy_seam)
+
+			if d_seam <= seam_w:
+				# 板块间细黑缝：凹槽压暗
+				var seam_col := Color(0.12, 0.11, 0.10)
+				alb.set_pixel(x, y, seam_col)
+				height_img.set_pixel(x, y, Color(0.06, 0.06, 0.06))
+			else:
+				# 板块主体：微弱个体明暗差（±2%）
+				var p_seed := row * 7 + col * 13
+				var tone := 0.98 + 0.04 * sin(float(p_seed))
+				var c := Color(base.r * tone, base.g * tone, base.b * tone)
+
+				# 矿棉微细麻点与细微起伏
+				var micro := rng.randf_range(-0.02, 0.02)
+				var cur_h := 0.86 + micro
+
+				# 声学小针孔（细密凹孔）
+				if rng.randf() < 0.016:
+					var pit := rng.randf_range(0.15, 0.28)
+					c = c.darkened(pit)
+					cur_h -= pit
+
+				# 污渍渲染：水渍环 + 中心变黄
+				for sp in stained_panels:
+					if sp[0] == col and sp[1] == row:
+						var cx := float(col * 256 + 128 + (seed % 30 - 15))
+						var cy := float(row * 128 + 64 + ((seed * 3) % 20 - 10))
+						var dist := Vector2(x - cx, (y - cy) * 1.5).length()
+						if dist < 42.0:
+							var ring := exp(-pow(dist - 32.0, 2.0) / 28.0) * 0.45
+							var body := exp(-pow(dist / 38.0, 2.0)) * 0.28
+							c = c.lerp(Color(0.58, 0.46, 0.24), body)
+							c = c.lerp(Color(0.36, 0.26, 0.12), ring)
+							cur_h -= (body * 0.08 + ring * 0.14)
+
+				alb.set_pixel(x, y, Color(clampf(c.r, 0.0, 1.0), clampf(c.g, 0.0, 1.0), clampf(c.b, 0.0, 1.0)))
+				height_img.set_pixel(x, y, Color(clampf(cur_h, 0.0, 1.0), clampf(cur_h, 0.0, 1.0), clampf(cur_h, 0.0, 1.0)))
+
+	h["albedo"] = alb
+	h["height"] = height_img
+
+## 办公室方格吊顶（Level 4 等）：0.6x0.6 米方格，T 型轻钢龙骨 + 跌级边
+static func _pat_ceiling_office(h: Dictionary, base: Color, seed: int) -> void:
+	var size: int = h["size"]
+	var height_img: Image = h["img"]
+	var alb := Image.create(size, size, false, Image.FORMAT_RGB8)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed
+
+	# 2.4 米贴图内铺 4x4 方格（每格 0.6m x 0.6m -> 128 x 128 像素）
+	var seam_w := 2
+	var bevel_w := 5
+
+	for y in range(size):
+		var dy_seam := mini(y % 128, 128 - (y % 128))
+		for x in range(size):
+			var dx_seam := mini(x % 128, 128 - (x % 128))
+			var d_seam := mini(dx_seam, dy_seam)
+
+			if d_seam <= seam_w:
+				# T 型龙骨阴影缝
+				alb.set_pixel(x, y, Color(0.18, 0.18, 0.20))
+				height_img.set_pixel(x, y, Color(0.12, 0.12, 0.12))
+			elif d_seam <= bevel_w:
+				# 跌级斜角过渡边
+				var t := float(d_seam - seam_w) / float(bevel_w - seam_w)
+				var c := base.darkened(0.14 * (1.0 - t))
+				alb.set_pixel(x, y, c)
+				var bh := 0.12 + 0.76 * t
+				height_img.set_pixel(x, y, Color(bh, bh, bh))
+			else:
+				# 板块主体：干净办公方格吊顶
+				var micro := rng.randf_range(-0.012, 0.012)
+				var c := Color(clampf(base.r + micro, 0.0, 1.0),
+								clampf(base.g + micro, 0.0, 1.0),
+								clampf(base.b + micro, 0.0, 1.0))
+				# 声学小圆孔细密点缀
+				if rng.randf() < 0.010:
+					c = c.darkened(0.08)
+				alb.set_pixel(x, y, c)
+				height_img.set_pixel(x, y, Color(0.88 + micro, 0.88 + micro, 0.88 + micro))
+
+	h["albedo"] = alb
+	h["height"] = height_img
+
+## 兼容旧调用
+static func _pat_ceiling(h: Dictionary, seed: int) -> void:
+	_pat_ceiling_mineral(h, Color(0.9, 0.88, 0.8), seed)
 
 ## 瓷砖：灰缝 + 釉面高光 + 霉
 static func _pat_tile(h: Dictionary, seed: int) -> void:
@@ -392,6 +481,10 @@ static func _blob(img: Image, size: int, cx: float, cy: float, r: float, amount:
 # ---------------------------------------------------------------- 高度图 -> 三张贴图
 
 static func out_albedo(h: Dictionary, base: Color) -> void:
+	if h.has("albedo"):
+		h["height"] = h["img"]
+		h["img"] = h["albedo"]
+		return
 	var src: Image = h["img"]
 	var size: int = h["size"]
 	var out := Image.create(size, size, false, Image.FORMAT_RGB8)
@@ -404,10 +497,11 @@ static func out_albedo(h: Dictionary, base: Color) -> void:
 			# 一点彩色噪声，避免纯灰的死板
 			var j: float = (fposmod(sin(float(x) * 12.9898 + float(y) * 78.233) * 43758.5453, 1.0) - 0.5) * 0.035
 			out.set_pixel(x, y, Color(clampf(c.r + j, 0.0, 1.0), clampf(c.g + j, 0.0, 1.0), clampf(c.b + j, 0.0, 1.0)))
+	h["height"] = h["img"]
 	h["img"] = out
 
 static func out_normal(h: Dictionary, strength: float) -> void:
-	var src: Image = h["img"]
+	var src: Image = h.get("height", h["img"])
 	var size: int = h["size"]
 	var out := Image.create(size, size, false, Image.FORMAT_RGB8)
 	for y in range(size):
@@ -424,7 +518,7 @@ static func out_normal(h: Dictionary, strength: float) -> void:
 	h["nrm"] = out
 
 static func out_rough(h: Dictionary, base_rough: float) -> void:
-	var src: Image = h["img"]
+	var src: Image = h.get("height", h["img"])
 	var size: int = h["size"]
 	var out := Image.create(size, size, false, Image.FORMAT_RGB8)
 	for y in range(size):
@@ -527,7 +621,7 @@ static func pbr(kind: String, base: Color, seed := 1, uv := 0.0) -> ShaderMateri
 	var meters := kind_uv_meters(kind)
 	# 吊顶故意**只用程序化**：矿棉板的 T 型龙骨格用程序化生成才准，
 	# 而 Poly Haven 的 ceiling_interior 是"起皮涂料"，看着像粗糙石面，不像办公楼吊顶。
-	var real := "" if kind == "ceiling" else _real_files(kind, "albedo")
+	var real := "" if kind in ["ceiling", "ceiling_mineral", "ceiling_office"] else _real_files(kind, "albedo")
 	if real != "":
 		albedo_tex = load(real)
 		var rn := _real_files(kind, "normal")
@@ -626,6 +720,8 @@ static func make_material(key: String, base: Color, pattern := "noise", seed := 
 		"tile": kind = "tile"
 		"brick": kind = "brick"
 		"checker": kind = "tile"
+		"ceiling", "ceiling_mineral": kind = "ceiling_mineral"
+		"ceiling_office": kind = "ceiling_office"
 	return pbr(kind, base, seed)
 
 ## 兼容旧调用：make_texture(key, base, pattern, seed, px)
@@ -639,6 +735,8 @@ static func make_texture(key: String, base: Color, pattern := "noise", seed := 1
 		"brick": kind = "brick"
 		"carpet": kind = "carpet"
 		"noise": kind = "concrete"
+		"ceiling", "ceiling_mineral": kind = "ceiling_mineral"
+		"ceiling_office": kind = "ceiling_office"
 	var s := surface(kind, base, seed, 512)
 	_tex_cache[key] = s["albedo"]
 	return s["albedo"]

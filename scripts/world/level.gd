@@ -816,7 +816,8 @@ func _b(role: String) -> Geom.Builder:
 ## 墙、地、天花各用哪种表面
 func _wall_surface_kind() -> String:
 	match str(def.get("id", "")):
-		"L0", "L4", "LEX": return "wallpaper"      # 后室的标志：黄花纹壁纸
+		"L0", "LEX": return "wallpaper"      # 后室的标志：黄花纹壁纸
+		"L4": return "plaster"                     # 办公室：平整灰泥/石膏板墙（米白）
 		"L5": return "plaster"                     # 恐怖旅馆：高档酒店的破损灰泥墙
 		"L2", "L3": return "brick_patch"           # 工业层：灰泥掉光露砖
 		"L6": return "painted_concrete"            # 熄灯：刷漆混凝土
@@ -829,9 +830,12 @@ func _wall_surface_kind() -> String:
 func _ceiling_surface_kind() -> String:
 	if builder == "city" or builder == "suburb" or builder == "field":
 		return "concrete"
-	if str(def.get("id", "")) == "L5":
+	var id := str(def.get("id", ""))
+	if id == "L5":
 		return "plaster"          # 旅馆吊顶：灰泥顶（不是矿棉板）
-	return "ceiling"
+	if id == "L4":
+		return "ceiling_office"   # 办公室方格吊顶
+	return "ceiling_mineral"      # Level 0 与普通室内层：1.2x0.6m 矿棉板吊顶
 
 func _floor_surface_kind() -> String:
 	match str(def.get("id", "")):
@@ -1157,6 +1161,22 @@ func _gen_office() -> void:
 	var wmi: MeshInstance3D = wb.build(wb.mat)
 	add_child(wmi)
 	wmi.add_child(Geom.add_collision(wmi))
+
+	# 踢脚线：办公层墙脚 10cm 高的深色条
+	var baseboard := Geom.Builder.new()
+	baseboard.mat = Geom.plain_material("baseboard_office", Color(0.18, 0.18, 0.20), 0.6)
+	baseboard.box(Vector3(-1, 0, 0.0), Vector3(tw + 1, 0.10, 0.02))
+	baseboard.box(Vector3(-1, 0, th - 0.02), Vector3(tw + 1, 0.10, th))
+	baseboard.box(Vector3(0.0, 0, 0), Vector3(0.02, 0.10, th))
+	baseboard.box(Vector3(tw - 0.02, 0, 0), Vector3(tw, 0.10, th))
+	for k in range(1, 4):
+		var z := th * float(k) / 4.0
+		var gap := rng.randf_range(0.25, 0.6)
+		baseboard.box(Vector3(0, 0, z - 0.02), Vector3(tw * gap, 0.10, z + 0.22))
+		baseboard.box(Vector3(tw * (gap + 0.18), 0, z - 0.02), Vector3(tw, 0.10, z + 0.22))
+	if not baseboard.is_empty():
+		var bmi: MeshInstance3D = baseboard.build(baseboard.mat)
+		add_child(bmi)
 
 	# 工位隔间：2x2 格的矮隔断组，中间留走道
 	var cub := Geom.Builder.new()
