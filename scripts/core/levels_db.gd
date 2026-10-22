@@ -51,7 +51,7 @@ const GRAPH := {
 
 const LEVELS := [
 	{
-		"id": "L0", "num": "0", "title_zh": "黄色的房间", "title_en": "The Yellow Rooms",
+		"id": "L0", "num": "0", "title_zh": "阈限", "title_en": "Threshold",
 		"net": false, "net_ms": 0,
 		"cls": 1, "builder": "maze", "infinite": true, "wiki": "level-0",
 		"desc_zh": "潮湿地毯、黄色墙纸、荧光灯的嗡鸣。这里不直线工作——你走过的路会在背后改变。",
@@ -467,7 +467,7 @@ const LEVELS := [
 		"special": "l3999",
 	},
 	{
-		"id": "L666", "num": "666", "title_zh": "欢迎来到地狱", "title_en": "Welcome to Hell",
+		"id": "L666", "num": "666", "title_zh": "欢迎来到地狱", "title_en": "Welcome To Hell",
 		"net": false, "net_ms": 0,
 		"cls": 5, "builder": "dark", "wiki": "level-666",
 		"desc_zh": "温度在爬升。铁门后传来的不是蜂鸣，是心跳。'它知道你做了什么。'——别回应任何名字。",
@@ -529,7 +529,7 @@ const LEVELS := [
 		"special": "lend",
 	},
 	{
-		"id": "L283", "num": "283", "title_zh": "腐坏之地", "title_en": "Playland",
+		"id": "L283", "num": "283", "title_zh": "腐坏之地", "title_en": "PlayLand",
 		"net": false, "net_ms": 0,
 		"cls": 4, "builder": "playland", "infinite": true, "wiki": "level-283",
 		"desc_zh": "空荡的儿童乐园：旋转木马、糖果店、充气城堡。白天还算友好；入夜后,别靠近旋转木马。",
@@ -551,7 +551,7 @@ const LEVELS := [
 		"special": "l283",
 	},
 	{
-		"id": "L906", "num": "906", "title_zh": "树屋", "title_en": "The Treehouse",
+		"id": "L906", "num": "906", "title_zh": "天鹅座档案", "title_en": "The Cygnus Archive",
 		"net": true, "net_ms": 160,
 		"cls": 1, "builder": "field", "no_ceil": true, "outdoor": true, "wiki": "level-906",
 		"field_road_off": 0.72, "field_crop": "corn", "field_fence": true,
@@ -588,7 +588,7 @@ const LEVELS := [
 		"special": "l21",
 	},
 	{
-		"id": "L33", "num": "33", "title_zh": "无尽购物之旅", "title_en": "An Infinite Shopping Experience",
+		"id": "L33", "num": "33", "title_zh": "无尽商场", "title_en": "The Infinite Mall",
 		"net": true, "net_ms": 220,
 		"cls": 1, "builder": "garage", "wiki": "level-33",
 		"gar_col_step": 5, "gar_ramp": true, "gar_cars": 0.3, "gar_zone": "green",
@@ -625,7 +625,7 @@ const LEVELS := [
 		"exits": [{"to": "L283", "kind": "door", "style": "gate", "w": 1, "chance": 1.0}, {"to": "L33", "kind": "noclip", "surface": "floor", "w": 1, "chance": 0.5}],
 	},
 	{
-		"id": "L388", "num": "388", "title_zh": "日落", "title_en": "Sunset",
+		"id": "L388", "num": "388", "title_zh": "丰收计划", "title_en": "The Harvest Project",
 		"net": true, "net_ms": 2100,
 		"cls": 0, "builder": "field", "no_ceil": true, "outdoor": true, "wiki": "level-388",
 		"field_road_off": 0.35, "field_road_bend": -4.0, "field_crop": "wheat", "field_hay": 6,
@@ -643,7 +643,7 @@ const LEVELS := [
 		"special": "l388",
 	},
 	{
-		"id": "L93", "num": "93", "title_zh": "山地洞穴", "title_en": "Mountain Caves",
+		"id": "L93", "num": "93", "title_zh": "山巅", "title_en": "The Summit",
 		"net": false, "net_ms": 0,
 		"cls": 3, "builder": "dark", "wiki": "level-93",
 		"desc_zh": "潮湿的洞穴,回声会吃掉半句话。'访客取物员'在这层下过着简单的日子。听见歌声别跟。",
