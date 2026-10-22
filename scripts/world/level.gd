@@ -2628,6 +2628,85 @@ func _spawn_globe(pos: Vector3) -> Node3D:
 	add_child(root)
 	return root
 
+func _build_metal_letters(b: Geom.Builder, text: String, start_pos: Vector3, h := 1.2, depth := 0.22, stroke := 0.18) -> float:
+	var cur_x := start_pos.x
+	var oy := start_pos.y
+	var oz := start_pos.z
+	var w := 0.75
+	var d := depth
+	var t := stroke
+	var letter_spacing := 0.22
+	var space_w := 0.60
+
+	for ch in text.to_upper():
+		if ch == " ":
+			cur_x += space_w
+			continue
+		var ox := cur_x
+		match ch:
+			"T":
+				b.box(Vector3(ox, oy + h - t, oz), Vector3(ox + w, oy + h, oz + d))
+				b.box(Vector3(ox + (w - t) * 0.5, oy, oz), Vector3(ox + (w + t) * 0.5, oy + h - t, oz + d))
+				cur_x += w + letter_spacing
+			"H":
+				b.box(Vector3(ox, oy, oz), Vector3(ox + t, oy + h, oz + d))
+				b.box(Vector3(ox + w - t, oy, oz), Vector3(ox + w, oy + h, oz + d))
+				b.box(Vector3(ox + t, oy + (h - t) * 0.5, oz), Vector3(ox + w - t, oy + (h + t) * 0.5, oz + d))
+				cur_x += w + letter_spacing
+			"E":
+				b.box(Vector3(ox, oy, oz), Vector3(ox + t, oy + h, oz + d))
+				b.box(Vector3(ox + t, oy + h - t, oz), Vector3(ox + w, oy + h, oz + d))
+				b.box(Vector3(ox + t, oy + (h - t) * 0.5, oz), Vector3(ox + w * 0.8, oy + (h + t) * 0.5, oz + d))
+				b.box(Vector3(ox + t, oy, oz), Vector3(ox + w, oy + t, oz + d))
+				cur_x += w + letter_spacing
+			"N":
+				b.box(Vector3(ox, oy, oz), Vector3(ox + t, oy + h, oz + d))
+				b.box(Vector3(ox + w - t, oy, oz), Vector3(ox + w, oy + h, oz + d))
+				for st in range(5):
+					var t0 := float(st) / 5.0
+					var t1 := float(st + 1) / 5.0
+					var bx0 := lerpf(ox + t, ox + w - t, t0)
+					var bx1 := lerpf(ox + t, ox + w - t, t1)
+					var by0 := lerpf(oy + h - t, oy, t1)
+					var by1 := lerpf(oy + h - t, oy, t0) + 0.05
+					b.box(Vector3(bx0, by0, oz), Vector3(bx1, by1, oz + d))
+				cur_x += w + letter_spacing
+			"D":
+				b.box(Vector3(ox, oy, oz), Vector3(ox + t, oy + h, oz + d))
+				b.box(Vector3(ox + t, oy + h - t, oz), Vector3(ox + w - t, oy + h, oz + d))
+				b.box(Vector3(ox + t, oy, oz), Vector3(ox + w - t, oy + t, oz + d))
+				b.box(Vector3(ox + w - t, oy + t, oz), Vector3(ox + w, oy + h - t, oz + d))
+				cur_x += w + letter_spacing
+			"I":
+				var iw := w * 0.6
+				b.box(Vector3(ox, oy + h - t, oz), Vector3(ox + iw, oy + h, oz + d))
+				b.box(Vector3(ox, oy, oz), Vector3(ox + iw, oy + t, oz + d))
+				b.box(Vector3(ox + (iw - t) * 0.5, oy + t, oz), Vector3(ox + (iw + t) * 0.5, oy + h - t, oz + d))
+				cur_x += iw + letter_spacing
+			"S":
+				b.box(Vector3(ox, oy + h - t, oz), Vector3(ox + w, oy + h, oz + d))
+				b.box(Vector3(ox, oy + (h - t) * 0.5, oz), Vector3(ox + t, oy + h - t, oz + d))
+				b.box(Vector3(ox, oy + (h - t) * 0.5, oz), Vector3(ox + w, oy + (h + t) * 0.5, oz + d))
+				b.box(Vector3(ox + w - t, oy + t, oz), Vector3(ox + w, oy + (h - t) * 0.5, oz + d))
+				b.box(Vector3(ox, oy, oz), Vector3(ox + w, oy + t, oz + d))
+				cur_x += w + letter_spacing
+			"A":
+				b.box(Vector3(ox, oy, oz), Vector3(ox + t, oy + h - t, oz + d))
+				b.box(Vector3(ox + w - t, oy, oz), Vector3(ox + w, oy + h - t, oz + d))
+				b.box(Vector3(ox, oy + h - t, oz), Vector3(ox + w, oy + h, oz + d))
+				b.box(Vector3(ox + t, oy + (h - t) * 0.45, oz), Vector3(ox + w - t, oy + (h + t) * 0.45, oz + d))
+				cur_x += w + letter_spacing
+			"R":
+				b.box(Vector3(ox, oy, oz), Vector3(ox + t, oy + h, oz + d))
+				b.box(Vector3(ox + t, oy + h - t, oz), Vector3(ox + w - t, oy + h, oz + d))
+				b.box(Vector3(ox + w - t, oy + (h - t) * 0.5, oz), Vector3(ox + w, oy + h - t, oz + d))
+				b.box(Vector3(ox + t, oy + (h - t) * 0.5, oz), Vector3(ox + w - t, oy + (h + t) * 0.5, oz + d))
+				b.box(Vector3(ox + w * 0.48, oy, oz), Vector3(ox + w, oy + (h - t) * 0.5, oz + d))
+				cur_x += w + letter_spacing
+			_:
+				cur_x += w + letter_spacing
+	return cur_x - start_pos.x
+
 func _gen_library() -> void:
 	_init_grid_open()
 	var is_archive := str(def.get("id", "")) == "L906"
@@ -2643,6 +2722,8 @@ func _gen_library() -> void:
 	var center_i := W / 2
 	var center_j := H / 2
 	var reading_r := 3 if is_archive else 0
+	var center_x := float(center_i) * cell + cell * 0.5
+	var center_z := float(center_j) * cell + cell * 0.5
 
 	for j in range(2, H - 2, 2):
 		var z := float(j) * cell
@@ -2655,8 +2736,19 @@ func _gen_library() -> void:
 				var n := maxi(1, int(seg / shelf_w))
 				for k in range(n):
 					var sx := x + 0.5 + float(k) * shelf_w
-					if is_archive and absf(sx - float(center_i) * cell) < float(reading_r) * cell * 0.9 and absf(z - float(center_j) * cell) < float(reading_r) * cell * 0.9:
-						continue
+					if is_archive:
+						if absf(sx - float(center_i) * cell) < float(reading_r) * cell * 0.9 and absf(z - float(center_j) * cell) < float(reading_r) * cell * 0.9:
+							continue
+					else:
+						# L601 终点：排除中央区（金属字与终端）及三处假现实区域
+						if absf(sx - center_x) < 9.5 and absf(z - center_z) < 7.0:
+							continue
+						if sx >= 10.0 and sx <= 18.0 and z >= 10.0 and z <= 18.0:
+							continue
+						if sx >= 70.0 and sx <= 78.0 and z >= 10.0 and z <= 18.0:
+							continue
+						if sx >= 18.0 and sx <= 28.0 and z >= 46.0 and z <= 54.0:
+							continue
 					lib_pb.add(shelf_model, Vector3(sx, 0, z), 0.0, true)
 			x += seg + rng.randf_range(1.2, 2.5)
 	lib_pb.flush(self)
@@ -2710,32 +2802,188 @@ func _gen_library() -> void:
 		spawn_cell = _cell(center_i, center_j)
 		player_spawn = spawn_cell + Vector3(0, 0.2, 1.8)
 	else:
-		var n_tab := clampi(int(W * H * 0.02), 3, 12)
-		for k in range(n_tab):
-			var p := _cell(rng.randi_range(1, W - 2), rng.randi_range(1, H - 2))
-			var yaw := float(rng.randi() % 4) * PI * 0.5
-			var dir := Vector3(sin(yaw), 0, cos(yaw))
-			read_pb.add("prop_table_wood", p, yaw, true)
-			read_pb.add("prop_chair_school", p + dir * 0.85, yaw + PI, false)
-			read_pb.add("prop_chair_school", p - dir * 0.85, yaw, false)
-			if k % 2 == 0 and ModelsDB.has("tv"):
-				_spawn_model("tv", p + Vector3(0, 0.8, 0), false, yaw)
+		# -------------------------------------------------------------
+		# Level 601「The End」标志物
+		# 1. 中央区域立体金属字「THE END IS NEAR」（高 1.2m，金属材质）
+		# 2. 中央区 4 台亮着且冷蓝光微颤的老式 CRT 电脑终端
+		# 3. 图书馆深处的 3 处「假现实」房间（客厅、办公室、街道）
+		# -------------------------------------------------------------
+		var b_metal := Geom.Builder.new()
+		var metal_mat := StandardMaterial3D.new()
+		metal_mat.albedo_color = Color(0.72, 0.74, 0.76)
+		metal_mat.metallic = 0.95
+		metal_mat.roughness = 0.20
+		b_metal.mat = metal_mat
+
+		# 1. 中央立体金属字 "THE END IS NEAR"
+		var letters_text := "THE END IS NEAR"
+		var letters_z := center_z - 3.2
+		var letters_start_x := center_x - 6.0
+		# 金属基座底座
+		b_metal.box(Vector3(letters_start_x - 0.5, 0.0, letters_z - 0.2), Vector3(letters_start_x + 13.0, 0.2, letters_z + 0.45))
+		# 拼出金属字母（高度 1.2m，Y: 0.2 -> 1.4）
+		_build_metal_letters(b_metal, letters_text, Vector3(letters_start_x, 0.2, letters_z), 1.2, 0.22, 0.18)
+
+		# 2. 中央区 4 台亮着的 CRT 终端机（环绕布置，冷蓝色光晕与静止低语感）
+		var term_positions: Array[Vector3] = [
+			Vector3(center_x - 2.5, 0.0, center_z + 0.5),
+			Vector3(center_x + 2.5, 0.0, center_z + 0.5),
+			Vector3(center_x - 2.5, 0.0, center_z + 3.5),
+			Vector3(center_x + 2.5, 0.0, center_z + 3.5),
+		]
+		var term_rots: Array[float] = [0.0, 0.0, PI, PI]
+		for tidx in range(term_positions.size()):
+			var tp: Vector3 = term_positions[tidx]
+			var yaw: float = term_rots[tidx]
+			if ModelsDB.has("prop_table_wood"):
+				_spawn_model("prop_table_wood", tp, true, yaw)
+			if ModelsDB.has("prop_chair_school"):
+				var cdir := Vector3(sin(yaw), 0, cos(yaw))
+				_spawn_model("prop_chair_school", tp - cdir * 0.85, false, yaw)
+			# 终端机
+			if ModelsDB.has("tv"):
+				_spawn_model("tv", tp + Vector3(0, 0.78, 0), false, yaw)
+			elif ModelsDB.has("user_crt"):
+				_spawn_model("user_crt", tp + Vector3(0, 0.78, 0), false, yaw)
+			else:
+				var comp := Props.computer("terminal")
+				comp.position = tp + Vector3(0, 0.78, 0)
+				comp.rotation.y = yaw
+				add_child(comp)
+			# 冷蓝色屏幕发光
+			var blue_light := OmniLight3D.new()
+			blue_light.light_color = Color(0.25, 0.65, 1.0)
+			blue_light.light_energy = 2.6
+			blue_light.omni_range = 5.2
+			blue_light.position = tp + Vector3(0, 1.1, 0)
+			add_child(blue_light)
+
+		# 3. 假现实（Fake Realities: 突兀嵌在书架间的熟悉环境）
+		# 假现实 1：熟悉的客厅（暖色地毯、沙发、茶几、落地灯暖光）
+		var b_lounge_floor := Geom.Builder.new()
+		b_lounge_floor.mat = _pbr("dirty_carpet", 1.5, Color(0.70, 0.35, 0.30))
+		b_lounge_floor.box(Vector3(11.0, 0.0, 11.0), Vector3(17.0, 0.03, 17.0))
+		_commit_boxes(b_lounge_floor)
+
+		var b_lounge_wall := Geom.Builder.new()
+		b_lounge_wall.mat = _pbr("decrepit_wallpaper", 1.8, Color(0.85, 0.78, 0.65))
+		b_lounge_wall.box(Vector3(11.0, 0.0, 10.9), Vector3(17.0, 3.4, 11.1))
+		b_lounge_wall.box(Vector3(10.9, 0.0, 11.0), Vector3(11.1, 3.4, 17.0))
+		b_lounge_wall.box(Vector3(16.9, 0.0, 11.0), Vector3(17.1, 3.4, 17.0))
+		_commit_boxes(b_lounge_wall)
+
+		if ModelsDB.has("prop_sofa"):
+			_spawn_model("prop_sofa", Vector3(14.0, 0, 12.5), true, 0.0)
+		elif ModelsDB.has("prop_arm_chair"):
+			_spawn_model("prop_arm_chair", Vector3(14.0, 0, 12.5), true, 0.0)
+		if ModelsDB.has("prop_coffee_table"):
+			_spawn_model("prop_coffee_table", Vector3(14.0, 0, 14.2), true, 0.0)
+		if ModelsDB.has("prop_floor_lamp"):
+			_spawn_model("prop_floor_lamp", Vector3(12.0, 0, 12.2), false, 0.0)
+		var lamp_light := OmniLight3D.new()
+		lamp_light.light_color = Color(1.0, 0.90, 0.72)
+		lamp_light.light_energy = 2.4
+		lamp_light.omni_range = 6.0
+		lamp_light.position = Vector3(12.0, 1.8, 12.2)
+		add_child(lamp_light)
+
+		# 假现实 2：办公室隔间（深灰地毯砖、办公桌、电脑椅、饮水机、白板）
+		var b_off_floor := Geom.Builder.new()
+		b_off_floor.mat = _pbr("poly_wool_herringbone", 1.0, Color(0.40, 0.44, 0.48))
+		b_off_floor.box(Vector3(71.0, 0.0, 11.0), Vector3(77.0, 0.03, 17.0))
+		_commit_boxes(b_off_floor)
+
+		var b_off_wall := Geom.Builder.new()
+		b_off_wall.mat = _pbr("beige_wall_001", 1.8, Color(0.82, 0.82, 0.78))
+		b_off_wall.box(Vector3(71.0, 0.0, 10.9), Vector3(77.0, 3.4, 11.1))
+		b_off_wall.box(Vector3(70.9, 0.0, 11.0), Vector3(71.1, 3.4, 17.0))
+		b_off_wall.box(Vector3(76.9, 0.0, 11.0), Vector3(77.1, 3.4, 17.0))
+		_commit_boxes(b_off_wall)
+
+		if ModelsDB.has("prop_desk_metal"):
+			_spawn_model("prop_desk_metal", Vector3(74.0, 0, 12.8), true, 0.0)
+		if ModelsDB.has("prop_office_chair"):
+			_spawn_model("prop_office_chair", Vector3(74.0, 0, 14.0), false, PI)
+		if ModelsDB.has("prop_water_cooler"):
+			_spawn_model("prop_water_cooler", Vector3(72.0, 0, 12.2), true, 0.0)
+		if ModelsDB.has("prop_whiteboard"):
+			_spawn_model("prop_whiteboard", Vector3(76.0, 0, 13.5), true, -PI * 0.5)
+		if ModelsDB.has("prop_printer"):
+			_spawn_model("prop_printer", Vector3(72.0, 0, 15.0), true, 0.0)
+		var office_light := OmniLight3D.new()
+		office_light.light_color = Color(0.88, 0.94, 1.0)
+		office_light.light_energy = 2.6
+		office_light.omni_range = 6.5
+		office_light.position = Vector3(74.0, 3.1, 14.0)
+		add_child(office_light)
+
+		# 假现实 3：带路灯的街道（沥青路面、路缘石、路灯钠黄光、消防栓、垃圾桶）
+		var b_street_floor := Geom.Builder.new()
+		b_street_floor.mat = _pbr("asphalt_04", 1.5, Color(0.24, 0.24, 0.25))
+		b_street_floor.box(Vector3(19.0, 0.0, 48.0), Vector3(27.0, 0.03, 53.0))
+		_commit_boxes(b_street_floor)
+
+		var b_curb := Geom.Builder.new()
+		b_curb.mat = _pbr("concrete_slab_wall_02", 1.5, Color(0.55, 0.55, 0.54))
+		b_curb.box(Vector3(19.0, 0.0, 47.0), Vector3(27.0, 0.15, 48.0))
+		_commit_boxes(b_curb)
+
+		# 路灯金属杆与臂
+		b_metal.box(Vector3(21.4, 0.0, 47.4), Vector3(21.6, 3.2, 47.6))
+		b_metal.box(Vector3(21.4, 3.0, 47.6), Vector3(21.6, 3.2, 48.8))
+		var street_light := OmniLight3D.new()
+		street_light.light_color = Color(1.0, 0.72, 0.25)
+		street_light.light_energy = 3.6
+		street_light.omni_range = 9.0
+		street_light.position = Vector3(21.5, 2.9, 48.8)
+		add_child(street_light)
+
+		if ModelsDB.has("prop_hydrant"):
+			_spawn_model("prop_hydrant", Vector3(24.5, 0.15, 47.5), true, 0.0)
+		if ModelsDB.has("prop_trash_can_metal"):
+			_spawn_model("prop_trash_can_metal", Vector3(20.0, 0.15, 47.5), false, 0.0)
+		if ModelsDB.has("prop_traffic_cone"):
+			_spawn_model("prop_traffic_cone", Vector3(25.5, 0, 50.5), false, 0.4)
+		if ModelsDB.has("prop_tyre_old"):
+			_spawn_model("prop_tyre_old", Vector3(23.0, 0, 51.5), false, -0.6)
+
+		# 提交金属部件（包含立体金属字、路灯杆）
+		_commit_boxes(b_metal)
+
+		# 普通阅读长桌与纸箱散落
+		var extra_tables := [
+			Vector3(34.0, 0, 20.0), Vector3(60.0, 0, 20.0),
+			Vector3(34.0, 0, 48.0), Vector3(60.0, 0, 48.0),
+		]
+		for et in extra_tables:
+			read_pb.add("prop_table_wood", et, 0.0, true)
+			read_pb.add("prop_chair_school", et + Vector3(0, 0, 0.85), PI, false)
+			read_pb.add("prop_chair_school", et - Vector3(0, 0, 0.85), 0.0, false)
 		read_pb.flush(self)
-		for k in range(int(W * H * 0.03)):
+
+		for k in range(int(W * H * 0.02)):
 			var p2 := _cell(rng.randi_range(1, W - 2), rng.randi_range(1, H - 2))
 			if ModelsDB.has("box"):
 				_spawn_model("box", p2)
 
+		# 顶灯分布
 		for i in range(2, W - 1, 3):
 			for j in range(2, H - 1, 3):
 				var l := _make_light(_cell(i, j) + Vector3(0, wall_h - 0.35, 0), true)
 				l.light_color = Color(1.0, 0.88, 0.65)
 				l.light_energy *= 1.25
 
+		# 漫步点与出生点
 		for i in range(W):
 			for j in range(H):
 				walk_pts.append(_cell(i, j))
-		spawn_cell = _cell(2, 2)
+		walk_pts.append(Vector3(14.0, 0.2, 14.0))
+		walk_pts.append(Vector3(74.0, 0.2, 14.0))
+		walk_pts.append(Vector3(23.0, 0.2, 50.0))
+		walk_pts.append(Vector3(center_x, 0.2, center_z))
+
+		# 出生点设置在中央区，正对终端机与「THE END IS NEAR」金属立体字
+		spawn_cell = Vector3(center_x, 0.0, center_z + 4.5)
 		player_spawn = spawn_cell + Vector3(0, 0.2, 0)
 
 ## =====================================================================================
