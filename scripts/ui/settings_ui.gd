@@ -3,6 +3,8 @@ extends CanvasLayer
 ## 视觉走 menu_style.gd（和主菜单/暂停菜单同一套设计令牌）。
 
 const MenuStyle := preload("res://scripts/ui/menu_style.gd")
+## 图标总表
+const Icons := preload("res://scripts/ui/ui_icons.gd")
 
 var panel: Control
 var capture_action := ""
@@ -21,6 +23,7 @@ func _ready() -> void:
 		_bind_scene()
 	else:
 		_build()
+	_add_close_button()
 	_rebuild(box_ref)
 
 ## 引用 scenes/ui/settings_ui.tscn 里已有的外壳节点
@@ -56,6 +59,25 @@ func open_settings(from2 := "menu") -> void:
 	panel.visible = true
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	_rebuild(box_ref)
+
+## 右上角关闭（×）。设置页是固定坐标布局，所以按钮位置也固定。
+func _add_close_button() -> void:
+	if panel == null or panel.get_node_or_null("CloseBtn") != null:
+		return
+	var b := Button.new()
+	b.name = "CloseBtn"
+	b.flat = true
+	b.text = ""
+	b.custom_minimum_size = Vector2(30, 30)
+	b.size = Vector2(30, 30)
+	b.position = Vector2(932, 42)
+	b.tooltip_text = L.t("close")
+	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	Icons.apply_button_icon(b, "cross", 16, MenuStyle.GOLD_DIM)
+	b.pressed.connect(func():
+		Audio.play_ui("back")
+		close_settings())
+	panel.add_child(b)
 
 func _sec(t: String) -> Label:
 	# 与暂停菜单的分节标一致：小号大写、字距拉开、暗金
@@ -185,6 +207,7 @@ func _rebuild(box: VBoxContainer) -> void:
 	reset.text = L.t("set_binds_reset")
 	reset.custom_minimum_size = Vector2(150, 34)
 	MenuStyle.apply_button(reset)
+	Icons.apply_button_icon(reset, "warning", 16)
 	reset.pressed.connect(func():
 		Settings.reset_binds()
 		_rebuild(box))
@@ -195,6 +218,7 @@ func _rebuild(box: VBoxContainer) -> void:
 	back.text = L.t("back")
 	back.custom_minimum_size = Vector2(220, 38)
 	MenuStyle.apply_button(back, true)
+	Icons.apply_button_icon(back, "arrow_left", 16)
 	back.pressed.connect(func():
 		Audio.play_ui("back")
 		close_settings())
