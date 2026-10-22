@@ -179,6 +179,7 @@ func _on_body(body) -> void:
 		return
 	var left: int = body.give(item_id, count, meta)
 	if left <= 0:
+		Audio.play_at_player("world/pickup_" + str(randi_range(1, 2)))
 		if has_meta("loot_uid"):
 			get_tree().call_group("game", "loot_taken", int(get_meta("loot_uid")))
 		queue_free()

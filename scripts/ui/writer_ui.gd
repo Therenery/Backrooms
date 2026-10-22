@@ -101,6 +101,8 @@ func _build() -> void:
 			_on_cancel())
 
 func open_writer(payload: Dictionary) -> void:
+	Audio.play_ui("page")
+	Audio.hook_buttons(self)
 	cur_payload = payload
 	cur_mode = str(payload.get("mode", "paper"))
 	var readonly := cur_mode == "read"
@@ -140,6 +142,7 @@ func _load_notebook() -> String:
 	return ""
 
 func _on_ok() -> void:
+	Audio.play_ui("confirm")
 	match cur_mode:
 		"paper":
 			get_tree().call_group("game", "writer_done", "paper", line_edit.text)
@@ -153,9 +156,12 @@ func _on_ok() -> void:
 	close_all()
 
 func _on_cancel() -> void:
+	Audio.play_ui("back")
 	close_all()
 
 func close_all() -> void:
+	if visible:
+		Audio.play_ui("close")
 	visible = false
 	_lock_player(false)
 

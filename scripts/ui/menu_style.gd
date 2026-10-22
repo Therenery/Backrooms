@@ -50,6 +50,10 @@ static func apply_button(b: Button, big := false) -> void:
 	b.add_theme_color_override("font_disabled_color", Color(GOLD_DIM.r, GOLD_DIM.g, GOLD_DIM.b, 0.45))
 	b.add_theme_font_size_override("font_size", 16 if big else 14)
 	b.add_theme_constant_override("outline_size", 0)
+	if Engine.has_singleton("Audio"):
+		Audio.hook_button(b)
+	elif b.get_node_or_null("/root/Audio") != null:
+		b.get_node_or_null("/root/Audio").hook_button(b)
 
 ## 面板：极暗底 + 暗金细边
 static func apply_panel(p: PanelContainer) -> void:

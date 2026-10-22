@@ -11,6 +11,10 @@ var gamma := 1.0          # 0.6 - 1.7，映射到 Environment.adjustment_brightn
 var sensitivity := 1.0    # 0.2 - 3.0
 var fov := 75.0
 var volume := 0.8
+var volume_music := 0.8
+var volume_sfx := 0.8
+var volume_ambience := 0.8
+var volume_ui := 0.8
 var shadows := true
 var player_name := ""
 var last_port := 25565
@@ -41,6 +45,7 @@ var binds := {}  # action -> PackedInt32Array(keycodes)
 func _ready() -> void:
 	load_cfg()
 	apply_input_map()
+	apply_audio_buses()
 	# 启动自检：键位是游戏的命脉，配坏了会表现为"WASD 完全没反应"。
 	# 这里保证 binds 绝不为空，并留一条日志方便排查。
 	var missing: Array = []
@@ -67,6 +72,10 @@ func load_cfg() -> void:
 	sensitivity = c.get_value("general", "sensitivity", 1.0)
 	fov = c.get_value("general", "fov", 75.0)
 	volume = c.get_value("general", "volume", 0.8)
+	volume_music = c.get_value("general", "volume_music", 0.8)
+	volume_sfx = c.get_value("general", "volume_sfx", 0.8)
+	volume_ambience = c.get_value("general", "volume_ambience", 0.8)
+	volume_ui = c.get_value("general", "volume_ui", 0.8)
 	shadows = c.get_value("general", "shadows", true)
 	player_name = c.get_value("general", "player_name", "")
 	last_port = c.get_value("general", "last_port", 25565)
@@ -88,6 +97,10 @@ func save_cfg() -> void:
 	c.set_value("general", "sensitivity", sensitivity)
 	c.set_value("general", "fov", fov)
 	c.set_value("general", "volume", volume)
+	c.set_value("general", "volume_music", volume_music)
+	c.set_value("general", "volume_sfx", volume_sfx)
+	c.set_value("general", "volume_ambience", volume_ambience)
+	c.set_value("general", "volume_ui", volume_ui)
 	c.set_value("general", "shadows", shadows)
 	c.set_value("general", "player_name", player_name)
 	c.set_value("general", "last_port", last_port)
@@ -100,6 +113,7 @@ func reset_binds() -> void:
 	for a in ACTIONS.keys():
 		binds[a] = PackedInt32Array(ACTIONS[a])
 	apply_input_map()
+	apply_audio_buses()
 	changed.emit("binds")
 
 func set_bind(action: String, keycode: int) -> void:
@@ -115,6 +129,7 @@ func set_bind(action: String, keycode: int) -> void:
 	arr2.append(keycode)
 	binds[action] = arr2
 	apply_input_map()
+	apply_audio_buses()
 	save_cfg()
 	changed.emit("binds")
 
@@ -148,8 +163,18 @@ func bind_text(action: String) -> String:
 
 func set_val(key: String, v) -> void:
 	set(key, v)
+	if key.begins_with("volume"):
+		apply_audio_buses()
 	save_cfg()
 	changed.emit(key)
+
+func apply_audio_buses() -> void:
+	if get_node_or_null("/root/Audio") != null:
+		Audio.set_bus_db("Master", linear_to_db(maxf(volume, 0.0001)))
+		Audio.set_bus_db("Music", linear_to_db(maxf(volume_music, 0.0001)))
+		Audio.set_bus_db("SFX", linear_to_db(maxf(volume_sfx, 0.0001)))
+		Audio.set_bus_db("Ambience", linear_to_db(maxf(volume_ambience, 0.0001)))
+		Audio.set_bus_db("UI", linear_to_db(maxf(volume_ui, 0.0001)))
 
 func gamma_to_brightness() -> float:
 	# gamma 0.6..1.7 -> brightness 0.75..1.5 左右

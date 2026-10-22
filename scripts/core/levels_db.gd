@@ -665,10 +665,46 @@ const LEVELS := [
 var by_id := {}
 
 func _ready() -> void:
+	_init_by_id()
+
+func _init_by_id() -> void:
 	for d in LEVELS:
-		by_id[d["id"]] = d
+		var copied: Dictionary = d.duplicate()
+		_apply_amb_defaults(copied)
+		by_id[copied["id"]] = copied
+
+func _apply_amb_defaults(d: Dictionary) -> void:
+	if not d.has("amb"):
+		var id: String = str(d.get("id", ""))
+		var builder: String = str(d.get("builder", ""))
+		var cls: int = int(d.get("cls", -1))
+		if id == "L666":
+			d["amb"] = "none"
+			d["amb_vol"] = -30.0
+		elif id == "L93":
+			d["amb"] = "drone"
+			d["amb_vol"] = -24.0
+		elif id == "HUB" or cls == 0:
+			d["amb"] = "hum"
+			d["amb_vol"] = -8.0
+		elif builder in ["station", "garage"]:
+			d["amb"] = "hum+drone"
+			d["amb_vol"] = -12.0
+		elif builder in ["cave", "water", "field", "dark", "city", "suburb"]:
+			d["amb"] = "drone"
+			d["amb_vol"] = -12.0
+		elif builder in ["maze", "office", "hotel", "pipes", "bathroom", "library", "corridor", "fun", "playland", "lightsout", "toon"]:
+			d["amb"] = "hum"
+			d["amb_vol"] = -12.0
+		else:
+			d["amb"] = "hum"
+			d["amb_vol"] = -12.0
+	elif not d.has("amb_vol"):
+		d["amb_vol"] = -12.0
 
 func get_def(id: String) -> Dictionary:
+	if by_id.is_empty():
+		_init_by_id()
 	return by_id.get(id, {})
 
 func title_of(id: String) -> String:

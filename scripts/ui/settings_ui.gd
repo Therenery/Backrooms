@@ -52,6 +52,7 @@ func _build() -> void:
 func open_settings(from2 := "menu") -> void:
 	from_where = from2
 	visible = true
+	Audio.play_ui("open")
 	panel.visible = true
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	_rebuild(box_ref)
@@ -134,15 +135,29 @@ func _rebuild(box: VBoxContainer) -> void:
 		if p:
 			p.cam.fov = x, "%.0f")
 	box.add_child(fov_row)
-	# 音量
+	# 主音量 / 音乐 / 音效 / 环境 / 界面
 	box.add_child(_slider_row(L.t("set_volume"), 0.0, 1.0, Settings.volume, func(x):
 		Settings.set_val("volume", x)
-		AudioServer.set_bus_volume_db(0, linear_to_db(maxf(x, 0.001)))))
+		Audio.set_bus_db("Master", linear_to_db(maxf(x, 0.0001)))))
+	box.add_child(_slider_row(L.t("set_vol_music"), 0.0, 1.0, Settings.volume_music, func(x):
+		Settings.set_val("volume_music", x)
+		Audio.set_bus_db("Music", linear_to_db(maxf(x, 0.0001)))))
+	box.add_child(_slider_row(L.t("set_vol_sfx"), 0.0, 1.0, Settings.volume_sfx, func(x):
+		Settings.set_val("volume_sfx", x)
+		Audio.set_bus_db("SFX", linear_to_db(maxf(x, 0.0001)))))
+	box.add_child(_slider_row(L.t("set_vol_amb"), 0.0, 1.0, Settings.volume_ambience, func(x):
+		Settings.set_val("volume_ambience", x)
+		Audio.set_bus_db("Ambience", linear_to_db(maxf(x, 0.0001)))))
+	box.add_child(_slider_row(L.t("set_vol_ui"), 0.0, 1.0, Settings.volume_ui, func(x):
+		Settings.set_val("volume_ui", x)
+		Audio.set_bus_db("UI", linear_to_db(maxf(x, 0.0001)))))
 	# 阴影
 	var sh := CheckBox.new()
 	sh.text = L.t("set_shadows")
 	sh.button_pressed = Settings.shadows
-	sh.toggled.connect(func(on): Settings.set_val("shadows", on))
+	sh.toggled.connect(func(on):
+		Audio.play_ui("switch")
+		Settings.set_val("shadows", on))
 	box.add_child(sh)
 
 	# 键位
@@ -180,8 +195,11 @@ func _rebuild(box: VBoxContainer) -> void:
 	back.text = L.t("back")
 	back.custom_minimum_size = Vector2(220, 38)
 	MenuStyle.apply_button(back, true)
-	back.pressed.connect(close_settings)
+	back.pressed.connect(func():
+		Audio.play_ui("back")
+		close_settings())
 	box.add_child(back)
+	Audio.hook_buttons(box)
 
 func _small(t: String) -> Label:
 	var l := Label.new()
@@ -211,6 +229,7 @@ func _find_box() -> VBoxContainer:
 	return box_ref
 
 func close_settings() -> void:
+	Audio.play_ui("close")
 	visible = false
 	capture_action = ""
 	Settings.save_cfg()

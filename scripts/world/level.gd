@@ -3473,6 +3473,7 @@ func _process(delta: float) -> void:
 	_tick_projectiles(delta)
 	_tick_blackout(delta)
 	_tick_ambient_bark(delta)
+	_tick_wood_creak(delta)
 	var authoritative := (not Net.connected) or Net.is_server
 	if authoritative:
 		entity_timer -= delta
@@ -3707,6 +3708,24 @@ func _tick_hub_hole(delta: float) -> void:
 		Game.msg(L.t("interact_hole") + "…", Color(0.8, 0.85, 1.0))
 
 var _projectiles: Array = []
+var _creak_timer := 0.0
+
+func _tick_wood_creak(delta: float) -> void:
+	var bld: String = str(def.get("builder", ""))
+	var lid: String = str(def.get("id", ""))
+	var floor_type := _floor_surface_kind()
+	if bld != "hotel" and bld != "library" and lid != "L5" and floor_type != "wood":
+		return
+	_creak_timer -= delta
+	if _creak_timer <= 0.0:
+		_creak_timer = randf_range(18.0, 42.0)
+		var p = get_tree().get_first_node_in_group("player")
+		if p != null:
+			var offset := Vector3(randf_range(-10.0, 10.0), randf_range(0.0, 2.5), randf_range(-10.0, 10.0))
+			var cpos: Vector3 = p.global_position + offset
+			var sound := "world/creak_" + str(randi_range(1, 3))
+			Audio.play_world(sound, cpos, -18.0, randf_range(0.92, 1.08))
+
 func _tick_projectiles(delta: float) -> void:
 	var done := []
 	for pr in _projectiles:
@@ -3746,6 +3765,14 @@ func _explode(pr: Dictionary) -> void:
 	var pos: Vector3 = pr["node"].global_position
 	var th: Dictionary = pr["th"]
 	var splash := float(th.get("splash", 2.0))
+	var pid: String = str(pr.get("id", ""))
+	var pshape: String = str(Items.get_def(pid).get("shape", ""))
+	if pshape == "bottle":
+		Audio.play_world("impact/glass_1", pos)
+	elif pshape == "can" or th.get("bomb", false):
+		Audio.play_world("impact/metal_1", pos)
+	else:
+		Audio.play_world("impact/soft_1", pos)
 	# 光闪
 	var fl := OmniLight3D.new()
 	fl.light_color = Color(1, 0.7, 0.3)

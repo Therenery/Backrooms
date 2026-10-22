@@ -21,10 +21,15 @@ config/features=PackedStringArray("4.7", "Forward Plus")
 boot_splash/bg_color=Color(0, 0, 0, 1)
 boot_splash/show_image=false
 
+[audio]
+
+buses/default_bus_layout="res://default_bus_layout.tres"
+
 [autoload]
 
 L="*res://scripts/core/lang.gd"
 Settings="*res://scripts/core/settings.gd"
+Audio="*res://scripts/core/audio.gd"
 Items="*res://scripts/core/items_db.gd"
 Levels="*res://scripts/core/levels_db.gd"
 WikiDB="*res://scripts/core/wiki_db.gd"

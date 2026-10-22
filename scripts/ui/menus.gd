@@ -27,6 +27,7 @@ func _ready() -> void:
 	# 之前漏了这步，导致 show_main_menu() 拿到 null 直接崩。
 	_build_main()
 	_build_death()
+	Audio.hook_buttons(self)
 	show_main_menu()
 
 ## 引用 scenes/ui/menus.tscn 里已有的固定节点
@@ -89,7 +90,13 @@ func _btn(text: String, cb: Callable, w := 260) -> Button:
 	var b := Button.new()
 	b.text = text
 	b.custom_minimum_size = Vector2(w, 38)
+	var t_lower := text.to_lower()
+	if "back" in t_lower or "返回" in text or "cancel" in t_lower or "取消" in text:
+		b.set_meta("sfx_click", "back")
+	elif "start" in t_lower or "开始" in text or "confirm" in t_lower or "确定" in text or "确认" in text or "进入" in text or "resume" in t_lower:
+		b.set_meta("sfx_click", "confirm")
 	MenuStyle.apply_button(b)
+	Audio.hook_button(b)
 	b.pressed.connect(cb)
 	return b
 
@@ -426,7 +433,13 @@ func _build_pause() -> void:
 	box.add_child(seed_lbl)
 
 func show_pause(v: bool) -> void:
-	pause_panel.visible = v
+	if pause_panel:
+		pause_panel.visible = v
+		if v:
+			Audio.play_ui("open")
+			Audio.hook_buttons(pause_panel)
+		else:
+			Audio.play_ui("close")
 	if v:
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	# 暂停时把 HUD 收起来（参考图里暂停界面不叠 HUD，否则仪表和暗色遮罩
@@ -481,6 +494,7 @@ func _build_death() -> void:
 	death_panel.set_meta("box", box)
 
 func show_death(cause: String) -> void:
+	Audio.play_ui("error")
 	var box: VBoxContainer = death_panel.get_meta("box")
 	for c in box.get_children():
 		c.queue_free()

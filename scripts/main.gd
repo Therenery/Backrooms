@@ -85,19 +85,11 @@ func _make_ui() -> void:
 			"writer": writer_ui = node
 
 func _make_audio() -> void:
-	hum_player = AudioStreamPlayer.new()
-	hum_gen = AudioStreamGenerator.new()
-	hum_gen.mix_rate = 22050.0
-	hum_gen.buffer_length = 0.4
-	hum_player.stream = hum_gen
-	hum_player.volume_db = -6
-	add_child(hum_player)
-	hum_player.play()
-	hum_pb = hum_player.get_stream_playback()
+	Settings.apply_audio_buses()
 
 func _on_setting_changed(k: String) -> void:
-	if k == "volume":
-		AudioServer.set_bus_volume_db(0, linear_to_db(maxf(Settings.volume, 0.001)))
+	if k.begins_with("volume"):
+		Settings.apply_audio_buses()
 	if player and k == "fov":
 		player.cam.fov = Settings.fov
 
@@ -216,6 +208,7 @@ func _load_level(id: String) -> void:
 	level.setup(def, Game.world_seed)
 	add_child(level)
 	hum_cfg = def.get("anim", hum_cfg)
+	Audio.ambience(def)
 	Game.enter_level(id)
 	player.global_position = level.get_spawn()
 	player.velocity = Vector3.ZERO
@@ -239,11 +232,17 @@ func request_travel(target: String, method := "noclip") -> void:
 	travel_lock = true
 	var cb := func():
 		_load_level(target)
+		if method == "door":
+			Audio.play_at_player("door/close_" + str(randi_range(1, 4)))
 		get_tree().call_group("hud", "fade_in")
 		await get_tree().create_timer(0.45).timeout
 		travel_lock = false
 	if method == "water":
+		Audio.play_at_player("glitch/phase_" + str(randi_range(1, 5)), -20.0)
 		get_tree().call_group("hud", "fade_out_water", cb)
+	elif method == "fall":
+		Audio.play_at_player("glitch/phase_" + str(randi_range(1, 5)), -20.0)
+		get_tree().call_group("hud", "fade_out", cb, 0.25)
 	else:
 		get_tree().call_group("hud", "fade_out", cb, 0.18 if method == "noclip" else 0.25)
 
@@ -288,6 +287,7 @@ func quit_to_menu(save: bool) -> void:
 		player.queue_free()
 		player = null
 	Game.in_game = false
+	Audio.ambience({"amb": "none"})
 	for a in remote_root.get_children():
 		a.queue_free()
 	menus.show_main_menu()
@@ -381,7 +381,7 @@ func _unhandled_input(event: InputEvent) -> void:
 # ------------------------------------------------------------------ 循环
 
 func _process(delta: float) -> void:
-	_tick_hum(delta)
+	# _tick_hum(delta)
 	if not Game.in_game or player == null:
 		return
 	# 互动提示

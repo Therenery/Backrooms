@@ -367,6 +367,7 @@ func _physics_process(delta: float) -> void:
 	speed2d = Vector2(velocity.x, velocity.z).length()
 	_tick_stats(delta)
 	_head_bob(delta)
+	_tick_footstep(delta)
 
 ## 防止掉出关卡 / 掉进虚空。
 ##
@@ -379,6 +380,7 @@ func _guard_bounds() -> void:
 	if lvl == null:
 		return
 	if lvl.has_method("fall_limit_y") and global_position.y < float(lvl.fall_limit_y()):
+		Audio.play_at_player("glitch/phase_" + str(randi_range(1, 5)), -20.0)
 		var back: Vector3 = Game.entry_pos
 		if lvl.has_method("get_spawn"):
 			back = lvl.get_spawn()
@@ -456,6 +458,109 @@ func _fly_move(delta: float) -> void:
 		velocity = Vector3.ZERO
 
 var _bob_t := 0.0
+var _footstep_timer := 0.0
+
+func _tick_footstep(delta: float) -> void:
+	if flying or Game.is_spectator() or not is_on_floor():
+		_footstep_timer = 0.0
+		return
+	if speed2d < 0.25:
+		_footstep_timer = 0.0
+		return
+	
+	# 按移动速度决定步频：走约 0.55 秒一步，跑约 0.36 秒一步，站住不走
+	var want_run: bool = Input.is_action_pressed("sprint") and Game.stamina > 1.0 and not crouched
+	var interval := 0.55
+	if crouched:
+		interval = 0.75
+	elif want_run:
+		interval = 0.36
+	else:
+		var t := clampf((speed2d - WALK_SPEED) / maxf(RUN_SPEED - WALK_SPEED, 0.1), 0.0, 1.0)
+		interval = lerpf(0.55, 0.36, t)
+	
+	_footstep_timer += delta
+	if _footstep_timer >= interval:
+		_footstep_timer = 0.0
+		var surf := _detect_surface()
+		Audio.footstep(surf)
+
+func _detect_surface() -> String:
+	# 从脚下向下打一条射线，看命中面的材质/表面种类
+	var space := get_world_3d().direct_space_state
+	if space != null:
+		var from := global_position + Vector3(0, 0.2, 0)
+		var to := global_position + Vector3(0, -0.8, 0)
+		var query := PhysicsRayQueryParameters3D.create(from, to, Geom.LAYER_WORLD, [get_rid()])
+		query.collide_with_areas = false
+		query.collide_with_bodies = true
+		var hit := space.intersect_ray(query)
+		if not hit.is_empty():
+			var collider = hit.get("collider")
+			if collider != null:
+				if collider.has_meta("surface"):
+					var s: String = str(collider.get_meta("surface"))
+					return _normalize_surface(s)
+				if collider.has_meta("floor_kind"):
+					var s2: String = str(collider.get_meta("floor_kind"))
+					return _normalize_surface(s2)
+				var cname: String = collider.name.to_lower()
+				if "carpet" in cname or "rug" in cname:
+					return "carpet"
+				if "wood" in cname or "plank" in cname:
+					return "wood"
+				if "grass" in cname or "field" in cname or "dirt" in cname:
+					return "grass"
+				if "snow" in cname or "ice" in cname:
+					return "snow"
+				if "concrete" in cname or "tile" in cname or "stone" in cname:
+					return "concrete"
+
+	# 拿不到就按当前层级 builder 给默认值
+	var lvl = get_tree().get_first_node_in_group("level")
+	if lvl != null:
+		if lvl.has_method("_floor_surface_kind"):
+			var fk: String = str(lvl._floor_surface_kind())
+			return _normalize_surface(fk)
+		if "def" in lvl and lvl.def is Dictionary:
+			var bld: String = str(lvl.def.get("builder", ""))
+			var lid: String = str(lvl.def.get("id", ""))
+			return _default_surface_by_level(lid, bld)
+	
+	var d := Levels.get_def(Game.level_id)
+	return _default_surface_by_level(Game.level_id, str(d.get("builder", "")))
+
+func _normalize_surface(raw: String) -> String:
+	var s := raw.to_lower()
+	if "carpet" in s or "rug" in s:
+		return "carpet"
+	if "wood" in s or "timber" in s or "plank" in s:
+		return "wood"
+	if "grass" in s or "field" in s or "dirt" in s or "sand" in s:
+		return "grass"
+	if "snow" in s or "ice" in s or "frost" in s:
+		return "snow"
+	return "concrete"
+
+func _default_surface_by_level(lid: String, bld: String) -> String:
+	match lid:
+		"L0", "L4", "L5", "LFUN":
+			return "carpet"
+		"L10":
+			return "grass"
+		"L8":
+			return "concrete"
+	match bld:
+		"maze", "hotel", "office", "fun":
+			return "carpet"
+		"field":
+			return "grass"
+		"snow", "winter":
+			return "snow"
+		"library":
+			return "wood"
+		_:
+			return "concrete"
 func _head_bob(delta: float) -> void:
 	if flying or Game.is_spectator() or not is_on_floor():
 		return
@@ -826,6 +931,7 @@ func drop_held() -> void:
 	var s := current_slot()
 	if s.is_empty():
 		return
+	Audio.play_at_player("world/drop")
 	var out := take_at(INV_MAIN + hot, 1)
 	var meta: Dictionary = out.get("meta", {})
 	# 发光物品扔在地上还是亮着的（引开笑魇的经典操作）

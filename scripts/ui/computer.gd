@@ -495,6 +495,7 @@ func _make_window(title: String, size2: Vector2) -> PanelContainer:
 	if desktop:
 		size2.x = minf(size2.x, desktop.size.x - 12.0)
 		size2.y = minf(size2.y, desktop.size.y - 12.0)
+	Audio.play_ui("open")
 	var win := PanelContainer.new()
 	win.position = (desktop.size / 2 - size2 / 2) if desktop else Vector2(80, 60)
 	win.custom_minimum_size = size2
@@ -529,6 +530,7 @@ func _make_window(title: String, size2: Vector2) -> PanelContainer:
 	bx.set_anchors_preset(Control.PRESET_CENTER_RIGHT)
 	bx.position = Vector2(size2.x - 40, 0)
 	bx.pressed.connect(func():
+		Audio.play_ui("close")
 		windows.erase(win)
 		win.queue_free())
 	barbg.gui_input.connect(func(ev):
@@ -553,6 +555,7 @@ func _make_window(title: String, size2: Vector2) -> PanelContainer:
 	pad.add_child(inner)
 	body.add_child(pad)
 	body.set_meta("inner", inner)
+	Audio.hook_buttons(win)
 	return body
 
 func _win_inner(body: PanelContainer) -> VBoxContainer:
@@ -618,6 +621,7 @@ func _open_wiki() -> void:
 		return false
 
 	var show_page := func(id: String):
+		Audio.play_ui("page")
 		current["id"] = id
 		var is_cached: bool = is_page_downloaded.call(id)
 		var is_online: bool = false

@@ -199,16 +199,19 @@ func open_crafting(table_mode: bool) -> void:
 func open(table_mode: bool) -> void:
 	in_table = table_mode
 	visible = true
+	Audio.play_ui("open")
 	panel.visible = true
 	cursor = {}
 	_lock_player(true)
 	refresh()
+	Audio.hook_buttons(panel)
 	get_tree().call_group("hud", "cross_visible", false)
 
 func close_all() -> void:
 	close()
 
 func close() -> void:
+	Audio.play_ui("close")
 	visible = false
 	panel.visible = false
 	if not cursor.is_empty():
@@ -402,6 +405,7 @@ func _craft_click() -> void:
 				main.set_craft_slot(in_table, gi, s)
 	var p = get_tree().get_first_node_in_group("player")
 	p.give(r[1], r[2])
+	Audio.play_at_player("world/craft")
 	refresh(true)
 
 func _recipe_ui(p) -> void:
@@ -445,6 +449,7 @@ func _craft_from_book(r: Dictionary) -> void:
 	for id in need.keys():
 		p.take_item(id, need[id])
 	p.give(r["out"], int(r["n"]))
+	Audio.play_at_player("world/craft")
 	refresh()
 
 func refresh_inventory() -> void:

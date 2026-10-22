@@ -692,6 +692,11 @@ func _physics_process(delta: float) -> void:
 	var hostile: bool = def.get("hostile", false) and Game.difficulty != "peaceful"
 	if kind == "faceling" and provoked:
 		hostile = true
+	if hostile and not dead:
+		_growl_cd -= delta
+		if _growl_cd <= 0.0:
+			_growl_cd = randf_range(4.0, 9.0)
+			_play_entity_growl(-4.0, 1.0)
 
 	var p := _nearest_player()
 	var behavior := str(def.get("behavior", "passive"))
@@ -887,6 +892,9 @@ func _nearest_player() -> Node3D:
 	return best
 
 func _chase_player(p: Node3D, speed: float) -> void:
+	if not _spotted_player:
+		_spotted_player = true
+		_play_entity_growl(1.0, 1.15)
 	target = p
 	var dir := (p.global_position - global_position)
 	dir.y = 0
@@ -965,6 +973,25 @@ var _dark_target := Vector3.INF
 var _bone_target: Node3D = null
 ## 引诱提示冷却，避免每帧刷屏
 var _lure_msg_cd := 0.0
+var _growl_cd := 0.0
+var _spotted_player := false
+
+func _base_growl_pitch() -> float:
+	match kind:
+		"bone_thief": return 0.55
+		"dog": return 1.25
+		"partygoer": return 1.0
+		_: return 0.85
+
+func _play_entity_growl(vol_db := 0.0, pitch_mult := 1.0) -> void:
+	var p := _nearest_player()
+	if p == null:
+		return
+	if global_position.distance_to(p.global_position) > 60.0:
+		return
+	var sound := "entity/growl_" + str(randi_range(1, 5))
+	var pitch := _base_growl_pitch() * pitch_mult * randf_range(0.95, 1.05)
+	Audio.play_world(sound, global_position, vol_db, pitch)
 
 func _move_to_dark(delta: float, speed := 1.2) -> void:
 	var lvl = get_tree().get_first_node_in_group("level")
@@ -1034,6 +1061,7 @@ func hurt(dmg: float, _from = null) -> void:
 	hp -= dmg
 	if kind == "faceling":
 		provoked = true
+	_play_entity_growl(2.0, 1.25)
 	if hp <= 0.0:
 		die()
 
@@ -1047,6 +1075,7 @@ func splash_almond() -> void:
 		_repel(12.0)
 
 func die() -> void:
+	_play_entity_growl(0.0, 0.75)
 	dead = true
 	visible = false
 	set_physics_process(false)

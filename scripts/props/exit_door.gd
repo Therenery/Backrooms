@@ -75,10 +75,13 @@ func interact(p) -> void:
 	if locked_key != "":
 		var idx: int = p.find_item_meta("level_key", "level", locked_key)
 		if idx < 0:
+			Audio.play_ui("error")
 			Game.msg(L.t("interact_door_locked"), Color(1, 0.7, 0.5))
 			return
 		if str(p.inv[idx].get("meta", {}).get("level", "")) != locked_key:
+			Audio.play_ui("error")
 			Game.msg(L.t("interact_door_wrongkey"), Color(1, 0.7, 0.5))
 			return
 		p.take_at(idx, 1)
+	Audio.play_world("door/open_" + str(randi_range(1, 2)), global_position)
 	get_tree().call_group("game", "request_travel", target, "door")
