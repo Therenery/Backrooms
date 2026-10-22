@@ -1659,31 +1659,26 @@ func _wall_mat() -> Material:
 
 ## 一间客房的家具：床 + 床头柜 + 壁灯 + 挂画。
 ## side 是房间相对走廊的方位（+1 在走廊 z+ 侧，-1 在 z- 侧）。
-func _hotel_room_furniture(center: Vector3, side: float, num: int, bed_b: Geom.Builder = null, ns_b: Geom.Builder = null) -> void:
+func _hotel_room_furniture(center: Vector3, side: float, num: int, pb = null) -> void:
 	var bed_pos := center + Vector3(0, 0, side * (HOTEL_ROOM_D * 0.5 - 1.2))
-	var ns_pos := bed_pos + Vector3(1.35, 0, side * 0.2)
+	var ns_pos := bed_pos + Vector3(1.35, 0, side * 0.55)
 	var is_hero := (num % 36 == 1)
+	# 床：长边沿 Z、床头贴房间外侧墙。GothicBed 的床头板在模型 -Z 端，
+	# 所以房间在走廊 +Z 侧时要把床转 180 度，床头才朝着外侧墙。
+	var bed_yaw := PI if side > 0.0 else 0.0
+	if pb != null:
+		pb.add("prop_bed", bed_pos, bed_yaw, true)
+		pb.add("prop_nightstand", ns_pos, bed_yaw, false)
+	else:
+		# 没给批处理器时退回单体生成（一般用不到，留着防调用方漏参数）
+		_spawn_model("prop_bed", bed_pos, true, bed_yaw)
+		_spawn_model("prop_nightstand", ns_pos, false, bed_yaw)
 
 	if is_hero:
-		var placed := false
-		for bn in ["blend_bed", "bed_frame", "blend_day_bed"]:
-			if ModelsDB.has(bn):
-				var nd := _spawn_model(bn, bed_pos)
-				if nd != null:
-					nd.rotate_y(PI * 0.5 if side > 0.0 else -PI * 0.5)
-					placed = true
-				break
-		if not placed:
-			var bb := Geom.Builder.new()
-			bb.mat = Geom.plain_material("hotelbed", Color(0.72, 0.70, 0.64), 0.9)
-			bb.box(bed_pos - Vector3(0.9, 0, 0), bed_pos + Vector3(0.9, 0.5, 2.0 * side))
-			_commit_boxes(bb)
-
-		for nn in ["blend_nightstand", "nightstand", "blend_desk"]:
-			if ModelsDB.has(nn):
-				if _spawn_model(nn, ns_pos) != null:
-					break
-
+		# 套房：床尾散着行李箱，墙角一盏落地灯
+		if pb != null:
+			pb.add("prop_suitcase", bed_pos + Vector3(0, 0, -side * 1.35), 0.0, false)
+			pb.add("prop_floor_lamp", center + Vector3(-1.55, 0, side * 1.4), 0.0, false)
 		var l := OmniLight3D.new()
 		l.position = center + Vector3(0, 1.9, side * (HOTEL_ROOM_D * 0.5 - 0.25))
 		l.light_color = Color(1.0, 0.82, 0.58)
@@ -1699,20 +1694,6 @@ func _hotel_room_furniture(center: Vector3, side: float, num: int, bed_b: Geom.B
 				if ad != null:
 					ad.rotate_y(PI * 0.5)
 				break
-	else:
-		var bb: Geom.Builder = bed_b if bed_b != null else Geom.Builder.new()
-		if bed_b == null:
-			bb.mat = Geom.plain_material("hotelbed", Color(0.72, 0.70, 0.64), 0.9)
-		bb.box(bed_pos - Vector3(0.9, 0, 0), bed_pos + Vector3(0.9, 0.5, 2.0 * side))
-		if bed_b == null:
-			_commit_boxes(bb)
-
-		var nb: Geom.Builder = ns_b if ns_b != null else Geom.Builder.new()
-		if ns_b == null:
-			nb.mat = Geom.plain_material("hotelns", Color(0.42, 0.30, 0.20), 0.85)
-		nb.box(ns_pos - Vector3(0.25, 0, 0.25), ns_pos + Vector3(0.25, 0.55, 0.25))
-		if ns_b == null:
-			_commit_boxes(nb)
 
 ## 客房门：门框 + 门板 + 房号牌
 func _hotel_room_door(pos: Vector3, side: float, num: int, frame_b: Geom.Builder = null, door_b: Geom.Builder = null) -> void:
@@ -1757,12 +1738,19 @@ func _hotel_lobby(origin: Vector3) -> void:
 	var sign_lab := Props.make_label3d("RECEPTION", 40, Color(0.95, 0.82, 0.45))
 	sign_lab.position = desk + Vector3(0, 2.4, 0.0)
 	add_child(sign_lab)
-	var sofa := origin + Vector3(-3.0, 0, 2.6)
-	var sb := Geom.Builder.new()
-	sb.mat = Geom.plain_material("hotelsofa", Color(0.32, 0.16, 0.14), 0.95)
-	sb.box(sofa - Vector3(1.1, 0, 0.45), Vector3(sofa.x + 1.1, 0.45, sofa.z + 0.45))
-	sb.box(sofa - Vector3(1.1, 0, 0.45), Vector3(sofa.x + 1.1, 0.85, sofa.z - 0.25))
-	_commit_boxes(sb)
+	# 休息区：真沙发 + 茶几 + 落地灯 + 散在地上的行李箱（原来这里是一堆盒子）
+	var sofa := origin + Vector3(0, 0, -1.6)
+	if ModelsDB.has("prop_sofa"):
+		_spawn_model("prop_sofa", sofa, true, 0.0)
+	else:
+		var sb := Geom.Builder.new()
+		sb.mat = Geom.plain_material("hotelsofa", Color(0.32, 0.16, 0.14), 0.95)
+		sb.box(sofa - Vector3(1.1, 0, 0.45), Vector3(sofa.x + 1.1, 0.45, sofa.z + 0.45))
+		sb.box(sofa - Vector3(1.1, 0, 0.45), Vector3(sofa.x + 1.1, 0.85, sofa.z - 0.25))
+		_commit_boxes(sb)
+	_spawn_model("prop_coffee_table", origin + Vector3(0, 0, -0.4), true, 0.0)
+	_spawn_model("prop_floor_lamp", origin + Vector3(1.9, 0, -1.9), false, 0.0)
+	_spawn_model("prop_suitcase", origin + Vector3(-1.6, 0, -1.5), 0.0, false)
 	_hotel_light(origin + Vector3(0, wall_h - 0.5, 1.5), 1.2)
 	var rug := Geom.Builder.new()
 	rug.mat = _pbr("caban", 2.0, Color(0.42, 0.16, 0.14))
@@ -1858,11 +1846,8 @@ func _gen_hotel() -> void:
 	var door_b := Geom.Builder.new()
 	door_b.mat = Geom.plain_material("hoteldoor_leaf", Color(0.38, 0.26, 0.18), 0.75)
 
-	var bed_b := Geom.Builder.new()
-	bed_b.mat = Geom.plain_material("hotelbed", Color(0.72, 0.70, 0.64), 0.9)
-
-	var ns_b := Geom.Builder.new()
-	ns_b.mat = Geom.plain_material("hotelns", Color(0.42, 0.30, 0.20), 0.85)
+	# 客房家具：床、床头柜（以及套房的行李箱、落地灯）全部用真模型，整批合并
+	var furn_pb = PropBatch.new()
 
 	var room_carpet_b := Geom.Builder.new()
 	room_carpet_b.mat = _pbr("caban", 2.0, Color(0.30, 0.11, 0.11))
@@ -1902,7 +1887,7 @@ func _gen_hotel() -> void:
 				_hotel_room_door(dcenter, float(side), room_count, frame_b, door_b)
 				# 房内家具
 				_hotel_room_furniture(Vector3((x0 + x1) * 0.5, 0, (z_near + z_far) * 0.5),
-					float(side), room_count, bed_b, ns_b)
+					float(side), room_count, furn_pb)
 				x += HOTEL_ROOM_W
 			# 房间带的外墙（远离走廊那侧）
 			_hotel_wall(Vector3(0, 0, z_far), Vector3(tw, 0, z_far), wall_h, "", 0.22, [], hotel_wall_b)
@@ -1910,9 +1895,8 @@ func _gen_hotel() -> void:
 	_commit_boxes(hotel_wall_b)
 	_commit_boxes(frame_b)
 	_commit_boxes(door_b)
-	_commit_boxes(bed_b)
-	_commit_boxes(ns_b)
 	_commit_boxes(room_carpet_b)
+	furn_pb.flush(self)
 
 	# ---------- 大堂：出生点附近的开阔区 ----------
 	# 把第一条主廊的一端留空当大堂
