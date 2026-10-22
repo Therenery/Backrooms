@@ -2492,6 +2492,46 @@ func _gen_parking() -> void:
 func _garage_extras() -> void:
 	var tw := W * cell
 	var th := H * cell
+	# ---- 车库杂物：货架、铁桶、工具箱、轮胎、锥桶、托盘（真模型，整批合并）----
+	var g_pb = PropBatch.new()
+	# 靠后墙一排钢制货架
+	var back_z := th - 1.1
+	var gx := 3.0
+	while gx < tw - 3.0:
+		g_pb.add("prop_shelf_steel", Vector3(gx, 0, back_z), PI, true)
+		gx += 3.2
+	# 托盘：贴着货架下沿横放
+	for k in range(8):
+		var px := rng.randf_range(2.5, tw - 2.5)
+		g_pb.add("prop_pallet", Vector3(px, 0, th - 2.0), rng.randf_range(-0.15, 0.15), false)
+	# 铁桶：货架前面随意堆，桶身立着
+	for k in range(12):
+		var bx := rng.randf_range(2.0, tw - 2.0)
+		var bz := th - rng.randf_range(2.6, 5.2)
+		if Vector3(bx, 0, bz).distance_to(player_spawn) < 2.0:
+			continue
+		g_pb.add("prop_barrel", Vector3(bx, 0, bz), rng.randf() * TAU, true)
+	# 工具箱：随手扔在地上的
+	for k in range(8):
+		var tx := rng.randf_range(2.0, tw - 2.0)
+		var tz := th - rng.randf_range(2.2, 6.0)
+		g_pb.add("prop_toolbox_metal", Vector3(tx, 0, tz), rng.randf() * TAU, false)
+	# 轮胎：靠侧墙码成两摞
+	for k in range(5):
+		var tz2 := 4.0 + float(k) * 3.0
+		g_pb.add("prop_tyre_old", Vector3(1.6, 0.0, tz2), 0.0, false)
+		g_pb.add("prop_tyre_old", Vector3(1.6, 0.17, tz2), 0.4, false)
+		g_pb.add("prop_tyre_old", Vector3(tw - 1.6, 0.0, tz2), 0.0, false)
+		g_pb.add("prop_tyre_old", Vector3(tw - 1.6, 0.17, tz2), 0.4, false)
+	# 锥桶：绕着柱网散放，提示"这里在施工"
+	for k in range(12):
+		var cx2 := rng.randf_range(3.0, tw - 3.0)
+		var cz2 := rng.randf_range(3.0, th - 3.0)
+		if Vector3(cx2, 0, cz2).distance_to(player_spawn) < 2.0:
+			continue
+		g_pb.add("prop_traffic_cone", Vector3(cx2, 0, cz2), 0.0, false)
+	g_pb.flush(self)
+
 	var has_ramp := bool(def.get("gar_ramp", false))
 	if has_ramp:
 		# 通向低半层的坡道（第二层车位）：缓坡 + 下层平台
