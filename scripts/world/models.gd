@@ -64,6 +64,31 @@ const SCALE_FIX := {
 	"user_house94": 0.035,       # 467m -> 16m（一栋房子）
 	"user_map": 1.0,             # 6.25m，本来就是小摆件
 	"user_neon": 1.0,            # 5.11m，招牌
+	# ---- 下载的写实家具 / 道具 ----
+	# 系数 = 目标高度 / 实测高度，实测值由 tools/diag_prop_heights.gd 打出。
+	# 没列出的就是实测已经符合真实比例，按 1.0 用。
+	"prop_desk_metal": 0.952,     # 0.788m -> 0.75m（办公桌标准高）
+	"prop_cabinet": 0.957,        # 1.881m -> 1.80m（文件柜）
+	"prop_office_chair": 0.02214, # 45.17 单位 -> 1.00m（poly.pizza 按厘米导出）
+	"prop_arm_chair": 0.880,      # 1.023m -> 0.90m
+	"prop_sofa": 0.760,           # 1.118m -> 0.85m（沙发靠背高）
+	"prop_coffee_table": 0.860,   # 0.523m -> 0.45m
+	"prop_nightstand": 0.929,     # 0.700m -> 0.65m
+	# 床不缩：GothicBed 实测 1.494x2.040x1.534，本来就是双人床真实尺寸，
+	# 1.53 是含床头板的总高，床面约 0.6m，正好是目标值。
+	"prop_floor_lamp": 0.789,     # 2.155m -> 1.70m
+	"prop_shelf_steel": 0.0934,   # 21.4m -> 2.00m（Poly Haven 这套货架原模型是 21 米高）
+	"prop_box_cardboard": 1.463,  # 0.342m -> 0.50m
+	"prop_traffic_cone": 0.775,   # 0.903m -> 0.70m
+	"prop_extinguisher_kr": 0.910, # 0.659m -> 0.60m
+	"prop_toolbox_metal": 1.009,  # 0.347m -> 0.35m
+	"prop_whiteboard": 0.178,     # 6.73m -> 1.20m（原模型按厘米级导出）
+	"prop_water_cooler": 0.28,    # 3.95m -> 1.11m，宽度同时收到 0.25m
+	"prop_printer": 0.0000222,    # 20262 单位 -> 0.45m（原模型单位是毫米级且坐标偏了 240m）
+	"prop_toilet": 0.0033,        # 242 单位 -> 0.80m
+	"prop_vent": 0.264,           # 1.704m -> 0.45m（墙上的通风口格栅）
+	"prop_coat_rack": 0.179,      # 10.03m -> 1.80m
+	"prop_door_pp": 0.523,        # 3.92m -> 2.05m
 }
 
 ## 取模型的缩放系数
@@ -243,6 +268,46 @@ const CATALOG := {
 	"user_office": "imported/user/user_office",
 	"user_parking": "imported/user/user_parking",
 	"user_crt": "imported/user/user_crt",
+	# ---- 下载的写实家具 / 道具（Poly Haven CC0 + poly.pizza CC-BY 3.0）----
+	# 都放在 imported/props/ 下：
+	#   Poly Haven 是 gltf + bin + textures/ 三件套，这里指向文件夹里的 *_1k.gltf；
+	#   poly.pizza 是单文件 .glb（文件名以 pp_ 开头），单位不统一，多数要缩。
+	# 缩放系数见 SCALE_FIX，实测数据见 tools/diag_prop_heights.gd 的输出。
+	# 用途对照表：assets/models/imported/props/MANIFEST_models.md
+	"prop_desk_metal": "imported/props/metal_office_desk/metal_office_desk_1k",
+	"prop_cabinet": "imported/props/drawer_cabinet/drawer_cabinet_1k",
+	"prop_office_chair": "imported/props/pp_office_chair",
+	"prop_arm_chair": "imported/props/modern_arm_chair_01/modern_arm_chair_01_1k",
+	"prop_sofa": "imported/props/sofa_03/sofa_03_1k",
+	"prop_coffee_table": "imported/props/CoffeeTable_01/CoffeeTable_01_1k",
+	"prop_nightstand": "imported/props/ClassicNightstand_01/ClassicNightstand_01_1k",
+	"prop_bed": "imported/props/GothicBed_01/GothicBed_01_1k",
+	"prop_floor_lamp": "imported/props/pp_floor_lamp",
+	"prop_shelf_steel": "imported/props/steel_frame_shelves_01/steel_frame_shelves_01_1k",
+	"prop_trash_can_metal": "imported/props/metal_trash_can/metal_trash_can_1k",
+	"prop_box_cardboard": "imported/props/cardboard_box_01/cardboard_box_01_1k",
+	"prop_traffic_cone": "imported/props/pp_traffic_cone",
+	"prop_extinguisher_kr": "imported/props/korean_fire_extinguisher_01/korean_fire_extinguisher_01_1k",
+	"prop_toolbox_metal": "imported/props/metal_toolbox/metal_toolbox_1k",
+	"prop_barrel": "imported/props/Barrel_01/Barrel_01_1k",
+	"prop_tyre_old": "imported/props/old_tyre/old_tyre_1k",
+	"prop_suitcase": "imported/props/vintage_suitcase/vintage_suitcase_1k",
+	"prop_crate_wood": "imported/props/wooden_crate_01/wooden_crate_01_1k",
+	"prop_table_wood": "imported/props/wooden_table_02/wooden_table_02_1k",
+	"prop_chair_school": "imported/props/SchoolChair_01/SchoolChair_01_1k",
+	"prop_whiteboard": "imported/props/pp_whiteboard",
+	"prop_water_cooler": "imported/props/pp_water_cooler",
+	"prop_printer": "imported/props/pp_printer",
+	"prop_sink": "imported/props/pp_bathroom_sink",
+	"prop_toilet": "imported/props/pp_toilet",
+	"prop_mirror": "imported/props/ornate_mirror_01/ornate_mirror_01_1k",
+	"prop_pallet": "imported/props/pp_wooden_pallet",
+	"prop_vent": "imported/props/pp_vent_register",
+	"prop_coat_rack": "imported/props/pp_coat_rack",
+	"prop_hand_truck": "imported/props/hand_truck/hand_truck_1k",
+	"prop_hydrant": "imported/props/fire_hydrant/fire_hydrant_1k",
+	"prop_door_pp": "imported/props/pp_door",
+	"prop_airduct": "imported/props/modular_airduct_rectangular_01/modular_airduct_rectangular_01_1k",
 }
 
 static var _scenes := {}
@@ -379,13 +444,19 @@ static func get_aabb(name: String) -> AABB:
 static func _calc_aabb(root: Node) -> AABB:
 	var result := AABB()
 	var first := true
-	var stack: Array = [root]
+	# 栈里带累积变换：下载来的 glTF 经常是 "Root -> RootNode(带缩放) -> 网格"，
+	# 只乘网格自己的 transform 会漏掉中间层的缩放，量出来的尺寸会小好几倍
+	# （pp_printer 就因此量出 4507 而不是真实的 20296）。
+	var stack: Array = [[root, Transform3D.IDENTITY]]
 	while not stack.is_empty():
-		var cur: Node = stack.pop_back()
+		var pair = stack.pop_back()
+		var cur: Node = pair[0]
+		var xf: Transform3D = pair[1]
+		if cur is Node3D:
+			xf = xf * (cur as Node3D).transform
 		if cur is VisualInstance3D:
 			var vi := cur as VisualInstance3D
 			var box := vi.get_aabb()
-			var xf := vi.transform
 			for p in [box.position, box.position + box.size,
 					box.position + Vector3(box.size.x, 0, 0), box.position + Vector3(0, box.size.y, 0),
 					box.position + Vector3(0, 0, box.size.z)]:
@@ -396,7 +467,7 @@ static func _calc_aabb(root: Node) -> AABB:
 				else:
 					result = result.expand(w)
 		for c in cur.get_children():
-			stack.append(c)
+			stack.append([c, xf])
 	return result
 
 ## 实例化一个模型（已应用缩放修正表）。返回 {"node", "size", "height", "aabb", "scale"}
@@ -441,6 +512,40 @@ static func spawn_with_collision(name: String) -> Dictionary:
 	holder.add_child(info["node"])
 	holder.add_child(body)
 	return {"node": holder, "size": box.size, "height": box.size.y, "aabb": box, "scale": info["scale"]}
+
+## 生成一个"脚底贴地、水平居中"的容器。返回 {"node", "size", "height", "scale"}。
+##
+## 和 spawn() 的区别：spawn() 直接把模型根节点给你，模型自己的原点在哪就摆在哪；
+## 而下载来的 poly.pizza 模型原点经常离谱（pp_printer 的网格坐标偏了 240 米），
+## 这里把模型塞进一个容器，按 AABB 把它的脚底挪到 y=0、水平中心挪到 x/z=0，
+## 调用方只要把容器放到目标点就行，不用再自己算偏移。
+##
+## collide=true 时附带一个 AABB 盒碰撞（大型家具用，小杂物不要）。
+static func spawn_grounded(name: String, collide := false) -> Dictionary:
+	var info := spawn(name)
+	if info["node"] == null:
+		return info
+	var box: AABB = info["aabb"]
+	var holder := Node3D.new()
+	var model: Node3D = info["node"]
+	# 把模型摆到"脚底在原点、水平居中"的位置
+	model.position = Vector3(-box.get_center().x, -box.position.y, -box.get_center().z)
+	holder.add_child(model)
+	if collide:
+		var body := StaticBody3D.new()
+		body.collision_layer = Geom.LAYER_WORLD
+		body.collision_mask = Geom.LAYER_PLAYER | Geom.LAYER_ENTITY
+		var cs := CollisionShape3D.new()
+		var sh := BoxShape3D.new()
+		# 稍微收一点，避免贴墙时卡住玩家
+		sh.size = Vector3(maxf(box.size.x - 0.04, 0.05),
+			maxf(box.size.y - 0.02, 0.05), maxf(box.size.z - 0.04, 0.05))
+		cs.shape = sh
+		cs.position = Vector3(0, box.size.y * 0.5, 0)
+		body.add_child(cs)
+		holder.add_child(body)
+	return {"node": holder, "size": box.size, "height": box.size.y,
+		"aabb": box, "scale": info["scale"]}
 
 ## 列出所有可用（文件存在）的逻辑名，方便排查
 static func available() -> Array:

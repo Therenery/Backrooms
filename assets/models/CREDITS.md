@@ -58,3 +58,62 @@
   10. `ceiling_interior`（室内吸音吊顶板）
   11. `green_metal_rust`（绿漆生锈工业金属板）
 
+
+## 写实家具 / 道具（imported/props/）
+
+2026-10-22 新增，共 34 个模型，用于替换原来盒子拼的程序化家具。
+完整用途对照见 `assets/models/imported/props/MANIFEST_models.md`。
+
+### Poly Haven（22 个，CC0 1.0，可商用、免署名）
+
+- 许可：CC0 1.0 Universal (Public Domain)
+- 来源：https://polyhaven.com/
+- 文件形态：`<名字>/<名字>_1k.gltf` + `<名字>.bin` + `textures/*.jpg`（三件套必须整个目录一起用）
+
+| 模型 | 用途 | 作者 | 链接 |
+|---|---|---|---|
+| metal_office_desk | 办公桌 | Ulan Cabanilla | https://polyhaven.com/a/metal_office_desk |
+| drawer_cabinet | 文件柜 | Ulan Cabanilla | https://polyhaven.com/a/drawer_cabinet |
+| metal_trash_can | 金属垃圾桶 | GurJas Studios | https://polyhaven.com/a/metal_trash_can |
+| modern_arm_chair_01 | 扶手椅 | Vibrant Nordic | https://polyhaven.com/a/modern_arm_chair_01 |
+| sofa_03 | 沙发 | Fran Calvente | https://polyhaven.com/a/sofa_03 |
+| vintage_suitcase | 行李箱 | Maximilian Schuster | https://polyhaven.com/a/vintage_suitcase |
+| steel_frame_shelves_01 | 钢制货架 | James Ray Cock | https://polyhaven.com/a/steel_frame_shelves_01 |
+| metal_toolbox | 工具箱 | Mateusz Sadek | https://polyhaven.com/a/metal_toolbox |
+| old_tyre | 轮胎 | MP | https://polyhaven.com/a/old_tyre |
+| GothicBed_01 | 双人床 | Kirill Sannikov | https://polyhaven.com/a/GothicBed_01 |
+| ClassicNightstand_01 | 床头柜 | Kirill Sannikov | https://polyhaven.com/a/ClassicNightstand_01 |
+| CoffeeTable_01 | 茶几 | Fernando Quinn | https://polyhaven.com/a/CoffeeTable_01 |
+| SchoolChair_01 | 椅子 | Ethan Place | https://polyhaven.com/a/SchoolChair_01 |
+| Barrel_01 | 铁桶 | Jorge Camacho | https://polyhaven.com/a/Barrel_01 |
+| cardboard_box_01 | 纸箱 | Rahul Chaudhary | https://polyhaven.com/a/cardboard_box_01 |
+| wooden_crate_01 | 木箱 | James Ray Cock | https://polyhaven.com/a/wooden_crate_01 |
+| wooden_table_02 | 木桌 | Serhii Khromov | https://polyhaven.com/a/wooden_table_02 |
+| fire_hydrant | 消防栓 | Gonçalo Felício | https://polyhaven.com/a/fire_hydrant |
+| korean_fire_extinguisher_01 | 灭火器 | UM JOORIN | https://polyhaven.com/a/korean_fire_extinguisher_01 |
+| hand_truck | 手推车 | Mutanzom3D | https://polyhaven.com/a/hand_truck |
+| ornate_mirror_01 | 镜子 | James Ray Cock | https://polyhaven.com/a/ornate_mirror_01 |
+| modular_airduct_rectangular_01 | 通风管道 | James Ray Cock | https://polyhaven.com/a/modular_airduct_rectangular_01 |
+
+### poly.pizza（12 个，CC-BY 3.0，必须署名）
+
+- 许可：CC-BY 3.0
+- 来源：https://poly.pizza/
+- 文件形态：单文件 `.glb`，文件名以 `pp_` 开头；导出单位不统一，缩放系数见 `scripts/world/models.gd` 的 SCALE_FIX
+
+| 模型 | 用途 | 作者 | 链接 |
+|---|---|---|---|
+| pp_office_chair | 办公转椅 | CMHT Oculus | https://poly.pizza/m/dCEsSsJJ1Md |
+| pp_printer | 打印机 | Poly by Google | https://poly.pizza/m/7NKDv75jVeg |
+| pp_water_cooler | 饮水机 | J-Toastie | https://poly.pizza/m/zWi9p5FSxD |
+| pp_whiteboard | 白板 | jeremy | https://poly.pizza/m/cYQOKE7Wd7D |
+| pp_floor_lamp | 落地灯 | Zsky | https://poly.pizza/m/LtyiCbMRhC |
+| pp_coat_rack | 衣帽架 | jeremy | https://poly.pizza/m/7TegTC5DiEH |
+| pp_traffic_cone | 锥桶 | J-Toastie | https://poly.pizza/m/WoXpAJT0oD |
+| pp_wooden_pallet | 托盘 | Jarlan Perez | https://poly.pizza/m/6n7prn8XGYU |
+| pp_door | 门 | Poly by Google | https://poly.pizza/m/dRvd7q2nO-6 |
+| pp_vent_register | 通风口格栅 | J-Toastie | https://poly.pizza/m/GD2xyqUesu |
+| pp_bathroom_sink | 洗手盆 | CreativeTrio | https://poly.pizza/m/7yXd2z5Kvp |
+| pp_toilet | 马桶 | Poly by Google | https://poly.pizza/m/1Xudt9ErVxm |
+
+> 注：pp_bathroom_sink 在 poly.pizza 上标注为 CC0，这里按来源页的 CC-BY 3.0 一并署名，避免漏署。

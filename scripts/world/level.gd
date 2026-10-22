@@ -14,6 +14,8 @@ const PickupClass := preload("res://scripts/world/pickup.gd")
 # 外部 CC0 模型库（preload，不依赖全局类名注册）
 const ModelsDB := preload("res://scripts/world/models.gd")
 const DetailBuilder := preload("res://scripts/world/detail_builder.gd")
+# 模型批处理：同一模型摆几十次时合并成 MultiMesh，省 draw call
+const PropBatch := preload("res://scripts/world/prop_batch.gd")
 
 var def := {}
 var rng := RandomNumberGenerator.new()
@@ -329,6 +331,7 @@ func _place_real_props() -> void:
 	if indoor:
 		recipe = {
 			"trashcan": 2.0, "trashbag": 2.0, "box": 2.4,
+			"prop_crate_wood": 0.7,
 			"wet_floor_sign": 1.2, "extinguisher": 1.0,
 		}
 		if id in ["L4", "L11", "L1", "L33"]:
@@ -426,6 +429,14 @@ func _place_real_props() -> void:
 		total += float(usable[k])
 	# 数量控制在合理范围，小物件已由 MultiMesh 批处理托管
 	var n := clampi(int(walk_pts.size() * 0.02), 4, 12)
+	# 小杂物不配碰撞（会挡脚），只有大件才给盒碰撞
+	var big := {
+		"desk": true, "office_desk": true, "shelf": true, "cabinet": true,
+		"ladder": true, "barrel": true,
+		"user_office": true, "user_parking": true, "user_hotelhall": true,
+		"user_house94": true, "user_car": true,
+	}
+	var pb = PropBatch.new()
 	for _i in range(n):
 		var pos: Vector3 = walk_pts[rng.randi() % walk_pts.size()]
 		if pos.distance_to(player_spawn) < 4.0:
@@ -439,7 +450,8 @@ func _place_real_props() -> void:
 				break
 		if pick == "":
 			continue
-		_spawn_model(pick, pos)
+		pb.add(pick, pos, rng.randf() * TAU, big.has(pick))
+	pb.flush(self)
 	_place_wall_mounted()
 
 ## 挂墙的东西：挂钟、挂画、壁灯、插座、监控、灭火器。
@@ -490,14 +502,18 @@ func _place_wall_mounted() -> void:
 			break
 
 ## 放一个真实模型（带碰撞），贴地、随机朝向
-func _spawn_model(name: String, pos: Vector3, collide := true) -> Node3D:
-	var info: Dictionary = ModelsDB.spawn_with_collision(name) if collide else ModelsDB.spawn(name)
+##
+## 用 ModelsDB.spawn_grounded()：模型脚底一定在 y=0，水平中心一定在 pos 上。
+## 下载来的 poly.pizza 模型原点很乱（pp_printer 偏了 240 米），
+## 交给它归位比在这里手算 AABB 靠谱。
+## yaw 传 NAN 表示随机朝向；传具体角度就按那个角度摆。
+func _spawn_model(name: String, pos: Vector3, collide := true, yaw := NAN) -> Node3D:
+	var info: Dictionary = ModelsDB.spawn_grounded(name, collide)
 	if info["node"] == null:
 		return null
 	var holder: Node3D = info["node"]
-	var box: AABB = info["aabb"]
-	holder.position = Vector3(pos.x, -box.position.y, pos.z)
-	holder.rotation.y = rng.randf() * TAU
+	holder.position = pos
+	holder.rotation.y = rng.randf() * TAU if is_nan(yaw) else yaw
 	add_child(holder)
 	return holder
 
@@ -1147,18 +1163,36 @@ func _server_racks() -> void:
 func _office_deco() -> void:
 	if walk_pts.is_empty():
 		return
-	# 工位 + 售货机 + 饮水机
+	# 工位：真桌子 + 真转椅。桌子随机朝四个方向，椅子摆在桌子正面、面朝桌子。
+	var pb = PropBatch.new()
 	for n2 in range(30):
 		var c: Vector3 = walk_pts[rng.randi() % walk_pts.size()]
-		var desk := Props.box_mesh(Vector3(1.3, 0.75, 0.7), Geom.plain_material("desk4", Color(0.6, 0.55, 0.45), 0.9), Vector3(0, 0.375, 0))
-		desk.position = c + Vector3(rng.randf_range(-1, 1), 0, rng.randf_range(-1, 1))
-		desk.rotation.y = rng.randi() % 4 * PI / 2.0
-		add_child(desk)
+		if c.distance_to(player_spawn) < 2.0:
+			continue
+		var yaw := float(rng.randi() % 4) * PI * 0.5
+		var dir := Vector3(sin(yaw), 0, cos(yaw))
+		pb.add("prop_desk_metal", c, yaw, true)
+		pb.add("prop_office_chair", c + dir * 0.95, yaw + PI, false)
+	# 打印机：每台都是几十个网格，只放几台，靠批处理压成几个 draw call
+	for n2 in range(3):
+		var cp: Vector3 = walk_pts[rng.randi() % walk_pts.size()]
+		if cp.distance_to(player_spawn) < 2.0:
+			continue
+		pb.add("prop_printer", cp, float(rng.randi() % 4) * PI * 0.5, false)
+	# 垃圾桶：金属圆桶，靠墙随意放
+	for n2 in range(8):
+		var ct: Vector3 = walk_pts[rng.randi() % walk_pts.size()]
+		if ct.distance_to(player_spawn) < 2.0:
+			continue
+		pb.add("prop_trash_can_metal", ct, rng.randf() * TAU, false)
+	pb.flush(self)
+	# 售货机（没有对应模型，保留程序化）
 	for n2 in range(10):
 		var c2: Vector3 = walk_pts[rng.randi() % walk_pts.size()]
 		var v := Props.vending(Color(0.55 + rng.randf() * 0.2, 0.6, 0.75))
 		v.position = c2 + Vector3(rng.randf_range(-1.5, 1.5), 0, rng.randf_range(-1.5, 1.5))
 		add_child(v)
+	# 饮水机（没有对应模型，保留程序化）
 	for n2 in range(6):
 		var c3: Vector3 = walk_pts[rng.randi() % walk_pts.size()]
 		var f := Props.container("fountain", ["almond", "almond"])
@@ -1242,16 +1276,12 @@ func _gen_office() -> void:
 		var bmi: MeshInstance3D = baseboard.build(baseboard.mat)
 		add_child(bmi)
 
-	# 工位隔间与办公桌批处理：2x2 格的矮隔断组，统统使用米白石膏/涂料材质
+	# 工位隔间：隔断本身是建筑构件，继续用程序化网格合并；
+	# 桌面和转椅换成下载来的真模型，靠 PropBatch 合并成 MultiMesh。
 	var cub := Geom.Builder.new()
 	cub.mat = wb.mat
-	var desk_b := Geom.Builder.new()
-	desk_b.mat = Geom.plain_material("office_desk_mat", Color(0.68, 0.64, 0.58), 0.7)
 	var cubicle_slots: Array = []
-
-	# 办公转椅几何合并构建器（五星脚 + 气压轴 + 人体工学坐垫与靠背 + 扶手）
-	var chair_b := Geom.Builder.new()
-	chair_b.mat = Geom.plain_material("swivel_chair_black", Color(0.18, 0.19, 0.20), 0.8)
+	var desk_pb = PropBatch.new()
 
 	for i in range(2, W - 3, 4):
 		for j in range(2, H - 3, 4):
@@ -1263,75 +1293,36 @@ func _gen_office() -> void:
 			cub.box(Vector3(c.x - 1.6, 0, c.z - 1.6), Vector3(c.x - 1.5, h, c.z + 1.6))
 			cubicle_slots.append(c)
 
-			# 办公桌
+			# 办公桌（桌面朝 +Z）+ 转椅（在桌子正面，面朝桌子）
 			var d_center := c + Vector3(0, 0, -0.4)
-			desk_b.box(d_center + Vector3(-0.7, 0.70, -0.35), d_center + Vector3(0.7, 0.74, 0.35))
-			desk_b.box(d_center + Vector3(-0.68, 0.0, -0.32), d_center + Vector3(-0.64, 0.70, 0.32))
-			desk_b.box(d_center + Vector3(0.64, 0.0, -0.32), d_center + Vector3(0.68, 0.70, 0.32))
-			desk_b.box(d_center + Vector3(-0.64, 0.30, -0.34), d_center + Vector3(0.64, 0.70, -0.31))
-
-			# 每个开间至少一把转椅（五星脚 + 气压杆 + 坐垫 + 靠背 + 扶手）
-			var sp := c + Vector3(0, 0, 0.35)
-			# 五星脚滚轮底座
-			chair_b.box(sp - Vector3(0.25, 0.0, 0.035), sp + Vector3(0.25, 0.05, 0.035))
-			chair_b.box(sp - Vector3(0.035, 0.0, 0.25), sp + Vector3(0.035, 0.05, 0.25))
-			# 气压支撑中轴
-			chair_b.box(sp + Vector3(-0.03, 0.05, -0.03), sp + Vector3(0.03, 0.42, 0.03))
-			# 人体工学坐垫 (微倾)
-			chair_b.box(sp + Vector3(-0.24, 0.42, -0.23), sp + Vector3(0.24, 0.48, 0.23))
-			# 靠背
-			chair_b.box(sp + Vector3(-0.22, 0.52, 0.18), sp + Vector3(0.22, 0.94, 0.24))
-			# 左右扶手
-			chair_b.box(sp + Vector3(-0.26, 0.48, -0.12), sp + Vector3(-0.22, 0.64, 0.14))
-			chair_b.box(sp + Vector3(0.22, 0.48, -0.12), sp + Vector3(0.26, 0.64, 0.14))
+			desk_pb.add("prop_desk_metal", d_center, 0.0, true)
+			desk_pb.add("prop_office_chair", d_center + Vector3(0, 0, 0.95), PI, false)
 
 	if not cub.is_empty():
 		var cmi: MeshInstance3D = cub.build(cub.mat)
 		add_child(cmi)
 		cmi.add_child(Geom.add_collision(cmi))
-	if not desk_b.is_empty():
-		var dmi: MeshInstance3D = desk_b.build(desk_b.mat)
-		add_child(dmi)
-		dmi.add_child(Geom.add_collision(dmi))
-	if not chair_b.is_empty():
-		var chmi: MeshInstance3D = chair_b.build(chair_b.mat)
-		add_child(chmi)
+	desk_pb.flush(self)
 
-	# 沿墙每 6 米一个文件柜 (外墙四周与隔墙两侧)
-	var cab_b := Geom.Builder.new()
-	cab_b.mat = Geom.plain_material("filing_cabinet_beige", Color(0.68, 0.66, 0.62), 0.7)
-	var cab_handle_b := Geom.Builder.new()
-	cab_handle_b.mat = Geom.plain_material("cabinet_handles", Color(0.85, 0.85, 0.88), 0.3, 0.8)
-
-	var cab_w := 0.50
-	var cab_d := 0.55
-	var cab_h := 1.30
-	# 外墙沿线
+	# 沿墙每 6 米一个文件柜 (外墙四周与隔墙两侧)：真模型，整批合并
+	var cab_pb = PropBatch.new()
+	var cab_d := 0.49        # 模型进深，柜背贴墙
 	for x in range(4, int(tw - 4.0), 6):
-		# 南外墙 (z = 0)
-		cab_b.box(Vector3(float(x) - cab_w*0.5, 0, 0.05), Vector3(float(x) + cab_w*0.5, cab_h, 0.05 + cab_d))
-		cab_handle_b.box(Vector3(float(x) - 0.10, 0.65, 0.05 + cab_d), Vector3(float(x) + 0.10, 0.68, 0.05 + cab_d + 0.03))
-		# 北外墙 (z = th)
-		cab_b.box(Vector3(float(x) - cab_w*0.5, 0, th - 0.05 - cab_d), Vector3(float(x) + cab_w*0.5, cab_h, th - 0.05))
-		cab_handle_b.box(Vector3(float(x) - 0.10, 0.65, th - 0.05 - cab_d - 0.03), Vector3(float(x) + 0.10, 0.68, th - 0.05 - cab_d))
+		# 南外墙 (z = 0)：正面朝 +Z
+		cab_pb.add("prop_cabinet", Vector3(float(x), 0, 0.05 + cab_d * 0.5), 0.0, true)
+		# 北外墙 (z = th)：正面朝 -Z
+		cab_pb.add("prop_cabinet", Vector3(float(x), 0, th - 0.05 - cab_d * 0.5), PI, true)
 	for z in range(4, int(th - 4.0), 6):
-		# 西外墙 (x = 0)
-		cab_b.box(Vector3(0.05, 0, float(z) - cab_w*0.5), Vector3(0.05 + cab_d, cab_h, float(z) + cab_w*0.5))
-		# 东外墙 (x = tw)
-		cab_b.box(Vector3(tw - 0.05 - cab_d, 0, float(z) - cab_w*0.5), Vector3(tw - 0.05, cab_h, float(z) + cab_w*0.5))
+		# 西外墙 (x = 0)：正面朝 +X
+		cab_pb.add("prop_cabinet", Vector3(0.05 + cab_d * 0.5, 0, float(z)), PI * 0.5, true)
+		# 东外墙 (x = tw)：正面朝 -X
+		cab_pb.add("prop_cabinet", Vector3(tw - 0.05 - cab_d * 0.5, 0, float(z)), -PI * 0.5, true)
 	# 内隔墙沿线
 	for k in range(1, 4):
 		var pz := th * float(k) / 4.0
 		for x in range(6, int(tw - 6.0), 6):
-			cab_b.box(Vector3(float(x) - cab_w*0.5, 0, pz + 0.22), Vector3(float(x) + cab_w*0.5, cab_h, pz + 0.22 + cab_d))
-
-	if not cab_b.is_empty():
-		var cbmi: MeshInstance3D = cab_b.build(cab_b.mat)
-		add_child(cbmi)
-		cbmi.add_child(Geom.add_collision(cbmi))
-	if not cab_handle_b.is_empty():
-		var chbmi: MeshInstance3D = cab_handle_b.build(cab_handle_b.mat)
-		add_child(chbmi)
+			cab_pb.add("prop_cabinet", Vector3(float(x), 0, pz + 0.22 + cab_d * 0.5), 0.0, true)
+	cab_pb.flush(self)
 
 	# 会议室：在开阔区域布置一间带长会议桌 + 一圈会议椅 + 墙面白板的独立会议室
 	var conf_center := _cell(5, 5)
@@ -1346,44 +1337,29 @@ func _gen_office() -> void:
 	add_child(c_tmi)
 	c_tmi.add_child(Geom.add_collision(c_tmi))
 
-	# 会议室一圈椅子 (10 把)
-	var conf_chair_b := Geom.Builder.new()
-	conf_chair_b.mat = chair_b.mat
+	# 会议室一圈椅子 (10 把)：真椅子，朝会议桌
+	var conf_pb = PropBatch.new()
 	for side_k in range(4):
 		var x_off := -1.5 + float(side_k) * 1.0
-		# 北侧一排
-		var cp1 := conf_center + Vector3(x_off, 0, -1.05)
-		conf_chair_b.box(cp1 - Vector3(0.22, 0, 0.22), cp1 + Vector3(0.22, 0.46, 0.22))
-		conf_chair_b.box(cp1 + Vector3(-0.20, 0.46, -0.22), cp1 + Vector3(0.20, 0.88, -0.16))
-		# 南侧一排
-		var cp2 := conf_center + Vector3(x_off, 0, 1.05)
-		conf_chair_b.box(cp2 - Vector3(0.22, 0, 0.22), cp2 + Vector3(0.22, 0.46, 0.22))
-		conf_chair_b.box(cp2 + Vector3(-0.20, 0.46, 0.16), cp2 + Vector3(0.20, 0.88, 0.22))
-	# 两端各一把
-	var cp_w := conf_center + Vector3(-2.4, 0, 0)
-	conf_chair_b.box(cp_w - Vector3(0.22, 0, 0.22), cp_w + Vector3(0.22, 0.46, 0.22))
-	conf_chair_b.box(cp_w + Vector3(-0.22, 0.46, -0.20), cp_w + Vector3(-0.16, 0.88, 0.20))
-	var cp_e := conf_center + Vector3(2.4, 0, 0)
-	conf_chair_b.box(cp_e - Vector3(0.22, 0, 0.22), cp_e + Vector3(0.22, 0.46, 0.22))
-	conf_chair_b.box(cp_e + Vector3(0.16, 0.46, -0.20), cp_e + Vector3(0.22, 0.88, 0.20))
-	var ccmi: MeshInstance3D = conf_chair_b.build(conf_chair_b.mat)
-	add_child(ccmi)
+		conf_pb.add("prop_chair_school", conf_center + Vector3(x_off, 0, -1.05), 0.0, false)
+		conf_pb.add("prop_chair_school", conf_center + Vector3(x_off, 0, 1.05), PI, false)
+	conf_pb.add("prop_chair_school", conf_center + Vector3(-2.4, 0, 0), PI * 0.5, false)
+	conf_pb.add("prop_chair_school", conf_center + Vector3(2.4, 0, 0), -PI * 0.5, false)
+	conf_pb.flush(self)
 
-	# 会议室墙面白板
-	var wb_node: Node3D = DetailBuilder._build_whiteboard(Vector3(0, 0, 1))
-	wb_node.position = conf_center + Vector3(0, 1.45, -3.2)
-	add_child(wb_node)
+	# 会议室墙面白板：真模型，挂在 0.95 米高（不是落地家具，所以不落地）
+	_spawn_model("prop_whiteboard", conf_center + Vector3(0, 0.95, -3.2), false, 0.0)
 
-	# 每个区域一台饮水机 (共4个分区，每区配置2台，总计8台饮水机)
+	# 每个区域两台饮水机 (共4个分区，总计8台)：真模型
+	var cooler_pb = PropBatch.new()
 	for zone_idx in range(4):
 		var z_min := th * float(zone_idx) / 4.0
 		var z_max := th * float(zone_idx + 1) / 4.0
 		for m in range(2):
 			var wx := tw * (0.30 if m == 0 else 0.70)
 			var wz := (z_min + z_max) * 0.5 + float(m - 0.5) * 4.0
-			var cooler: StaticBody3D = DetailBuilder._build_water_cooler()
-			cooler.position = Vector3(wx, 0, wz)
-			add_child(cooler)
+			cooler_pb.add("prop_water_cooler", Vector3(wx, 0, wz), rng.randf() * TAU, true)
+	cooler_pb.flush(self)
 
 	# 挑选重点工位摆放精细 CRT 终端
 	cubicle_slots.shuffle()
@@ -1694,31 +1670,26 @@ func _wall_mat() -> Material:
 
 ## 一间客房的家具：床 + 床头柜 + 壁灯 + 挂画。
 ## side 是房间相对走廊的方位（+1 在走廊 z+ 侧，-1 在 z- 侧）。
-func _hotel_room_furniture(center: Vector3, side: float, num: int, bed_b: Geom.Builder = null, ns_b: Geom.Builder = null) -> void:
+func _hotel_room_furniture(center: Vector3, side: float, num: int, pb = null) -> void:
 	var bed_pos := center + Vector3(0, 0, side * (HOTEL_ROOM_D * 0.5 - 1.2))
-	var ns_pos := bed_pos + Vector3(1.35, 0, side * 0.2)
+	var ns_pos := bed_pos + Vector3(1.35, 0, side * 0.55)
 	var is_hero := (num % 36 == 1)
+	# 床：长边沿 Z、床头贴房间外侧墙。GothicBed 的床头板在模型 -Z 端，
+	# 所以房间在走廊 +Z 侧时要把床转 180 度，床头才朝着外侧墙。
+	var bed_yaw := PI if side > 0.0 else 0.0
+	if pb != null:
+		pb.add("prop_bed", bed_pos, bed_yaw, true)
+		pb.add("prop_nightstand", ns_pos, bed_yaw, false)
+	else:
+		# 没给批处理器时退回单体生成（一般用不到，留着防调用方漏参数）
+		_spawn_model("prop_bed", bed_pos, true, bed_yaw)
+		_spawn_model("prop_nightstand", ns_pos, false, bed_yaw)
 
 	if is_hero:
-		var placed := false
-		for bn in ["blend_bed", "bed_frame", "blend_day_bed"]:
-			if ModelsDB.has(bn):
-				var nd := _spawn_model(bn, bed_pos)
-				if nd != null:
-					nd.rotate_y(PI * 0.5 if side > 0.0 else -PI * 0.5)
-					placed = true
-				break
-		if not placed:
-			var bb := Geom.Builder.new()
-			bb.mat = Geom.plain_material("hotelbed", Color(0.72, 0.70, 0.64), 0.9)
-			bb.box(bed_pos - Vector3(0.9, 0, 0), bed_pos + Vector3(0.9, 0.5, 2.0 * side))
-			_commit_boxes(bb)
-
-		for nn in ["blend_nightstand", "nightstand", "blend_desk"]:
-			if ModelsDB.has(nn):
-				if _spawn_model(nn, ns_pos) != null:
-					break
-
+		# 套房：床尾散着行李箱，墙角一盏落地灯
+		if pb != null:
+			pb.add("prop_suitcase", bed_pos + Vector3(0, 0, -side * 1.35), 0.0, false)
+			pb.add("prop_floor_lamp", center + Vector3(-1.55, 0, side * 1.4), 0.0, false)
 		var l := OmniLight3D.new()
 		l.position = center + Vector3(0, 1.9, side * (HOTEL_ROOM_D * 0.5 - 0.25))
 		l.light_color = Color(1.0, 0.82, 0.58)
@@ -1734,20 +1705,6 @@ func _hotel_room_furniture(center: Vector3, side: float, num: int, bed_b: Geom.B
 				if ad != null:
 					ad.rotate_y(PI * 0.5)
 				break
-	else:
-		var bb: Geom.Builder = bed_b if bed_b != null else Geom.Builder.new()
-		if bed_b == null:
-			bb.mat = Geom.plain_material("hotelbed", Color(0.72, 0.70, 0.64), 0.9)
-		bb.box(bed_pos - Vector3(0.9, 0, 0), bed_pos + Vector3(0.9, 0.5, 2.0 * side))
-		if bed_b == null:
-			_commit_boxes(bb)
-
-		var nb: Geom.Builder = ns_b if ns_b != null else Geom.Builder.new()
-		if ns_b == null:
-			nb.mat = Geom.plain_material("hotelns", Color(0.42, 0.30, 0.20), 0.85)
-		nb.box(ns_pos - Vector3(0.25, 0, 0.25), ns_pos + Vector3(0.25, 0.55, 0.25))
-		if ns_b == null:
-			_commit_boxes(nb)
 
 ## 客房门：门框 + 门板 + 房号牌
 func _hotel_room_door(pos: Vector3, side: float, num: int, frame_b: Geom.Builder = null, door_b: Geom.Builder = null) -> void:
@@ -1792,12 +1749,19 @@ func _hotel_lobby(origin: Vector3) -> void:
 	var sign_lab := Props.make_label3d("RECEPTION", 40, Color(0.95, 0.82, 0.45))
 	sign_lab.position = desk + Vector3(0, 2.4, 0.0)
 	add_child(sign_lab)
-	var sofa := origin + Vector3(-3.0, 0, 2.6)
-	var sb := Geom.Builder.new()
-	sb.mat = Geom.plain_material("hotelsofa", Color(0.32, 0.16, 0.14), 0.95)
-	sb.box(sofa - Vector3(1.1, 0, 0.45), Vector3(sofa.x + 1.1, 0.45, sofa.z + 0.45))
-	sb.box(sofa - Vector3(1.1, 0, 0.45), Vector3(sofa.x + 1.1, 0.85, sofa.z - 0.25))
-	_commit_boxes(sb)
+	# 休息区：真沙发 + 茶几 + 落地灯 + 散在地上的行李箱（原来这里是一堆盒子）
+	var sofa := origin + Vector3(0, 0, -1.6)
+	if ModelsDB.has("prop_sofa"):
+		_spawn_model("prop_sofa", sofa, true, 0.0)
+	else:
+		var sb := Geom.Builder.new()
+		sb.mat = Geom.plain_material("hotelsofa", Color(0.32, 0.16, 0.14), 0.95)
+		sb.box(sofa - Vector3(1.1, 0, 0.45), Vector3(sofa.x + 1.1, 0.45, sofa.z + 0.45))
+		sb.box(sofa - Vector3(1.1, 0, 0.45), Vector3(sofa.x + 1.1, 0.85, sofa.z - 0.25))
+		_commit_boxes(sb)
+	_spawn_model("prop_coffee_table", origin + Vector3(0, 0, -0.4), true, 0.0)
+	_spawn_model("prop_floor_lamp", origin + Vector3(1.9, 0, -1.9), false, 0.0)
+	_spawn_model("prop_suitcase", origin + Vector3(-1.6, 0, -1.5), 0.0, false)
 	_hotel_light(origin + Vector3(0, wall_h - 0.5, 1.5), 1.2)
 	var rug := Geom.Builder.new()
 	rug.mat = _pbr("caban", 2.0, Color(0.42, 0.16, 0.14))
@@ -1893,11 +1857,8 @@ func _gen_hotel() -> void:
 	var door_b := Geom.Builder.new()
 	door_b.mat = Geom.plain_material("hoteldoor_leaf", Color(0.38, 0.26, 0.18), 0.75)
 
-	var bed_b := Geom.Builder.new()
-	bed_b.mat = Geom.plain_material("hotelbed", Color(0.72, 0.70, 0.64), 0.9)
-
-	var ns_b := Geom.Builder.new()
-	ns_b.mat = Geom.plain_material("hotelns", Color(0.42, 0.30, 0.20), 0.85)
+	# 客房家具：床、床头柜（以及套房的行李箱、落地灯）全部用真模型，整批合并
+	var furn_pb = PropBatch.new()
 
 	var room_carpet_b := Geom.Builder.new()
 	room_carpet_b.mat = _pbr("caban", 2.0, Color(0.30, 0.11, 0.11))
@@ -1937,7 +1898,7 @@ func _gen_hotel() -> void:
 				_hotel_room_door(dcenter, float(side), room_count, frame_b, door_b)
 				# 房内家具
 				_hotel_room_furniture(Vector3((x0 + x1) * 0.5, 0, (z_near + z_far) * 0.5),
-					float(side), room_count, bed_b, ns_b)
+					float(side), room_count, furn_pb)
 				x += HOTEL_ROOM_W
 			# 房间带的外墙（远离走廊那侧）
 			_hotel_wall(Vector3(0, 0, z_far), Vector3(tw, 0, z_far), wall_h, "", 0.22, [], hotel_wall_b)
@@ -1945,9 +1906,8 @@ func _gen_hotel() -> void:
 	_commit_boxes(hotel_wall_b)
 	_commit_boxes(frame_b)
 	_commit_boxes(door_b)
-	_commit_boxes(bed_b)
-	_commit_boxes(ns_b)
 	_commit_boxes(room_carpet_b)
+	furn_pb.flush(self)
 
 	# ---------- 大堂：出生点附近的开阔区 ----------
 	# 把第一条主廊的一端留空当大堂
@@ -1994,6 +1954,8 @@ func _gen_bathroom() -> void:
 	var stalls := Geom.Builder.new()
 	stalls.mat = _pbr("dirty_tiles", 1.5, Color(0.72, 0.76, 0.74))
 	var stall_h := 2.0
+	# 隔间里的马桶、墙上的洗手台和镜子：全用真模型，整批合并
+	var bath_pb = PropBatch.new()
 	for i in range(1, W - 2, 3):
 		for j in range(1, H - 2, 3):
 			var c := _cell(i, j)
@@ -2001,15 +1963,23 @@ func _gen_bathroom() -> void:
 			stalls.box(Vector3(c.x - 0.9, 0, c.z - 0.9), Vector3(c.x + 0.9, stall_h, c.z - 0.8))
 			stalls.box(Vector3(c.x - 0.9, 0, c.z + 0.8), Vector3(c.x + 0.9, stall_h, c.z + 0.9))
 			stalls.box(Vector3(c.x + 0.8, 0, c.z - 0.9), Vector3(c.x + 0.9, stall_h, c.z + 0.9))
-	# 洗手台长排：靠墙一排矮台，上面放水盆意象
-	var sinks := Geom.Builder.new()
-	sinks.mat = Geom.plain_material("sink", Color(0.85, 0.86, 0.85), 0.35)
-	for i in range(1, W - 1, 2):
-		var x := float(i) * cell
-		sinks.box(Vector3(x, 0, 0.35), Vector3(x + 0.9, 0.85, 1.0))
-		sinks.box(Vector3(x, 0, th - 1.0), Vector3(x + 0.9, 0.85, th - 0.35))
+			# 马桶：后背贴隔间后墙（+X），面朝隔间口（-X）
+			bath_pb.add("prop_toilet", c + Vector3(0.5, 0, 0), -PI * 0.5, true)
+	# 洗手台长排：贴南北两面墙，离地 0.55 米挂装（挂墙洁具本来就悬空，不是落地家具）
+	var sink_step := 1.6
+	var sx := 1.2
+	var sink_n := 0
+	while sx < tw - 1.2:
+		bath_pb.add("prop_sink", Vector3(sx, 0.55, 0.3), 0.0, false)
+		bath_pb.add("prop_sink", Vector3(sx, 0.55, th - 0.3), PI, false)
+		# 每三个洗手台配一面镜子（镜子模型面数高，不铺满）
+		if sink_n % 3 == 0:
+			bath_pb.add("prop_mirror", Vector3(sx, 1.15, 0.06), 0.0, false)
+			bath_pb.add("prop_mirror", Vector3(sx, 1.15, th - 0.06), PI, false)
+		sink_n += 1
+		sx += sink_step
+	bath_pb.flush(self)
 	_commit_boxes(stalls)
-	_commit_boxes(sinks)
 	_commit_boxes(wb)
 
 	# 白光、密集（浴室都是这种通亮）
@@ -2179,10 +2149,9 @@ func _gen_library() -> void:
 	var th: float = sh["th"]
 
 	# 书架排：每两格一排，排间是通道（这就是图书馆的空间逻辑）
-	var shelves := Geom.Builder.new()
-	shelves.mat = Geom.pbr("wood", Color(0.34, 0.24, 0.16), rng.randi())
-	var sh_h := 2.3
-	var shelf_b: Array = []
+	# 真货架一节 1.03 米宽，按 1.05 米间距首尾相接铺满每一段，整批合并。
+	var lib_pb = PropBatch.new()
+	var shelf_w := 1.05
 	for j in range(2, H - 2, 2):
 		var z := float(j) * cell
 		# 一条书架中间留几个缺口，避免完全直线
@@ -2192,26 +2161,31 @@ func _gen_library() -> void:
 			if x + seg > tw - 1.0:
 				seg = tw - 1.0 - x
 			if seg > 0.4:
-				shelves.box(Vector3(x, 0, z - 0.35), Vector3(x + seg, sh_h, z + 0.35))
-				shelf_b.append(Vector3(x + seg * 0.5, 0, z))
+				var n := maxi(1, int(seg / shelf_w))
+				for k in range(n):
+					lib_pb.add("prop_shelf_steel", Vector3(x + 0.5 + float(k) * shelf_w, 0, z), 0.0, true)
 			x += seg + rng.randf_range(1.0, 2.4)
-	_commit_boxes(shelves)
+	lib_pb.flush(self)
 	_commit_boxes(wb)
 
-	# 零散的老式终端机（Object 13 / LEND 的"假装任务已完成"）
-	var comp := Geom.Builder.new()
-	comp.mat = Geom.plain_material("libdesk", Color(0.4, 0.32, 0.22), 0.8)
-	for k in range(int(W * H * 0.02)):
+	# 阅览桌 + 椅子（真模型），个别桌上摆一台老式终端机
+	var read_pb = PropBatch.new()
+	var n_tab := clampi(int(W * H * 0.02), 3, 12)
+	for k in range(n_tab):
 		var p := _cell(rng.randi_range(1, W - 2), rng.randi_range(1, H - 2))
-		comp.box(Vector3(p.x - 0.7, 0, p.z - 0.45), Vector3(p.x + 0.7, 0.75, p.z + 0.45))
-		if ModelsDB.has("tv"):
-			_spawn_model("tv", p + Vector3(0, 0.8, 0))
+		var yaw := float(rng.randi() % 4) * PI * 0.5
+		var dir := Vector3(sin(yaw), 0, cos(yaw))
+		read_pb.add("prop_table_wood", p, yaw, true)
+		read_pb.add("prop_chair_school", p + dir * 0.85, yaw + PI, false)
+		read_pb.add("prop_chair_school", p - dir * 0.85, yaw, false)
+		if k % 2 == 0 and ModelsDB.has("tv"):
+			_spawn_model("tv", p + Vector3(0, 0.8, 0), false, yaw)
+	read_pb.flush(self)
 	# 书：散落的小箱子
 	for k in range(int(W * H * 0.03)):
 		var p2 := _cell(rng.randi_range(1, W - 2), rng.randi_range(1, H - 2))
 		if ModelsDB.has("box"):
 			_spawn_model("box", p2)
-	_commit_boxes(comp)
 
 	# 台灯式照明（图书馆是暖黄的台灯 + 顶灯混合）
 	for i in range(2, W - 1, 3):
@@ -2329,6 +2303,25 @@ func _gen_station() -> void:
 				continue
 			leds.box(Vector3(c2.x + 0.43, 1.2, c2.z - 0.9), Vector3(c2.x + 0.46, 1.25, c2.z - 0.8))
 	_commit_boxes(leds)
+
+	# 站台候车区：长椅（没有长椅模型，保留程序化几何）+ 真金属垃圾桶
+	# 长椅塞在机柜排之间的过道里，靠 x 方向的空档摆，不挡机柜也不挡出生点
+	var bench_b := Geom.Builder.new()
+	bench_b.mat = Geom.plain_material("bench_wood", Color(0.36, 0.26, 0.18), 0.75)
+	var trash_pb = PropBatch.new()
+	for k in range(4):
+		var bx := float(5 + k * 6) * cell
+		var bz := float(3) * cell + 1.8
+		if Vector3(bx, 0, bz).distance_to(player_spawn) < 2.0:
+			continue
+		# 座板 + 靠背 + 两条腿
+		bench_b.box(Vector3(bx - 0.9, 0.42, bz - 0.22), Vector3(bx + 0.9, 0.48, bz + 0.22))
+		bench_b.box(Vector3(bx - 0.9, 0.48, bz - 0.28), Vector3(bx + 0.9, 0.92, bz - 0.22))
+		bench_b.box(Vector3(bx - 0.8, 0, bz - 0.18), Vector3(bx - 0.72, 0.42, bz + 0.18))
+		bench_b.box(Vector3(bx + 0.72, 0, bz - 0.18), Vector3(bx + 0.8, 0.42, bz + 0.18))
+		trash_pb.add("prop_trash_can_metal", Vector3(bx + 1.35, 0, bz), 0.0, false)
+	trash_pb.flush(self)
+	_commit_boxes(bench_b)
 
 	# 天花线缆桥架（长条，架在机柜上方）
 	var tray := Geom.Builder.new()
@@ -2530,6 +2523,46 @@ func _gen_parking() -> void:
 func _garage_extras() -> void:
 	var tw := W * cell
 	var th := H * cell
+	# ---- 车库杂物：货架、铁桶、工具箱、轮胎、锥桶、托盘（真模型，整批合并）----
+	var g_pb = PropBatch.new()
+	# 靠后墙一排钢制货架
+	var back_z := th - 1.1
+	var gx := 3.0
+	while gx < tw - 3.0:
+		g_pb.add("prop_shelf_steel", Vector3(gx, 0, back_z), PI, true)
+		gx += 3.2
+	# 托盘：贴着货架下沿横放
+	for k in range(8):
+		var px := rng.randf_range(2.5, tw - 2.5)
+		g_pb.add("prop_pallet", Vector3(px, 0, th - 2.0), rng.randf_range(-0.15, 0.15), false)
+	# 铁桶：货架前面随意堆，桶身立着
+	for k in range(12):
+		var bx := rng.randf_range(2.0, tw - 2.0)
+		var bz := th - rng.randf_range(2.6, 5.2)
+		if Vector3(bx, 0, bz).distance_to(player_spawn) < 2.0:
+			continue
+		g_pb.add("prop_barrel", Vector3(bx, 0, bz), rng.randf() * TAU, true)
+	# 工具箱：随手扔在地上的
+	for k in range(8):
+		var tx := rng.randf_range(2.0, tw - 2.0)
+		var tz := th - rng.randf_range(2.2, 6.0)
+		g_pb.add("prop_toolbox_metal", Vector3(tx, 0, tz), rng.randf() * TAU, false)
+	# 轮胎：靠侧墙码成两摞
+	for k in range(5):
+		var tz2 := 4.0 + float(k) * 3.0
+		g_pb.add("prop_tyre_old", Vector3(1.6, 0.0, tz2), 0.0, false)
+		g_pb.add("prop_tyre_old", Vector3(1.6, 0.17, tz2), 0.4, false)
+		g_pb.add("prop_tyre_old", Vector3(tw - 1.6, 0.0, tz2), 0.0, false)
+		g_pb.add("prop_tyre_old", Vector3(tw - 1.6, 0.17, tz2), 0.4, false)
+	# 锥桶：绕着柱网散放，提示"这里在施工"
+	for k in range(12):
+		var cx2 := rng.randf_range(3.0, tw - 3.0)
+		var cz2 := rng.randf_range(3.0, th - 3.0)
+		if Vector3(cx2, 0, cz2).distance_to(player_spawn) < 2.0:
+			continue
+		g_pb.add("prop_traffic_cone", Vector3(cx2, 0, cz2), 0.0, false)
+	g_pb.flush(self)
+
 	var has_ramp := bool(def.get("gar_ramp", false))
 	if has_ramp:
 		# 通向低半层的坡道（第二层车位）：缓坡 + 下层平台
