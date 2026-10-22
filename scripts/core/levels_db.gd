@@ -18,7 +18,8 @@ const CLASS_TEXT := {
 # 通用随机切出点的兜底去向（当出口目标层尚未实装时，也不生成虚假专属门）；
 # 只用于 noTearExits=false 的层，权重按主群邻接设置。
 const GRAPH := {
-	"L0": ["L1"],
+	"L0": ["L1", "L0A"],
+	"L0A": ["L0", "L1"],
 	"L1": ["L2", "HUB"],
 	"L2": ["L1", "L3", "L4"],
 	"L3": ["L4", "L2"],
@@ -70,7 +71,27 @@ const LEVELS := [
 		# 开局先撒一批：Level 0 是新手层，Wiki 里杏仁水也是这里最常见的补给
 		"initial_loot": {"almond": 8, "sticky_note": 2, "chalk": 2, "paper_pen": 2},
 		"bases": [],
-		"exits": [{"to": "L1", "kind": "noclip", "surface": "wall", "w": 1, "chance": 1.0}],
+		"exits": [{"to": "L1", "kind": "noclip", "surface": "wall", "w": 1, "chance": 1.0}, {"to": "L0A", "kind": "noclip", "surface": "wall", "w": 1, "chance": 0.15}],
+	},
+	{
+		"id": "L0A", "num": "0.1", "title_zh": "天顶站", "title_en": "Zenith Station",
+		"net": true, "net_ms": 180,
+		"cls": 0, "builder": "zenith", "no_volfog": true, "wiki": "level-0-1",
+		"desc_zh": "一座太空观星站。金属舱壁、控制台与低频嗡鸣，巨大的玻璃舷窗外是无尽星空，远方能看见被称为 Sol 的恒星与地球。",
+		"desc_en": "An observatory space station. Metal bulkheads, consoles, humming air ducts, and massive windows overlooking endless stars, with Sol and Earth gleaming far away.",
+		"size": [24, 24], "cell": 4.0, "wall_h": 3.6, "density": 0.25,
+		"col_wall": Color(0.48, 0.52, 0.56), "col_floor": Color(0.35, 0.38, 0.42), "col_ceil": Color(0.28, 0.30, 0.35),
+		"fog": Color(0.005, 0.005, 0.015), "fog_d": 0.001, "ambient": 0.52, "exposure": 1.0,
+		"light_chance": 0.5, "light_col": Color(0.85, 0.92, 1.0), "light_e": 2.6, "flicker": 0.0,
+		"sanity_drain": 0.0, "tear_max": 2, "tear_dark_bias": false,
+		"anim": {"freq": 48.0, "wave": 0, "gain": 0.012, "noise": 0.004},
+		"entities": [],
+		"loot": {"almond": 0.08, "ration": 0.05, "notebook_item": 0.05, "paper_pen": 0.04, "radio": 0.03},
+		"bases": [],
+		"exits": [
+			{"to": "L0", "kind": "door", "style": "metal", "w": 1, "chance": 0.6},
+			{"to": "L1", "kind": "door", "style": "metal", "w": 1, "chance": 0.4},
+		],
 	},
 	{
 		"id": "L1", "num": "1", "title_zh": "可居区", "title_en": "The Habitable Zone",

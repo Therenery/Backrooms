@@ -84,6 +84,8 @@ func setup(def_in: Dictionary, seed_in: int) -> void:
 	match builder:
 		"maze", "dark", "water":
 			_gen_maze()
+		"zenith":
+			_gen_zenith()
 		"garage":
 			_gen_parking()
 		"office":
@@ -853,6 +855,8 @@ func _wall_material_info() -> Dictionary:
 	var id := str(def.get("id", ""))
 	var col: Color = def.get("col_wall", Color(0.7, 0.7, 0.6))
 	match id:
+		"L0A":
+			return {"id": "concrete_slab_wall_02", "tile_meters": 2.0, "tint": col}
 		"L0", "LEX":
 			# L0 黄墙纸 / 废弃层墙纸
 			return {"id": "decrepit_wallpaper", "tile_meters": 2.0, "tint": col}
@@ -896,6 +900,8 @@ func _floor_material_info() -> Dictionary:
 	var id := str(def.get("id", ""))
 	var col: Color = def.get("col_floor", Color(0.5, 0.5, 0.45))
 	match id:
+		"L0A":
+			return {"id": "brushed_concrete_04", "tile_meters": 2.0, "tint": col, "kind": "metal_floor"}
 		"L0", "L26":
 			# L0 潮湿地毯、废弃层地毯
 			return {"id": "dirty_carpet", "tile_meters": 2.0, "tint": col, "kind": "carpet_l0"}
@@ -944,6 +950,8 @@ func _ceil_material_info() -> Dictionary:
 	var id := str(def.get("id", ""))
 	var col: Color = def.get("col_ceil", Color(0.8, 0.8, 0.7))
 	if builder in ["city", "suburb", "field"]:
+		return {"id": "concrete_slab_wall_02", "tile_meters": 2.0, "tint": col}
+	if id == "L0A":
 		return {"id": "concrete_slab_wall_02", "tile_meters": 2.0, "tint": col}
 	if id == "L5":
 		return {"id": "beige_wall_001", "tile_meters": 2.0, "tint": col}
@@ -4712,6 +4720,187 @@ func _gen_hub() -> void:
 	if not kids.is_empty():
 		var lucky = kids[rng.randi() % kids.size()]
 		lucky.locked_key = ""
+
+
+func _gen_zenith() -> void:
+	_init_grid_open()
+	var tw := W * cell
+	var th := H * cell
+	var center := Vector3(tw * 0.5, 0, th * 0.5)
+
+	var fb := _b("floor")
+	var cb := _b("ceil")
+	var wb := _b("wall")
+
+	var min_x := cell * 3.0
+	var max_x := tw - cell * 3.0
+	var min_z := cell * 3.0
+	var max_z := th - cell * 3.0
+	var corr_w := cell * 1.2
+
+	# 1. 环廊与连接廊地面与天花板
+	fb.box(Vector3(min_x - corr_w * 0.5, -0.4, min_z - corr_w * 0.5), Vector3(max_x + corr_w * 0.5, 0, min_z + corr_w * 0.5), 4 | 8)
+	cb.box(Vector3(min_x - corr_w * 0.5, wall_h, min_z - corr_w * 0.5), Vector3(max_x + corr_w * 0.5, wall_h + 0.4, min_z + corr_w * 0.5), 8 | 4)
+
+	fb.box(Vector3(min_x - corr_w * 0.5, -0.4, max_z - corr_w * 0.5), Vector3(max_x + corr_w * 0.5, 0, max_z + corr_w * 0.5), 4 | 8)
+	cb.box(Vector3(min_x - corr_w * 0.5, wall_h, max_z - corr_w * 0.5), Vector3(max_x + corr_w * 0.5, wall_h + 0.4, max_z + corr_w * 0.5), 8 | 4)
+
+	fb.box(Vector3(min_x - corr_w * 0.5, -0.4, min_z - corr_w * 0.5), Vector3(min_x + corr_w * 0.5, 0, max_z + corr_w * 0.5), 4 | 8)
+	cb.box(Vector3(min_x - corr_w * 0.5, wall_h, min_z - corr_w * 0.5), Vector3(min_x + corr_w * 0.5, wall_h + 0.4, max_z + corr_w * 0.5), 8 | 4)
+
+	fb.box(Vector3(max_x - corr_w * 0.5, -0.4, min_z - corr_w * 0.5), Vector3(max_x + corr_w * 0.5, 0, max_z + corr_w * 0.5), 4 | 8)
+	cb.box(Vector3(max_x - corr_w * 0.5, wall_h, min_z - corr_w * 0.5), Vector3(max_x + corr_w * 0.5, wall_h + 0.4, max_z + corr_w * 0.5), 8 | 4)
+
+	# 中心控制舱与放射廊
+	var hub_r := cell * 2.2
+	fb.box(center - Vector3(hub_r, 0.4, hub_r), center + Vector3(hub_r, 0, hub_r), 4 | 8)
+	cb.box(center + Vector3(-hub_r, wall_h, -hub_r), center + Vector3(hub_r, wall_h + 0.4, hub_r), 8 | 4)
+
+	fb.box(Vector3(center.x - corr_w * 0.5, -0.4, min_z), Vector3(center.x + corr_w * 0.5, 0, max_z), 4 | 8)
+	cb.box(Vector3(center.x - corr_w * 0.5, wall_h, min_z), Vector3(center.x + corr_w * 0.5, wall_h + 0.4, max_z), 8 | 4)
+	fb.box(Vector3(min_x, -0.4, center.z - corr_w * 0.5), Vector3(max_x, 0, center.z + corr_w * 0.5), 4 | 8)
+	cb.box(Vector3(min_x, wall_h, center.z - corr_w * 0.5), Vector3(max_x, wall_h + 0.4, center.z + corr_w * 0.5), 8 | 4)
+
+	# 2. 舱壁
+	wb.box(Vector3(min_x - corr_w * 0.5 - 0.3, 0, max_z + corr_w * 0.5), Vector3(max_x + corr_w * 0.5 + 0.3, wall_h, max_z + corr_w * 0.5 + 0.3), 63)
+	wb.box(Vector3(min_x - corr_w * 0.5 - 0.3, 0, min_z - corr_w * 0.5), Vector3(min_x - corr_w * 0.5, wall_h, max_z + corr_w * 0.5 + 0.3), 63)
+	wb.box(Vector3(max_x + corr_w * 0.5, 0, min_z - corr_w * 0.5), Vector3(max_x + corr_w * 0.5 + 0.3, wall_h, max_z + corr_w * 0.5 + 0.3), 63)
+
+	# 北舷窗观星长廊外墙（窗台 + 窗楣）
+	var win_z := min_z - corr_w * 0.5
+	wb.box(Vector3(min_x - corr_w * 0.5, 0, win_z - 0.2), Vector3(max_x + corr_w * 0.5, 0.9, win_z + 0.1), 63)
+	wb.box(Vector3(min_x - corr_w * 0.5, wall_h - 0.4, win_z - 0.2), Vector3(max_x + corr_w * 0.5, wall_h, win_z + 0.1), 63)
+
+	# 舷窗立柱与半透明玻璃面
+	var b_glass := Geom.Builder.new()
+	var g_mat := StandardMaterial3D.new()
+	g_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	g_mat.albedo_color = Color(0.12, 0.22, 0.38, 0.40)
+	g_mat.roughness = 0.04
+	g_mat.metallic = 0.4
+	b_glass.mat = g_mat
+
+	var step := cell * 1.5
+	var cur_x := min_x
+	while cur_x <= max_x:
+		wb.box(Vector3(cur_x - 0.25, 0.9, win_z - 0.2), Vector3(cur_x + 0.25, wall_h - 0.4, win_z + 0.1), 63)
+		if cur_x + step <= max_x + 0.1:
+			b_glass.box(Vector3(cur_x + 0.25, 0.9, win_z - 0.05), Vector3(cur_x + step - 0.25, wall_h - 0.4, win_z + 0.05))
+		cur_x += step
+
+	# 环廊内侧隔离舱壁
+	var in_nz := min_z + corr_w * 0.5
+	wb.box(Vector3(min_x + corr_w * 0.5, 0, in_nz), Vector3(center.x - corr_w * 0.5, wall_h, in_nz + 0.3), 63)
+	wb.box(Vector3(center.x + corr_w * 0.5, 0, in_nz), Vector3(max_x - corr_w * 0.5, wall_h, in_nz + 0.3), 63)
+
+	var in_sz := max_z - corr_w * 0.5
+	wb.box(Vector3(min_x + corr_w * 0.5, 0, in_sz - 0.3), Vector3(center.x - corr_w * 0.5, wall_h, in_sz), 63)
+	wb.box(Vector3(center.x + corr_w * 0.5, 0, in_sz - 0.3), Vector3(max_x - corr_w * 0.5, wall_h, in_sz), 63)
+
+	var in_wx := min_x + corr_w * 0.5
+	wb.box(Vector3(in_wx, 0, min_z + corr_w * 0.5), Vector3(in_wx + 0.3, wall_h, center.z - corr_w * 0.5), 63)
+	wb.box(Vector3(in_wx, 0, center.z + corr_w * 0.5), Vector3(in_wx + 0.3, wall_h, max_z - corr_w * 0.5), 63)
+
+	var in_ex := max_x - corr_w * 0.5
+	wb.box(Vector3(in_ex - 0.3, 0, min_z + corr_w * 0.5), Vector3(in_ex, wall_h, center.z - corr_w * 0.5), 63)
+	wb.box(Vector3(in_ex - 0.3, 0, center.z + corr_w * 0.5), Vector3(in_ex, wall_h, max_z - corr_w * 0.5), 63)
+
+	_commit(wb, fb, cb)
+	if not b_glass.is_empty():
+		_commit_boxes(b_glass)
+
+	# 3. 太空深空背景与 Sol + Earth + 星群
+	var sol := MeshInstance3D.new()
+	var sm := SphereMesh.new()
+	sm.radius = 8.0
+	sm.height = 16.0
+	sol.mesh = sm
+	var sol_mat := StandardMaterial3D.new()
+	sol_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	sol_mat.albedo_color = Color(1.0, 0.96, 0.85)
+	sol.material_override = sol_mat
+	sol.position = Vector3(center.x - 20.0, 18.0, win_z - 150.0)
+	add_child(sol)
+
+	var sol_light := OmniLight3D.new()
+	sol_light.light_color = Color(1.0, 0.95, 0.82)
+	sol_light.light_energy = 5.0
+	sol_light.omni_range = 220.0
+	sol_light.position = sol.position
+	add_child(sol_light)
+
+	var earth := MeshInstance3D.new()
+	var em := SphereMesh.new()
+	em.radius = 1.4
+	em.height = 2.8
+	earth.mesh = em
+	var earth_mat := StandardMaterial3D.new()
+	earth_mat.albedo_color = Color(0.2, 0.45, 0.88)
+	earth_mat.roughness = 0.5
+	earth.material_override = earth_mat
+	earth.position = sol.position + Vector3(26.0, -4.0, 20.0)
+	add_child(earth)
+
+	var star_mm := MultiMeshInstance3D.new()
+	var star_mesh := BoxMesh.new()
+	star_mesh.size = Vector3(0.5, 0.5, 0.5)
+	var star_mat := StandardMaterial3D.new()
+	star_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	star_mat.albedo_color = Color(0.9, 0.95, 1.0)
+	star_mesh.material = star_mat
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = star_mesh
+	mm.instance_count = 160
+	for si in range(160):
+		var ang := rng.randf_range(0, TAU)
+		var s_dist := rng.randf_range(90.0, 180.0)
+		var s_pos := center + Vector3(cos(ang) * s_dist, rng.randf_range(5.0, 70.0), -absf(sin(ang)) * s_dist - 30.0)
+		mm.set_instance_transform(si, Transform3D(Basis(), s_pos))
+	star_mm.multimesh = mm
+	add_child(star_mm)
+
+	# 4. 控制台与内部陈设
+	var pb := PropBatch.new()
+	var p_x := min_x + cell
+	while p_x < max_x - cell:
+		var desk_p := Vector3(p_x, 0, win_z + 1.2)
+		pb.add("prop_desk_metal", desk_p, PI, true)
+		pb.add("prop_office_chair", desk_p + Vector3(0, 0, 0.9), 0.0, false)
+		if ModelsDB.has("user_crt"):
+			_spawn_model("user_crt", desk_p + Vector3(0, 0.76, 0.1), false, PI)
+		if ModelsDB.has("blend_stationery") and rng.randf() < 0.5:
+			_spawn_model("blend_stationery", desk_p + Vector3(0.4, 0.76, 0.0), false, rng.randf_range(0, TAU))
+		p_x += cell * 2.5
+
+	for rot_i in range(4):
+		var ang2 := float(rot_i) * PI * 0.5
+		var c_off := Vector3(cos(ang2), 0, sin(ang2)) * 3.5
+		pb.add("prop_desk_metal", center + c_off, ang2 + PI, true)
+		if ModelsDB.has("user_crt"):
+			_spawn_model("user_crt", center + c_off + Vector3(0, 0.76, 0), false, ang2 + PI)
+
+	pb.flush(self)
+
+	# 5. 行走点与室内灯光
+	var cx_pts := [min_x, center.x, max_x]
+	var cz_pts := [min_z, center.z, max_z]
+	for px in cx_pts:
+		for pz in cz_pts:
+			walk_pts.append(Vector3(px, 1.0, pz))
+			var l := _make_light(Vector3(px, wall_h - 0.3, pz), false)
+			l.light_color = Color(0.82, 0.90, 1.0)
+			l.light_energy = 2.4
+			l.omni_range = 9.0
+
+	var step_w := cell * 2.0
+	var wx := min_x
+	while wx <= max_x:
+		walk_pts.append(Vector3(wx, 1.0, min_z))
+		wx += step_w
+
+	spawn_cell = Vector3(center.x, 0, min_z + 1.8)
+	player_spawn = spawn_cell + Vector3(0, 0.2, 0)
 
 # ------------------------------------------------------------------ 水
 
