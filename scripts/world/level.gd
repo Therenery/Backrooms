@@ -32,6 +32,8 @@ var light_pts: Array = []
 var flickers: Array = []
 var safe_pts: Array = []     # Level ! 灯下安全点
 var water_cells: Array = []  # 浅水洄区
+var _tar_pits: Array = []     # L8 焦油坑（Hands of Tar）
+var _in_tar_notified := false
 var spawn_cell := Vector3.ZERO
 var player_spawn := Vector3.ZERO
 var main_axis := Vector3.RIGHT
@@ -669,6 +671,9 @@ func _make_env() -> void:
 				sm.sky_horizon_color = def.get("sky_horizon", Color(0.55, 0.62, 0.72))
 				sm.ground_bottom_color = Color(0.40, 0.45, 0.50)
 				sm.ground_horizon_color = Color(0.55, 0.60, 0.68)
+			"cruise":
+				sm.sky_top_color = def.get("sky_top", Color(0.15, 0.28, 0.45))
+				sm.sky_horizon_color = def.get("sky_horizon", Color(0.45, 0.55, 0.65))
 		sky.sky_material = sm
 		env.background_mode = Environment.BG_SKY
 		env.sky = sky
@@ -769,6 +774,10 @@ func _make_env() -> void:
 			"mountain":
 				sun.light_energy = float(def.get("sun_e", 0.35))
 				sun.light_color = Color(0.85, 0.90, 1.0)
+				sun.shadow_enabled = Settings.shadows
+			"cruise":
+				sun.light_energy = float(def.get("sun_e", 0.55))
+				sun.light_color = Color(1.0, 0.95, 0.85)
 				sun.shadow_enabled = Settings.shadows
 		sun.name = "SunLight"
 		add_child(sun)
@@ -2311,116 +2320,264 @@ func _gen_lightsout() -> void:
 	player_spawn = spawn_cell + Vector3(0, 0.2, 0)
 
 ## =====================================================================================
-## 洞穴系统（Level 8）
+## 洞穴系统（Level 8「Cave Systems」）
 ##
-## 空间逻辑：**不规则岩壁 + 无天花**。和迷宫的区别是墙不是方正格子，
-## 而是随机游走凿出来的蜿蜒洞道，加上地面碎石与钟乳石。
+## 空间逻辑：压抑封闭的地下溶洞系统。彻底封顶（无天空外泄），岩壁告别正方体柱子，
+## 形成蜿蜒起伏的不规则天然洞道。包含狭窄低矮爬道、开阔穹顶大厅、石笋与石钟乳、
+## 浅水洼与 95°C 致命焦油坑（Hands of Tar），以及 M.E.G. 第九路哨站（9th Road）。
 ## =====================================================================================
 func _gen_cave() -> void:
 	_init_grid_open()
-	# 先全封死，再用随机游走凿隧道（真正的洞穴拓扑，不是格子迷宫）
+	_tar_pits.clear()
+	_in_tar_notified = false
+
+	# 1. 初始网格与高度图
 	for i in range(W):
 		for j in range(H):
 			grid[i][j] = false
-	var ci := W / 2
-	var cj := H / 2
-	grid[ci][cj] = true
-	var carved := 1
-	var target := int(W * H * 0.42)
+
+	var ceil_h_map: Array = []
+	for i in range(W):
+		var row: Array = []
+		for j in range(H):
+			row.append(0.0)
+		ceil_h_map.append(row)
+
+	# 2. 生成开阔洞穴大厅（Chambers）：跨度 8~14m（约 3~4.5 格），穹顶高 6~9m
+	var chambers: Array[Dictionary] = [
+		{"center": Vector2i(int(W * 0.28), int(H * 0.28)), "rad": 2.2, "type": "water", "peak": 7.2},
+		{"center": Vector2i(int(W * 0.74), int(H * 0.72)), "rad": 2.4, "type": "dome", "peak": 8.6},
+		{"center": Vector2i(int(W * 0.74), int(H * 0.28)), "rad": 2.0, "type": "tar", "peak": 6.8},
+	]
+	for ch_info in chambers:
+		var c_pt: Vector2i = ch_info["center"]
+		var c_rad: float = float(ch_info["rad"])
+		var peak: float = float(ch_info["peak"])
+		var r_int := int(ceil(c_rad)) + 1
+		for di in range(-r_int, r_int + 1):
+			for dj in range(-r_int, r_int + 1):
+				var ni: int = c_pt.x + di
+				var nj: int = c_pt.y + dj
+				if ni >= 1 and ni < W - 1 and nj >= 1 and nj < H - 1:
+					var dist := Vector2(di, dj).length()
+					if dist <= c_rad + rng.randf_range(-0.35, 0.35):
+						grid[ni][nj] = true
+						var ratio: float = clampf(dist / c_rad, 0.0, 1.0)
+						var dome_h := lerpf(peak, wall_h + 1.2, ratio * ratio)
+						ceil_h_map[ni][nj] = maxf(ceil_h_map[ni][nj], dome_h)
+
+	# 3. 生成 9th Road（第九路哨站）：约 50 米长的平整直道（16 格 * 3.1m ≈ 49.6m）
+	var road_i := int(W * 0.48)
+	var road_start_j := 6
+	var road_end_j := 21
+	for rj in range(road_start_j, road_end_j + 1):
+		for ri in [road_i, road_i + 1]:
+			if ri >= 1 and ri < W - 1 and rj >= 1 and rj < H - 1:
+				grid[ri][rj] = true
+				ceil_h_map[ri][rj] = wall_h + 1.0  # 约 3.6m 规则洞顶高
+
+	# 4. 随机游走凿出狭窄蜿蜒的连接洞道（拓扑连通全部大厅与道路）
+	var crawler_starts: Array[Vector2i] = [Vector2i(road_i, road_start_j), Vector2i(road_i, road_end_j)]
+	for ch_info in chambers:
+		crawler_starts.append(ch_info["center"])
+
+	var carved := 0
+	for i in range(W):
+		for j in range(H):
+			if grid[i][j]:
+				carved += 1
+
+	var target_carved := int(W * H * 0.46)
 	var guard := 0
-	while carved < target and guard < 20000:
+	var cur_p: Vector2i = crawler_starts[0]
+	while carved < target_carved and guard < 30000:
 		guard += 1
-		# 从已凿开的点继续挖
 		var dirs := [[1, 0], [-1, 0], [0, 1], [0, -1]]
 		dirs.shuffle()
 		var d: Array = dirs[0]
-		var ni: int = ci + int(d[0])
-		var nj: int = cj + int(d[1])
+		var ni: int = cur_p.x + int(d[0])
+		var nj: int = cur_p.y + int(d[1])
 		if ni < 1 or nj < 1 or ni >= W - 1 or nj >= H - 1:
-			ci = clampi(ci + rng.randi_range(-3, 3), 1, W - 2)
-			cj = clampi(cj + rng.randi_range(-3, 3), 1, H - 2)
+			cur_p = crawler_starts[rng.randi() % crawler_starts.size()]
 			continue
 		if not grid[ni][nj]:
 			grid[ni][nj] = true
 			carved += 1
-		# 偶尔加宽（洞道宽窄不一）
-		if rng.randf() < 0.4:
-			for ox in range(-1, 2):
-				for oz in range(-1, 2):
-					var wi: int = ni + ox
-					var wj: int = nj + oz
-					if wi >= 1 and wj >= 1 and wi < W - 1 and wj < H - 1 and not grid[wi][wj]:
-						if rng.randf() < 0.5:
-							grid[wi][wj] = true
-							carved += 1
-		ci = ni
-		cj = nj
+			# 狭窄通道：高度 1.2~2.2m；部分主洞道 2.8~3.8m
+			if rng.randf() < 0.35:
+				ceil_h_map[ni][nj] = rng.randf_range(1.6, 2.2)  # 狭窄爬道
+			else:
+				ceil_h_map[ni][nj] = wall_h + rng.randf_range(0.6, 1.4)
+		if rng.randf() < 0.3:
+			# 偶尔加宽一个邻格
+			var ox: int = rng.randi_range(-1, 1)
+			var oz: int = rng.randi_range(-1, 1)
+			var wi: int = ni + ox
+			var wj: int = nj + oz
+			if wi >= 1 and wi < W - 1 and wj >= 1 and wj < H - 1 and not grid[wi][wj]:
+				grid[wi][wj] = true
+				carved += 1
+				ceil_h_map[wi][wj] = wall_h + rng.randf_range(0.6, 1.4)
+		cur_p = Vector2i(ni, nj)
 
-	# 岩壁：用合并网格 + 不规则高度
+	# 兜底确保每个可走格子的顶棚高度都有值
+	for i in range(W):
+		for j in range(H):
+			if grid[i][j] and ceil_h_map[i][j] <= 0.0:
+				ceil_h_map[i][j] = wall_h + rng.randf_range(0.6, 1.4)
+
+	# 5. 构建几何体：岩壁去方块感 + 完整封闭洞顶 + 石笋与钟乳石
 	var tw := W * cell
 	var th := H * cell
 	var rock := Geom.Builder.new()
-	rock.mat = _pbr("concrete_slab_wall_02", 2.0, Color(0.32, 0.30, 0.27))
+	rock.mat = _pbr("concrete_wall", 2.0, Color(0.36, 0.33, 0.29))
 	var ceil_b := Geom.Builder.new()
 	ceil_b.mat = rock.mat
+
 	for i in range(W):
 		for j in range(H):
-			if grid[i][j]:
-				# 洞顶石钟乳（高低不一）
-				if rng.randf() < 0.10:
-					var c2 := _cell(i, j)
-					var len2 := rng.randf_range(0.3, 1.4)
-					ceil_b.box(Vector3(c2.x + 0.3, wall_h - len2, c2.z + 0.3),
-						Vector3(c2.x + 0.7, wall_h, c2.z + 0.7))
-				continue
-			# 岩柱：高度随机，形成起伏的洞壁
 			var c := _cell(i, j)
-			var h := wall_h + rng.randf_range(-0.4, 0.9)
-			rock.box(Vector3(c.x - cell * 0.5, -0.6, c.z - cell * 0.5),
-				Vector3(c.x + cell * 0.5, h, c.z + cell * 0.5))
+			if grid[i][j]:
+				var ch: float = ceil_h_map[i][j]
+				# 完整封闭天花板：覆盖整个格子并略微外扩避免接缝露光
+				ceil_b.box(Vector3(c.x - cell * 0.52, ch, c.z - cell * 0.52),
+					Vector3(c.x + cell * 0.52, ch + 0.8, c.z + cell * 0.52))
+
+				var is_9th: bool = (i == road_i or i == road_i + 1) and (j >= road_start_j and j <= road_end_j)
+				# 洞顶钟乳石（0.3~1.8m）
+				if not is_9th and rng.randf() < 0.22:
+					var slen := rng.randf_range(0.4, minf(1.8, ch - 1.2))
+					var sx := rng.randf_range(-cell * 0.25, cell * 0.25)
+					var sz := rng.randf_range(-cell * 0.25, cell * 0.25)
+					ceil_b.box(Vector3(c.x + sx - 0.25, ch - slen * 0.5, c.z + sz - 0.25),
+						Vector3(c.x + sx + 0.25, ch, c.z + sz + 0.25))
+					ceil_b.box(Vector3(c.x + sx - 0.12, ch - slen, c.z + sz - 0.12),
+						Vector3(c.x + sx + 0.12, ch - slen * 0.5, c.z + sz + 0.12))
+
+				# 地面石笋（0.3~1.8m）
+				if not is_9th and rng.randf() < 0.15:
+					var mlen := rng.randf_range(0.3, minf(1.6, ch - 1.0))
+					var mx := rng.randf_range(-cell * 0.3, cell * 0.3)
+					var mz := rng.randf_range(-cell * 0.3, cell * 0.3)
+					rock.box(Vector3(c.x + mx - 0.25, 0.0, c.z + mz - 0.25),
+						Vector3(c.x + mx + 0.25, mlen * 0.5, c.z + mz + 0.25))
+					rock.box(Vector3(c.x + mx - 0.12, mlen * 0.5, c.z + mz - 0.12),
+						Vector3(c.x + mx + 0.12, mlen, c.z + mz + 0.12))
+			else:
+				# 岩壁去方块感：计算相邻 8 邻域最大天花高度，确保岩柱封死洞顶
+				var max_adj_h: float = wall_h + 1.0
+				var has_adj_walk := false
+				for di in range(-1, 2):
+					for dj in range(-1, 2):
+						var ni: int = i + di
+						var nj: int = j + dj
+						if ni >= 0 and ni < W and nj >= 0 and nj < H:
+							if grid[ni][nj]:
+								has_adj_walk = true
+								if ceil_h_map[ni][nj] > max_adj_h:
+									max_adj_h = ceil_h_map[ni][nj]
+
+				var h := max_adj_h + rng.randf_range(0.4, 0.9)
+				# 实体核心碰撞块
+				rock.box(Vector3(c.x - cell * 0.52, -0.6, c.z - cell * 0.52),
+					Vector3(c.x + cell * 0.52, h, c.z + cell * 0.52))
+
+				# 仅在面向通道的边缘生成 2~3 个扰动重叠副块，打破 Minecraft 方块平直感
+				if has_adj_walk:
+					var sub_boxes := rng.randi_range(2, 3)
+					for _s in range(sub_boxes):
+						var ox := rng.randf_range(-0.35, 0.35) * cell
+						var oz := rng.randf_range(-0.35, 0.35) * cell
+						var sw := cell * rng.randf_range(0.5, 0.85)
+						var sd := cell * rng.randf_range(0.5, 0.85)
+						var sh := h * rng.randf_range(0.55, 1.0)
+						rock.box(Vector3(c.x + ox - sw * 0.5, -0.6, c.z + oz - sd * 0.5),
+							Vector3(c.x + ox + sw * 0.5, sh, c.z + oz + sd * 0.5))
+
 	_commit_boxes(rock)
 	_commit_boxes(ceil_b)
 
-	# 地面 + 碎石
+	# 6. 地面与自然散落碎石（清理足球与轮胎，只刷自然碎石/岩石）
 	var fb := _b("floor")
 	fb.box(Vector3(-1, -0.6, -1), Vector3(tw + 1, 0, th + 1), 4 | 8)
 	_commit(Geom.Builder.new(), fb, Geom.Builder.new())
-	for k in range(int(W * H * 0.05)):
-		var p := _cell(rng.randi_range(1, W - 2), rng.randi_range(1, H - 2))
-		if not grid[int(p.x / cell)][int(p.z / cell)]:
-			continue
-		var pick: String = str(["namaqualand_boulder_02", "sand_rocks_small_01", "football", "tyre"][rng.randi() % 4])
-		if ModelsDB.has(pick):
-			_spawn_model(pick, p)
-
-	# 微弱照明：只有极少数岩缝透光。但完全不给灯的话洞里是纯黑，
-	# 玩家连"这是洞穴"都看不出来——所以给一点冷色微光。
-	for k in range(int(W * H * 0.012) + 6):
-		var lp := _cell(rng.randi_range(2, W - 3), rng.randi_range(2, H - 3))
-		if not grid[int(lp.x / cell)][int(lp.z / cell)]:
-			continue
-		var l := _make_light(lp + Vector3(0, wall_h - 0.4, 0), false)
-		l.light_color = Color(0.55, 0.68, 0.85)
 
 	for i in range(W):
 		for j in range(H):
 			if grid[i][j]:
 				walk_pts.append(_cell(i, j))
-	# 出生点要落在真正凿开的洞道里，否则会被包在岩壁中间（全黑、走不出去）
-	var best := Vector3.INF
-	var bd := 1e9
-	var center := Vector3(W * 0.5 * cell, 0, H * 0.5 * cell)
-	for wp: Vector3 in walk_pts:
-		var d := wp.distance_to(center)
-		if d < bd:
-			bd = d
-			best = wp
-	if best == Vector3.INF:
-		best = _cell(W / 2, H / 2)
-	spawn_cell = best
-	player_spawn = spawn_cell + Vector3(0, 0.2, 0)
-	# 出生点给一盏灯，保证玩家睁眼能看见东西
-	_make_light(spawn_cell + Vector3(0, wall_h - 0.5, 0), true)
+
+	var is_tile := bool(get_meta("is_tile", false))
+	if not is_tile:
+		var natural_rock_models := ["namaqualand_boulder_02", "blend_boulder", "prop_rock-a", "prop_rock-b", "prop_rock-c", "prop_rock-flat"]
+		for k in range(int(W * H * 0.05)):
+			var p: Vector3 = walk_pts[rng.randi() % walk_pts.size()]
+			var pick: String = str(natural_rock_models[rng.randi() % natural_rock_models.size()])
+			if ModelsDB.has(pick):
+				_spawn_model(pick, p)
+
+		# 7. 水与焦油坑（Hands of Tar）
+		# 水洼（Chamber 1 区域，水深 0.18m）
+		var w_center := _cell(chambers[0]["center"].x, chambers[0]["center"].y)
+		var water_plane := MeshInstance3D.new()
+		var w_pm := PlaneMesh.new()
+		w_pm.size = Vector2(chambers[0]["rad"] * cell * 2.2, chambers[0]["rad"] * cell * 2.2)
+		water_plane.mesh = w_pm
+		water_plane.position = Vector3(w_center.x, 0.18, w_center.z)
+		var w_mat := StandardMaterial3D.new()
+		w_mat.albedo_color = Color(0.20, 0.35, 0.40, 0.65)
+		w_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		w_mat.roughness = 0.15
+		water_plane.material_override = w_mat
+		add_child(water_plane)
+		set_meta("water_y", 0.18)
+
+		# 焦油坑 1（Chamber 3 区域，Hands of Tar 95°C）
+		var tar_center1 := _cell(chambers[2]["center"].x, chambers[2]["center"].y)
+		_create_tar_pit(tar_center1, 3.2)
+		# 焦油坑 2（在随机可走偏远区域）
+		var tar_cand: Vector3 = walk_pts[rng.randi() % walk_pts.size()]
+		if tar_cand.distance_to(w_center) > 15.0 and tar_cand.distance_to(_cell(road_i, road_start_j)) > 15.0:
+			_create_tar_pit(tar_cand, 2.4)
+
+		# 8. 9th Road 哨站设置与路标
+		var outpost_pos := _cell(road_i, road_start_j + 1)
+		var meg_sign := Props.sign("【M.E.G. 第九路哨站 (9th Road)】\n前路约 50 米为测绘安全通道。\n警惕深处焦油坑 (Hands of Tar, 95°C) 与潜伏之物。",
+			"【M.E.G. 9th Road Outpost】\n50m mapped passage ahead. Beware hot tar pits.", 2.2)
+		meg_sign.position = outpost_pos + Vector3(0.5, 0, 0)
+		add_child(meg_sign)
+
+		# 哨站营地遗物与暖光营灯
+		var camp_props := ["prop_barrel", "prop_box-large", "prop_tent-canvas-half", "prop_box"]
+		for cp in camp_props:
+			if ModelsDB.has(cp):
+				_spawn_model(cp, outpost_pos + Vector3(rng.randf_range(-1.2, 1.2), 0, rng.randf_range(-1.2, 1.2)), true)
+
+		var camp_light := OmniLight3D.new()
+		camp_light.light_color = Color(1.0, 0.82, 0.52)
+		camp_light.light_energy = 2.8
+		camp_light.omni_range = 14.0
+		camp_light.position = outpost_pos + Vector3(0, 2.2, 0)
+		add_child(camp_light)
+
+		# 9. 洞穴微弱照明：冷色岩缝反光与冷光苔藓
+		var light_density := float(def.get("light_chance", 0.08))
+		for i in range(1, W - 1):
+			for j in range(1, H - 1):
+				if grid[i][j] and rng.randf() < light_density:
+					var lp := _cell(i, j)
+					var l := _make_light(lp + Vector3(0, ceil_h_map[i][j] - 0.4, 0), false)
+					l.light_color = def.get("light_col", Color(0.65, 0.78, 0.95))
+					l.light_energy = float(def.get("light_e", 3.2))
+					l.omni_range = cell * 2.8
+
+		# 10. 出生点设置在 9th Road 哨站前方
+		spawn_cell = outpost_pos + Vector3(0, 0, 2.0)
+		player_spawn = spawn_cell + Vector3(0, 0.2, 0)
+		_make_light(spawn_cell + Vector3(0, wall_h - 0.5, 0), true)
+	else:
+		spawn_cell = _cell(road_i, road_start_j + 1)
+		player_spawn = spawn_cell + Vector3(0, 0.2, 0)
 
 ## =====================================================================================
 ## 山巅（Level 93「The Summit」）
@@ -4123,8 +4280,12 @@ func _gen_mall() -> void:
 
 	# 走廊主照明
 	for lz in range(4, int(th) - 4, 8):
-		var lh := 8.2 if ((lz >= 50 and lz <= 76) or (lz >= 110 and lz <= 136)) else 4.6
-		_make_light(Vector3(32.0, lh, float(lz)), false)
+		var is_atrium := ((lz >= 50 and lz <= 76) or (lz >= 110 and lz <= 136))
+		var lh := 8.2 if is_atrium else 4.6
+		var l := _make_light(Vector3(32.0, lh, float(lz)), false)
+		if is_atrium:
+			l.omni_range = 18.0
+			l.light_energy *= 1.4
 
 	# 行走点
 	for pz in range(2, int(th) - 2, 3):
@@ -4501,11 +4662,22 @@ func _gen_electric() -> void:
 	for tx in tunnel_coords:
 		for tz in tunnel_coords:
 			var lamp := _make_light(Vector3(tx, 2.1, tz), false)
-			lamp.light_color = Color(0.85, 0.88, 0.92)
-			lamp.light_energy = 1.6
+			lamp.light_color = def.get("light_col", Color(0.88, 0.90, 0.95))
+			lamp.light_energy = float(def.get("light_e", 3.2))
+			lamp.omni_range = 10.0
+	for i in range(tunnel_coords.size() - 1):
+		for tz in tunnel_coords:
+			var mid_x: float = (tunnel_coords[i] + tunnel_coords[i+1]) * 0.5
+			var lamp := _make_light(Vector3(mid_x, 2.1, tz), false)
+			lamp.light_energy = float(def.get("light_e", 3.0)) * 0.9
+			lamp.omni_range = 9.0
 
-	_make_light(Vector3(94.0, 7.2, 58.0), false)
-	_make_light(Vector3(94.0, 7.2, 67.0), false)
+	var l_h1 := _make_light(Vector3(94.0, 6.5, 58.0), false)
+	l_h1.omni_range = 18.0
+	l_h1.light_energy = float(def.get("light_e", 3.5)) * 1.3
+	var l_h2 := _make_light(Vector3(94.0, 6.5, 67.0), false)
+	l_h2.omni_range = 18.0
+	l_h2.light_energy = float(def.get("light_e", 3.5)) * 1.3
 
 	# 6. 行走点生成
 	for i in range(tunnel_coords.size()):
@@ -5776,8 +5948,13 @@ func _gen_hub() -> void:
 	for x in range(4, int(len / cell)):
 		var c := Vector3(x * cell + cell/2, 0, wd / 2)
 		walk_pts.append(c + Vector3(0, 1, 0))
-		if x % 3 == 0:
-			_make_light(c + Vector3(0, wall_h - 0.4, 0), false)
+		if x % 2 == 0:
+			var l1 := _make_light(Vector3(c.x, wall_h - 0.4, wd * 0.25), false)
+			l1.omni_range = cell * 3.2
+			l1.light_energy = float(def.get("light_e", 3.4))
+			var l2 := _make_light(Vector3(c.x, wall_h - 0.4, wd * 0.75), false)
+			l2.omni_range = cell * 3.2
+			l2.light_energy = float(def.get("light_e", 3.4))
 	spawn_cell = Vector3(6 * cell, 0, wd / 2)
 	# 两侧门：按层排列，多数锁住
 	var levels_pool := ["L0", "L1", "L2", "L3", "L4", "L5", "L6", "L7", "L8", "L9", "L10", "L11", "L37", "L26", "LEX", "L94"]
@@ -6325,13 +6502,13 @@ func _process(delta: float) -> void:
 	walk_pts.append(center + Vector3(4.0, 0.4, 4.0))
 	walk_pts.append(center + Vector3(-4.0, 0.4, -4.0))
 
-	for ix in range(4, W - 4, 6):
-		for jz in range(4, H - 4, 6):
+	for ix in range(2, W - 2, 4):
+		for jz in range(2, H - 2, 4):
 			var cp := _cell(ix, jz)
-			var l := _make_light(cp + Vector3(0, wall_h - 0.4, 0), true)
-			l.light_color = Color(0.85, 0.72, 1.0)
-			l.light_energy = 2.0
-			l.omni_range = 9.0
+			var l := _make_light(cp + Vector3(0, wall_h - 0.4, 0), false)
+			l.light_color = def.get("light_col", Color(0.90, 0.82, 1.0))
+			l.light_energy = float(def.get("light_e", 3.4))
+			l.omni_range = 16.0
 
 	spawn_cell = Vector3(plat_w * 0.7, 1.2, plat_w * 0.7)
 	player_spawn = spawn_cell + Vector3(0, 0.2, 0)
@@ -6913,6 +7090,7 @@ func _process(delta: float) -> void:
 	_tick_flicker(delta)
 	_tick_sanity(delta)
 	_tick_water_state()
+	_tick_tar_pits(delta)
 	_tick_travel(delta)
 	_tick_dnight(delta)
 	_tick_horde(delta)
@@ -7088,6 +7266,45 @@ func _tick_water_state() -> void:
 			Game.add_stat("sanity", 1.6 * get_process_delta_time())
 		elif str(def.get("id", "")) == "L7":
 			Game.add_stat("sanity", -0.5 * get_process_delta_time())
+
+func _create_tar_pit(pos: Vector3, radius: float) -> void:
+	var tar_mesh := MeshInstance3D.new()
+	var pm := PlaneMesh.new()
+	pm.size = Vector2(radius * 2.0, radius * 2.0)
+	tar_mesh.mesh = pm
+	tar_mesh.position = Vector3(pos.x, 0.04, pos.z)
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color(0.02, 0.02, 0.02, 1.0)
+	mat.roughness = 0.22
+	mat.metallic = 0.06
+	tar_mesh.material_override = mat
+	add_child(tar_mesh)
+	_tar_pits.append({"pos": pos, "radius": radius})
+
+func _tick_tar_pits(delta: float) -> void:
+	if _tar_pits.is_empty():
+		return
+	var p = get_tree().get_first_node_in_group("player")
+	if p == null or not (p is CharacterBody3D):
+		return
+	var p_pos: Vector3 = p.global_position
+	var in_any_tar := false
+	for tp in _tar_pits:
+		var pos: Vector3 = tp.get("pos", Vector3.ZERO)
+		var rad: float = float(tp.get("radius", 2.2))
+		if Vector2(p_pos.x - pos.x, p_pos.z - pos.z).length() <= rad and p_pos.y < pos.y + 0.8:
+			in_any_tar = true
+			break
+	if in_any_tar:
+		p.velocity.x *= 0.55
+		p.velocity.z *= 0.55
+		Game.add_stat("hp", -22.0 * delta)
+		Game.add_stat("sanity", -4.0 * delta)
+		if not _in_tar_notified:
+			_in_tar_notified = true
+			Game.msg("⚠️ 陷入致命焦油坑！(Hands of Tar) 温度高达 95°C！", Color(1.0, 0.25, 0.15))
+	else:
+		_in_tar_notified = false
 
 func _tick_travel(delta: float) -> void:
 	if travel_done or not def.has("travel"):

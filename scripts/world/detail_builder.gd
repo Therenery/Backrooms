@@ -795,8 +795,8 @@ static func _build_light_fixtures(level: Node3D, def: Dictionary, wall_h: float,
 	fixture_b.mat = fixture_mat
 
 	# 自发光面罩材质 (反照率压到 0.75 以下，自发光强度 1.2，使 glow 富有层次而不是纯白一片)
-	var emit_col := Color(minf(light_col.r * 0.72, 0.75), minf(light_col.g * 0.72, 0.75), minf(light_col.b * 0.72, 0.75))
-	var emit_mat := _get_mat("fixture_emissive:" + light_col.to_html(false), emit_col, 0.35, 0.0, emit_col, 1.25)
+	var emit_col := light_col
+	var emit_mat := _get_mat("fixture_emissive:" + light_col.to_html(false), emit_col, 0.20, 0.0, emit_col, 2.4)
 	var emit_b := Geom.Builder.new()
 	emit_b.mat = emit_mat
 
