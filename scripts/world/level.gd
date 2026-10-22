@@ -4,6 +4,7 @@ extends Node3D
 
 const EntityScene := preload("res://scripts/entities/entity.gd")
 const NoclipScript := preload("res://scripts/world/noclip.gd")
+const BathRoomScript := preload("res://scripts/world/bath_room.gd")
 # 掉落物：用 preload 常量而不是全局类名 Pickups。
 # 原因：class_name 只在编辑器/正常启动时注册，在某些运行方式（比如 --script 工具）
 # 下解析不到，Pickups.spawn(...) 这种静态调用会直接报"函数不存在"，
@@ -155,6 +156,12 @@ func setup(def_in: Dictionary, seed_in: int) -> void:
 	noclip_mgr.set_script(NoclipScript)
 	noclip_mgr.setup(self, def, rng)
 	add_child(noclip_mgr)
+
+	# Level 268「The Bath Room」：跨层现象——几乎任何层级都可能突然冒出那扇永远够不到的门
+	var bath_mgr := Node3D.new()
+	bath_mgr.set_script(BathRoomScript)
+	bath_mgr.setup(self, def, rng)
+	add_child(bath_mgr)
 	if Net.connected:
 		tear_spawned.connect(_on_tear_spawned)
 

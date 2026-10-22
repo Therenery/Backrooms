@@ -311,6 +311,12 @@ var ITEMS := {
 		"desc_zh": "一把开不了任何后室门的老钥匙。可它是唯一还连着上面那个世界的东西。",
 		"desc_en": "An old key that opens nothing down here. It is the only thing still connected to the world above.",
 	},
+	"toilet_paper": {
+		"name_zh": "撕不掉的厕纸", "name_en": "Indestructible Toilet Paper",
+		"kind": "misc", "shape": "box", "color": Color(0.95, 0.95, 0.93), "stack": 1,
+		"desc_zh": "浴室之耻。粘在脚上，撕掉会自己回来。有些社群把它当成成人礼。",
+		"desc_en": "The Bath Room's Shame. Stuck to your foot. Peel it off and it comes back. Some communities treat it as a rite of passage.",
+	},
 }
 
 func has(id: String) -> bool:
