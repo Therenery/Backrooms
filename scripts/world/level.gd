@@ -14,6 +14,8 @@ const PickupClass := preload("res://scripts/world/pickup.gd")
 # 外部 CC0 模型库（preload，不依赖全局类名注册）
 const ModelsDB := preload("res://scripts/world/models.gd")
 const DetailBuilder := preload("res://scripts/world/detail_builder.gd")
+# 模型批处理：同一模型摆几十次时合并成 MultiMesh，省 draw call
+const PropBatch := preload("res://scripts/world/prop_batch.gd")
 
 var def := {}
 var rng := RandomNumberGenerator.new()
@@ -490,14 +492,18 @@ func _place_wall_mounted() -> void:
 			break
 
 ## 放一个真实模型（带碰撞），贴地、随机朝向
-func _spawn_model(name: String, pos: Vector3, collide := true) -> Node3D:
-	var info: Dictionary = ModelsDB.spawn_with_collision(name) if collide else ModelsDB.spawn(name)
+##
+## 用 ModelsDB.spawn_grounded()：模型脚底一定在 y=0，水平中心一定在 pos 上。
+## 下载来的 poly.pizza 模型原点很乱（pp_printer 偏了 240 米），
+## 交给它归位比在这里手算 AABB 靠谱。
+## yaw 传 NAN 表示随机朝向；传具体角度就按那个角度摆。
+func _spawn_model(name: String, pos: Vector3, collide := true, yaw := NAN) -> Node3D:
+	var info: Dictionary = ModelsDB.spawn_grounded(name, collide)
 	if info["node"] == null:
 		return null
 	var holder: Node3D = info["node"]
-	var box: AABB = info["aabb"]
-	holder.position = Vector3(pos.x, -box.position.y, pos.z)
-	holder.rotation.y = rng.randf() * TAU
+	holder.position = pos
+	holder.rotation.y = rng.randf() * TAU if is_nan(yaw) else yaw
 	add_child(holder)
 	return holder
 
@@ -1146,18 +1152,36 @@ func _server_racks() -> void:
 func _office_deco() -> void:
 	if walk_pts.is_empty():
 		return
-	# 工位 + 售货机 + 饮水机
+	# 工位：真桌子 + 真转椅。桌子随机朝四个方向，椅子摆在桌子正面、面朝桌子。
+	var pb = PropBatch.new()
 	for n2 in range(30):
 		var c: Vector3 = walk_pts[rng.randi() % walk_pts.size()]
-		var desk := Props.box_mesh(Vector3(1.3, 0.75, 0.7), Geom.plain_material("desk4", Color(0.6, 0.55, 0.45), 0.9), Vector3(0, 0.375, 0))
-		desk.position = c + Vector3(rng.randf_range(-1, 1), 0, rng.randf_range(-1, 1))
-		desk.rotation.y = rng.randi() % 4 * PI / 2.0
-		add_child(desk)
+		if c.distance_to(player_spawn) < 2.0:
+			continue
+		var yaw := float(rng.randi() % 4) * PI * 0.5
+		var dir := Vector3(sin(yaw), 0, cos(yaw))
+		pb.add("prop_desk_metal", c, yaw, true)
+		pb.add("prop_office_chair", c + dir * 0.95, yaw + PI, false)
+	# 打印机：每台都是几十个网格，只放几台，靠批处理压成几个 draw call
+	for n2 in range(3):
+		var cp: Vector3 = walk_pts[rng.randi() % walk_pts.size()]
+		if cp.distance_to(player_spawn) < 2.0:
+			continue
+		pb.add("prop_printer", cp, float(rng.randi() % 4) * PI * 0.5, false)
+	# 垃圾桶：金属圆桶，靠墙随意放
+	for n2 in range(8):
+		var ct: Vector3 = walk_pts[rng.randi() % walk_pts.size()]
+		if ct.distance_to(player_spawn) < 2.0:
+			continue
+		pb.add("prop_trash_can_metal", ct, rng.randf() * TAU, false)
+	pb.flush(self)
+	# 售货机（没有对应模型，保留程序化）
 	for n2 in range(10):
 		var c2: Vector3 = walk_pts[rng.randi() % walk_pts.size()]
 		var v := Props.vending(Color(0.55 + rng.randf() * 0.2, 0.6, 0.75))
 		v.position = c2 + Vector3(rng.randf_range(-1.5, 1.5), 0, rng.randf_range(-1.5, 1.5))
 		add_child(v)
+	# 饮水机（没有对应模型，保留程序化）
 	for n2 in range(6):
 		var c3: Vector3 = walk_pts[rng.randi() % walk_pts.size()]
 		var f := Props.container("fountain", ["almond", "almond"])
@@ -1241,16 +1265,12 @@ func _gen_office() -> void:
 		var bmi: MeshInstance3D = baseboard.build(baseboard.mat)
 		add_child(bmi)
 
-	# 工位隔间与办公桌批处理：2x2 格的矮隔断组，统统使用米白石膏/涂料材质
+	# 工位隔间：隔断本身是建筑构件，继续用程序化网格合并；
+	# 桌面和转椅换成下载来的真模型，靠 PropBatch 合并成 MultiMesh。
 	var cub := Geom.Builder.new()
 	cub.mat = wb.mat
-	var desk_b := Geom.Builder.new()
-	desk_b.mat = Geom.plain_material("office_desk_mat", Color(0.68, 0.64, 0.58), 0.7)
 	var cubicle_slots: Array = []
-
-	# 办公转椅几何合并构建器（五星脚 + 气压轴 + 人体工学坐垫与靠背 + 扶手）
-	var chair_b := Geom.Builder.new()
-	chair_b.mat = Geom.plain_material("swivel_chair_black", Color(0.18, 0.19, 0.20), 0.8)
+	var desk_pb = PropBatch.new()
 
 	for i in range(2, W - 3, 4):
 		for j in range(2, H - 3, 4):
@@ -1262,75 +1282,36 @@ func _gen_office() -> void:
 			cub.box(Vector3(c.x - 1.6, 0, c.z - 1.6), Vector3(c.x - 1.5, h, c.z + 1.6))
 			cubicle_slots.append(c)
 
-			# 办公桌
+			# 办公桌（桌面朝 +Z）+ 转椅（在桌子正面，面朝桌子）
 			var d_center := c + Vector3(0, 0, -0.4)
-			desk_b.box(d_center + Vector3(-0.7, 0.70, -0.35), d_center + Vector3(0.7, 0.74, 0.35))
-			desk_b.box(d_center + Vector3(-0.68, 0.0, -0.32), d_center + Vector3(-0.64, 0.70, 0.32))
-			desk_b.box(d_center + Vector3(0.64, 0.0, -0.32), d_center + Vector3(0.68, 0.70, 0.32))
-			desk_b.box(d_center + Vector3(-0.64, 0.30, -0.34), d_center + Vector3(0.64, 0.70, -0.31))
-
-			# 每个开间至少一把转椅（五星脚 + 气压杆 + 坐垫 + 靠背 + 扶手）
-			var sp := c + Vector3(0, 0, 0.35)
-			# 五星脚滚轮底座
-			chair_b.box(sp - Vector3(0.25, 0.0, 0.035), sp + Vector3(0.25, 0.05, 0.035))
-			chair_b.box(sp - Vector3(0.035, 0.0, 0.25), sp + Vector3(0.035, 0.05, 0.25))
-			# 气压支撑中轴
-			chair_b.box(sp + Vector3(-0.03, 0.05, -0.03), sp + Vector3(0.03, 0.42, 0.03))
-			# 人体工学坐垫 (微倾)
-			chair_b.box(sp + Vector3(-0.24, 0.42, -0.23), sp + Vector3(0.24, 0.48, 0.23))
-			# 靠背
-			chair_b.box(sp + Vector3(-0.22, 0.52, 0.18), sp + Vector3(0.22, 0.94, 0.24))
-			# 左右扶手
-			chair_b.box(sp + Vector3(-0.26, 0.48, -0.12), sp + Vector3(-0.22, 0.64, 0.14))
-			chair_b.box(sp + Vector3(0.22, 0.48, -0.12), sp + Vector3(0.26, 0.64, 0.14))
+			desk_pb.add("prop_desk_metal", d_center, 0.0, true)
+			desk_pb.add("prop_office_chair", d_center + Vector3(0, 0, 0.95), PI, false)
 
 	if not cub.is_empty():
 		var cmi: MeshInstance3D = cub.build(cub.mat)
 		add_child(cmi)
 		cmi.add_child(Geom.add_collision(cmi))
-	if not desk_b.is_empty():
-		var dmi: MeshInstance3D = desk_b.build(desk_b.mat)
-		add_child(dmi)
-		dmi.add_child(Geom.add_collision(dmi))
-	if not chair_b.is_empty():
-		var chmi: MeshInstance3D = chair_b.build(chair_b.mat)
-		add_child(chmi)
+	desk_pb.flush(self)
 
-	# 沿墙每 6 米一个文件柜 (外墙四周与隔墙两侧)
-	var cab_b := Geom.Builder.new()
-	cab_b.mat = Geom.plain_material("filing_cabinet_beige", Color(0.68, 0.66, 0.62), 0.7)
-	var cab_handle_b := Geom.Builder.new()
-	cab_handle_b.mat = Geom.plain_material("cabinet_handles", Color(0.85, 0.85, 0.88), 0.3, 0.8)
-
-	var cab_w := 0.50
-	var cab_d := 0.55
-	var cab_h := 1.30
-	# 外墙沿线
+	# 沿墙每 6 米一个文件柜 (外墙四周与隔墙两侧)：真模型，整批合并
+	var cab_pb = PropBatch.new()
+	var cab_d := 0.49        # 模型进深，柜背贴墙
 	for x in range(4, int(tw - 4.0), 6):
-		# 南外墙 (z = 0)
-		cab_b.box(Vector3(float(x) - cab_w*0.5, 0, 0.05), Vector3(float(x) + cab_w*0.5, cab_h, 0.05 + cab_d))
-		cab_handle_b.box(Vector3(float(x) - 0.10, 0.65, 0.05 + cab_d), Vector3(float(x) + 0.10, 0.68, 0.05 + cab_d + 0.03))
-		# 北外墙 (z = th)
-		cab_b.box(Vector3(float(x) - cab_w*0.5, 0, th - 0.05 - cab_d), Vector3(float(x) + cab_w*0.5, cab_h, th - 0.05))
-		cab_handle_b.box(Vector3(float(x) - 0.10, 0.65, th - 0.05 - cab_d - 0.03), Vector3(float(x) + 0.10, 0.68, th - 0.05 - cab_d))
+		# 南外墙 (z = 0)：正面朝 +Z
+		cab_pb.add("prop_cabinet", Vector3(float(x), 0, 0.05 + cab_d * 0.5), 0.0, true)
+		# 北外墙 (z = th)：正面朝 -Z
+		cab_pb.add("prop_cabinet", Vector3(float(x), 0, th - 0.05 - cab_d * 0.5), PI, true)
 	for z in range(4, int(th - 4.0), 6):
-		# 西外墙 (x = 0)
-		cab_b.box(Vector3(0.05, 0, float(z) - cab_w*0.5), Vector3(0.05 + cab_d, cab_h, float(z) + cab_w*0.5))
-		# 东外墙 (x = tw)
-		cab_b.box(Vector3(tw - 0.05 - cab_d, 0, float(z) - cab_w*0.5), Vector3(tw - 0.05, cab_h, float(z) + cab_w*0.5))
+		# 西外墙 (x = 0)：正面朝 +X
+		cab_pb.add("prop_cabinet", Vector3(0.05 + cab_d * 0.5, 0, float(z)), PI * 0.5, true)
+		# 东外墙 (x = tw)：正面朝 -X
+		cab_pb.add("prop_cabinet", Vector3(tw - 0.05 - cab_d * 0.5, 0, float(z)), -PI * 0.5, true)
 	# 内隔墙沿线
 	for k in range(1, 4):
 		var pz := th * float(k) / 4.0
 		for x in range(6, int(tw - 6.0), 6):
-			cab_b.box(Vector3(float(x) - cab_w*0.5, 0, pz + 0.22), Vector3(float(x) + cab_w*0.5, cab_h, pz + 0.22 + cab_d))
-
-	if not cab_b.is_empty():
-		var cbmi: MeshInstance3D = cab_b.build(cab_b.mat)
-		add_child(cbmi)
-		cbmi.add_child(Geom.add_collision(cbmi))
-	if not cab_handle_b.is_empty():
-		var chbmi: MeshInstance3D = cab_handle_b.build(cab_handle_b.mat)
-		add_child(chbmi)
+			cab_pb.add("prop_cabinet", Vector3(float(x), 0, pz + 0.22 + cab_d * 0.5), 0.0, true)
+	cab_pb.flush(self)
 
 	# 会议室：在开阔区域布置一间带长会议桌 + 一圈会议椅 + 墙面白板的独立会议室
 	var conf_center := _cell(5, 5)
@@ -1345,44 +1326,29 @@ func _gen_office() -> void:
 	add_child(c_tmi)
 	c_tmi.add_child(Geom.add_collision(c_tmi))
 
-	# 会议室一圈椅子 (10 把)
-	var conf_chair_b := Geom.Builder.new()
-	conf_chair_b.mat = chair_b.mat
+	# 会议室一圈椅子 (10 把)：真椅子，朝会议桌
+	var conf_pb = PropBatch.new()
 	for side_k in range(4):
 		var x_off := -1.5 + float(side_k) * 1.0
-		# 北侧一排
-		var cp1 := conf_center + Vector3(x_off, 0, -1.05)
-		conf_chair_b.box(cp1 - Vector3(0.22, 0, 0.22), cp1 + Vector3(0.22, 0.46, 0.22))
-		conf_chair_b.box(cp1 + Vector3(-0.20, 0.46, -0.22), cp1 + Vector3(0.20, 0.88, -0.16))
-		# 南侧一排
-		var cp2 := conf_center + Vector3(x_off, 0, 1.05)
-		conf_chair_b.box(cp2 - Vector3(0.22, 0, 0.22), cp2 + Vector3(0.22, 0.46, 0.22))
-		conf_chair_b.box(cp2 + Vector3(-0.20, 0.46, 0.16), cp2 + Vector3(0.20, 0.88, 0.22))
-	# 两端各一把
-	var cp_w := conf_center + Vector3(-2.4, 0, 0)
-	conf_chair_b.box(cp_w - Vector3(0.22, 0, 0.22), cp_w + Vector3(0.22, 0.46, 0.22))
-	conf_chair_b.box(cp_w + Vector3(-0.22, 0.46, -0.20), cp_w + Vector3(-0.16, 0.88, 0.20))
-	var cp_e := conf_center + Vector3(2.4, 0, 0)
-	conf_chair_b.box(cp_e - Vector3(0.22, 0, 0.22), cp_e + Vector3(0.22, 0.46, 0.22))
-	conf_chair_b.box(cp_e + Vector3(0.16, 0.46, -0.20), cp_e + Vector3(0.22, 0.88, 0.20))
-	var ccmi: MeshInstance3D = conf_chair_b.build(conf_chair_b.mat)
-	add_child(ccmi)
+		conf_pb.add("prop_chair_school", conf_center + Vector3(x_off, 0, -1.05), 0.0, false)
+		conf_pb.add("prop_chair_school", conf_center + Vector3(x_off, 0, 1.05), PI, false)
+	conf_pb.add("prop_chair_school", conf_center + Vector3(-2.4, 0, 0), PI * 0.5, false)
+	conf_pb.add("prop_chair_school", conf_center + Vector3(2.4, 0, 0), -PI * 0.5, false)
+	conf_pb.flush(self)
 
-	# 会议室墙面白板
-	var wb_node: Node3D = DetailBuilder._build_whiteboard(Vector3(0, 0, 1))
-	wb_node.position = conf_center + Vector3(0, 1.45, -3.2)
-	add_child(wb_node)
+	# 会议室墙面白板：真模型，挂在 0.95 米高（不是落地家具，所以不落地）
+	_spawn_model("prop_whiteboard", conf_center + Vector3(0, 0.95, -3.2), false, 0.0)
 
-	# 每个区域一台饮水机 (共4个分区，每区配置2台，总计8台饮水机)
+	# 每个区域两台饮水机 (共4个分区，总计8台)：真模型
+	var cooler_pb = PropBatch.new()
 	for zone_idx in range(4):
 		var z_min := th * float(zone_idx) / 4.0
 		var z_max := th * float(zone_idx + 1) / 4.0
 		for m in range(2):
 			var wx := tw * (0.30 if m == 0 else 0.70)
 			var wz := (z_min + z_max) * 0.5 + float(m - 0.5) * 4.0
-			var cooler: StaticBody3D = DetailBuilder._build_water_cooler()
-			cooler.position = Vector3(wx, 0, wz)
-			add_child(cooler)
+			cooler_pb.add("prop_water_cooler", Vector3(wx, 0, wz), rng.randf() * TAU, true)
+	cooler_pb.flush(self)
 
 	# 挑选重点工位摆放精细 CRT 终端
 	cubicle_slots.shuffle()
