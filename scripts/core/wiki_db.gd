@@ -10,7 +10,7 @@ const PAGE_ORDER := [
 	"level-404","level-601","level-666","level-906","the-hub","entity-2","entity-3",
 	"entity-4","entity-5","entity-6","entity-7","entity-8","entity-9","entity-10",
 	"entity-15","entity-67","object-1","object-2","object-15","object-16","object-44",
-	"object-48","object-93","object-100","group-meg","group-bntg"]
+	"object-48","object-93","object-100","group-meg","group-bntg", "level-0-1", "level-0-2", "level-6-1", "level-52", "level-232", "level-421", "level-974"]
 
 const BASE_URL := "https://backrooms-wiki.wikidot.com/"
 
@@ -41,7 +41,7 @@ const PAGES := {
 			"Exits: unlocked metal doors leading to Levels 1, 3 and 4.",
 			"Entities: Smilers and Death Moths on occasion. Bring light."]},
 	"level-3": {"cat": "level", "title": "Level 3 — 电站 | Electrical Station",
-		"body_zh": ["砖石机房与电缆隧道，机器轰鸣。墙壁会周期性泛紫——“紫化”，没人知道为什么。",
+		"body_zh": ["砖石机房与电缆隧道，机器轰鸣。极罕见的情况下，卡进墙里的尸体连同紧邻的墙面会整体变成紫色——称为“紫化”，至今只记录到十七例。",
 			"物资丰富：火盐、皇家口粮、甚至超级杏仁水都有人捡到过；实体也多。",
 			"出口：电梯上 Level 4，或原路深入回 Level 2。"],
 		"body_en": ["Brick machine rooms and cable tunnels. Walls cycle purple — 'purpification', cause unknown.",
@@ -267,6 +267,91 @@ const PAGES := {
 			"Level 1 的商人之堡、Level 11 的新时报广场都用冲压币结算；路过的客人按老规矩可以以物易物。"],
 		"body_en": ["Peace through Prosperity. They run the trade network and their coin: presses.",
 			"Trader's Keep on Level 1 and New Times Square on Level 11 deal in presses; passing wanderers may still barter."]},
+	"level-0-1": {"cat": "level", "title": "Level 0.1 — 天顶站 | Zenith Station",
+		"body_zh": [
+			"一座观星站。走廊两侧是成排的玻璃窗，窗外是没有尽头的星空。",
+			"从这里能辨认出被称为 Sol 的那颗星——以及绕着它转的、叫 Earth 的星球。",
+			"金属舱壁、控制台、永不停歇的低频嗡鸣。没有实体，也没有危险。",
+			"出口：观测环廊尽头的舱门会把你送回 Level 0。"],
+		"body_en": [
+			"An observatory station. Banks of glass windows line the corridors, and beyond them there is no end to the stars.",
+			"From here you can pick out the star called Sol — and the planet circling it that they call Earth.",
+			"Metal bulkheads, consoles, a low hum that never stops. No entities. No danger.",
+			"Exit: the hatch at the end of the observation ring puts you back on Level 0."]},
+
+	"level-0-2": {"cat": "level", "title": "Level 0.2 — 翻新残局 | Remodeled Mess",
+		"body_zh": [
+			"Level 0 的「翻新版」：干燥的红地毯、重新刷过的白墙、稳定工作的 Wi-Fi 和插座。",
+			"这是神秘组织 Backrooms Remodeling Co. 的改造工程。",
+			"整洁只是表面——你碰过的地方会开始崩坏。",
+			"偶尔还能遇到一间仍在正常运作的卫生间。难度 3。"],
+		"body_en": [
+			"A 'remodeled' version of Level 0: dry red carpet, freshly painted white walls, Wi-Fi and outlets that actually work.",
+			"The work of a mysterious group known as the Backrooms Remodeling Co.",
+			"The neatness is only skin deep — whatever you touch starts to come apart.",
+			"Now and then you find a bathroom that still works. Difficulty 3."]},
+
+	"level-6-1": {"cat": "level", "title": "Level 6.1 — 零食层 | The Snackrooms",
+		"body_zh": [
+			"Level 6 的子区：无限延伸的商场美食广场，迷宫般的小吃档口与餐厅。",
+			"档口风格跨度极大，从现代小吃店到 1600 年代的酒馆都有。",
+			"走廊是 1980 年代商场的装修，摆满藏青色的餐桌椅。",
+			"从一家餐厅的后门走出去，可能直接进到另一家餐厅。难度 1。"],
+		"body_en": [
+			"A sub-section of Level 6: an infinite mall cafeteria, a labyrinth of snack bars and restaurants.",
+			"The bars range wildly in age and style, from modern snack joints to taverns dated to the 1600s.",
+			"The halls are pure 1980s mall, crowded with navy blue cafeteria tables and chairs.",
+			"Walk out the back of one restaurant and you may walk straight into another. Difficulty 1."]},
+
+	"level-52": {"cat": "level", "title": "Level 52 — 目的地已抵达 | DESTINATION REACHED",
+		"body_zh": [
+			"几乎无人了解这个层级。",
+			"2020 年 9 月 26 日，在 Plane #445 入口外三米处发现三具人类遗骸，腐烂阶段各不相同。",
+			"三具都缺肢体或器官，切口粗糙，或者干脆是被撕断的。第三具已成骨架，靠一本笔记本才确认身份。",
+			"笔记本属于补给与通讯社的信使 Dina A.，里面记着她在 Plane #52 的经历。"],
+		"body_en": [
+			"Almost nothing is known about this level.",
+			"On 26/09/2020 three human remains were found three metres from the entrance in Plane #445, each at a different stage of decomposition.",
+			"All were incomplete — limbs or organs cut off with crude tools, or torn away by force. The last was skeletonized; a notebook was the only way to identify her.",
+			"The notebook belonged to Dina A., a courier of the Supplying and Communications Agency, and records her time in Plane #52."]},
+
+	"level-232": {"cat": "level", "title": "Level 232 — 古董店 | The Antique Store",
+		"body_zh": [
+			"迷宫般的无限古董店。过道很窄，有的只有几英尺，有的能延伸几英里。",
+			"两侧是高货架，摆满花瓶、黑胶唱片、皮面书、维多利亚时代家具和油画——全都严重老化。",
+			"待久了会觉得有人在看你，还会听到微弱的低语。",
+			"难度 Ψ：不安全、不稳固、精神危害。"],
+		"body_en": [
+			"A labyrinthine antique store. The aisles are narrow — some a few feet long, others running for miles without warning.",
+			"Tall shelving lines both sides: vases, vinyl records, leather-bound books, Victorian furniture, oil paintings — all heavily aged and neglected.",
+			"Stay long enough and you feel watched, and hear faint whispering.",
+			"Difficulty Ψ: unsafe, unsecure, mental hazard."]},
+
+	"level-421": {"cat": "level", "title": "Level 421 — 塑料马里亚纳 | Plastic Mariana",
+		"body_zh": [
+			"一片塑料球的海洋。陷进去很容易，一旦开始下沉就再也停不下来。",
+			"下沉时能听见静电噪声，越靠近越响，直到它是你唯一能听到的声音。",
+			"纤毛状的肉会抓住你，把你拖向所谓的「塑料马里亚纳海沟」。",
+			"挣脱要付出代价——先是一只脚踝，然后是一只手，然后是别的东西。",
+			"入口：Level 0、Level 3 的球池，以及 Level 283 的游乐区。"],
+		"body_en": [
+			"An ocean of plastic balls. Sinking in is easy, and once you start you cannot stop.",
+			"Static hisses as you go down, louder the closer it gets, until it is the only sound left.",
+			"Ciliated flesh takes hold of you and drags you toward the so-called plastic Mariana's Trench.",
+			"Breaking free costs you — first an ankle, then a palm, then something else.",
+			"Entrances: ball pits on Level 0 and Level 3, and the play areas inside Level 283."]},
+
+	"level-974": {"cat": "level", "title": "Level 974 — 凯蒂的家 | Kitty's House",
+		"body_zh": [
+			"约 970 平方英尺（90 平方米）的房子，内部全是粉色主题。",
+			"没有通向外面的实体门。窗户里显示的只是描绘室外景色的画。",
+			"身上带着「可爱」物品的人，切出时有几率来到这里。",
+			"难度 0：安全、稳固、没有有害实体。屋主叫 Kitty。"],
+		"body_en": [
+			"A house of roughly 970 square feet, pink themed throughout.",
+			"There is no physical door leading outside. The windows show only artwork depicting what outdoors would look like.",
+			"Wanderers carrying something 'cute' have a chance of ending up here when they no-clip.",
+			"Difficulty 0: safe, secure, devoid of harmful entities. The owner is called Kitty."]},
 }
 
 func get_page(id: String) -> Dictionary:

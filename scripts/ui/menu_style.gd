@@ -50,10 +50,16 @@ static func apply_button(b: Button, big := false) -> void:
 	b.add_theme_color_override("font_disabled_color", Color(GOLD_DIM.r, GOLD_DIM.g, GOLD_DIM.b, 0.45))
 	b.add_theme_font_size_override("font_size", 16 if big else 14)
 	b.add_theme_constant_override("outline_size", 0)
-	if Engine.has_singleton("Audio"):
-		Audio.hook_button(b)
-	elif b.get_node_or_null("/root/Audio") != null:
-		b.get_node_or_null("/root/Audio").hook_button(b)
+	if b.is_inside_tree():
+		_hook_audio(b)
+	else:
+		b.tree_entered.connect(_hook_audio.bind(b), CONNECT_ONE_SHOT)
+
+## 按钮进树后再挂音频：创建时还不在场景树里，直接 get_node(绝对路径) 会报错
+static func _hook_audio(b: Button) -> void:
+	var a: Node = b.get_node_or_null("/root/Audio")
+	if a != null and a.has_method("hook_button"):
+		a.call("hook_button", b)
 
 ## 面板：极暗底 + 暗金细边
 static func apply_panel(p: PanelContainer) -> void:
