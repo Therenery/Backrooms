@@ -379,7 +379,7 @@ func _place_real_props() -> void:
 			recipe["blend_grass"] = 1.6
 			recipe["blend_periwinkle"] = 0.8
 			recipe["blend_boulder"] = 0.7
-		if id in ["L1", "L4", "L5", "L11", "L189"]:
+		if id in ["L1", "L4", "L5", "L11", "L268"]:
 			recipe["notepads"] = 0.6
 			recipe["torch"] = 0.4
 			recipe["office_desk"] = 0.8
@@ -859,10 +859,10 @@ func _wall_material_info() -> Dictionary:
 		"L11":
 			# 城市建筑外立面混凝土大板
 			return {"id": "concrete_slab_wall_02", "tile_meters": 2.0, "tint": col}
-		"L37", "L189":
+		"L37", "L268":
 			# 泳池与卫生间墙砖
 			return {"id": "dirty_tiles", "tile_meters": 1.5, "tint": col}
-		"LEND":
+		"L601":
 			return {"id": "wood", "tile_meters": 1.6, "tint": col}
 		"L8":
 			return {"id": "sand", "tile_meters": 3.0, "tint": col}
@@ -877,7 +877,7 @@ func _floor_material_info() -> Dictionary:
 	var id := str(def.get("id", ""))
 	var col: Color = def.get("col_floor", Color(0.5, 0.5, 0.45))
 	match id:
-		"L0", "LFUN":
+		"L0", "L26":
 			# L0 潮湿地毯、废弃层地毯
 			return {"id": "dirty_carpet", "tile_meters": 2.0, "tint": col, "kind": "carpet_l0"}
 		"L4":
@@ -898,14 +898,14 @@ func _floor_material_info() -> Dictionary:
 		"L9":
 			# L9 街道路面
 			return {"id": "asphalt_04", "tile_meters": 4.0, "tint": col, "kind": "asphalt_street"}
-		"L37", "L189":
+		"L37", "L268":
 			# 泳池与浴室地砖
 			return {"id": "dirty_tiles", "tile_meters": 1.5, "tint": col, "kind": "tile"}
 		"L10", "L404", "L906", "L388":
 			return {"id": "grass", "tile_meters": 2.6, "tint": col, "kind": "grass"}
 		"L8":
 			return {"id": "sand", "tile_meters": 3.0, "tint": col, "kind": "sand"}
-		"LEND":
+		"L601":
 			return {"id": "wood", "tile_meters": 1.6, "tint": col, "kind": "wood"}
 		_:
 			if builder == "garage":
@@ -949,7 +949,7 @@ func _wall_pattern() -> String:
 
 func _floor_pattern() -> String:
 	match str(def.get("id", "")):
-		"L0", "L5", "LFUN": return "carpet"
+		"L0", "L5", "L26": return "carpet"
 		"L37": return "tile"
 		"L4": return "carpet"
 		_: return "noise"
@@ -3452,7 +3452,7 @@ func _gen_hub() -> void:
 			_make_light(c + Vector3(0, wall_h - 0.4, 0), false)
 	spawn_cell = Vector3(6 * cell, 0, wd / 2)
 	# 两侧门：按层排列，多数锁住
-	var levels_pool := ["L0", "L1", "L2", "L3", "L4", "L5", "L6", "L7", "L8", "L9", "L10", "L11", "L37", "LFUN", "LEX", "L94"]
+	var levels_pool := ["L0", "L1", "L2", "L3", "L4", "L5", "L6", "L7", "L8", "L9", "L10", "L11", "L37", "L26", "LEX", "L94"]
 	var side := 0
 	for x in range(3, int(len / cell) - 3):
 		if x % 2 == 0:
@@ -3656,7 +3656,7 @@ const FURN_PLAN := {
 	"L9": [["bench", 4], ["chair", 2]],
 	"L11": [["bench", 12], ["table", 3], ["chair", 4], ["stool", 2]],
 	"HUB": [["bench", 4], ["table", 2], ["chair", 3]],
-	"LFUN": [["table", 3], ["chair", 6]],
+	"L26": [["table", 3], ["chair", 6]],
 }
 
 func _place_furniture(id: String) -> void:
@@ -4002,7 +4002,7 @@ const BARKS := {
 	"L93": ["amb_cry", "amb_drag"],
 	"L666": ["amb_scream", "amb_thump"],
 	"L404": ["amb_cry", "amb_thump"],
-	"LEND": ["amb_drag"],
+	"L601": ["amb_drag"],
 }
 
 func _tick_ambient_bark(delta: float) -> void:
