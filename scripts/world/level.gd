@@ -2375,27 +2375,27 @@ func _garage_extras() -> void:
 	_pipes()
 
 func _decorate_fun() -> void:
-	# 气球与彩带
-	var cols := [Color(0.9, 0.2, 0.3), Color(0.2, 0.5, 0.9), Color(0.9, 0.8, 0.2), Color(0.3, 0.9, 0.4)]
+	# 气球与彩带（调低纯色塑料饱和度，采用哑光旧化质感）
+	var cols := [Color(0.62, 0.28, 0.30), Color(0.30, 0.40, 0.55), Color(0.65, 0.56, 0.28), Color(0.32, 0.50, 0.38)]
 	for n2 in range(40):
 		var c: Vector3 = walk_pts[rng.randi() % walk_pts.size()]
 		var bal := MeshInstance3D.new()
 		var sph := SphereMesh.new()
 		sph.radius = 0.16
 		bal.mesh = sph
-		bal.material_override = Geom.plain_material("fbal" + str(n2), cols[rng.randi() % cols.size()], 0.4)
+		bal.material_override = Geom.plain_material("fbal" + str(n2), cols[rng.randi() % cols.size()], 0.85)
 		bal.position = c + Vector3(rng.randf_range(-1.5, 1.5), 2.2 + rng.randf(), rng.randf_range(-1.5, 1.5))
 		add_child(bal)
 	# 派对桌 & 蛋糕（别吃）
 	for n2 in range(8):
 		var c2: Vector3 = walk_pts[rng.randi() % walk_pts.size()]
-		var tab := Props.box_mesh(Vector3(1.6, 0.75, 0.9), Geom.plain_material("ftab", Color(0.8, 0.75, 0.7), 0.9), Vector3(0, 0.375, 0))
+		var tab := Props.box_mesh(Vector3(1.6, 0.75, 0.9), Geom.plain_material("ftab", Color(0.52, 0.48, 0.44), 0.95), Vector3(0, 0.375, 0))
 		tab.position = c2
 		add_child(tab)
 		var body := Geom.box_body(Vector3(1.6, 0.8, 0.9))
 		body.position = Vector3(0, 0.4, 0)
 		tab.add_child(body)
-		var cake := Props.box_mesh(Vector3(0.4, 0.25, 0.4), Geom.plain_material("cake", Color(0.95, 0.85, 0.9), 0.9), Vector3(0, 0.9, 0))
+		var cake := Props.box_mesh(Vector3(0.4, 0.25, 0.4), Geom.plain_material("cake", Color(0.78, 0.74, 0.68), 0.95), Vector3(0, 0.9, 0))
 		tab.add_child(cake)
 
 # ------------------------------------------------------------------ 城市类
@@ -2727,10 +2727,11 @@ func _gen_field() -> void:
 	spawn_cell = Vector3(float(road_x_fn.call(4.0)), 0, 4)
 	main_axis = Vector3.FORWARD
 
-	# 简易谷仓屋
+	# 简易谷仓屋（采用自然木材质感与屋檐结构，消除简化方块感）
 	var shed := Geom.Builder.new()
-	shed.mat = Geom.plain_material("shed10", Color(0.5, 0.35, 0.25), 0.95)
-	shed.box(sc + Vector3(-3, 0, -2.5), sc + Vector3(3, 3, 2.5))
+	shed.mat = Geom.make_material("shed10", Color(0.40, 0.30, 0.22), "wood", 12, 0.95, 2.0)
+	shed.box(sc + Vector3(-3, 0, -2.5), sc + Vector3(3, 3.0, 2.5))
+	shed.box(sc + Vector3(-3.2, 3.0, -2.7), sc + Vector3(3.2, 3.35, 2.7))
 	var shed_mi: MeshInstance3D = shed.build(shed.mat)
 	add_child(shed_mi)
 	shed_mi.add_child(Geom.add_collision(shed_mi))
@@ -3172,9 +3173,6 @@ func _place_level_special(sp: String, id: String) -> void:
 			var term := Props.computer("terminal")
 			term.position = _random_walk_far(10.0)
 			add_child(term)
-			var note := Props.sign("输入 truth 即可离开", "type truth to leave", 2.4)
-			note.position = _random_walk_far(10.0)
-			add_child(note)
 		"l33":
 			var pool := Props.small_pool(Vector2(4.0, 3.0))
 			pool.position = _random_walk_far(8.0)

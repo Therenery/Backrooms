@@ -202,8 +202,8 @@ var ITEMS := {
 	"crafting_kit": {
 		"name_zh": "合成台（套件）", "name_en": "Crafting Table (Kit)",
 		"kind": "misc", "shape": "box", "color": Color(0.6, 0.45, 0.25), "stack": 4,
-		"desc_zh": "可以放置在地面上的工作台。放下后按 E 打开合成界面。",
-		"desc_en": "A placeable worktable. E opens the 3x3 crafting grid.",
+		"desc_zh": "可放置在地面上的简易木质工作台，台面散落着手工工具与木屑。",
+		"desc_en": "A placeable wooden worktable with scattered hand tools and shavings.",
 		"placeable": "crafting_table",
 	},
 	# ---- 纸笔类 ----

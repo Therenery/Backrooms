@@ -356,14 +356,6 @@ const STRINGS := {
 	"plist_title": ["玩家列表", "Player List"],
 	"plist_you": ["你", "you"],
 
-	# 提示
-	"tip_noclip": ["明灭的墙可以穿过去。盯着看太久，它可能就消失了。", "Flickering walls can be walked through. Look too long and they may vanish."],
-	"tip_crouch": ["按 Ctrl 蹲下，能钻过低矮处、躲开注视。", "Hold Ctrl to crouch — crawl low, avoid eyes."],
-	"tip_craft": ["找到合成台，按 E 打开。", "Find a crafting table, press E."],
-	"tip_wiki": ["电脑里的资料库能查层级、实体和物品。", "The database on computers lists levels, entities and objects."],
-	"tip_almond": ["杏仁水能稳住你的理智。", "Almond Water steadies the mind."],
-	"tip_blink": ["Level 6 里任何光源都不起作用。", "No light source works in Level 6."],
-
 	# 其他
 	"loading": ["加载中…", "Loading…"],
 	"travel_blackout": ["", ""],

@@ -76,15 +76,7 @@ func _ready() -> void:
 	if Game.is_creative():
 		flying = true
 
-## 给第一人称玩家加一个**可见的身体模型**。
-##
-## 之前玩家身上唯一的网格是"手持物品"，身体完全没有 —— 单机第一人称看不到自己，
-## 玩家反馈"玩家建模没改"就是这个原因（`user_player` 之前只挂在联机用的
-## remote_avatar 上，单机不出现）。
-##
-## 做法：把 user_player（防化服后室探索者）挂在玩家根节点上。
-## 相机在 y≈1.7，正好落在模型头部附近 —— 但 Godot 默认**背面剔除**，
-## 从模型内部看出去是透的，不会糊住视线；低头就能看到身体。
+## 给玩家挂载身体模型（第一人称隐藏自身模型，避免穿模或阻挡视线）。
 func _build_body_model() -> void:
 	if ModelsDB.has("user_player"):
 		var r: Dictionary = ModelsDB.spawn("user_player")
@@ -92,20 +84,21 @@ func _build_body_model() -> void:
 		if nd != null:
 			var n := nd as Node3D
 			n.name = "BodyModel"
-			# 模型实测 1.99m，玩家胶囊 1.8m，基本 1:1
-			n.scale = Vector3.ONE * 0.92
 			n.position = Vector3.ZERO
+			# 第一人称隐藏自己的模型
+			n.visible = false
 			add_child(n)
 			move_child(n, 0)
 			return
-	# 回退：一个简单的躯干方块，至少低头能看到"脚"
+	# 回退：简单躯干，同样隐藏
 	var mi := MeshInstance3D.new()
 	mi.name = "BodyModel"
+	mi.visible = false
 	var bm := BoxMesh.new()
-	bm.size = Vector3(0.5, 1.5, 0.3)
+	bm.size = Vector3(0.45, 1.4, 0.28)
 	mi.mesh = bm
-	mi.material_override = Geom.plain_material("playerbody", Color(0.5, 0.45, 0.35), 0.9)
-	mi.position = Vector3(0, 0.78, 0)
+	mi.material_override = Geom.plain_material("playerbody", Color(0.45, 0.42, 0.35), 0.9)
+	mi.position = Vector3(0, 0.75, 0)
 	add_child(mi)
 	move_child(mi, 0)
 
@@ -321,7 +314,7 @@ func _process(delta: float) -> void:
 	if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and not ui_locked:
 		if Input.is_action_just_pressed("flashlight"):
 			if _no_flash_here():
-				Game.msg(L.t("tip_blink"), Color(0.8, 0.8, 1.0))
+				pass
 			elif Game.is_spectator():
 				pass
 			else:
@@ -441,7 +434,9 @@ func _walk_move(delta: float) -> void:
 
 	# 蹲伏
 	var target_h := 1.2 if crouched else 1.8
-	(cap.shape as CapsuleShape3D).height = lerpf((cap.shape as CapsuleShape3D).height, target_h, 0.2)
+	var cap_shape := cap.shape as CapsuleShape3D
+	cap_shape.height = lerpf(cap_shape.height, target_h, 0.2)
+	cap.position.y = cap_shape.height * 0.5
 	head.position.y = lerpf(head.position.y, 1.05 if crouched else 1.68, 0.15)
 
 func _fly_move(delta: float) -> void:

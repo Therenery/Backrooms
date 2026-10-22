@@ -872,7 +872,7 @@ class ExtMount extends Prop:
 		cyl.bottom_radius = 0.09
 		cyl.height = 0.5
 		tank.mesh = cyl
-		tank.material_override = Geom.plain_material("extred", Color(0.85, 0.12, 0.08), 0.35)
+		tank.material_override = Geom.plain_material("extred", Color(0.68, 0.18, 0.16), 0.55)
 		tank.position = Vector3(0, 0.2, 0.05)
 		add_child(tank)
 		var nozzle := MeshInstance3D.new()
@@ -1118,7 +1118,7 @@ class CarouselParts extends Node3D:
 		var pc := CylinderMesh.new()
 		pc.top_radius = 0.12; pc.bottom_radius = 0.12; pc.height = 3.0
 		pole.mesh = pc
-		pole.material_override = Geom.plain_material("caropole", Color(0.85, 0.7, 0.3), 0.6)
+		pole.material_override = Geom.plain_material("caropole", Color(0.52, 0.48, 0.38), 0.65)
 		pole.position.y = 1.5
 		add_child(pole)
 		platform = Node3D.new()
@@ -1127,14 +1127,14 @@ class CarouselParts extends Node3D:
 		var bc := CylinderMesh.new()
 		bc.top_radius = 2.4; bc.bottom_radius = 2.5; bc.height = 0.25
 		basep.mesh = bc
-		basep.material_override = Geom.plain_material("carobase", Color(0.8, 0.4, 0.45), 0.8)
+		basep.material_override = Geom.plain_material("carobase", Color(0.40, 0.30, 0.30), 0.9)
 		basep.position.y = 0.3
 		platform.add_child(basep)
 		var roof := MeshInstance3D.new()
 		var cm := CylinderMesh.new()
 		cm.top_radius = 0.05; cm.bottom_radius = 2.7; cm.height = 1.1
 		roof.mesh = cm
-		roof.material_override = Geom.plain_material("caroroof", Color(0.9, 0.5, 0.3), 0.7)
+		roof.material_override = Geom.plain_material("caroroof", Color(0.45, 0.34, 0.28), 0.9)
 		roof.position.y = 2.6
 		platform.add_child(roof)
 		var rand := RandomNumberGenerator.new()
@@ -1142,7 +1142,7 @@ class CarouselParts extends Node3D:
 		for i in range(5):
 			var t := float(i) / 5.0 * TAU
 			var horse := Props.box_mesh(Vector3(0.5, 0.8, 0.25),
-				Geom.plain_material("caroh%d" % i, Color(rand.randf_range(0.6,1.0), rand.randf_range(0.5,0.9), rand.randf_range(0.4,0.7)), 0.8),
+				Geom.plain_material("caroh%d" % i, Color(rand.randf_range(0.40, 0.55), rand.randf_range(0.35, 0.48), rand.randf_range(0.28, 0.40)), 0.9),
 				Vector3(cos(t) * 1.6, 0.95, sin(t) * 1.6))
 			platform.add_child(horse)
 	func _process(delta: float) -> void:

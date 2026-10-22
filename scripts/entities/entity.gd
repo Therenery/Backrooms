@@ -13,7 +13,7 @@ var touch_cd := 0.0
 var wander_to := Vector3.ZERO
 var wander_wait := 0.0
 
-## 外部模型库（Kenney CC0 角色）。工程约定：不用 class_name，一律 preload。
+## 外部模型库。工程约定：不用 class_name，一律 preload。
 const ModelsDB := preload("res://scripts/world/models.gd")
 var life := 0.0
 var provoked := false
@@ -262,18 +262,8 @@ func _build_ghost() -> void:
 		grin.rotation_degrees.z = 0
 		body_root.add_child(grin)
 
-## 人形实体 -> Kenney CC0 角色模型（assets/models/imported/kenney/char_*.glb）。
-## 这些是 18 个低多边形角色，比原来手搓的盒子人好得多。
-## 映射是按"气质"挑的：面灵用最普通的，派对客用鲜艳的，剥皮者用暗的。
-const KENNEY_CHAR := {
-	"faceling": "char_character-a",
-	"partygoer": "char_character-h",
-	"skinstealer": "char_character-m",
-	"wretch": "char_character-c",
-}
-
-## 用户提供的专用模型（assets/models/imported/user/），**优先级高于 Kenney 通用角色**。
-## 这些是"就是这个实体本人"的模型，比通用角色贴切得多。
+## 用户提供的专用模型（assets/models/imported/user/）。
+## 这些是"就是这个实体本人"的模型。
 const USER_MODEL := {
 	"partygoer": "user_partygoer",
 	"smiler": "user_smiley",
@@ -301,60 +291,17 @@ const USER_MODEL_SCALE := {
 	"user_bone_thief": 0.574,    # 4.53m -> 2.6m（MushroomKing 原始偏大）
 }
 
-## Kenney 角色模型的缩放：实测原尺寸 2.57 米，压到约 1.9 米才像人。
-const KENNEY_CHAR_SCALE := 0.74
-
 ## 人形的视觉原型做成了场景（可视化编辑）：scenes/entities/<kind>.tscn。
 ## 里面只有 **视觉子树**（躯干/头/四肢的网格与材质），碰撞体和行为仍在代码里。
 ##
-## 优先级：**Kenney 角色模型 > 预制场景 > 代码盒子**。
-## 为什么只烘这几种：它们的几何与配色由 `kind` 完全决定；
-## 而幽灵（_build_ghost）用 `_ghost_tex(randi())` 每只生成不同贴图，
-## 烘成场景会把所有幽灵固定成同一张脸 —— 那是功能退化，所以不烘。
+## 优先级：用户模型 > 预制写实场景 > 代码程序化人形。彻底不使用低模方块人。
 static func _humanoid_scene_path(kind2: String) -> String:
 	match kind2:
 		"faceling", "partygoer", "skinstealer", "wretch":
 			return "res://scenes/entities/" + kind2 + ".tscn"
 	return ""
 
-## 取模型节点。优先用户专用模型，其次 Kenney 通用角色。没有就返回 null。
-func _try_model_node() -> Node3D:
-	# ① 用户专用模型（就是这个实体本人）
-	var un := str(USER_MODEL.get(kind, ""))
-	if un != "" and ModelsDB.has(un):
-		var r0: Dictionary = ModelsDB.spawn(un)
-		var n0 = r0.get("node")
-		if n0 != null:
-			return n0 as Node3D
-	# ② Kenney 通用角色
-	var mn := str(KENNEY_CHAR.get(kind, ""))
-	if mn == "" or not ModelsDB.has(mn):
-		return null
-	var r: Dictionary = ModelsDB.spawn(mn)
-	var nd = r.get("node")
-	if nd == null:
-		return null
-	var n := nd as Node3D
-	# 实体整体的碰撞体高度约 1.9 米；Kenney 角色实测 2.57 米，压到约 1.9 米
-	n.scale = Vector3.ONE * KENNEY_CHAR_SCALE
-	set_meta("visual_source", "kenney:" + mn)
-	return n
-
-## 兼容旧名
-func _try_kenney_char() -> Node3D:
-	return _try_model_node()
-
 func _build_humanoid() -> void:
-	# 0) 最优先：Kenney CC0 角色模型（真模型，不是盒子）
-	if not has_meta("bake_force_code"):
-		var kn := _try_kenney_char()
-		if kn != null:
-			var old0 := body_root
-			body_root = kn
-			add_child(body_root)
-			if old0 != null and is_instance_valid(old0):
-				old0.free()
-			return
 	# 1) 场景优先：有预制场景就把整个 body_root 换成它的实例。
 	# 直接替换根节点（而不是把子节点一个个搬过来）—— 搬的话实例化场景的
 	# 子节点还带着原场景的 owner，会报 "owner inconsistent" 警告。
@@ -458,13 +405,13 @@ func _build_humanoid() -> void:
 		var bsp := SphereMesh.new()
 		bsp.radius = 0.18
 		bal.mesh = bsp
-		var cols := [Color(0.9, 0.2, 0.3), Color(0.2, 0.5, 0.9), Color(0.9, 0.8, 0.2)]
-		bal.material_override = Geom.plain_material("balloon" + str(randi() % 99), cols[randi() % cols.size()], 0.4, 0.4)
+		var cols := [Color(0.65, 0.28, 0.30), Color(0.30, 0.42, 0.58), Color(0.68, 0.58, 0.28)]
+		bal.material_override = Geom.plain_material("balloon" + str(randi() % 99), cols[randi() % cols.size()], 0.85, 0.0)
 		bal.position = Vector3(0.45, 1.9, 0)
 		body_root.add_child(bal)
 
 func _build_bird() -> void:
-	var bm2 := Geom.plain_material("jerry", Color(0.25, 0.45, 0.95), 0.8)
+	var bm2 := Geom.plain_material("jerry", Color(0.22, 0.35, 0.52), 0.9)
 	var bod := MeshInstance3D.new()
 	var cap2 := CapsuleMesh.new()
 	cap2.radius = 0.18
@@ -487,7 +434,7 @@ func _build_bird() -> void:
 	cone.bottom_radius = 0.05
 	cone.height = 0.16
 	beak.mesh = cone
-	beak.material_override = Geom.plain_material("beak", Color(0.9, 0.6, 0.1), 0.8)
+	beak.material_override = Geom.plain_material("beak", Color(0.60, 0.48, 0.32), 0.9)
 	beak.position = Vector3(0, 1.14, -0.24)
 	beak.rotation_degrees.x = 90
 	body_root.add_child(beak)

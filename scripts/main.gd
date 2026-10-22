@@ -99,11 +99,6 @@ func start_singleplayer(diff: String, mode: String, seed: int, wname := "") -> v
 	Net.close_game()
 	Game.new_world(seed, diff, mode, wname)
 	_enter_game("L0")
-	# 开场不再念画外音（"你不记得自己是怎么摔倒的"那种），太出戏。
-	# 只保留一条操作提示，因为它是功能性的。
-	await get_tree().create_timer(3.2).timeout
-	if Game.in_game:
-		Game.msg(L.t("tip_noclip"), Color(0.85, 0.85, 0.6))
 
 func continue_save(wname: String) -> void:
 	var data := Saves.load_game(wname)
