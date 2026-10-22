@@ -265,31 +265,7 @@ func tick_spawn() -> void:
 	var target := _pick_target(spot["surface"])
 	spawn_tear(spot["pos"], spot["normal"], target, spot["surface"])
 
-## 隐藏层入口：被敌对实体追着的时候切出，有小概率直接掉进 Level !（逃命层）。
-## Level ! 不在任何随机池里，正常切出永远到不了这里。
-const HIDDEN_CHANCE := 0.15
-const HIDDEN_CHASE_R := 12.0
-
-func _hidden_target() -> String:
-	var p = get_tree().get_first_node_in_group("player")
-	if p == null:
-		return ""
-	for e in get_tree().get_nodes_in_group("entities"):
-		if not is_instance_valid(e):
-			continue
-		if str(e.get("state")) != "chase":
-			continue
-		if e.global_position.distance_to(p.global_position) >= HIDDEN_CHASE_R:
-			continue
-		if _rng.randf() < HIDDEN_CHANCE:
-			return "LEX"
-		return ""
-	return ""
-
 func _pick_target(surface: String) -> String:
-	var hid := _hidden_target()
-	if hid != "":
-		return hid
 	var exits: Array = _def.get("exits", [])
 	var pool := []
 	for e in exits:
