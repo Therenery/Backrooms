@@ -86,6 +86,8 @@ func setup(def_in: Dictionary, seed_in: int) -> void:
 			_gen_maze()
 		"zenith":
 			_gen_zenith()
+		"snack":
+			_gen_snack()
 		"garage":
 			_gen_parking()
 		"office":
@@ -861,6 +863,8 @@ func _wall_material_info() -> Dictionary:
 			return {"id": "concrete_slab_wall_02", "tile_meters": 2.0, "tint": col}
 		"L0B":
 			return {"id": "beige_wall_001", "tile_meters": 2.0, "tint": col}
+		"L61":
+			return {"id": "beige_wall_001", "tile_meters": 2.0, "tint": col}
 		"L0", "LEX":
 			# L0 黄墙纸 / 废弃层墙纸
 			return {"id": "decrepit_wallpaper", "tile_meters": 2.0, "tint": col}
@@ -908,6 +912,8 @@ func _floor_material_info() -> Dictionary:
 			return {"id": "brushed_concrete_04", "tile_meters": 2.0, "tint": col, "kind": "metal_floor"}
 		"L0B":
 			return {"id": "caban", "tile_meters": 2.0, "tint": col, "kind": "carpet_l0b"}
+		"L61":
+			return {"id": "dirty_tiles", "tile_meters": 1.5, "tint": col, "kind": "tile_mall"}
 		"L0", "L26":
 			# L0 潮湿地毯、废弃层地毯
 			return {"id": "dirty_carpet", "tile_meters": 2.0, "tint": col, "kind": "carpet_l0"}
@@ -960,6 +966,8 @@ func _ceil_material_info() -> Dictionary:
 	if id == "L0A":
 		return {"id": "concrete_slab_wall_02", "tile_meters": 2.0, "tint": col}
 	if id == "L0B":
+		return {"id": "ceiling_interior", "tile_meters": 2.0, "tint": col}
+	if id == "L61":
 		return {"id": "ceiling_interior", "tile_meters": 2.0, "tint": col}
 	if id == "L5":
 		return {"id": "beige_wall_001", "tile_meters": 2.0, "tint": col}
@@ -5016,6 +5024,180 @@ func _gen_zenith() -> void:
 		wx += step_w
 
 	spawn_cell = Vector3(center.x, 0, min_z + 1.8)
+	player_spawn = spawn_cell + Vector3(0, 0.2, 0)
+
+
+func _gen_snack() -> void:
+	_init_grid_open()
+	var tw := W * cell
+	var th := H * cell
+	var center := Vector3(tw * 0.5, 0, th * 0.5)
+
+	var fb := _b("floor")
+	var cb := _b("ceil")
+	var wb := _b("wall")
+
+	# 1. 地面与吊顶
+	fb.box(Vector3(-1, -0.6, -1), Vector3(tw + 1, 0, th + 1), 4 | 8)
+	cb.box(Vector3(-1, wall_h, -1), Vector3(tw + 1, wall_h + 0.6, th + 1), 8 | 4)
+
+	# 外周大墙
+	wb.box(Vector3(-0.3, 0, -0.3), Vector3(tw + 0.3, wall_h, 0.0), 63)
+	wb.box(Vector3(-0.3, 0, th), Vector3(tw + 0.3, wall_h, th + 0.3), 63)
+	wb.box(Vector3(-0.3, 0, -0.3), Vector3(0.0, wall_h, th + 0.3), 63)
+	wb.box(Vector3(tw, 0, -0.3), Vector3(tw + 0.3, wall_h, th + 0.3), 63)
+
+	# 2. 档口结构构建：
+	# 4个象限各分布 2 个小吃/酒馆档口
+	# 现代档口台面材质 + 1600年代酒馆木质材质
+	var b_counter := Geom.Builder.new()
+	b_counter.mat = Geom.plain_material("stall_counter", Color(0.82, 0.78, 0.70), 0.3, 0.2)
+	var b_wood_stall := Geom.Builder.new()
+	b_wood_stall.mat = _pbr("wood", 1.5, Color(0.42, 0.28, 0.18))
+	var b_navy_chair := Geom.Builder.new()
+	b_navy_chair.mat = Geom.plain_material("navy_chair", Color(0.12, 0.20, 0.44), 0.5, 0.1)
+	var b_table := Geom.Builder.new()
+	b_table.mat = Geom.plain_material("mall_table", Color(0.90, 0.88, 0.82), 0.4, 0.0)
+
+	# 霓虹招牌颜色池
+	var neon_colors: Array[Color] = [
+		Color(1.0, 0.25, 0.65), # 霓虹粉
+		Color(0.20, 0.80, 1.0),  # 霓虹青
+		Color(1.0, 0.65, 0.15), # 暖橙
+		Color(0.35, 1.0, 0.45), # 苹果绿
+	]
+
+	# 规划中央美食广场长廊（宽度约 3 cell = 13.5m）
+	var aw_min_x := center.x - cell * 1.5
+	var aw_max_x := center.x + cell * 1.5
+	var aw_min_z := center.z - cell * 1.5
+	var aw_max_z := center.z + cell * 1.5
+
+	# 规划 4 个档口群（左上、右上、左下、右下）
+	# 每个群落包含一间快餐档口与一间1600年代酒馆风格档口
+	var quad_bounds := [
+		Rect2(cell * 1.0, cell * 1.0, aw_min_x - cell * 1.5, aw_min_z - cell * 1.5),
+		Rect2(aw_max_x + cell * 0.5, cell * 1.0, tw - aw_max_x - cell * 1.5, aw_min_z - cell * 1.5),
+		Rect2(cell * 1.0, aw_max_z + cell * 0.5, aw_min_x - cell * 1.5, th - aw_max_z - cell * 1.5),
+		Rect2(aw_max_x + cell * 0.5, aw_max_z + cell * 0.5, tw - aw_max_x - cell * 1.5, th - aw_max_z - cell * 1.5),
+	]
+
+	var stall_idx := 0
+	for q in quad_bounds:
+		var q_min_x: float = q.position.x
+		var q_min_z: float = q.position.y
+		var q_w: float = q.size.x
+		var q_h: float = q.size.y
+		var is_tavern := (stall_idx % 2 == 1)
+
+		# 隔墙：将象限分成两间串联餐厅（带互通后门）
+		var mid_x := q_min_x + q_w * 0.5
+		# 象限外周墙
+		wb.box(Vector3(q_min_x, 0, q_min_z), Vector3(q_min_x + 0.3, wall_h, q_min_z + q_h), 63)
+		# 象限中隔墙（中间留 1.6m 互通门：餐厅出口通向另一个餐厅）
+		wb.box(Vector3(mid_x - 0.15, 0, q_min_z), Vector3(mid_x + 0.15, wall_h, q_min_z + q_h * 0.35), 63)
+		wb.box(Vector3(mid_x - 0.15, 0, q_min_z + q_h * 0.65), Vector3(mid_x + 0.15, wall_h, q_min_z + q_h), 63)
+
+		# 两个档口前台柜台与招牌
+		for sub_i in range(2):
+			var s_x0 := q_min_x if sub_i == 0 else mid_x
+			var s_x1 := mid_x if sub_i == 0 else q_min_x + q_w
+			var front_z := q_min_z + q_h # 朝向美食广场大道
+			if q_min_z > center.z:
+				front_z = q_min_z # 下半区朝北
+
+			# 柜台（高 1.05m，留 1.2m 出入通道）
+			var c_w := (s_x1 - s_x0) * 0.65
+			b_counter.box(Vector3(s_x0 + 0.3, 0, front_z - 0.4), Vector3(s_x0 + 0.3 + c_w, 1.05, front_z + 0.2))
+
+			# 档口上方发光霓虹招牌
+			var sign_col: Color = neon_colors[stall_idx % neon_colors.size()]
+			var sign_mi := MeshInstance3D.new()
+			var sign_box := BoxMesh.new()
+			sign_box.size = Vector3(c_w, 0.65, 0.25)
+			var sign_mat := StandardMaterial3D.new()
+			sign_mat.albedo_color = sign_col
+			sign_mat.emission_enabled = true
+			sign_mat.emission = sign_col
+			sign_mat.emission_energy_multiplier = 1.6
+			sign_mi.mesh = sign_box
+			sign_mi.material_override = sign_mat
+			sign_mi.position = Vector3(s_x0 + 0.3 + c_w * 0.5, wall_h - 0.55, front_z)
+			add_child(sign_mi)
+
+			# 霓虹招牌柔和点光源
+			var sl := OmniLight3D.new()
+			sl.light_color = sign_col
+			sl.light_energy = 1.4
+			sl.omni_range = 5.0
+			sl.position = sign_mi.position + Vector3(0, -0.4, 0.4 if front_z < center.z else -0.4)
+			add_child(sl)
+
+			# 档口内部行走点
+			walk_pts.append(Vector3((s_x0 + s_x1) * 0.5, 1.0, (q_min_z + q_min_z + q_h) * 0.5))
+
+			stall_idx += 1
+
+	# 3. 美食广场中央大道：成排摆满【藏青色餐桌椅】与就餐区
+	var tbl_w := 1.8
+	var tbl_d := 1.0
+	var tbl_h := 0.76
+
+	# 沿中央大道放置餐桌椅组
+	for row in range(5):
+		var tz := center.z - cell * 3.0 + float(row) * (cell * 1.5)
+		for col in [-1, 1]:
+			var tx := center.x + float(col) * (cell * 1.1)
+			# 餐桌面与桌腿
+			b_table.box(Vector3(tx - tbl_w*0.5, tbl_h - 0.05, tz - tbl_d*0.5), Vector3(tx + tbl_w*0.5, tbl_h, tz + tbl_d*0.5))
+			b_table.box(Vector3(tx - tbl_w*0.4, 0, tz - 0.05), Vector3(tx - tbl_w*0.4 + 0.1, tbl_h - 0.05, tz + 0.05))
+			b_table.box(Vector3(tx + tbl_w*0.4 - 0.1, 0, tz - 0.05), Vector3(tx + tbl_w*0.4, tbl_h - 0.05, tz + 0.05))
+
+			# 两侧【藏青色餐椅】(4把围绕餐桌)
+			for side_z in [-1.0, 1.0]:
+				for off_x in [-0.55, 0.55]:
+					var cx: float = tx + float(off_x)
+					var cz: float = tz + float(side_z) * 0.72
+					# 椅座 (高 0.45m)
+					b_navy_chair.box(Vector3(cx - 0.22, 0.42, cz - 0.22), Vector3(cx + 0.22, 0.47, cz + 0.22))
+					# 椅背 (高 0.82m)
+					var back_z: float = cz + float(side_z) * 0.20
+					b_navy_chair.box(Vector3(cx - 0.22, 0.47, back_z - 0.05), Vector3(cx + 0.22, 0.84, back_z + 0.05))
+					# 细椅腿
+					b_navy_chair.box(Vector3(cx - 0.20, 0, cz - 0.20), Vector3(cx - 0.16, 0.42, cz - 0.16))
+					b_navy_chair.box(Vector3(cx + 0.16, 0, cz + 0.16), Vector3(cx + 0.20, 0.42, cz + 0.20))
+
+	_commit(wb, fb, cb)
+	_commit_boxes(b_counter)
+	_commit_boxes(b_table)
+	_commit_boxes(b_navy_chair)
+
+	# 4. 丰富的小吃店与古代酒馆道具
+	var pb := PropBatch.new()
+	# 酒馆区加木桶和木箱
+	if ModelsDB.has("prop_barrel"):
+		pb.add("prop_barrel", Vector3(cell * 2.5, 0, cell * 2.5), 0.0, true)
+		pb.add("prop_barrel", Vector3(cell * 2.9, 0, cell * 2.2), 0.5, true)
+		pb.add("prop_barrel", Vector3(tw - cell * 2.5, 0, th - cell * 2.5), 0.0, true)
+	if ModelsDB.has("prop_crate_wood"):
+		pb.add("prop_crate_wood", Vector3(cell * 3.5, 0, cell * 2.5), 0.2, true)
+		pb.add("prop_crate_wood", Vector3(tw - cell * 3.5, 0, th - cell * 2.5), 0.7, true)
+	if ModelsDB.has("trashcan"):
+		pb.add("trashcan", center + Vector3(cell * 2.0, 0, -cell * 2.0), 0.0, true)
+		pb.add("trashcan", center + Vector3(-cell * 2.0, 0, cell * 2.0), 0.0, true)
+	pb.flush(self)
+
+	# 5. 商场漫射照明与中心通道行走点
+	for ix in range(3, W - 3, 3):
+		for jz in range(3, H - 3, 3):
+			var cp := _cell(ix, jz)
+			walk_pts.append(cp + Vector3(0, 1.0, 0))
+			var l := _make_light(cp + Vector3(0, wall_h - 0.3, 0), false)
+			l.light_color = Color(1.0, 0.95, 0.88)
+			l.light_energy = 2.6
+			l.omni_range = 8.5
+
+	spawn_cell = center + Vector3(0, 0, cell * 1.5)
 	player_spawn = spawn_cell + Vector3(0, 0.2, 0)
 
 # ------------------------------------------------------------------ 水
