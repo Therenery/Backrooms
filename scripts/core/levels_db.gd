@@ -249,7 +249,8 @@ const LEVELS := [
 		"cls": -1, "builder": "lightsout", "infinite": true, "ambient_floor": 0.0, "no_flash": true, "silence": true, "wiki": "level-6",
 		"desc_zh": "纯粹的黑。带入的光源全部失效；没有发现实体，但很少有人走出去。听——海浪声。一直走。",
 		"desc_en": "Pure dark. All light fails here; no entities confirmed, few return. Listen for waves. Keep walking.",
-		"size": [26, 26], "cell": 2.6, "wall_h": 2.35, "density": 0.62,
+		"size": [26, 26], "cell": 2.6, "wall_h": 2.35, "density": 0.85,
+		"amb": "none", "amb_vol": -80.0,
 		"col_wall": Color(0.17, 0.18, 0.19), "col_floor": Color(0.12, 0.13, 0.14), "col_ceil": Color(0.09, 0.10, 0.11),
 		"fog": Color(0.02, 0.02, 0.03), "fog_d": 0.22, "ambient": 0.015,
 		"light_chance": 0.0, "light_col": Color(0, 0, 0), "light_e": 0, "flicker": 0.0,
@@ -468,9 +469,9 @@ const LEVELS := [
 		"desc_en": "Streamers, balloons, music and smiles. Everyone's so friendly — too friendly. Don't eat the cake.",
 		"size": [36, 18], "cell": 4.0, "wall_h": 3.4, "density": 0.30, "outdoor": true,
 		"col_wall": Color(0.78, 0.74, 0.60), "col_floor": Color(0.45, 0.35, 0.25), "col_ceil": Color(0.84, 0.80, 0.70),
-		"fog": Color(0.25, 0.35, 0.25), "fog_d": 0.015, "ambient": 0.38, "ambient_floor": 0.35, "exposure": 0.72,
-		"sky_top": Color(0.20, 0.32, 0.40), "sky_horizon": Color(0.40, 0.48, 0.55), "sun_e": 0.28,
-		"light_chance": 0.35, "light_col": Color(1.0, 0.89, 0.55), "light_e": 2.2, "flicker": 0.05,
+		"fog": Color(0.25, 0.35, 0.25), "fog_d": 0.015, "ambient": 0.38, "ambient_floor": 0.35, "exposure": 0.65,
+		"sky_top": Color(0.20, 0.32, 0.40), "sky_horizon": Color(0.40, 0.48, 0.55), "sun_e": 0.22,
+		"light_chance": 0.35, "light_col": Color(1.0, 0.89, 0.55), "light_e": 1.8, "flicker": 0.05,
 		"sanity_drain": 0.3, "tear_max": 2, "tear_dark_bias": true,
 		"anim": {"freq": 148.0, "wave": 3, "gain": 0.038, "noise": 0.012},
 		"entities": [{"kind": "partygoer", "chance": 0.08}],
@@ -726,8 +727,8 @@ const LEVELS := [
 		"desc_en": "An abandoned mall with frozen escalators. Glowing jellyfish (harmless) drift in the basement pool. M.E.G. outpost on floor three.",
 		"size": [20, 20], "cell": 4.4, "wall_h": 3.4, "density": 0.35,
 		"col_wall": Color(0.8, 0.78, 0.7), "col_floor": Color(0.7, 0.68, 0.62), "col_ceil": Color(0.85, 0.83, 0.75),
-		"fog": Color(0.6, 0.58, 0.5), "fog_d": 0.018, "ambient": 0.68, "ambient_floor": 0.62, "exposure": 1.02,
-		"light_chance": 0.40, "light_col": Color(0.95, 0.95, 0.9), "light_e": 3.8, "flicker": 0.10,
+		"fog": Color(0.6, 0.58, 0.5), "fog_d": 0.018, "ambient": 0.70, "ambient_floor": 0.64, "exposure": 1.08,
+		"light_chance": 0.40, "light_col": Color(0.95, 0.95, 0.9), "light_e": 4.5, "flicker": 0.10,
 		"sanity_drain": 0.5, "tear_max": 2, "tear_dark_bias": true,
 		"anim": {"freq": 88.0, "wave": 1, "gain": 0.03, "noise": 0.02},
 		"entities": [{"kind": "faceling", "chance": 0.06}, {"kind": "bone_thief", "chance": 0.004}, {"kind": "deathrat", "chance": 0.02}],
@@ -825,15 +826,16 @@ func _init_by_id() -> void:
 		by_id[copied["id"]] = copied
 
 func _apply_amb_defaults(d: Dictionary) -> void:
+	var id: String = str(d.get("id", ""))
+	if id == "L6" or bool(d.get("silence", false)):
+		# 消音室（L6）：原文就是 soundproof room，不该有任何底噪。
+		d["amb"] = "none"
+		d["amb_vol"] = -80.0
+		return
 	if not d.has("amb"):
-		var id: String = str(d.get("id", ""))
 		var builder: String = str(d.get("builder", ""))
 		var cls: int = int(d.get("cls", -1))
-		if bool(d.get("silence", false)):
-			# 消音室（L6）：原文就是 soundproof room，不该有任何底噪。
-			d["amb"] = "none"
-			d["amb_vol"] = -80.0
-		elif id == "L666":
+		if id == "L666":
 			d["amb"] = "none"
 			d["amb_vol"] = -30.0
 		elif id == "L93":

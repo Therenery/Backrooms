@@ -34,6 +34,8 @@ var safe_pts: Array = []     # Level ! 灯下安全点
 var water_cells: Array = []  # 浅水洄区
 var _tar_pits: Array = []     # L8 焦油坑（Hands of Tar）
 var _in_tar_notified := false
+var _l6_halluc_timer := 0.0   # L6 听觉幻觉计时
+var _l6_halluc_interval := 75.0
 var spawn_cell := Vector3.ZERO
 var player_spawn := Vector3.ZERO
 var main_axis := Vector3.RIGHT
@@ -2291,33 +2293,222 @@ func _gen_bathroom() -> void:
 	player_spawn = spawn_cell + Vector3(0, 0.2, 0)
 
 ## =====================================================================================
-## 熄灯（Level 6）
+## 熄灯（Level 6「Lights Out」）
 ##
-## 空间逻辑：**开阔的大空间、几乎没有光源**。不是迷宫——是"走不完的空旷"，
-## 全黑，手电在这里失效（wiki：带入的光源全部失效）。所以这里刻意**不放灯**。
+## 空间逻辑：**狭窄无尽的黑暗混凝土走廊迷宫**（tight hallways）。
+## 彻底废除开阔大空间，使用 Prim 算法配合高密度（0.85）生成错综复杂的狭窄走廊网络。
+## 绝对纯黑（无任何光源），消音室死寂（'soundproof room'，无环境底噪）。
+## 机制：
+## 1. 听觉幻觉（Auditory Hallucinations）：每 60~120s 在 8~15m 处播放虚假声响 + 心理惊悚提示。
+## 2. 下行楼梯间（Stairwell Down）：4×4m、深 4m、12 阶台阶，底部 Area3D 前往 Level 7，靠近有海浪声引导。
+## 3. 极难察觉的绊线（Wire）：碰触有绊倒效果，30% 几率跌穿进入 Level 6.1（The Snackrooms）。
+## 4. 全图无实体（Wiki 明确记载尚未发现实体）。
 ## =====================================================================================
 func _gen_lightsout() -> void:
-	_init_grid_open()
-	var sh := _shell("concrete", 0.8)
-	var wb: Geom.Builder = sh["wall"]
-	var tw: float = sh["tw"]
-	var th: float = sh["th"]
-	# 零星几根柱子，给"空间感"一个参照（但不提供照明）
-	var cols := Geom.Builder.new()
-	cols.mat = wb.mat
-	for i in range(4, W - 3, 6):
-		for j in range(4, H - 3, 6):
-			var c := _cell(i, j)
-			cols.box(Vector3(c.x - 0.4, 0, c.z - 0.4), Vector3(c.x + 0.4, wall_h, c.z + 0.4))
-	_commit_boxes(cols)
-	_commit_boxes(wb)
-	# 刻意**不放任何灯**：这一层的恐怖感就来自"什么都看不见"。
-	# 只在地面散布水痕（用箱子顶替不了，先只做空间）
+	# 1. 迷宫生成（Prim 算法 + 0.85 密度成环，生成错综狭窄走廊）
+	grid.clear()
+	for i in range(W):
+		grid.append([])
+		for j in range(H):
+			grid[i].append(false)
+	var start_i := W / 2
+	var start_j := H / 2
+	grid[start_i][start_j] = true
+	var frontier := []
+	_add_frontier(start_i, start_j, frontier)
+	while not frontier.is_empty():
+		var f = frontier[rng.randi() % frontier.size()]
+		frontier.erase(f)
+		var fi: int = f[0]
+		var fj: int = f[1]
+		if grid[fi][fj]:
+			continue
+		grid[fi][fj] = true
+		var nb := _visited_neighbors(fi, fj)
+		if not nb.is_empty():
+			var pick = nb[rng.randi() % nb.size()]
+			_set_wall(fi, fj, pick[0], pick[1], false)
+		_add_frontier(fi, fj, frontier)
+
+	# 额外拆墙（成环互通）：density 设为 0.85
+	var density := float(def.get("density", 0.85))
 	for i in range(W):
 		for j in range(H):
-			walk_pts.append(_cell(i, j))
-	spawn_cell = _cell(W / 2, H / 2)
+			for d in [[1, 0], [0, 1]]:
+				var ni: int = i + int(d[0])
+				var nj: int = j + int(d[1])
+				if ni >= W or nj >= H:
+					continue
+				if rng.randf() < density * 0.55:
+					_set_wall(i, j, ni, nj, false)
+
+	_rebuild_walls()
+
+	# 2. 几何网格构建：冰冷平整混凝土材质（smooth, cold material）
+	var inf := bool(def.get("infinite", false))
+	var wall_builder := _b("wall")
+	var floor_builder := _b("floor")
+	var ceil_builder := _b("ceil")
+
+	for i in range(W):
+		for j in range(H):
+			var c := _cell(i, j)
+			if grid[i][j]:
+				walk_pts.append(c)
+			# 狭窄走廊墙体生成
+			if (not inf or i > 0) and _wall_between(i, j, i - 1, j):
+				wall_builder.box(Vector3(c.x - cell/2 - 0.12, 0, c.z - cell/2 - 0.12),
+					Vector3(c.x - cell/2 + 0.12, wall_h, c.z + cell/2 + 0.12))
+			if (not inf or j > 0) and _wall_between(i, j, i, j - 1):
+				wall_builder.box(Vector3(c.x - cell/2 - 0.12, 0, c.z - cell/2 - 0.12),
+					Vector3(c.x + cell/2 + 0.12, wall_h, c.z - cell/2 + 0.12))
+			if i == W - 1 and (not inf) and _wall_between(i, j, i + 1, j):
+				wall_builder.box(Vector3(c.x + cell/2 - 0.12, 0, c.z - cell/2 - 0.12),
+					Vector3(c.x + cell/2 + 0.12, wall_h, c.z + cell/2 + 0.12))
+			if j == H - 1 and (not inf) and _wall_between(i, j, i, j + 1):
+				wall_builder.box(Vector3(c.x - cell/2 - 0.12, 0, c.z + cell/2 - 0.12),
+					Vector3(c.x + cell/2 + 0.12, wall_h, c.z + cell/2 + 0.12))
+
+	var tw := W * cell
+	var th := H * cell
+	floor_builder.box(Vector3(-1, -0.6, -1), Vector3(tw + 1, 0, th + 1), 4 | 8)
+	ceil_builder.box(Vector3(-1, wall_h, -1), Vector3(tw + 1, wall_h + 0.6, th + 1), 8 | 4)
+	_commit(wall_builder, floor_builder, ceil_builder)
+
+	# 出生点设置在中心走廊
+	spawn_cell = _cell(start_i, start_j)
 	player_spawn = spawn_cell + Vector3(0, 0.2, 0)
+
+	var is_tile := bool(get_meta("is_tile", false))
+	if not is_tile:
+		# 3. 在走廊远端生成通往 Level 7 的下行楼梯间（4x4m, 下沉 4m, 12 阶台阶）
+		var far_cell := _find_far_walk_pt(spawn_cell)
+		_build_l6_stairwell(far_cell)
+
+		# 4. 生成隐蔽绊线（Wire，高度 0.025m，踩中 30% 跌入 L6.1）
+		_build_l6_tripwires()
+
+func _find_far_walk_pt(from_pos: Vector3) -> Vector3:
+	var best := from_pos
+	var max_d := 0.0
+	for wp: Vector3 in walk_pts:
+		var d := wp.distance_to(from_pos)
+		if d > max_d:
+			max_d = d
+			best = wp
+	return best
+
+func _build_l6_stairwell(pos: Vector3) -> void:
+	var sw_root := Node3D.new()
+	sw_root.name = "StairwellToL7"
+	sw_root.position = pos
+	add_child(sw_root)
+
+	var st_b := Geom.Builder.new()
+	st_b.mat = _pbr("concrete", 1.0, Color(0.16, 0.17, 0.18))
+
+	# 12 级下沉台阶（从 y = 0 下沉至 y = -4.0）
+	var num_steps := 12
+	var step_w := 2.2
+	var step_h := 4.0 / float(num_steps)      # 约 0.333m
+	var step_d := 3.4 / float(num_steps)      # 约 0.283m
+	for s_idx in range(num_steps):
+		var sy := -step_h * (s_idx + 1)
+		var sz := -1.7 + step_d * s_idx
+		st_b.box(Vector3(-step_w * 0.5, sy, sz), Vector3(step_w * 0.5, sy + step_h, sz + step_d))
+
+	# 井底平台（y = -4.0，尺寸 4x4m）
+	st_b.box(Vector3(-2.0, -4.2, -2.0), Vector3(2.0, -4.0, 2.0))
+	# 井壁下沉挡墙（从 y = 0 延伸至 y = -4.0）
+	st_b.box(Vector3(-2.1, -4.0, -2.1), Vector3(-1.9, 0.0, 2.1))
+	st_b.box(Vector3(1.9, -4.0, -2.1), Vector3(2.1, 0.0, 2.1))
+	st_b.box(Vector3(-2.1, -4.0, 1.9), Vector3(2.1, 0.0, 2.1))
+	sw_root.add_child(st_b.build(st_b.mat))
+
+	# 底部触发前往 L7 的 Area3D
+	var area := Area3D.new()
+	area.name = "L7ExitTrigger"
+	area.position = Vector3(0, -3.2, 0)
+	var col := CollisionShape3D.new()
+	var box_shape := BoxShape3D.new()
+	box_shape.size = Vector3(3.6, 2.0, 3.6)
+	col.shape = box_shape
+	area.add_child(col)
+	sw_root.add_child(area)
+	area.body_entered.connect(_on_l7_stairs_entered)
+
+	# 微弱海浪声引导（3D 空间音效，越走近声音越清晰）
+	var wave_player := AudioStreamPlayer3D.new()
+	wave_player.name = "WaveAudioGuide"
+	var wave_stream = load("res://assets/audio/amb/drone_2.ogg")
+	if wave_stream:
+		wave_player.stream = wave_stream
+	wave_player.position = Vector3(0, -2.0, 0)
+	wave_player.max_distance = 45.0
+	wave_player.unit_size = 6.0
+	wave_player.volume_db = 2.0
+	wave_player.bus = &"SFX"
+	wave_player.autoplay = true
+	sw_root.add_child(wave_player)
+	wave_player.play()
+
+func _on_l7_stairs_entered(body: Node3D) -> void:
+	if body.is_in_group("player"):
+		Game.msg("🌊 顺着楼梯深入黑暗……海浪声淹没了一切。", Color(0.6, 0.8, 1.0))
+		get_tree().call_group("game", "request_travel", "L7", "stairs")
+
+func _build_l6_tripwires() -> void:
+	if walk_pts.is_empty():
+		return
+	var trip_count := clampi(int(walk_pts.size() * 0.035), 4, 8)
+	var wire_mat := StandardMaterial3D.new()
+	wire_mat.albedo_color = Color(0.08, 0.08, 0.08)
+	wire_mat.roughness = 0.95
+
+	for k in range(trip_count):
+		var p: Vector3 = walk_pts[rng.randi() % walk_pts.size()]
+		if p.distance_to(spawn_cell) < 8.0:
+			continue
+		var wire_root := Node3D.new()
+		wire_root.name = "TripWire_%d" % k
+		wire_root.position = p
+		add_child(wire_root)
+
+		# 细电线网格（高度 0.025m，符合 0.02~0.03m 极难察觉要求）
+		var wm := MeshInstance3D.new()
+		var bm := BoxMesh.new()
+		bm.size = Vector3(2.2, 0.025, 0.03)
+		wm.mesh = bm
+		wm.position = Vector3(0, 0.0125, 0)
+		wm.material_override = wire_mat
+		wire_root.add_child(wm)
+
+		# 绊倒感应区
+		var area := Area3D.new()
+		var col := CollisionShape3D.new()
+		var shape := BoxShape3D.new()
+		shape.size = Vector3(2.2, 0.35, 0.25)
+		col.shape = shape
+		area.position = Vector3(0, 0.15, 0)
+		area.add_child(col)
+		wire_root.add_child(area)
+		area.body_entered.connect(_on_l6_tripwire_entered)
+
+func _on_l6_tripwire_entered(body: Node3D) -> void:
+	if not body.is_in_group("player"):
+		return
+	if rng.randf() < 0.30:
+		# 30% 概率绊倒跌穿进入 L6.1
+		Game.msg("你被一根电线绊倒了……坠入了某个充满食物香气的地方！", Color(1.0, 0.85, 0.5))
+		get_tree().call_group("game", "request_travel", "L61", "noclip")
+	else:
+		# 70% 仅踉跄提示
+		Game.msg("……你在黑暗中被脚下的细电线绊了一下。", Color(0.8, 0.75, 0.7))
+		if body is CharacterBody3D:
+			body.velocity *= 0.3
+		var a: Node = get_node_or_null("/root/Audio")
+		if a != null and a.has_method("play_sfx"):
+			a.call("play_sfx", "impact/soft_1")
 
 ## =====================================================================================
 ## 洞穴系统（Level 8「Cave Systems」）
@@ -4113,7 +4304,7 @@ func _gen_mall() -> void:
 	mat_atrium_skylight.albedo_color = Color(0.92, 0.95, 1.0)
 	mat_atrium_skylight.emission_enabled = true
 	mat_atrium_skylight.emission = Color(0.88, 0.92, 0.98)
-	mat_atrium_skylight.emission_energy_multiplier = 0.8
+	mat_atrium_skylight.emission_energy_multiplier = 1.6
 
 	# 全局地面 (z: 0..160, x: 0..64)
 	var b_floor := Geom.Builder.new(); b_floor.mat = mat_mall_tile
@@ -7091,6 +7282,7 @@ func _process(delta: float) -> void:
 	_tick_sanity(delta)
 	_tick_water_state()
 	_tick_tar_pits(delta)
+	_tick_lightsout(delta)
 	_tick_travel(delta)
 	_tick_dnight(delta)
 	_tick_horde(delta)
@@ -7305,6 +7497,59 @@ func _tick_tar_pits(delta: float) -> void:
 			Game.msg("⚠️ 陷入致命焦油坑！(Hands of Tar) 温度高达 95°C！", Color(1.0, 0.25, 0.15))
 	else:
 		_in_tar_notified = false
+
+func _tick_lightsout(delta: float) -> void:
+	if str(def.get("id", "")) != "L6":
+		return
+	_l6_halluc_timer += delta
+	if _l6_halluc_timer >= _l6_halluc_interval:
+		_l6_halluc_timer = 0.0
+		_l6_halluc_interval = rng.randf_range(60.0, 120.0)
+		var p = get_tree().get_first_node_in_group("player")
+		if p:
+			var angle := rng.randf() * TAU
+			var dist := rng.randf_range(8.0, 15.0)
+			var snd_pos: Vector3 = p.global_position + Vector3(cos(angle) * dist, rng.randf_range(-0.3, 1.2), sin(angle) * dist)
+			var sound_options := [
+				"res://assets/audio/entity/growl_1.ogg",
+				"res://assets/audio/entity/growl_2.ogg",
+				"res://assets/audio/entity/growl_3.ogg",
+				"res://assets/audio/entity/growl_4.ogg",
+				"res://assets/audio/amb/low_1.ogg",
+				"res://assets/audio/amb/low_2.ogg",
+				"res://assets/audio/amb/low_3.ogg",
+				"res://assets/audio/world/creak_1.ogg",
+				"res://assets/audio/world/creak_2.ogg"
+			]
+			var snd_path: String = sound_options[rng.randi() % sound_options.size()]
+			if ResourceLoader.exists(snd_path):
+				var stream = load(snd_path)
+				var p3d := AudioStreamPlayer3D.new()
+				p3d.stream = stream
+				p3d.position = snd_pos
+				p3d.max_distance = 35.0
+				p3d.bus = &"SFX"
+				p3d.volume_db = -4.0
+				add_child(p3d)
+				p3d.play()
+				p3d.finished.connect(func(): p3d.queue_free())
+
+			if rng.randf() < 0.333:
+				var msgs: Array[String] = [
+					"……黑暗中传来了微弱的窸窣爬行声……",
+					"……你听到了沉重而冰冷的呼吸声……",
+					"……有什么东西在走廊尽头窃窃私语……",
+					"……脚步声停在了你的身后……"
+				]
+				var msg_en: Array[String] = [
+					"...Faint scuttling echoes in the dark...",
+					"...You hear cold, heavy breathing nearby...",
+					"...Something is whispering at the end of the hall...",
+					"...Footsteps stopped right behind you..."
+				]
+				var m_idx: int = rng.randi() % msgs.size()
+				var text: String = msgs[m_idx] if Settings.language == "zh" else msg_en[m_idx]
+				Game.msg(text, Color(0.7, 0.75, 0.85, 0.8))
 
 func _tick_travel(delta: float) -> void:
 	if travel_done or not def.has("travel"):
