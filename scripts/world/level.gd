@@ -88,6 +88,8 @@ func setup(def_in: Dictionary, seed_in: int) -> void:
 			_gen_zenith()
 		"snack":
 			_gen_snack()
+		"ballpit":
+			_gen_ballpit()
 		"garage":
 			_gen_parking()
 		"office":
@@ -867,6 +869,8 @@ func _wall_material_info() -> Dictionary:
 			return {"id": "beige_wall_001", "tile_meters": 2.0, "tint": col}
 		"L52":
 			return {"id": "concrete_slab_wall_02", "tile_meters": 2.0, "tint": col}
+		"L421":
+			return {"id": "concrete_slab_wall_02", "tile_meters": 2.0, "tint": col}
 		"L0", "LEX":
 			# L0 黄墙纸 / 废弃层墙纸
 			return {"id": "decrepit_wallpaper", "tile_meters": 2.0, "tint": col}
@@ -918,6 +922,8 @@ func _floor_material_info() -> Dictionary:
 			return {"id": "dirty_tiles", "tile_meters": 1.5, "tint": col, "kind": "tile_mall"}
 		"L52":
 			return {"id": "brushed_concrete_04", "tile_meters": 2.0, "tint": col, "kind": "concrete_desolate"}
+		"L421":
+			return {"id": "brushed_concrete_04", "tile_meters": 2.0, "tint": col, "kind": "plastic_pit"}
 		"L0", "L26":
 			# L0 潮湿地毯、废弃层地毯
 			return {"id": "dirty_carpet", "tile_meters": 2.0, "tint": col, "kind": "carpet_l0"}
@@ -976,6 +982,8 @@ func _ceil_material_info() -> Dictionary:
 	if id == "L61":
 		return {"id": "ceiling_interior", "tile_meters": 2.0, "tint": col}
 	if id == "L52":
+		return {"id": "concrete_slab_wall_02", "tile_meters": 2.0, "tint": col}
+	if id == "L421":
 		return {"id": "concrete_slab_wall_02", "tile_meters": 2.0, "tint": col}
 	if id == "L232":
 		return {"id": "wood", "tile_meters": 2.0, "tint": col}
@@ -5278,6 +5286,162 @@ func _gen_snack() -> void:
 			l.omni_range = 8.5
 
 	spawn_cell = center + Vector3(0, 0, cell * 1.5)
+	player_spawn = spawn_cell + Vector3(0, 0.2, 0)
+
+
+func _gen_ballpit() -> void:
+	_init_grid_open()
+	var tw := W * cell
+	var th := H * cell
+	var center := Vector3(tw * 0.5, 0, th * 0.5)
+
+	var fb := _b("floor")
+	var cb := _b("ceil")
+	var wb := _b("wall")
+
+	var plat_w := cell * 2.0
+	var pit_min_x := plat_w
+	var pit_max_x := tw - plat_w
+	var pit_min_z := plat_w
+	var pit_max_z := th - plat_w
+
+	fb.box(Vector3(-1, 0, -1), Vector3(tw + 1, 1.2, plat_w), 4 | 8)
+	fb.box(Vector3(-1, 0, th - plat_w), Vector3(tw + 1, 1.2, th + 1), 4 | 8)
+	fb.box(Vector3(-1, 0, -1), Vector3(plat_w, 1.2, th + 1), 4 | 8)
+	fb.box(Vector3(tw - plat_w, 0, -1), Vector3(tw + 1, 1.2, th + 1), 4 | 8)
+	cb.box(Vector3(-1, wall_h, -1), Vector3(tw + 1, wall_h + 0.6, th + 1), 8 | 4)
+
+	fb.box(Vector3(pit_min_x, -2.0, pit_min_z), Vector3(pit_max_x, -1.2, pit_max_z), 4 | 8)
+
+	wb.box(Vector3(pit_min_x - 0.2, -1.2, pit_min_z - 0.2), Vector3(pit_max_x + 0.2, 1.25, pit_min_z), 63)
+	wb.box(Vector3(pit_min_x - 0.2, -1.2, pit_max_z), Vector3(pit_max_x + 0.2, 1.25, pit_max_z + 0.2), 63)
+	wb.box(Vector3(pit_min_x - 0.2, -1.2, pit_min_z - 0.2), Vector3(pit_min_x, 1.25, pit_max_z + 0.2), 63)
+	wb.box(Vector3(pit_max_x, -1.2, pit_min_z - 0.2), Vector3(pit_max_x + 0.2, 1.25, pit_max_z + 0.2), 63)
+
+	wb.box(Vector3(-0.3, 0, -0.3), Vector3(tw + 0.3, wall_h, 0.0), 63)
+	wb.box(Vector3(-0.3, 0, th), Vector3(tw + 0.3, wall_h, th + 0.3), 63)
+	wb.box(Vector3(-0.3, 0, -0.3), Vector3(0.0, wall_h, th + 0.3), 63)
+	wb.box(Vector3(tw, 0, -0.3), Vector3(tw + 0.3, wall_h, th + 0.3), 63)
+
+	_commit(wb, fb, cb)
+
+	var ball_colors: Array[Color] = [
+		Color(0.95, 0.18, 0.18),
+		Color(0.20, 0.45, 0.95),
+		Color(0.98, 0.85, 0.15),
+		Color(0.18, 0.85, 0.35),
+		Color(0.95, 0.55, 0.15),
+		Color(0.85, 0.25, 0.85),
+	]
+	var mmi := MultiMeshInstance3D.new()
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_colors = true
+	var s_mesh := SphereMesh.new()
+	s_mesh.radius = 0.26
+	s_mesh.height = 0.52
+	s_mesh.radial_segments = 10
+	s_mesh.rings = 6
+	var b_mat := StandardMaterial3D.new()
+	b_mat.vertex_color_use_as_albedo = true
+	b_mat.roughness = 0.25
+	b_mat.metallic = 0.1
+	s_mesh.material = b_mat
+	mm.mesh = s_mesh
+
+	var num_balls := 960
+	mm.instance_count = num_balls
+	var span_x := pit_max_x - pit_min_x - 1.0
+
+	for bi in range(num_balls):
+		var rx := rng.randf_range(pit_min_x + 0.5, pit_max_x - 0.5)
+		var rz := rng.randf_range(pit_min_z + 0.5, pit_max_z - 0.5)
+		var dist_to_center := Vector2(rx - center.x, rz - center.z).length()
+		var sink_depth := -0.2 - (1.0 - clampf(dist_to_center / (span_x * 0.5), 0.0, 1.0)) * 0.85
+		var by := sink_depth + rng.randf_range(-0.15, 0.25)
+		var t := Transform3D(Basis(), Vector3(rx, by, rz))
+		mm.set_instance_transform(bi, t)
+		mm.set_instance_color(bi, ball_colors[rng.randi() % ball_colors.size()])
+
+	mmi.multimesh = mm
+	add_child(mmi)
+
+	var b_flesh := Geom.Builder.new()
+	var f_mat := StandardMaterial3D.new()
+	f_mat.albedo_color = Color(0.35, 0.12, 0.18)
+	f_mat.roughness = 0.7
+	f_mat.metallic = 0.15
+	b_flesh.mat = f_mat
+
+	for ti in range(7):
+		var t_pos := center + Vector3(rng.randf_range(-6.0, 6.0), -1.2, rng.randf_range(-6.0, 6.0))
+		var stalk_h := rng.randf_range(1.6, 2.8)
+		b_flesh.box(t_pos + Vector3(-0.25, 0, -0.25), t_pos + Vector3(0.25, stalk_h, 0.25))
+		for ci in range(4):
+			var cy := 0.6 + float(ci) * 0.5
+			var c_dir := Vector3(cos(float(ci) * 1.5), 0.2, sin(float(ci) * 1.5)) * 0.45
+			b_flesh.box(t_pos + Vector3(0, cy, 0), t_pos + Vector3(0, cy, 0) + c_dir + Vector3(0.06, 0.06, 0.06))
+	_commit_boxes(b_flesh)
+
+	var pb := PropBatch.new()
+	if ModelsDB.has("traffic_cone"):
+		pb.add("traffic_cone", Vector3(plat_w * 0.6, 1.2, plat_w * 0.6), 0.0, true)
+		pb.add("traffic_cone", Vector3(tw - plat_w * 0.6, 1.2, plat_w * 0.6), 0.0, true)
+	if ModelsDB.has("box"):
+		pb.add("box", Vector3(tw - plat_w * 0.5, 1.2, th - plat_w * 0.5), 0.3, true)
+	pb.flush(self)
+
+	var hazard := Node.new()
+	hazard.name = "BallpitHazardTracker"
+	var h_script := GDScript.new()
+	h_script.source_code = """extends Node
+var _timer := 0.0
+var _parent: Node3D
+
+func _ready() -> void:
+	_parent = get_parent() as Node3D
+
+func _process(delta: float) -> void:
+	var p := _parent.get_node_or_null("/root/Player")
+	if p == null:
+		var pg := get_tree().get_nodes_in_group("player")
+	if p == null or not (p is CharacterBody3D):
+		return
+	var pp: Vector3 = p.global_position
+	if pp.y < 0.8:
+		p.velocity.x *= 0.88
+		p.velocity.z *= 0.88
+		_timer += delta
+		if _timer > 16.0:
+			_timer = randf_range(0.0, 4.0)
+			var a: Node = get_node_or_null("/root/Audio")
+			if a != null and a.has_method("play_world"):
+				a.call("play_world", "impact/soft_1", pp)
+			p.velocity.y -= 1.8
+"""
+	h_script.reload()
+	hazard.set_script(h_script)
+	add_child(hazard)
+
+	for x in range(2, W - 2, 4):
+		walk_pts.append(Vector3(float(x) * cell, 1.8, plat_w * 0.5))
+		walk_pts.append(Vector3(float(x) * cell, 1.8, th - plat_w * 0.5))
+	for z in range(2, H - 2, 4):
+		walk_pts.append(Vector3(plat_w * 0.5, 1.8, float(z) * cell))
+		walk_pts.append(Vector3(tw - plat_w * 0.5, 1.8, float(z) * cell))
+	walk_pts.append(center + Vector3(0, 0.4, 0))
+	walk_pts.append(center + Vector3(4.0, 0.4, 4.0))
+	walk_pts.append(center + Vector3(-4.0, 0.4, -4.0))
+
+	for ix in range(4, W - 4, 6):
+		for jz in range(4, H - 4, 6):
+			var cp := _cell(ix, jz)
+			var l := _make_light(cp + Vector3(0, wall_h - 0.4, 0), true)
+			l.light_color = Color(0.85, 0.72, 1.0)
+			l.light_energy = 2.0
+			l.omni_range = 9.0
+
+	spawn_cell = Vector3(plat_w * 0.7, 1.2, plat_w * 0.7)
 	player_spawn = spawn_cell + Vector3(0, 0.2, 0)
 
 # ------------------------------------------------------------------ 水
