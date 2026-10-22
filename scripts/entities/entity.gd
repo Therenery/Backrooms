@@ -53,7 +53,12 @@ const ENTITY_DEFS := {
 	"wretch": {"name": ["痉挛者", "Wretch"], "hp": 35, "dmg": 14, "speed": 3.4, "aggro": 18,
 		"attack_r": 1.7, "behavior": "chase", "humanoid": true, "scale": 1.0, "wiki": "entity-15", "num": "15",
 		"hostile": true, "almond_kill": true},
-	"partygoer": {"name": ["派对客", "Partygoer"], "hp": 40, "dmg": 10, "speed": 2.9, "aggro": 20,
+	# 派对客（Entity 67）——Wiki 原文：皮肤防火抗切割穿刺，有法拉第笼
+	# 特性，强度超过凯夫拉；胸口甲壳闭合时像石头一样难刺穿；手臂缠住人
+	# 几乎没生还机会；能转化人类；官方建议第一条是"跑"（它们近视且行动
+	# 缓慢）。所以 hp 大幅提高（普通人打不动），dmg 拉高（缠住就是死），
+	# speed 降低（行动缓慢）。没有护甲/抗性字段，靠数值体现。
+	"partygoer": {"name": ["派对客", "Partygoer"], "hp": 200, "dmg": 35, "speed": 1.1, "aggro": 20,
 		"attack_r": 1.8, "behavior": "chase", "party": true, "scale": 1.05, "wiki": "entity-67", "num": "67",
 		"hostile": true, "infect": 12.0, "almond_kill": true},
 	"animation": {"name": ["动画生物", "Animation"], "hp": 30, "dmg": 12, "speed": 3.0, "aggro": 22,
@@ -83,6 +88,13 @@ const ENTITY_DEFS := {
 	"squippy": {"name": ["木偶斯奎皮", "Squippy"], "hp": 9999, "dmg": 0, "speed": 1.0, "aggro": 0,
 		"attack_r": 0, "behavior": "passive", "humanoid": true, "scale": 0.55, "wiki": "level-906",
 		"hostile": false},
+	# 骨盗（Entity 121）——巨大、土豆形、凹凸不平的病态黄色皮肤。
+	# 免疫所有人造武器（只有核武器能杀），hp 设 9999 体现这点。
+	# 完全静止，不追人；靠模仿声音引诱猎物；杀招是"对视去骨"，秒杀。
+	# 一次只能锁定一个人，所以不是被锁定的那个看它眼睛是安全的。
+	"bone_thief": {"name": ["骨盗", "Bone Thief"], "hp": 9999, "dmg": 999, "speed": 0.0, "aggro": 0,
+		"attack_r": 12.0, "behavior": "bonethief", "ghost": true, "scale": 2.2, "wiki": "entity-121", "num": "121",
+		"hostile": true, "static_form": true},
 	# 友好 NPC — 流浪者（可交换物品）
 	"npc_wanderer": {"name": ["流浪者", "Wanderer"], "hp": 9999, "dmg": 0, "speed": 1.2, "aggro": 0,
 		"attack_r": 0, "behavior": "npc", "humanoid": true, "scale": 1.0, "hostile": false, "trader": true, "trades": "bntg"},
@@ -531,6 +543,7 @@ func _physics_process(delta: float) -> void:
 	life += delta
 	attack_cd = maxf(0.0, attack_cd - delta)
 	touch_cd = maxf(0.0, touch_cd - delta)
+	_lure_msg_cd = maxf(0.0, _lure_msg_cd - delta)
 
 	# 和平难度：不追不咬
 	var hostile: bool = def.get("hostile", false) and Game.difficulty != "peaceful"
@@ -659,6 +672,39 @@ func _physics_process(delta: float) -> void:
 			_stand_still()
 			if p and hostile and _dist(p) < float(def.get("attack_r", 3.5)):
 				_try_attack(p)
+		"bonethief":
+			# 骨盗：完全静止的捕食者，不追人。
+			# 杀招是"对视去骨"——玩家在 12 米内并且视线朝向它时触发秒杀。
+			# 一次只能锁定一个人：锁定后只对那一个人判定，别人看它没事。
+			# 背对它、绕到它背后就安全。
+			_stand_still()
+			if not p:
+				_bone_target = null
+			else:
+				var bd := _dist(p)
+				# 25 米内显示引诱提示（占位音效用文字代替）
+				if bd < 25.0 and _lure_msg_cd <= 0.0:
+					_lure_msg_cd = 8.0
+					var lure := "黑暗中传来一个熟悉的声音，在叫你的名字……" if L.current == "zh" else "A familiar voice calls your name from the dark..."
+					Game.msg(lure, Color(0.8, 0.75, 0.5))
+				# 还没锁定目标：找第一个看着自己眼睛的人
+				if _bone_target == null:
+					if hostile and bd < float(def.get("attack_r", 12.0)):
+						if p.is_looking_at(global_position, 0.6):
+							_bone_target = p
+				# 已锁定：只对锁定的人生效
+				if _bone_target != null and is_instance_valid(_bone_target) and not _bone_target.get_meta("spectator", false):
+					var td := _dist(_bone_target)
+					if td < float(def.get("attack_r", 12.0)):
+						if _bone_target.is_looking_at(global_position, 0.6) and attack_cd <= 0.0:
+							attack_cd = 2.0
+							_bone_target.hurt(float(def.get("dmg", 999)) * Game.diff_scale_dmg(),
+									def.get("name", ["", ""])[0])
+					else:
+						# 锁定目标背过了/绕到背后了，释放锁定
+						_bone_target = null
+				elif _bone_target != null and not is_instance_valid(_bone_target):
+					_bone_target = null
 
 	# 杰瑞的触碰快乐
 	if def.get("jerry_touch", false) and p and _dist(p) < 1.3 and touch_cd <= 0.0:
@@ -769,6 +815,12 @@ func _nearest_lit_drop(range_d: float):
 	return best
 
 var _dark_target := Vector3.INF
+
+## 骨盗：一次只能锁定一个目标（去骨）。锁定后只对这个人生效，
+## 其他人哪怕对视也没事。
+var _bone_target: Node3D = null
+## 引诱提示冷却，避免每帧刷屏
+var _lure_msg_cd := 0.0
 
 func _move_to_dark(delta: float, speed := 1.2) -> void:
 	var lvl = get_tree().get_first_node_in_group("level")
