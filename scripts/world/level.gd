@@ -111,6 +111,8 @@ func setup(def_in: Dictionary, seed_in: int) -> void:
 			_gen_mountain()
 		"abstract":
 			_gen_abstract()
+		"fourdoors", "fourdors":
+			_gen_fourdors()
 		"corridor":
 			_gen_corridor()
 		"hub":
@@ -2395,6 +2397,180 @@ func _gen_abstract() -> void:
 	sl_spawn.light_energy = 2.8
 
 ## =====================================================================================
+## 编号之门（Level 21「Numbered Doors」）
+##
+## 空间逻辑：**十字拓扑**（四条长廊 + 中央广场）：
+## - 四条极长走廊在中心交汇成一个小广场
+## - 走廊两侧等距排布带编号的门（随机三位/四位数字）
+## - 中央广场摆放成圈椅子、中央主灯、四方走廊指路牌
+## - 走廊尽头无限延伸（infinite），走廊内设均匀荧光灯
+## =====================================================================================
+func _gen_fourdors() -> void:
+	_init_grid_open()
+	var tw := W * cell
+	var th := H * cell
+
+	var fb := _b("floor")
+	var wb := _b("wall")
+	var cb := _b("ceil")
+
+	# 防掉落托底层
+	fb.box(Vector3(-10, -0.6, -10), Vector3(tw + 10, 0, th + 10), 4 | 8)
+
+	var cx := tw * 0.5
+	var cz := th * 0.5
+	var center := Vector3(cx, 0, cz)
+	var sq_half := 7.0
+	var hall_half_w := 2.0
+
+	# 1. 中央广场地面与天花板
+	fb.box(Vector3(cx - sq_half, -0.4, cz - sq_half), Vector3(cx + sq_half, 0, cz + sq_half), 4 | 8)
+	cb.box(Vector3(cx - sq_half, wall_h, cz - sq_half), Vector3(cx + sq_half, wall_h + 0.4, cz + sq_half), 8 | 4)
+
+	# 中央广场四个角落外墙
+	wb.box(Vector3(cx - sq_half, 0, cz - sq_half), Vector3(cx - hall_half_w, wall_h, cz - hall_half_w), 63)
+	wb.box(Vector3(cx + hall_half_w, 0, cz - sq_half), Vector3(cx + sq_half, wall_h, cz - hall_half_w), 63)
+	wb.box(Vector3(cx - sq_half, 0, cz + hall_half_w), Vector3(cx - hall_half_w, wall_h, cz + sq_half), 63)
+	wb.box(Vector3(cx + hall_half_w, 0, cz + hall_half_w), Vector3(cx + sq_half, wall_h, cz + sq_half), 63)
+
+	# 2. 四条向外延伸的长廊
+	# 北廊
+	fb.box(Vector3(cx - hall_half_w, -0.4, cz + sq_half), Vector3(cx + hall_half_w, 0, th), 4 | 8)
+	cb.box(Vector3(cx - hall_half_w, wall_h, cz + sq_half), Vector3(cx + hall_half_w, wall_h + 0.4, th), 8 | 4)
+	wb.box(Vector3(cx - hall_half_w - 0.3, 0, cz + sq_half), Vector3(cx - hall_half_w, wall_h, th), 63)
+	wb.box(Vector3(cx + hall_half_w, 0, cz + sq_half), Vector3(cx + hall_half_w + 0.3, wall_h, th), 63)
+
+	# 南廊
+	fb.box(Vector3(cx - hall_half_w, -0.4, 0), Vector3(cx + hall_half_w, 0, cz - sq_half), 4 | 8)
+	cb.box(Vector3(cx - hall_half_w, wall_h, 0), Vector3(cx + hall_half_w, wall_h + 0.4, cz - sq_half), 8 | 4)
+	wb.box(Vector3(cx - hall_half_w - 0.3, 0, 0), Vector3(cx - hall_half_w, wall_h, cz - sq_half), 63)
+	wb.box(Vector3(cx + hall_half_w, 0, 0), Vector3(cx + hall_half_w + 0.3, wall_h, cz - sq_half), 63)
+
+	# 东廊
+	fb.box(Vector3(cx + sq_half, -0.4, cz - hall_half_w), Vector3(tw, 0, cz + hall_half_w), 4 | 8)
+	cb.box(Vector3(cx + sq_half, wall_h, cz - hall_half_w), Vector3(tw, wall_h + 0.4, cz + hall_half_w), 8 | 4)
+	wb.box(Vector3(cx + sq_half, 0, cz - hall_half_w - 0.3), Vector3(tw, wall_h, cz - hall_half_w), 63)
+	wb.box(Vector3(cx + sq_half, 0, cz + hall_half_w), Vector3(tw, wall_h, cz + hall_half_w + 0.3), 63)
+
+	# 西廊
+	fb.box(Vector3(0, -0.4, cz - hall_half_w), Vector3(cx - sq_half, 0, cz + hall_half_w), 4 | 8)
+	cb.box(Vector3(0, wall_h, cz - hall_half_w), Vector3(cx - sq_half, wall_h + 0.4, cz + hall_half_w), 8 | 4)
+	wb.box(Vector3(0, 0, cz - hall_half_w - 0.3), Vector3(cx - sq_half, wall_h, cz - hall_half_w), 63)
+	wb.box(Vector3(0, 0, cz + hall_half_w), Vector3(cx - sq_half, wall_h, cz + hall_half_w + 0.3), 63)
+
+	_commit(wb, fb, cb)
+
+	# 3. 中央广场设施
+	var chair_model := "prop_chair_school" if ModelsDB.has("prop_chair_school") else "chair"
+	var chair_pb = PropBatch.new()
+	for angle_i in range(8):
+		var ang := float(angle_i) * TAU / 8.0
+		var cp := center + Vector3(cos(ang) * 4.0, 0, sin(ang) * 4.0)
+		chair_pb.add(chair_model, cp, ang + PI, false)
+	chair_pb.flush(self)
+
+	if ModelsDB.has("prop_table_wood"):
+		_spawn_model("prop_table_wood", center, true, 0.0)
+
+	var center_l := _make_light(center + Vector3(0, wall_h - 0.4, 0), true)
+	center_l.light_color = Color(1.0, 0.95, 0.88)
+	center_l.light_energy = 3.2
+	center_l.omni_range = 16.0
+
+	var sign_infos := [
+		{"pos": Vector3(cx, 1.8, cz + sq_half - 0.5), "text": "▲ HALLWAY NORTH [100-399]"},
+		{"pos": Vector3(cx, 1.8, cz - sq_half + 0.5), "text": "▼ HALLWAY SOUTH [400-699]"},
+		{"pos": Vector3(cx + sq_half - 0.5, 1.8, cz), "text": "► HALLWAY EAST [700-999]"},
+		{"pos": Vector3(cx - sq_half + 0.5, 1.8, cz), "text": "◄ HALLWAY WEST [001-099]"},
+	]
+	for si in sign_infos:
+		var lbl := Props.make_label3d(si["text"], 36, Color(0.95, 0.95, 0.85))
+		lbl.position = si["pos"]
+		add_child(lbl)
+
+	for ix in range(-3, 4):
+		for iz in range(-3, 4):
+			walk_pts.append(center + Vector3(float(ix) * (sq_half / 3.5), 0.2, float(iz) * (sq_half / 3.5)))
+
+	# 4. 走廊两侧等距排门，门上有随机编号
+	var door_step := 4.2
+	var dirs := [
+		{"is_z": true, "start": cz + sq_half + 2.0, "end": th - 2.0},
+		{"is_z": true, "start": cz - sq_half - 2.0, "end": 2.0},
+		{"is_z": false, "start": cx + sq_half + 2.0, "end": tw - 2.0},
+		{"is_z": false, "start": cx - sq_half - 2.0, "end": 2.0},
+	]
+
+	var id_pool := Levels.all_ids(false)
+	id_pool.erase("L21")
+
+	for dinfo in dirs:
+		var cur_coord: float = dinfo["start"]
+		var end_coord: float = dinfo["end"]
+		var forward_step := door_step if cur_coord < end_coord else -door_step
+		var count := int(absf(end_coord - cur_coord) / door_step)
+
+		for k in range(count):
+			var pos_val := cur_coord + float(k) * forward_step
+			var p_mid := Vector3.ZERO
+			var left_door_pos := Vector3.ZERO
+			var right_door_pos := Vector3.ZERO
+			var left_yaw := 0.0
+			var right_yaw := 0.0
+
+			if dinfo["is_z"]:
+				p_mid = Vector3(cx, 0, pos_val)
+				left_door_pos = Vector3(cx - hall_half_w, 0, pos_val)
+				right_door_pos = Vector3(cx + hall_half_w, 0, pos_val)
+				left_yaw = PI * 0.5
+				right_yaw = -PI * 0.5
+			else:
+				p_mid = Vector3(pos_val, 0, cz)
+				left_door_pos = Vector3(pos_val, 0, cz + hall_half_w)
+				right_door_pos = Vector3(pos_val, 0, cz - hall_half_w)
+				left_yaw = 0.0
+				right_yaw = PI
+
+			walk_pts.append(p_mid + Vector3(0, 0.2, 0))
+
+			if k % 2 == 0:
+				var l := _make_light(p_mid + Vector3(0, wall_h - 0.4, 0), false)
+				l.light_color = Color(0.92, 0.95, 1.0)
+				l.light_energy = 2.2
+				l.omni_range = 9.0
+
+			for is_right in [false, true]:
+				var dpos := right_door_pos if is_right else left_door_pos
+				var dyaw := right_yaw if is_right else left_yaw
+				var door_num := 10 + rng.randi() % 990
+				if rng.randf() < 0.12 and not id_pool.is_empty():
+					var target_id: String = id_pool[rng.randi() % id_pool.size()]
+					var ex_door := Props.exit_door("metal", Game.resolve_exit_target("L21", {"to": target_id}), rng)
+					ex_door.position = dpos
+					ex_door.rotation.y = dyaw
+					add_child(ex_door)
+					var ex_num_lbl := Props.make_label3d(str(door_num), 36, Color(1, 0.9, 0.4))
+					ex_num_lbl.position = Vector3(0, 2.35, 0.1)
+					ex_door.add_child(ex_num_lbl)
+				elif ModelsDB.has("prop_door_pp"):
+					var dnode := _spawn_model("prop_door_pp", dpos, false, dyaw)
+					var num_lbl := Props.make_label3d(str(door_num), 32, Color(0.9, 0.9, 0.9))
+					num_lbl.position = Vector3(0, 2.35, 0.1)
+					dnode.add_child(num_lbl)
+				else:
+					var d_stub := Props.exit_door("metal", "", rng)
+					d_stub.position = dpos
+					d_stub.rotation.y = dyaw
+					add_child(d_stub)
+					var num_lbl := Props.make_label3d(str(door_num), 32, Color(0.9, 0.9, 0.9))
+					num_lbl.position = Vector3(0, 2.35, 0.1)
+					d_stub.add_child(num_lbl)
+
+	# 出生点设在中央小广场中心
+	spawn_cell = center
+	player_spawn = center + Vector3(0, 0.2, 0)
+
+## =====================================================================================
 ## 图书馆生成器：Level 601（终点）与 Level 906（天鹅座档案）
 ##
 ## L601: 阴暗旧书架网 + 散落小箱子 + 独台 CRT 终端机
@@ -3986,18 +4162,8 @@ func _place_level_special(sp: String, id: String) -> void:
 			add_child(t2)
 			spawn_pickup("almond", 1, t2.position + Vector3(0, 0.85, 0), {})
 		"l21":
-			# 编号之门：八扇带编号的门，随机的目标——有些会通向完全意想不到的地方
-			var id_pool := Levels.all_ids(false)
-			id_pool.erase("L21")
-			for _i in range(8):
-				var id2: String = id_pool[rng.randi() % id_pool.size()]
-				var d := Props.exit_door("metal", Game.resolve_exit_target("L21", {"to": id2}), rng)
-				d.position = _random_walk_far(8.0)
-				d.rotation.y = float(rng.randi() % 4) * PI / 2.0
-				add_child(d)
-				var num_lbl := Props.make_label3d(str(100 + rng.randi() % 900), 40, Color(1, 1, 1))
-				num_lbl.position = Vector3(0, 2.55, 0.12)
-				d.add_child(num_lbl)
+			# 编号之门：走廊两侧带编号门与出口门已在 _gen_fourdors() 中按拓扑完整构建
+			pass
 
 ## ---- 家具散件：桌 / 椅 / 凳 / 长凳 / 床头柜 / 床 ----
 
