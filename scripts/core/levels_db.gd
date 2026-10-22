@@ -22,7 +22,7 @@ const GRAPH := {
 	"L1": ["L2", "HUB"],
 	"L2": ["L1", "L3", "L4"],
 	"L3": ["L4", "L2"],
-	"L4": ["L3", "L5", "L6", "L810"],
+	"L4": ["L3", "L5", "L6"],
 	"L5": ["L4", "L6", "L3"],
 	"L6": ["L7", "L666"],
 	"L7": ["L8", "L9", "L37"],
@@ -32,22 +32,25 @@ const GRAPH := {
 	"L906": ["L10"],
 	"L93": ["L8"],
 	"L21": ["L9", "L388"],
-	"L283": ["L11", "L810", "L404"],
+	"L283": ["L11", "L404"],
 	"L388": ["L21", "L404"],
 	"L404": ["L283", "L388"],
 	"L666": ["L6"],
 	"L810": ["L283", "L33"],
 	"L33": ["L11"],
-	"L3999": ["L189"],
-	"LEND": ["L283"],
-	"L11": ["HUB", "L1", "L37", "LFUN", "L0", "L2", "L3", "L4", "L5", "L6", "L7", "L8", "L9", "L10", "L94", "L189", "L283", "LEND", "L33", "L388"],
-	"L189": ["L11"],
+	"L3999": ["L268"],
+	"L601": ["L283"],
+	"L11": ["HUB", "L1", "L37", "L26", "L0", "L2", "L3", "L4", "L5", "L6", "L7", "L8", "L9", "L10", "L94", "L268", "L283", "L601", "L33", "L388"],
+	"L268": ["L11"],
 	"L37": ["L11", "L7"],
 	"HUB": [],
-	"LFUN": ["L4", "L94"],
+	"L26": ["L4", "L94"],
 	"LEX": ["L0", "L11", "HUB"],
 	"L94": ["L7", "L9"],
 }
+
+## 层级编号按 Wikidot 修正后，旧存档里的 id 仍然要能读。
+const ALIAS := {"L189": "L268", "LEND": "L601", "LFUN": "L26"}
 
 const LEVELS := [
 	{
@@ -165,8 +168,7 @@ const LEVELS := [
 		"initial_loot": {"almond": 6, "ration": 2, "paper_pen": 3, "sticky_note": 3, "chalk": 2, "marker": 2},
 		"bases": [{"group": "bntg", "name_key": "base_office_market", "kind": "trade",
 			"greeting": "greeting_trader", "trades": "bntg"}],
-		"exits": [{"to": "L810", "kind": "noclip", "surface": "floor", "w": 1, "chance": 0.4},
-			{"to": "L5", "kind": "stairs", "w": 1, "chance": 1.0},
+		"exits": [{"to": "L5", "kind": "stairs", "w": 1, "chance": 1.0},
 			{"to": "L6", "kind": "stairs", "style": "dark", "w": 1, "chance": 1.0},
 			{"to": "L3", "kind": "elevator", "w": 1, "chance": 1.0},
 			{"to": "L5", "kind": "noclip", "surface": "wall", "w": 1, "chance": 1.0},
@@ -369,9 +371,9 @@ const LEVELS := [
 		],
 	},
 	{
-		"id": "LFUN", "num": "Fun", "title_zh": "派对 =)", "title_en": "Level Fun =)",
+		"id": "L26", "num": "26", "title_zh": "欢乐号 =)", "title_en": "The SS Fun =)",
 		"net": false, "net_ms": 0,
-		"cls": 4, "builder": "fun", "fun": true, "wiki": "level-fun",
+		"cls": 4, "builder": "fun", "fun": true, "wiki": "level-26",
 		"desc_zh": "彩带、气球、音乐和笑脸。他们都那么友善——友善得过头了。别吃蛋糕。",
 		"desc_en": "Streamers, balloons, music and smiles. Everyone's so friendly — too friendly. Don't eat the cake.",
 		"size": [22, 22], "cell": 4.4, "wall_h": 3.0, "density": 0.30,
@@ -428,9 +430,9 @@ const LEVELS := [
 		],
 	},
 	{	# 《逃离后室》强调过的浴室层；序章前的搞笑又危险的一段
-		"id": "L189", "num": "189", "title_zh": "浴室", "title_en": "Bathroom Fantasy",
+		"id": "L268", "num": "268", "title_zh": "浴室", "title_en": "The Bath Room",
 		"net": false, "net_ms": 0,
-		"cls": 2, "builder": "bathroom", "infinite": true, "wiki": "level-189",
+		"cls": 2, "builder": "bathroom", "infinite": true, "wiki": "level-268",
 		"desc_zh": "白瓷砖、粉红的隔断、永远湿漉漉的地板。洗手池里偶尔有皇家口粮。别在隔间前逗留。",
 		"desc_en": "White tiles, pink stall walls, eternally wet floor. Royal Rations sometimes turn up at the sinks. Don't linger by the stalls.",
 		"size": [18, 16], "cell": 3.6, "wall_h": 2.7, "density": 0.42,
@@ -444,14 +446,13 @@ const LEVELS := [
 		"loot": {"royal": 0.05, "almond": 0.06, "cloth": 0.05, "chalk": 0.03, "sprayer": 0.02},
 		"bases": [],
 		"exits": [
-			{"to": "L3999", "kind": "door", "style": "stall", "w": 1, "chance": 1.0, "note": "stall"},
 			{"to": "L11", "kind": "noclip", "surface": "wall", "w": 1, "chance": 1.0},
 		],
 	},
 	{
 		"id": "L3999", "num": "3999", "title_zh": "真正的结局", "title_en": "The True Ending",
 		"net": true, "net_ms": 100,
-		"cls": 0, "builder": "corridor", "safe_light": true, "wiki": "level-3999",
+		"cls": 0, "builder": "corridor", "safe_light": true, "wiki": "", "hidden": true, "noncanon": true,
 		"corr_turn": "rand", "corr_segs": 14, "corr_width": 1.5, "corr_hall": 1,
 		"desc_zh": "霓虹的走廊，一杯温热的咖啡。没有实体，没有危险。传说看过'效果检查清单'的人可以许下回家的愿望。",
 		"desc_en": "Neon corridors and a warm cup of coffee. No entities, no danger. Legend says those who clear the 'effects checklist' may wish themselves home.",
@@ -511,9 +512,9 @@ const LEVELS := [
 		"special": "l404",
 	},
 	{
-		"id": "LEND", "num": "≡", "title_zh": "终点", "title_en": "The End",
+		"id": "L601", "num": "601", "title_zh": "终点", "title_en": "The End",
 		"net": true, "net_ms": 320,
-		"cls": -1, "builder": "library", "infinite": true, "ssao_i": 1.2, "exposure": 0.95, "wiki": "the-end",
+		"cls": -1, "builder": "library", "infinite": true, "ssao_i": 1.2, "exposure": 0.95, "wiki": "level-601",
 		"desc_zh": "无尽书架与一台静止的老式终端机。屏幕蓝光微微颤动，它试图让你相信一切已经结束。据说走廊深处能听到书页翻动的沙沙声。",
 		"desc_en": "Endless shelves and a solitary CRT terminal humming softly in the dark. Rumor says you can hear pages rustling in the depths.",
 		"size": [20, 14], "cell": 4.6, "wall_h": 3.4, "density": 0.55,
@@ -544,8 +545,8 @@ const LEVELS := [
 			{"kind": "bone_thief", "chance": 0.004}],
 		"loot": {"ration": 0.06, "squirt": 0.03, "chalk": 0.04, "marker": 0.03, "glowstick": 0.03, "presses": 0.05},
 		"bases": [],
-		"exits": [{"to": "LEND", "kind": "door", "style": "library", "w": 1, "chance": 1.0},
-			{"to": "L189", "kind": "door", "style": "stall", "w": 1, "chance": 1.0},
+		"exits": [{"to": "L601", "kind": "door", "style": "library", "w": 1, "chance": 1.0},
+			{"to": "L268", "kind": "door", "style": "stall", "w": 1, "chance": 1.0},
 			{"to": "L11", "kind": "noclip", "surface": "wall", "w": 1, "chance": 1.0},
 		],
 		"special": "l283",
@@ -603,13 +604,13 @@ const LEVELS := [
 		"entities": [{"kind": "faceling", "chance": 0.06}, {"kind": "bone_thief", "chance": 0.004}],
 		"loot": {"cloth": 0.05, "plastic": 0.06, "phone": 0.02, "fire_axe": 0.02, "squirt": 0.03},
 		"bases": [{"group": "meg", "name_key": "base_meg_gamma", "kind": "trade", "greeting": "greeting_meg", "trades": "meg"}],
-		"exits": [{"to": "L11", "kind": "door", "style": "glass", "w": 1, "chance": 1.0}, {"to": "L810", "kind": "noclip", "surface": "floor", "w": 1, "chance": 0.6}],
+		"exits": [{"to": "L11", "kind": "door", "style": "glass", "w": 1, "chance": 1.0}],
 		"special": "l33",
 	},
 	{
 		"id": "L810", "num": "810", "title_zh": "终究", "title_en": "Terminus",
 		"net": true, "net_ms": 1600,
-		"cls": 2, "builder": "garage", "wiki": "level-810",
+		"cls": 2, "builder": "garage", "wiki": "", "hidden": true, "noncanon": true,
 		"gar_col_step": 4, "gar_cars": 0.7, "gar_zone": "yellow",
 		"desc_zh": "灰白色的无限候机厅。座位成排,登机牌的日期模糊。广播偶尔会念出悲伤的航班名。",
 		"desc_en": "A gray-white infinite departure lounge. Rows of seats, the flight dates faded. The intercom sometimes reads out sorrowful flight names.",
@@ -705,7 +706,8 @@ func _apply_amb_defaults(d: Dictionary) -> void:
 func get_def(id: String) -> Dictionary:
 	if by_id.is_empty():
 		_init_by_id()
-	return by_id.get(id, {})
+	var k := str(ALIAS.get(id, id))
+	return by_id.get(k, {})
 
 func title_of(id: String) -> String:
 	var d := get_def(id)

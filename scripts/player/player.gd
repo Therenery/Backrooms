@@ -539,7 +539,7 @@ func _normalize_surface(raw: String) -> String:
 
 func _default_surface_by_level(lid: String, bld: String) -> String:
 	match lid:
-		"L0", "L4", "L5", "LFUN":
+		"L0", "L4", "L5", "L26":
 			return "carpet"
 		"L10":
 			return "grass"
