@@ -1694,6 +1694,21 @@ func _repel(dist: float) -> void:
 
 # ---- 互动 ----
 
+## 按状态挑台词：附近有敌对实体 -> 恐惧；玩家重伤 -> 关心；否则闲聊
+var _last_human_line := ""
+
+func _human_line_pool(p) -> Array:
+	if p != null:
+		var hpv = p.get("hp")
+		if hpv != null and float(hpv) < 40.0:
+			return ["human_dialog_hurt", "human_dialog_hurt2", "human_dialog_hurt3"]
+	for e in get_tree().get_nodes_in_group("entities"):
+		var ed = e.get("def")
+		var is_foe := ed is Dictionary and bool(ed.get("hostile", false))
+		if is_instance_valid(e) and e != self and is_foe and global_position.distance_to(e.global_position) < 20.0:
+			return ["human_dialog_fear", "human_dialog_fear2", "human_dialog_fear3"]
+	return ["human_dialog_idle1", "human_dialog_idle2", "human_dialog_idle3", "human_dialog_idle4", "human_dialog_idle5", "human_dialog_idle6", "human_dialog_idle7", "human_dialog_idle8"]
+
 func ilabel(_p) -> String:
 	if def.get("pickup", "") != "":
 		return L.tf("interact_pickup", [e_name(kind)])
@@ -1716,8 +1731,11 @@ func interact(_p) -> void:
 	if def.get("trader", false):
 		get_tree().call_group("ui", "open_trade", trade_key, e_name(kind))
 	elif kind == "human":
-		var lines := ["human_dialog_warn", "human_dialog_guide", "human_dialog_water"]
-		var line_key: String = lines[randi() % lines.size()]
+		var pool := _human_line_pool(_p)
+		var line_key: String = pool[randi() % pool.size()]
+		if line_key == _last_human_line and pool.size() > 1:
+			line_key = pool[(pool.find(line_key) + 1) % pool.size()]
+		_last_human_line = line_key
 		Game.msg("「" + e_name(kind) + "」" + L.t(line_key), Color(0.92, 0.88, 0.78))
 
 # ---- 网络镜像 ----
