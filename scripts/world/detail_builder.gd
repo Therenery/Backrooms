@@ -41,6 +41,7 @@ static func build_all_details(level: Node3D, def: Dictionary, rng: RandomNumberG
 		"floor_clutter": 0,
 		"furniture": 0,
 		"light_fixtures": 0,
+		"ceiling_t_grid": 0,
 		"total_instances": 0,
 	}
 
@@ -68,6 +69,9 @@ static func build_all_details(level: Node3D, def: Dictionary, rng: RandomNumberG
 
 	# 6. 实体灯具（每盏灯配备金属灯盘/灯具外壳与自发光面罩，光源置于灯具内）
 	_build_light_fixtures(level, def, wall_h, rng, stats)
+
+	# 7. 吊顶轻钢 T 型龙骨分缝（室内吸音板/方格吊顶几何构件）
+	_build_ceiling_t_grid(level, def, wall_h, stats)
 
 	var total := 0
 	for k in stats.keys():
@@ -840,3 +844,59 @@ static func _build_light_fixtures(level: Node3D, def: Dictionary, wall_h: float,
 		level.add_child(emi)
 
 	stats["light_fixtures"] = fixture_count
+
+## -------------------------------------------------------------------------------------------------
+## 吊顶 T 型轻钢龙骨（几何构件实体画分缝，配合 ceiling_interior 高清贴图）
+## -------------------------------------------------------------------------------------------------
+static func _build_ceiling_t_grid(level: Node3D, def: Dictionary, wall_h: float, stats: Dictionary) -> void:
+	if bool(def.get("no_ceil", false)):
+		return
+	var builder: String = str(def.get("builder", "maze"))
+	var id: String = str(def.get("id", ""))
+	# 排除室外层、洞穴、车库与酒店（车库是混凝土井字梁，酒店是石膏天花）
+	if builder in ["garage", "city", "suburb", "field", "cave", "hotel"]:
+		return
+
+	var size: Array = def.get("size", [20, 20])
+	var W := int(size[0])
+	var H := int(size[1])
+	var cell: float = float(def.get("cell", 4.0))
+	if W <= 0 or H <= 0 or cell <= 0.0:
+		return
+
+	var tw := float(W) * cell
+	var th := float(H) * cell
+
+	var grid_x := 1.2
+	var grid_z := 0.6
+	if builder == "office" or id == "L4":
+		grid_x = 0.6
+		grid_z = 0.6
+
+	var grid_b := Geom.Builder.new()
+	var grid_mat := _get_mat("ceiling_t_grid_metal", Color(0.28, 0.28, 0.30), 0.45, 0.7)
+	grid_b.mat = grid_mat
+
+	var bar_w := 0.024 # 24mm 龙骨面宽
+	var bar_d := 0.015 # 吊顶突出高度 15mm
+
+	# 主龙骨 (沿 X 轴方向延伸，沿 Z 轴间隔分布)
+	var z := 0.0
+	while z <= th + 0.01:
+		grid_b.box(Vector3(-1.0, wall_h - bar_d, z - bar_w * 0.5),
+				   Vector3(tw + 1.0, wall_h + 0.005, z + bar_w * 0.5))
+		z += grid_z
+
+	# 次龙骨 (沿 Z 轴方向延伸，沿 X 轴间隔分布)
+	var x := 0.0
+	while x <= tw + 0.01:
+		grid_b.box(Vector3(x - bar_w * 0.5, wall_h - bar_d, -1.0),
+				   Vector3(x + bar_w * 0.5, wall_h + 0.005, th + 1.0))
+		x += grid_x
+
+	if not grid_b.is_empty():
+		var gmi := grid_b.build(grid_mat)
+		gmi.name = "CeilingTGrid"
+		level.add_child(gmi)
+		stats["ceiling_t_grid"] = 1
+

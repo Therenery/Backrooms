@@ -66,9 +66,13 @@ class Prop extends Area3D:
 	func ilabel(_p) -> String:
 		if not enabled:
 			return ""
+		var ml := Engine.get_main_loop() as SceneTree
+		var l_node: Node = ml.root.get_node_or_null("L") if (ml and ml.root) else null
+		if l_node == null:
+			return label_key
 		if label_args.is_empty():
-			return L.t(label_key)
-		return L.tf(label_key, label_args)
+			return l_node.t(label_key)
+		return l_node.tf(label_key, label_args)
 	func interact(_p) -> void:
 		pass
 
@@ -447,7 +451,7 @@ class ContainerProp extends Prop:
 			var tmi := tarp_b.build(tarp_mat)
 			add_child(tmi)
 		else:
-			add_child(Props.box_mesh(size, Geom.plain_material("cont" + str(randi() % 6), col, 0.8), Vector3(0, size.y/2, 0)))
+			add_child(Props.box_mesh(size, Geom.pbr_texture("green_metal_rust", 2.0, col), Vector3(0, size.y/2, 0)))
 		
 		var cs := CollisionShape3D.new()
 		var b := BoxShape3D.new()
@@ -1146,7 +1150,7 @@ static func small_pool(size: Vector2) -> Node3D:
 	# L33 的水池（只是会发光的水面）
 	var n := Node3D.new()
 	var rim := Props.box_mesh(Vector3(size.x + 0.4, 0.35, size.y + 0.4),
-		Geom.make_material("poolrim", Color(0.7, 0.7, 0.75), "tile", 12), Vector3(0, 0.17, 0))
+		Geom.pbr_texture("dirty_tiles", 1.5, Color(0.7, 0.7, 0.75)), Vector3(0, 0.17, 0))
 	n.add_child(rim)
 	var water := MeshInstance3D.new()
 	var q := QuadMesh.new()

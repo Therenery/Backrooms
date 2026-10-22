@@ -39,3 +39,22 @@
 ### 早期用户模型（user_partygoer / user_smiley / user_skinstealer / user_player 等）
 - 许可：CC0 1.0
 - 由用户提供，经 Blender 转换为 .glb
+
+## Poly Haven 真实扫描 PBR 贴图
+
+- 许可：CC0 1.0 Universal (Public Domain)
+- 来源：https://polyhaven.com/
+- 用途：全层级高精度 PBR 材质（漫反射、OpenGL 法线、ARM 复合贴图）
+- 素材列表（共 11 套）：
+  1. `dirty_carpet`（潮湿污损地毯）
+  2. `poly_wool_herringbone`（人字纹毛呢地毯）
+  3. `caban`（复古暗红提花地毯）
+  4. `decrepit_wallpaper`（破损老旧竖条壁纸）
+  5. `beige_wall_001`（米白色乳胶漆墙面）
+  6. `concrete_slab_wall_02`（工业清水混凝土大板墙面）
+  7. `brushed_concrete_04`（拉毛混凝土地面）
+  8. `asphalt_04`（粗骨料沥青路面）
+  9. `dirty_tiles`（脏旧方块瓷砖）
+  10. `ceiling_interior`（室内吸音吊顶板）
+  11. `green_metal_rust`（绿漆生锈工业金属板）
+

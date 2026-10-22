@@ -790,83 +790,138 @@ func _gen_maze() -> void:
 	spawn_cell = _cell(start_i, start_j)
 	main_axis = Vector3.RIGHT
 
+## 取全局缓存的真实 PBR 材质。
+## 旧代码每取一次材质都会消耗一个 rng 值，这里照旧消耗一次：
+## 否则随机序列会整体漂移，层级布局、出口位置、实体分布全都跟着变。
+func _pbr(id: String, tile_meters: float, tint: Color) -> Material:
+	rng.randi()
+	return Geom.pbr_texture(id, tile_meters, tint)
+
 func _b(role: String) -> Geom.Builder:
 	var b := Geom.Builder.new()
-	# 顶点色只做极轻微的明暗变化（0.03）。以前是 0.12，那样每块面亮度都不一样，
-	# 看起来像贴图碎了。大尺度的斑驳已经烘进贴图本身。
-	b.use_col = true
-	b.vert_hash = 0.03
+	b.use_col = false
+	b.vert_hash = 0.0
+	b.uv_scale = 1.0
 	var id := str(def.get("id", "?"))
 	match role:
 		"wall":
-			var wall_kind := _wall_surface_kind()
-			b.mat = Geom.pbr(wall_kind, def.get("col_wall", Color(0.7, 0.7, 0.6)), rng.randi())
-			b.uv_scale = 1.0 / Geom.kind_uv_meters(wall_kind)
+			var winfo := _wall_material_info()
+			b.mat = _pbr(winfo["id"], winfo["tile_meters"], winfo["tint"])
 		"floor":
-			var floor_kind := _floor_surface_kind()
-			b.mat = Geom.pbr(floor_kind, def.get("col_floor", Color(0.5, 0.5, 0.45)), rng.randi())
-			b.uv_scale = 1.0 / Geom.kind_uv_meters(floor_kind)
+			var finfo := _floor_material_info()
+			b.mat = _pbr(finfo["id"], finfo["tile_meters"], finfo["tint"])
 		"ceil":
-			var ceil_kind := _ceiling_surface_kind()
-			# 吊顶贴图偏亮，乘个 0.72 的基准色压一下，否则 ACES 下会整片泛白
-			var cc: Color = def.get("col_ceil", Color(0.8, 0.8, 0.7))
-			b.mat = Geom.pbr(ceil_kind, Color(cc.r * 0.72, cc.g * 0.72, cc.b * 0.72), rng.randi())
-			b.uv_scale = 1.0 / Geom.kind_uv_meters(ceil_kind)
+			var cinfo := _ceil_material_info()
+			b.mat = _pbr(cinfo["id"], cinfo["tile_meters"], cinfo["tint"])
 		_:
 			b.mat = Geom.plain_material("x", Color(0.5, 0.5, 0.5))
 	return b
 
-## 墙、地、天花各用哪种表面
-func _wall_surface_kind() -> String:
-	match str(def.get("id", "")):
-		"L0", "LEX": return "wallpaper_l0"         # 后室标志：潮黄细竖纹壁纸
-		"L4": return "paint_office"                # 办公室：平整米白乳胶漆
-		"L5": return "damask_hotel"                # 恐怖旅馆：暗红布纹古典大马士革墙纸
-		"L1", "L11": return "concrete_wall"        # 车库/城市：模板缝清水混凝土
-		"L2", "L3": return "brick_patch"           # 工业层：破损露砖
-		"L6": return "painted_concrete"            # 熄灯：刷漆混凝土
-		"L8": return "sand"                        # 洞穴：砂石岩壁
-		"L9", "L94": return "plaster"              # 室外街区：住宅灰泥
-		"L37", "L189": return "tile"               # 泳池/浴室：瓷砖
-		"LEND": return "wood"                      # 图书馆：木墙
+## 墙体真实 PBR 材质信息配置
+func _wall_material_info() -> Dictionary:
+	var id := str(def.get("id", ""))
+	var col: Color = def.get("col_wall", Color(0.7, 0.7, 0.6))
+	match id:
+		"L0", "LEX":
+			# L0 黄墙纸 / 废弃层墙纸
+			return {"id": "decrepit_wallpaper", "tile_meters": 2.0, "tint": col}
+		"L4":
+			# L4 办公米白墙
+			return {"id": "beige_wall_001", "tile_meters": 2.0, "tint": col}
+		"L5":
+			# L5 旅馆暗红复古壁纸
+			return {"id": "decrepit_wallpaper", "tile_meters": 2.0, "tint": col}
+		"L1", "L33", "L810":
+			# 车库混凝土墙
+			return {"id": "concrete_slab_wall_02", "tile_meters": 2.0, "tint": col}
+		"L2", "L6", "L21":
+			# 工业/管道层混凝土墙
+			return {"id": "concrete_slab_wall_02", "tile_meters": 2.0, "tint": col}
+		"L3":
+			# 车站墙砖
+			return {"id": "dirty_tiles", "tile_meters": 1.5, "tint": col}
+		"L11":
+			# 城市建筑外立面混凝土大板
+			return {"id": "concrete_slab_wall_02", "tile_meters": 2.0, "tint": col}
+		"L37", "L189":
+			# 泳池与卫生间墙砖
+			return {"id": "dirty_tiles", "tile_meters": 1.5, "tint": col}
+		"LEND":
+			return {"id": "wood", "tile_meters": 1.6, "tint": col}
+		"L8":
+			return {"id": "sand", "tile_meters": 3.0, "tint": col}
 		_:
-			if builder in ["city", "garage"]:
-				return "concrete_wall"
-			return "concrete"
+			if builder in ["city", "garage", "pipes"]:
+				return {"id": "concrete_slab_wall_02", "tile_meters": 2.0, "tint": col}
+			return {"id": "concrete_slab_wall_02", "tile_meters": 2.0, "tint": col}
+
+## 地面真实 PBR 材质信息配置
+## kind 是语义种类（carpet/wood/...），给脚步声等系统用；id 是贴图 id
+func _floor_material_info() -> Dictionary:
+	var id := str(def.get("id", ""))
+	var col: Color = def.get("col_floor", Color(0.5, 0.5, 0.45))
+	match id:
+		"L0", "LFUN":
+			# L0 潮湿地毯、废弃层地毯
+			return {"id": "dirty_carpet", "tile_meters": 2.0, "tint": col, "kind": "carpet_l0"}
+		"L4":
+			# L4 办公地毯（灰蓝调，靠 tint 压成冷灰）
+			return {"id": "poly_wool_herringbone", "tile_meters": 2.0, "tint": col, "kind": "carpet_office"}
+		"L3":
+			# L3 车站办公区/站台人字纹地毯
+			return {"id": "poly_wool_herringbone", "tile_meters": 2.0, "tint": col, "kind": "carpet_office"}
+		"L5":
+			# L5 旅馆地毯（暗红调）
+			return {"id": "caban", "tile_meters": 2.0, "tint": col, "kind": "carpet_hotel"}
+		"L1", "L33", "L810":
+			# 车库拉毛水泥地面
+			return {"id": "brushed_concrete_04", "tile_meters": 2.0, "tint": col, "kind": "concrete_garage"}
+		"L11":
+			# L11 街道路面、停车场车道沥青
+			return {"id": "asphalt_04", "tile_meters": 4.0, "tint": Color(1, 1, 1), "kind": "asphalt_street"}
+		"L9":
+			# L9 街道路面
+			return {"id": "asphalt_04", "tile_meters": 4.0, "tint": col, "kind": "asphalt_street"}
+		"L37", "L189":
+			# 泳池与浴室地砖
+			return {"id": "dirty_tiles", "tile_meters": 1.5, "tint": col, "kind": "tile"}
+		"L10", "L404", "L906", "L388":
+			return {"id": "grass", "tile_meters": 2.6, "tint": col, "kind": "grass"}
+		"L8":
+			return {"id": "sand", "tile_meters": 3.0, "tint": col, "kind": "sand"}
+		"LEND":
+			return {"id": "wood", "tile_meters": 1.6, "tint": col, "kind": "wood"}
+		_:
+			if builder == "garage":
+				return {"id": "brushed_concrete_04", "tile_meters": 2.0, "tint": col, "kind": "concrete_garage"}
+			if builder in ["city", "suburb"]:
+				return {"id": "asphalt_04", "tile_meters": 4.0, "tint": col, "kind": "asphalt_street"}
+			return {"id": "brushed_concrete_04", "tile_meters": 2.0, "tint": col, "kind": "concrete_floor"}
+
+## 吊顶真实 PBR 材质信息配置
+func _ceil_material_info() -> Dictionary:
+	var id := str(def.get("id", ""))
+	var col: Color = def.get("col_ceil", Color(0.8, 0.8, 0.7))
+	if builder in ["city", "suburb", "field"]:
+		return {"id": "concrete_slab_wall_02", "tile_meters": 2.0, "tint": col}
+	if id == "L5":
+		return {"id": "beige_wall_001", "tile_meters": 2.0, "tint": col}
+	if id in ["L1", "L33", "L810"]:
+		return {"id": "concrete_slab_wall_02", "tile_meters": 2.0, "tint": col}
+	# 室内矿棉板吊顶替换为 ceiling_interior，保留曝光校准
+	return {"id": "ceiling_interior", "tile_meters": 2.4, "tint": Color(col.r * 0.75, col.g * 0.75, col.b * 0.75)}
+
+## 墙、地、天花各用哪种表面（保留函数兼容旧模块查询）
+func _wall_surface_kind() -> String:
+	return _wall_material_info().get("id", "concrete_slab_wall_02")
 
 ## 吊顶：室内层用程序化矿棉板，室外层/工业层用混凝土
 func _ceiling_surface_kind() -> String:
-	if builder in ["city", "suburb", "field"]:
-		return "concrete"
-	var id := str(def.get("id", ""))
-	if id == "L5":
-		return "plaster"          # 旅馆吊顶：灰泥顶（不是矿棉板）
-	if id == "L4":
-		return "ceiling_office"   # 办公室方格吊顶
-	if id in ["L1", "L33", "L810"]:
-		return "concrete_wall"    # 车库：混凝土井字梁顶
-	return "ceiling_mineral"      # Level 0 与普通室内层：1.2x0.6m 矿棉板吊顶
+	return _ceil_material_info().get("id", "ceiling_interior")
 
 func _floor_surface_kind() -> String:
-	match str(def.get("id", "")):
-		"L0", "LFUN": return "carpet_l0"           # L0：潮黄旧地毯
-		"L4": return "carpet_office"               # L4：50x50cm 办公拼缝短绒地毯
-		"L5": return "carpet_hotel"                # L5：暗红古典提花旅馆地毯
-		"L1": return "concrete_garage"             # L1：车库水泥带胎印油渍
-		"L3": return "terrazzo"                    # L3：五彩碎石黄铜条水磨石
-		"L11": return "asphalt_street"             # L11：裂纹粗骨料城市沥青路
-		"L37", "L189": return "tile"               # 瓷砖
-		"L2", "L6": return "concrete_floor"        # 工业混凝土
-		"L8": return "sand"                        # 洞穴砂石
-		"LEND": return "wood"                      # 木地板
-		_:
-			if builder == "garage":
-				return "concrete_garage"
-			if builder in ["city", "suburb"]:
-				return "asphalt_street"
-			if builder == "field":
-				return "grass"                     # 麦田：草地
-			return "concrete_floor"
+	# 返回语义种类（carpet_office / asphalt_street / wood ...），不是贴图 id
+	return str(_floor_material_info().get("kind", "concrete_floor"))
 
 func _wall_pattern() -> String:
 	match str(def.get("id", "")):
@@ -1471,7 +1526,15 @@ func _shell(ceil_kind := "", ceil_h_add := 0.5) -> Dictionary:
 	if ceil_kind != "__none__":
 		cb = _b("ceil")
 		if ceil_kind != "":
-			cb.mat = Geom.pbr(ceil_kind, def.get("col_ceil", Color(0.8, 0.8, 0.7)), rng.randi())
+			# 吊顶覆盖：车站/工业走真实贴图；木质吊顶没有对应素材，仍走程序化
+			var cc: Color = def.get("col_ceil", Color(0.8, 0.8, 0.7))
+			match ceil_kind:
+				"tile":
+					cb.mat = _pbr("dirty_tiles", 1.5, cc)
+				"concrete":
+					cb.mat = _pbr("concrete_slab_wall_02", 2.0, cc)
+				_:
+					cb.mat = Geom.pbr(ceil_kind, cc, rng.randi())
 		cb.box(Vector3(-1, wall_h, -1), Vector3(tw + 1, wall_h + ceil_h_add, th + 1), 8 | 4)
 	_commit(Geom.Builder.new(), fb, cb if cb else Geom.Builder.new())
 	# 无限延伸的层**不建外墙**：每块都围一圈墙的话，块与块之间会出现一道
@@ -1736,7 +1799,7 @@ func _hotel_lobby(origin: Vector3) -> void:
 	_commit_boxes(sb)
 	_hotel_light(origin + Vector3(0, wall_h - 0.5, 1.5), 1.2)
 	var rug := Geom.Builder.new()
-	rug.mat = Geom.pbr("carpet_hotel", Color(0.42, 0.16, 0.14), rng.randi())
+	rug.mat = _pbr("caban", 2.0, Color(0.42, 0.16, 0.14))
 	rug.box(origin + Vector3(-4.0, 0.016, -2.0), origin + Vector3(4.0, 0.03, 4.0))
 	_commit_boxes(rug)
 
@@ -1805,9 +1868,9 @@ func _gen_hotel() -> void:
 
 	# ---------- 地板 / 天花板 / 地毯 ----------
 	var carpet := Geom.Builder.new()
-	carpet.mat = Geom.pbr("carpet_hotel", Color(0.36, 0.13, 0.13), rng.randi())
+	carpet.mat = _pbr("caban", 2.0, Color(0.36, 0.13, 0.13))
 	var ceil_b := Geom.Builder.new()
-	ceil_b.mat = Geom.pbr("plaster", Color(0.62, 0.58, 0.50), rng.randi())
+	ceil_b.mat = _pbr("beige_wall_001", 2.0, Color(0.62, 0.58, 0.50))
 	for cz in corr_z:
 		carpet.box(Vector3(0, 0.012, cz - HOTEL_CORRIDOR * 0.5), Vector3(tw, 0.03, cz + HOTEL_CORRIDOR * 0.5))
 		ceil_b.box(Vector3(0, wall_h, cz - HOTEL_CORRIDOR * 0.5), Vector3(tw, wall_h + 0.2, cz + HOTEL_CORRIDOR * 0.5))
@@ -1836,7 +1899,7 @@ func _gen_hotel() -> void:
 	ns_b.mat = Geom.plain_material("hotelns", Color(0.42, 0.30, 0.20), 0.85)
 
 	var room_carpet_b := Geom.Builder.new()
-	room_carpet_b.mat = Geom.pbr("carpet_hotel", Color(0.30, 0.11, 0.11), rng.randi())
+	room_carpet_b.mat = _pbr("caban", 2.0, Color(0.30, 0.11, 0.11))
 
 	var room_count := 0
 	for ri in range(corr_z.size()):
@@ -1928,7 +1991,7 @@ func _gen_bathroom() -> void:
 
 	# 隔断（每 2 格一组，中间留过道）
 	var stalls := Geom.Builder.new()
-	stalls.mat = Geom.pbr("tile", Color(0.72, 0.76, 0.74), rng.randi())
+	stalls.mat = _pbr("dirty_tiles", 1.5, Color(0.72, 0.76, 0.74))
 	var stall_h := 2.0
 	for i in range(1, W - 2, 3):
 		for j in range(1, H - 2, 3):
@@ -2040,7 +2103,7 @@ func _gen_cave() -> void:
 	var tw := W * cell
 	var th := H * cell
 	var rock := Geom.Builder.new()
-	rock.mat = Geom.pbr("concrete", Color(0.32, 0.30, 0.27), rng.randi())
+	rock.mat = _pbr("concrete_slab_wall_02", 2.0, Color(0.32, 0.30, 0.27))
 	var ceil_b := Geom.Builder.new()
 	ceil_b.mat = rock.mat
 	for i in range(W):
@@ -2332,7 +2395,7 @@ func _gen_parking() -> void:
 	# 柱网间距由 def.get("gar_col_step", 3) 控制（3 / 4 / 5）
 	var col_step := int(def.get("gar_col_step", 3))
 	var pb := Geom.Builder.new()
-	pb.mat = Geom.pbr("concrete_wall", Color(0.56, 0.56, 0.55), rng.randi())
+	pb.mat = _pbr("concrete_slab_wall_02", 2.0, Color(0.56, 0.56, 0.55))
 	var col_size := 0.45
 	for i in range(col_step, W - 2, col_step):
 		for j in range(col_step, H - 2, col_step):
@@ -2469,7 +2532,7 @@ func _garage_extras() -> void:
 	if has_ramp:
 		# 通向低半层的坡道（第二层车位）：缓坡 + 下层平台
 		var ramp_b := Geom.Builder.new()
-		ramp_b.mat = Geom.pbr("concrete", Color(0.45, 0.45, 0.44), rng.randi())
+		ramp_b.mat = _pbr("brushed_concrete_04", 2.0, Color(0.45, 0.45, 0.44))
 		var rx := tw * 0.5
 		var rz := cell * 2.0
 		var ramp_len := 12.0
@@ -2601,14 +2664,14 @@ func _gen_city() -> void:
 	b_shop.mat = Geom.plain_material("shop_metal", Color(0.24, 0.25, 0.27), 0.6, 0.3)
 
 	var b_shutter := Geom.Builder.new()
-	b_shutter.mat = Geom.plain_material("shop_shutter", Color(0.55, 0.58, 0.60), 0.65, 0.2)
+	b_shutter.mat = Geom.pbr_texture("green_metal_rust", 2.0, Color(0.55, 0.58, 0.60))
 
 	var b_sign := Geom.Builder.new()
 	b_sign.mat = Geom.plain_material("shop_sign", Color(0.85, 0.82, 0.72), 0.4, 0.2)
 
 	# 街道设施：人行道（比车道高 15cm）、路缘石、井盖、电线杆
 	var b_sidewalk := Geom.Builder.new()
-	b_sidewalk.mat = Geom.pbr("concrete_garage", Color(0.55, 0.55, 0.53), rng.randi())
+	b_sidewalk.mat = _pbr("brushed_concrete_04", 2.0, Color(0.55, 0.55, 0.53))
 
 	var b_curb := Geom.Builder.new()
 	b_curb.mat = Geom.plain_material("city_curb", Color(0.62, 0.62, 0.60), 0.85)
@@ -2618,6 +2681,9 @@ func _gen_city() -> void:
 
 	var b_pole := Geom.Builder.new()
 	b_pole.mat = Geom.plain_material("utility_pole", Color(0.38, 0.39, 0.40), 0.85)
+
+	var b_lantern := Geom.Builder.new()
+	b_lantern.mat = Geom.plain_material("lantern_emissive", Color(0.88, 0.92, 0.98), 0.3, 1.2)
 
 	# -------------------- 1. 建筑地块与立面生成 --------------------
 	for bi in range(int(ceil(W / float(road_every)))):
@@ -2744,7 +2810,30 @@ func _gen_city() -> void:
 				var c_int := _cell(i, j)
 				b_iron.box(c_int - Vector3(0.42, 0, 0.42), c_int + Vector3(0.42, 0.02, 0.42))
 
-	# 提交几何构件到场景树
+	# -------------------- 3. 路灯点位与可走点 --------------------
+	for i in range(0, W, road_every):
+		for j in range(H):
+			var c := _cell(i, j)
+			walk_pts.append(c + Vector3(0, 0.2, 0))
+			if builder in ["city", "suburb"] and j % 2 == 0 and rng.randf() < float(def.get("light_chance", 0.5)):
+				var p := c + Vector3(1.8, 0, 0)
+				# 统一合并路灯立柱与悬挑横臂到 b_pole，发光罩到 b_lantern
+				b_pole.box(p + Vector3(-0.06, 0, -0.06), p + Vector3(0.06, 5.0, 0.06))
+				b_pole.box(p + Vector3(-0.75, 4.86, -0.04), p + Vector3(0.05, 4.94, 0.04))
+				b_lantern.box(p + Vector3(-0.825, 4.73, -0.125), p + Vector3(-0.475, 4.87, 0.125))
+				var l := OmniLight3D.new()
+				l.position = p + Vector3(-0.65, 4.7, 0)
+				l.light_color = def.get("light_col", Color(0.9, 0.85, 0.7))
+				l.light_energy = float(def.get("light_e", 2.0))
+				l.omni_range = cell * 2.5
+				l.shadow_enabled = false
+				add_child(l)
+				lights_all.append(l)
+	for j2 in range(0, H, road_every):
+		for i2 in range(1, W):
+			walk_pts.append(_cell(i2, j2) + Vector3(0, 0.2, 0))
+
+	# 提交几何构件到场景树（合并渲染批次）
 	var wmi := b_wall.build(b_wall.mat)
 	add_child(wmi)
 	wmi.add_child(Geom.add_collision(wmi))
@@ -2769,17 +2858,8 @@ func _gen_city() -> void:
 		add_child(b_iron.build(b_iron.mat))
 	if not b_pole.is_empty():
 		add_child(b_pole.build(b_pole.mat))
-
-	# -------------------- 3. 路灯点位与可走点 --------------------
-	for i in range(0, W, road_every):
-		for j in range(H):
-			var c := _cell(i, j)
-			walk_pts.append(c + Vector3(0, 0.2, 0))
-			if builder in ["city", "suburb"] and j % 2 == 0 and rng.randf() < float(def.get("light_chance", 0.5)):
-				_street_light(c)
-	for j2 in range(0, H, road_every):
-		for i2 in range(1, W):
-			walk_pts.append(_cell(i2, j2) + Vector3(0, 0.2, 0))
+	if not b_lantern.is_empty():
+		add_child(b_lantern.build(b_lantern.mat))
 	spawn_cell = _cell(0, 0)
 	main_axis = Vector3.FORWARD
 
@@ -2811,10 +2891,10 @@ func _gen_city() -> void:
 func _city_wall_material() -> Material:
 	var id := str(def.get("id", ""))
 	if builder == "city":
-		return Geom.pbr("concrete_wall", def.get("col_wall", Color(0.48, 0.49, 0.50)), rng.randi())
+		return _pbr("concrete_slab_wall_02", 2.0, def.get("col_wall", Color(0.48, 0.49, 0.50)))
 	if builder == "toon":
 		return Geom.plain_material("citytoon", Color(1, 1, 1), 1.0)
-	return Geom.pbr("plaster", Color(0.5, 0.45, 0.4), rng.randi())
+	return _pbr("beige_wall_001", 2.0, Color(0.5, 0.45, 0.4))
 
 func _street_light(c: Vector3) -> void:
 	if bool(get_meta("is_tile", false)):
@@ -2938,7 +3018,7 @@ func _gen_field() -> void:
 		var body_mi := MeshInstance3D.new()
 		body_mi.mesh = body_m
 		body_mi.position = Vector3(0, 4.5, 0)
-		body_mi.material_override = Geom.pbr("concrete", Color(0.72, 0.72, 0.70), rng.randi())
+		body_mi.material_override = _pbr("concrete_slab_wall_02", 2.0, Color(0.72, 0.72, 0.70))
 		silo.add_child(body_mi)
 
 		var roof_m := CylinderMesh.new()

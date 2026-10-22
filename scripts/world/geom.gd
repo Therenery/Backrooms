@@ -120,17 +120,22 @@ static func surface(kind: String, base: Color, seed := 1, size := 512) -> Dictio
 	return res
 
 static func kind_uv_meters(kind: String) -> float:
-	# 一张贴图铺多少米。真实尺寸：地面 2.0m，墙面 2.0m，吊顶 2.4m
+	# 一张贴图铺多少米。真实尺寸：地毯 2.0m，墙纸 2.0m，混凝土墙 2.0m，沥青 4.0m，瓷砖 1.5m，吊顶 2.4m，金属板 2.0m
 	match kind:
-		"wallpaper", "wallpaper_l0", "damask_hotel", "paint_office", "concrete_wall":
-			return 2.0    # 墙面 1 张 = 2 米
-		"carpet", "carpet_l0", "carpet_office", "carpet_hotel":
-			return 2.0    # 地面 1 张 = 2 米
-		"concrete_garage", "terrazzo", "asphalt_street", "concrete", "concrete_floor", "asphalt":
-			return 2.0    # 硬地 1 张 = 2 米
-		"ceiling", "ceiling_mineral", "ceiling_office":
-			return 2.4    # 矿棉板 1.2x0.6 / 办公室方格 0.6x0.6，一张贴图铺 2.4 米
-		"tile": return 1.0
+		"wallpaper", "wallpaper_l0", "damask_hotel", "paint_office", "concrete_wall", \
+		"decrepit_wallpaper", "beige_wall_001", "concrete_slab_wall_02", "green_metal_rust", "metal":
+			return 2.0    # 墙面/金属板 1 张 = 2 米
+		"carpet", "carpet_l0", "carpet_office", "carpet_hotel", \
+		"dirty_carpet", "poly_wool_herringbone", "caban":
+			return 2.0    # 地面地毯 1 张 = 2 米
+		"concrete_garage", "terrazzo", "concrete", "concrete_floor", "brushed_concrete_04":
+			return 2.0    # 混凝土地面 1 张 = 2 米
+		"asphalt", "asphalt_street", "asphalt_04":
+			return 4.0    # 沥青路面 1 张 = 4 米（大骨料，大平铺避免频繁重复）
+		"tile", "dirty_tiles":
+			return 1.5    # 瓷砖 1 张 = 1.5 米
+		"ceiling", "ceiling_mineral", "ceiling_office", "ceiling_interior":
+			return 2.4    # 吊顶 1 张 = 2.4 米
 		"wood": return 1.6
 		"brick", "brick_patch": return 2.0
 		# ---- 追加的下载材质 ----
@@ -1246,63 +1251,135 @@ static func wheat_albedo() -> ImageTexture:
 # 材质
 # =====================================================================================
 
-## 程序化/真实 PBR 材质。kind: wallpaper/carpet/ceiling/tile/concrete/asphalt/wood/brick
-##
-## 返回的是**三平面投影的 ShaderMaterial**，不是 StandardMaterial3D。
-## 原因见 assets/shaders/surface_triplanar.gdshader 的注释：
-## 程序化几何是轴向面，普通 UV 会让地板沿视线方向被拉成长条。
-static func pbr(kind: String, base: Color, seed := 1, uv := 0.0) -> ShaderMaterial:
+static var _pbr_tex_cache := {}
+
+## 真实 CC0 PBR 贴图材质工厂（StandardMaterial3D）。
+## 贴图来自 assets/textures/<id>_{diff,nor_gl,arm}_1k.jpg
+## 必须全局缓存复用同一个 id + tile_meters + tint，禁止每面墙 new 一个材质。
+static func pbr_texture(id: String, tile_meters := 2.0, tint := Color.WHITE, extra := {}) -> StandardMaterial3D:
+	var tex_id := id
+	match id:
+		"carpet", "carpet_l0": tex_id = "dirty_carpet"
+		"carpet_office": tex_id = "poly_wool_herringbone"
+		"carpet_hotel": tex_id = "caban"
+		"wallpaper", "wallpaper_l0", "damask_hotel": tex_id = "decrepit_wallpaper"
+		"paint_office", "plaster": tex_id = "beige_wall_001"
+		"concrete_wall", "concrete", "concrete_slab", "brick_patch": tex_id = "concrete_slab_wall_02"
+		"concrete_garage", "brushed_concrete", "terrazzo", "concrete_floor": tex_id = "brushed_concrete_04"
+		"asphalt", "asphalt_street": tex_id = "asphalt_04"
+		"tile": tex_id = "dirty_tiles"
+		"ceiling", "ceiling_mineral", "ceiling_office": tex_id = "ceiling_interior"
+		"metal", "green_metal_rust": tex_id = "green_metal_rust"
+
+	# 照片贴图自带亮度，直接乘深色定义色会把图案压成一片死色，这里先做色相保留的提亮
+	tint = tex_tint(tint)
+
+	var ck := "%s:%.4f:%s:%s" % [tex_id, tile_meters, tint.to_html(false), str(extra)]
+	if _pbr_tex_cache.has(ck):
+		return _pbr_tex_cache[ck]
+
+	var diff_path := "res://assets/textures/%s_diff_1k.jpg" % tex_id
+	var nor_path := "res://assets/textures/%s_nor_gl_1k.jpg" % tex_id
+	var arm_path := "res://assets/textures/%s_arm_1k.jpg" % tex_id
+
+	if not ResourceLoader.exists(diff_path):
+		# 加载失败时回退到程序化材质，保证返回类型与正常运行
+		var fb := StandardMaterial3D.new()
+		var s := surface(id, tint, 1)
+		fb.albedo_texture = s.get("albedo")
+		fb.albedo_color = tint
+		fb.normal_enabled = true
+		fb.normal_texture = s.get("normal")
+		fb.roughness_texture = s.get("rough")
+		fb.roughness = 1.0
+		fb.uv1_scale = Vector3(1.0 / tile_meters, 1.0 / tile_meters, 1.0)
+		fb.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+		_pbr_tex_cache[ck] = fb
+		return fb
+
+	var m := StandardMaterial3D.new()
+	m.albedo_texture = load(diff_path)
+	m.albedo_color = tint
+
+	if ResourceLoader.exists(nor_path):
+		m.normal_enabled = true
+		m.normal_texture = load(nor_path)
+		m.normal_scale = float(extra.get("normal_scale", 1.0))
+
+	if ResourceLoader.exists(arm_path):
+		m.orm_texture = load(arm_path)
+		m.ao_enabled = true
+		m.roughness = float(extra.get("roughness", 1.0))
+		m.metallic = float(extra.get("metallic", 1.0 if tex_id == "green_metal_rust" else 0.0))
+
+	# UV 缩放：tile_meters=2.0 即每 2 米平铺一次
+	m.uv1_scale = Vector3(1.0 / tile_meters, 1.0 / tile_meters, 1.0)
+	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+
+	# 统一三平面世界坐标投影，彻底解决大面拉伸和转角接缝
+	var triplanar: bool = bool(extra.get("triplanar", true))
+	if triplanar:
+		m.uv1_triplanar = true
+		m.uv1_world_triplanar = true
+		m.uv1_triplanar_sharpness = float(extra.get("triplanar_sharpness", 8.0))
+
+	m.set_meta("tex_id", tex_id)
+	m.set_meta("tile_meters", tile_meters)
+	_pbr_tex_cache[ck] = m
+	return m
+
+## 程序化/真实 PBR 材质。优先分发到下载的真实 PBR 贴图，无对应贴图才走程序化
+static func pbr(kind: String, base: Color, seed := 1, uv := 0.0) -> Material:
+	var pbr_map := {
+		"wallpaper": "decrepit_wallpaper",
+		"wallpaper_l0": "decrepit_wallpaper",
+		"damask_hotel": "decrepit_wallpaper",
+		"paint_office": "beige_wall_001",
+		"plaster": "beige_wall_001",
+		"carpet": "dirty_carpet",
+		"carpet_l0": "dirty_carpet",
+		"carpet_office": "poly_wool_herringbone",
+		"carpet_hotel": "caban",
+		"concrete": "concrete_slab_wall_02",
+		"concrete_wall": "concrete_slab_wall_02",
+		"concrete_slab": "concrete_slab_wall_02",
+		"concrete_floor": "brushed_concrete_04",
+		"concrete_garage": "brushed_concrete_04",
+		"terrazzo": "brushed_concrete_04",
+		"asphalt": "asphalt_04",
+		"asphalt_street": "asphalt_04",
+		"tile": "dirty_tiles",
+		"ceiling": "ceiling_interior",
+		"ceiling_mineral": "ceiling_interior",
+		"ceiling_office": "ceiling_interior",
+		"brick_patch": "concrete_slab_wall_02",
+		"painted_concrete": "beige_wall_001",
+		"metal": "green_metal_rust",
+		"green_metal_rust": "green_metal_rust"
+	}
+
+	if pbr_map.has(kind):
+		var target_id: String = pbr_map[kind]
+		# 调用方显式给了 uv（一张贴图铺多少米）就用它，否则按材质种类的真实尺寸
+		var meters := uv if uv > 0.0 else kind_uv_meters(kind)
+		return pbr_texture(target_id, meters, base)
+
 	var key := "pbr:" + kind + ":" + base.to_html(false) + ":" + str(seed) + ":" + str(uv)
 	if _mat_cache.has(key):
 		return _mat_cache[key]
 	var sh: Shader = _surf_shader()
 	var m := ShaderMaterial.new()
 	m.shader = sh
-	var albedo_tex: Texture2D
-	var normal_tex: Texture2D
-	var rough_tex: Texture2D
-	var tint := Color(1, 1, 1)
+	var s := surface(kind, base, seed)
 	var meters := kind_uv_meters(kind)
-	# 专属程序化材质列表：严格走程序化生成，严禁共用或退回外部 CC0 贴图
-	var procedural_kinds := [
-		"ceiling", "ceiling_mineral", "ceiling_office", "plaster",
-		"carpet_l0", "carpet_office", "carpet_hotel",
-		"concrete_garage", "terrazzo", "asphalt_street",
-		"wallpaper_l0", "paint_office", "damask_hotel", "concrete_wall"
-	]
-	var real := "" if kind in procedural_kinds else _real_files(kind, "albedo")
-	if real != "":
-		albedo_tex = load(real)
-		var rn := _real_files(kind, "normal")
-		normal_tex = load(rn) if rn != "" else _flat_normal()
-		var rr := _real_files(kind, "roughness")
-		rough_tex = load(rr) if rr != "" else _flat_white()
-		tint = real_tint(kind, base)
-	else:
-		var s := surface(kind, base, seed)
-		albedo_tex = s["albedo"]
-		normal_tex = s["normal"]
-		rough_tex = s["rough"]
-		meters = float(s["uv"])
-	m.set_shader_parameter("albedo_tex", albedo_tex)
-	m.set_shader_parameter("normal_tex", normal_tex)
-	m.set_shader_parameter("rough_tex", rough_tex)
+	m.set_shader_parameter("albedo_tex", s["albedo"])
+	m.set_shader_parameter("normal_tex", s["normal"])
+	m.set_shader_parameter("rough_tex", s["rough"])
 	m.set_shader_parameter("tile_meters", meters)
-	m.set_shader_parameter("tint", Vector3(tint.r, tint.g, tint.b))
+	m.set_shader_parameter("tint", Vector3(base.r, base.g, base.b))
 	m.set_shader_parameter("normal_strength", 1.0)
 	m.set_shader_parameter("rough_scale", 1.0)
-	var spec := 0.20
-	if kind in ["concrete", "concrete_floor", "asphalt", "asphalt_street", "concrete_garage", "concrete_wall"]:
-		spec = 0.16
-	elif kind in ["plaster", "carpet", "carpet_l0", "carpet_office", "paint_office"]:
-		spec = 0.12
-	elif kind in ["carpet_hotel", "damask_hotel", "wallpaper_l0"]:
-		spec = 0.16
-	elif kind == "terrazzo":
-		spec = 0.40
-	elif kind == "tile":
-		spec = 0.45
-	m.set_shader_parameter("specular", spec)
+	m.set_shader_parameter("specular", 0.20)
 	m.set_meta("uv_meters", meters)
 	_mat_cache[key] = m
 	return m
@@ -1331,27 +1408,16 @@ static func _flat_white() -> ImageTexture:
 		_flat_white_tex = ImageTexture.create_from_image(img)
 	return _flat_white_tex
 
-## 真实贴图的染色。
-##
-## 真实素材是"写实"的，但后室 Level 0 的标志色是**饱和的暖黄**——真实世界的
-## 旧壁纸远没有那么黄。所以这里把贴图**往暖黄方向压**（限制 R/B 通道，
-## 而不是单纯乘一个大于 1 的系数），这样既拿到后室的色，又不会过曝丢失细节、
-## 也不会把灰褐壁纸变成灰白。
-static func real_tint(kind: String, base: Color) -> Color:
-	match kind:
-		"wallpaper":
-			# 后室标志黄：抬高 R/G 的上限，压住 B
-			return Color(1.55, 1.30, 0.60)
-		"carpet":
-			return Color(1.22, 1.10, 0.72)
-		"ceiling":
-			return Color(1.05, 1.03, 0.97)
-		"wood":
-			return Color(1.08, 0.94, 0.80)
-		"concrete", "tile":
-			return Color(1.02, 1.00, 0.96)
-		_:
-			return Color(1.0, 1.0, 1.0)
+## 真实贴图的染色系数。
+## 层级定义里的 col_wall / col_floor 是"美术意图色"，直接乘到照片贴图上会把
+## 暗色调（旅馆暗红、夜间沥青）压成一片死色，纹理细节全丢。
+## 这里保留色相：最亮通道归一到 1.0，整体最多提亮 1.8 倍。
+static func tex_tint(col: Color) -> Color:
+	var mx := maxf(col.r, maxf(col.g, col.b))
+	if mx < 0.02:
+		return Color(1, 1, 1)
+	var k := clampf(1.0 / mx, 1.0, 1.8)
+	return Color(minf(col.r * k, 1.0), minf(col.g * k, 1.0), minf(col.b * k, 1.0))
 
 ## 纯色材质（管道、家具等小物件）
 static func plain_material(key: String, col: Color, rough := 0.9, emissive_e := 0.0) -> StandardMaterial3D:
@@ -1370,20 +1436,20 @@ static func plain_material(key: String, col: Color, rough := 0.9, emissive_e := 
 	_mat_cache[k] = m
 	return m
 
-## 兼容旧调用：make_material(key, base, pattern, seed, rough, uv) -> pbr
+## 兼容旧调用：make_material(key, base, pattern, seed, rough, uv) -> Material
 static func make_material(key: String, base: Color, pattern := "noise", seed := 1,
-		rough := 0.95, uv := 2.0) -> ShaderMaterial:
+		rough := 0.95, uv := 2.0) -> Material:
 	var kind := pattern
 	match pattern:
-		"noise": kind = "concrete"
-		"carpet": kind = "carpet"
-		"stripes": kind = "wallpaper"
-		"tile": kind = "tile"
-		"brick": kind = "brick"
-		"checker": kind = "tile"
-		"ceiling", "ceiling_mineral": kind = "ceiling_mineral"
-		"ceiling_office": kind = "ceiling_office"
-	return pbr(kind, base, seed)
+		"noise": kind = "concrete_slab_wall_02"
+		"carpet": kind = "dirty_carpet"
+		"stripes": kind = "decrepit_wallpaper"
+		"tile": kind = "dirty_tiles"
+		"brick": kind = "concrete_slab_wall_02"
+		"checker": kind = "dirty_tiles"
+		"ceiling", "ceiling_mineral", "ceiling_office": kind = "ceiling_interior"
+		"wood": kind = "wood"
+	return pbr(kind, base, seed, uv)
 
 ## 兼容旧调用：make_texture(key, base, pattern, seed, px)
 static func make_texture(key: String, base: Color, pattern := "noise", seed := 1, px := 128) -> ImageTexture:
@@ -1391,13 +1457,12 @@ static func make_texture(key: String, base: Color, pattern := "noise", seed := 1
 		return _tex_cache[key]
 	var kind := pattern
 	match pattern:
-		"stripes": kind = "wallpaper"
-		"tile": kind = "tile"
-		"brick": kind = "brick"
-		"carpet": kind = "carpet"
-		"noise": kind = "concrete"
-		"ceiling", "ceiling_mineral": kind = "ceiling_mineral"
-		"ceiling_office": kind = "ceiling_office"
+		"stripes": kind = "decrepit_wallpaper"
+		"tile": kind = "dirty_tiles"
+		"brick": kind = "concrete_slab_wall_02"
+		"carpet": kind = "dirty_carpet"
+		"noise": kind = "concrete_slab_wall_02"
+		"ceiling", "ceiling_mineral", "ceiling_office": kind = "ceiling_interior"
 	var s := surface(kind, base, seed, 512)
 	_tex_cache[key] = s["albedo"]
 	return s["albedo"]
@@ -1411,8 +1476,8 @@ class Builder:
 	var norms := PackedVector3Array()
 	var uvs := PackedVector2Array()
 	var mat: Material
-	var uv_scale := 0.0        # 现在用三平面投影，UV 不再需要（保留字段兼容旧调用）
-	var vert_hash := 0.15      # 顶点色暗斑
+	var uv_scale := 1.0        # 默认 1.0：以米为单位的世界坐标 UV，真实尺寸投影
+	var vert_hash := 0.0       # 顶点色暗斑（在高清 PBR 材质下置零，避免污染真实扫描贴图）
 	var cols := PackedColorArray()
 	var use_col := false
 	var base_col := Color(1, 1, 1)
@@ -1425,7 +1490,7 @@ class Builder:
 			norms.append(n)
 			if use_col:
 				cols.append(base_col * (1.0 - vert_hash * randf()))
-			# 按表面法线朝向准确投射 UV，彻底避免地面/吊顶沿轴向被压缩或拉伸成 1D 细条
+			# 每个面的 UV 按该面的实际世界尺寸计算（米）
 			if absf(n.y) > 0.5:
 				uvs.append(Vector2(v.x, v.z) * uv_scale)
 			elif absf(n.x) > 0.5:
