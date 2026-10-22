@@ -24,6 +24,7 @@ func _ready() -> void:
 	collision_layer = 0
 	collision_mask = Geom.LAYER_PLAYER
 	monitoring = true
+	add_to_group("pickups")
 	if not armed:
 		_arm_later()
 

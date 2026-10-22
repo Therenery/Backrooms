@@ -392,6 +392,10 @@ const STRINGS := {
 	"npc_medic": ["医护员", "Medic"],
 	# 只有"流浪者"一种 NPC，而且他就能交换物品（没有"流浪商人"这个说法）
 	"npc_wanderer": ["流浪者", "Wanderer"],
+	# 人类流浪者随机台词
+	"human_dialog_warn": ["小心前面……我刚才听到怪声了，别走那边。", "Watch out ahead... I heard strange noises earlier, don't go that way."],
+	"human_dialog_guide": ["如果看到带把手的铁门就去试试，有可能是通往上一层的出口。", "If you see an iron door with a handle, try it. Might be an exit."],
+	"human_dialog_water": ["朋友……你身上有杏仁水吗？我好几天没喝到干净的水了……", "Friend... do you have any Almond Water? Haven't had clean water in days..."],
 
 	# 剧情碎片
 	"intro_1": ["你不记得自己是怎么摔倒的。", "You don't remember falling."],

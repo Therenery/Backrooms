@@ -33,6 +33,9 @@ var glyphs := ""
 var leaf_mat: Material = null
 var frame_mat: Material = null
 
+func _ready() -> void:
+	add_to_group("exit_doors")
+
 ## 按 style 设门板颜色与标签。实例化后调一次。
 func apply_style(rng: RandomNumberGenerator = null) -> void:
 	var leaf := get_node_or_null("Leaf") as MeshInstance3D

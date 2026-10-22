@@ -20,6 +20,35 @@ var provoked := false
 var speed_mult := 1.0
 var moth_female := false
 
+# 新增 5 种实体专用变量
+var _lightguide_mesh: MeshInstance3D = null
+var _lightguide_light: OmniLight3D = null
+var _guide_target_pos := Vector3.INF
+var _guide_retarget_cd := 0.0
+var _guide_waiting := false
+var _guide_touch_cd := 0.0
+var _guide_vanish_timer := 30.0
+var _guide_fading := false
+
+var _burster_state := "dormant"
+var _burster_warn_timer := 0.0
+var _burster_pustules: Array[MeshInstance3D] = []
+
+var _swarm_rats: Array[Node3D] = []
+var _rat_scream_timer := 60.0
+var _rat_screaming := false
+var _rat_scream_dur := 0.0
+var _rat_scream_prey: Node3D = null
+
+var _crane_wing_l: Node3D = null
+var _crane_wing_r: Node3D = null
+var _crane_flap_cd := 3.0
+var _crane_flapping_timer := 0.0
+
+var _human_speak_cd := 0.0
+var _human_stop_timer := 0.0
+var _flee_timer := 0.0
+
 var body_root: Node3D
 var mat: ShaderMaterial = null
 var dead := false
@@ -103,6 +132,22 @@ const ENTITY_DEFS := {
 	# 友好 NPC — 流浪者（可交换物品）
 	"npc_wanderer": {"name": ["流浪者", "Wanderer"], "hp": 9999, "dmg": 0, "speed": 1.2, "aggro": 0,
 		"attack_r": 0, "behavior": "npc", "humanoid": true, "scale": 1.0, "hostile": false, "trader": true, "trades": "bntg"},
+	# 5 个新 Wikidot 实体
+	"lightguide": {"name": ["光导", "Light Guide"], "hp": 999, "dmg": 0, "speed": 1.6, "aggro": 0,
+		"attack_r": 0, "behavior": "guide", "scale": 0.35, "wiki": "entity-35", "num": "35",
+		"hostile": false, "invulnerable": true, "flying": true},
+	"burster": {"name": ["爆裂者", "Burster"], "hp": 28, "dmg": 9, "speed": 2.2, "aggro": 6,
+		"attack_r": 1.6, "behavior": "burster", "quad": true, "scale": 0.95, "wiki": "entity-11", "num": "11",
+		"hostile": true, "almond_kill": true},
+	"deathrat": {"name": ["死亡鼠", "Death Rat"], "hp": 4, "dmg": 3, "speed": 4.6, "aggro": 0,
+		"attack_r": 0.7, "behavior": "swarm", "scale": 0.28, "wiki": "entity-24", "num": "24",
+		"hostile": false, "swarm": true},
+	"luckycrane": {"name": ["幸运纸鹤", "Lucky Crane"], "hp": 3, "dmg": 4, "speed": 0.8, "aggro": 0,
+		"attack_r": 0.8, "behavior": "crane", "scale": 0.12, "wiki": "entity-46", "num": "46",
+		"hostile": false, "pickup": "paper_crane"},
+	"human": {"name": ["人类", "Human"], "hp": 30, "dmg": 0, "speed": 1.5, "aggro": 0,
+		"attack_r": 0, "behavior": "wanderer", "humanoid": true, "scale": 1.0, "wiki": "entity-1", "num": "1",
+		"hostile": false},
 }
 
 var trade_key := ""
@@ -132,9 +177,9 @@ func setup(kind2: String, level_def: Dictionary) -> void:
 	hp = float(def.get("hp", 20))
 	trade_key = str(def.get("trades", ""))
 	collision_layer = Geom.LAYER_ENTITY
-	collision_mask = Geom.LAYER_WORLD
+	collision_mask = 0 if kind == "lightguide" else Geom.LAYER_WORLD
 	add_to_group("entities")
-	if def.get("hostile", false):
+	if (def.get("hostile", false) or kind in ["human", "luckycrane", "deathrat", "faceling"]) and not def.get("invulnerable", false):
 		add_to_group("damageable")
 	_build_root()
 	# 外观
@@ -157,7 +202,16 @@ func setup(kind2: String, level_def: Dictionary) -> void:
 				# 记录视觉来源，方便自检/排查（别靠网格数猜）
 				set_meta("visual_source", "user:" + un)
 	if not used_user_model:
-		if def.get("ghost", false):
+		if kind == "lightguide":
+			_build_lightguide()
+		elif kind == "burster":
+			_build_burster()
+		elif kind == "deathrat":
+			var is_hairless: bool = str(level_def.get("id", "")) == "L2"
+			_build_deathrat(is_hairless)
+		elif kind == "luckycrane":
+			_build_luckycrane()
+		elif def.get("ghost", false):
 			_build_ghost()
 		elif def.get("humanoid", false) or def.get("party", false):
 			_build_humanoid()
@@ -186,10 +240,15 @@ func setup(kind2: String, level_def: Dictionary) -> void:
 	# 碰撞
 	var cs := CollisionShape3D.new()
 	var cap := CapsuleShape3D.new()
-	cap.radius = 0.35 * s
-	cap.height = 1.5 * s
+	if kind == "luckycrane":
+		cap.radius = 0.25
+		cap.height = 0.5
+		cs.position = Vector3(0, 0.25, 0)
+	else:
+		cap.radius = 0.35 * s
+		cap.height = 1.5 * s
+		cs.position = Vector3(0, 0.85 * s, 0)
 	cs.shape = cap
-	cs.position = Vector3(0, 0.85 * s, 0)
 	add_child(cs)
 	# 昼夜：仅夜间
 	if def.get("night_only", false) and level_def.get("dnight", false):
@@ -324,6 +383,15 @@ func _build_humanoid() -> void:
 	var is_stealer := kind == "skinstealer"
 	var skin := Color(0.75, 0.62, 0.5)
 	var shirt := Color(0.3, 0.35, 0.4)
+	if kind == "human":
+		var h_shirts: Array = [
+			Color(0.28, 0.42, 0.58),
+			Color(0.55, 0.28, 0.25),
+			Color(0.35, 0.45, 0.32),
+			Color(0.50, 0.45, 0.38),
+			Color(0.32, 0.32, 0.35)
+		]
+		shirt = h_shirts[randi() % h_shirts.size()]
 	if is_party:
 		skin = Color(0.9, 0.8, 0.3)
 		shirt = Color(0.9, 0.8, 0.3)
@@ -379,8 +447,8 @@ func _build_humanoid() -> void:
 	leg_r.position = Vector3(-0.12, 0.38, 0)
 	body_root.add_child(leg_r)
 	
-	# 商人专属外观：大背包
-	if def.get("trader", false):
+	# 商人与人类流浪者外观：大背包
+	if def.get("trader", false) or kind == "human":
 		var pack := MeshInstance3D.new()
 		var pmesh := BoxMesh.new()
 		pmesh.size = Vector3(0.48, 0.6, 0.35)
@@ -501,6 +569,219 @@ func _build_toon() -> void:
 		e.material_override = eye_m2
 		e.position = Vector3(sx, 1.4, -0.3)
 		body_root.add_child(e)
+
+func _build_lightguide() -> void:
+	var sphere := MeshInstance3D.new()
+	var sm := SphereMesh.new()
+	sm.radius = 0.25
+	sm.height = 0.5
+	sphere.mesh = sm
+	var mat_lg := StandardMaterial3D.new()
+	mat_lg.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat_lg.albedo_color = Color(0.4, 0.95, 1.0)
+	sphere.material_override = mat_lg
+	sphere.position = Vector3(0, 1.0, 0)
+	body_root.add_child(sphere)
+	_lightguide_mesh = sphere
+
+	var light := OmniLight3D.new()
+	light.light_energy = 0.6
+	light.omni_range = 6.0
+	light.light_color = Color(0.4, 0.95, 1.0)
+	light.position = Vector3(0, 1.0, 0)
+	body_root.add_child(light)
+	_lightguide_light = light
+
+func _build_burster() -> void:
+	var skin_m := Geom.plain_material("burster_skin", Color(0.45, 0.42, 0.38), 0.9)
+	# 躯干 (压低俯卧)
+	var torso := MeshInstance3D.new()
+	var tb := BoxMesh.new()
+	tb.size = Vector3(0.46, 0.36, 0.85)
+	torso.mesh = tb
+	torso.material_override = skin_m
+	torso.position = Vector3(0, 0.42, 0)
+	body_root.add_child(torso)
+
+	# 头
+	var head := MeshInstance3D.new()
+	var hs := SphereMesh.new()
+	hs.radius = 0.18
+	hs.height = 0.34
+	head.mesh = hs
+	head.material_override = skin_m
+	head.position = Vector3(0, 0.46, 0.52)
+	body_root.add_child(head)
+
+	# 前肢 (类人手臂趴地)
+	var arm_mesh := BoxMesh.new()
+	arm_mesh.size = Vector3(0.11, 0.45, 0.11)
+	for sx in [-0.22, 0.22]:
+		var arm := MeshInstance3D.new()
+		arm.mesh = arm_mesh
+		arm.material_override = skin_m
+		arm.position = Vector3(sx, 0.22, 0.32)
+		body_root.add_child(arm)
+
+	# 后肢 (类犬后腿)
+	var leg_mesh := BoxMesh.new()
+	leg_mesh.size = Vector3(0.12, 0.42, 0.14)
+	for sx in [-0.22, 0.22]:
+		var leg := MeshInstance3D.new()
+		leg.mesh = leg_mesh
+		leg.material_override = skin_m
+		leg.position = Vector3(sx, 0.24, -0.32)
+		leg.rotation.x = -0.3
+		body_root.add_child(leg)
+
+	# 背上胼胝/脓包 (6 个)
+	_burster_pustules.clear()
+	var pustule_mat := StandardMaterial3D.new()
+	pustule_mat.albedo_color = Color(0.68, 0.58, 0.16)
+	pustule_mat.emission_enabled = true
+	pustule_mat.emission = Color(0.72, 0.56, 0.1)
+	pustule_mat.emission_energy_multiplier = 1.0
+
+	var offsets := [
+		Vector3(0.0, 0.62, 0.2),
+		Vector3(-0.12, 0.63, 0.05),
+		Vector3(0.11, 0.64, 0.08),
+		Vector3(-0.06, 0.62, -0.12),
+		Vector3(0.09, 0.63, -0.16),
+		Vector3(-0.08, 0.60, -0.30),
+	]
+	for off in offsets:
+		var p_mesh := MeshInstance3D.new()
+		var ps := SphereMesh.new()
+		var r := randf_range(0.06, 0.11)
+		ps.radius = r
+		ps.height = r * 1.8
+		p_mesh.mesh = ps
+		p_mesh.material_override = pustule_mat
+		p_mesh.position = off
+		body_root.add_child(p_mesh)
+		_burster_pustules.append(p_mesh)
+
+func _build_deathrat(is_hairless: bool) -> void:
+	_swarm_rats.clear()
+	var count := randi_range(4, 7)
+	var rat_col: Color = Color(0.86, 0.66, 0.62) if is_hairless else Color(0.24, 0.21, 0.19)
+	var rat_mat := Geom.plain_material("deathrat_" + ("naked" if is_hairless else "fur"), rat_col, 0.5 if is_hairless else 0.95)
+
+	var bod_m := CapsuleMesh.new()
+	bod_m.radius = 0.11
+	bod_m.height = 0.32
+	var head_m := SphereMesh.new()
+	head_m.radius = 0.07
+	head_m.height = 0.14
+	var tail_m := CylinderMesh.new()
+	tail_m.top_radius = 0.01
+	tail_m.bottom_radius = 0.02
+	tail_m.height = 0.22
+
+	for i in range(count):
+		var rat := Node3D.new()
+		rat.position = Vector3(randf_range(-0.55, 0.55), 0, randf_range(-0.55, 0.55))
+
+		var bod := MeshInstance3D.new()
+		bod.mesh = bod_m
+		bod.material_override = rat_mat
+		bod.position = Vector3(0, 0.11, 0)
+		bod.rotation.x = PI * 0.5
+		rat.add_child(bod)
+
+		var hd := MeshInstance3D.new()
+		hd.mesh = head_m
+		hd.material_override = rat_mat
+		hd.position = Vector3(0, 0.10, 0.18)
+		rat.add_child(hd)
+
+		var tl := MeshInstance3D.new()
+		tl.mesh = tail_m
+		tl.material_override = rat_mat
+		tl.position = Vector3(0, 0.08, -0.22)
+		tl.rotation.x = -PI * 0.4
+		rat.add_child(tl)
+
+		body_root.add_child(rat)
+		_swarm_rats.append(rat)
+
+func _build_luckycrane() -> void:
+	var cols := [
+		Color(0.96, 0.96, 0.96),
+		Color(0.98, 0.72, 0.76),
+		Color(0.68, 0.85, 0.98),
+		Color(0.98, 0.88, 0.52),
+		Color(0.72, 0.95, 0.80),
+		Color(0.85, 0.75, 0.95),
+		Color(0.95, 0.42, 0.42)
+	]
+	var c: Color = cols[randi() % cols.size()]
+	var mat_crane := Geom.plain_material("crane_mat" + str(randi() % 80), c, 0.92)
+
+	# 身体 (菱形块)
+	var body_m := MeshInstance3D.new()
+	var b_box := BoxMesh.new()
+	b_box.size = Vector3(0.26, 0.12, 0.26)
+	body_m.mesh = b_box
+	body_m.material_override = mat_crane
+	body_m.position = Vector3(0, 0.6, 0)
+	body_m.rotation.y = PI * 0.25
+	body_root.add_child(body_m)
+
+	# 尾羽
+	var tail := MeshInstance3D.new()
+	var t_box := BoxMesh.new()
+	t_box.size = Vector3(0.04, 0.02, 0.26)
+	tail.mesh = t_box
+	tail.material_override = mat_crane
+	tail.position = Vector3(0, 0.7, -0.20)
+	tail.rotation.x = -0.55
+	body_root.add_child(tail)
+
+	# 脖子
+	var neck := MeshInstance3D.new()
+	var n_box := BoxMesh.new()
+	n_box.size = Vector3(0.04, 0.02, 0.30)
+	neck.mesh = n_box
+	neck.material_override = mat_crane
+	neck.position = Vector3(0, 0.72, 0.20)
+	neck.rotation.x = 0.65
+	body_root.add_child(neck)
+
+	# 头部/鸟喙 (从脖子前端折下)
+	var head_c := MeshInstance3D.new()
+	var h_box := BoxMesh.new()
+	h_box.size = Vector3(0.035, 0.02, 0.09)
+	head_c.mesh = h_box
+	head_c.material_override = mat_crane
+	head_c.position = Vector3(0, 0.84, 0.32)
+	head_c.rotation.x = -0.7
+	body_root.add_child(head_c)
+
+	# 左翼
+	_crane_wing_l = Node3D.new()
+	_crane_wing_l.position = Vector3(0.12, 0.62, 0)
+	var wl_mesh := MeshInstance3D.new()
+	var wl_box := BoxMesh.new()
+	wl_box.size = Vector3(0.36, 0.015, 0.22)
+	wl_mesh.mesh = wl_box
+	wl_mesh.material_override = mat_crane
+	wl_mesh.position = Vector3(0.18, 0, 0)
+	_crane_wing_l.add_child(wl_mesh)
+	body_root.add_child(_crane_wing_l)
+
+	# 右翼
+	_crane_wing_r = Node3D.new()
+	_crane_wing_r.position = Vector3(-0.12, 0.62, 0)
+	var wr_mesh := MeshInstance3D.new()
+	var wr_box := BoxMesh.new()
+	wr_box.size = Vector3(0.36, 0.015, 0.22)
+	wr_mesh.mesh = wr_box
+	wr_mesh.material_override = mat_crane
+	wr_mesh.position = Vector3(-0.18, 0, 0)
+	_crane_wing_r.add_child(wr_mesh)
+	body_root.add_child(_crane_wing_r)
 
 ## 递归查找 AnimationPlayer
 func _find_anim_player(n: Node) -> AnimationPlayer:
@@ -658,6 +939,16 @@ func _physics_process(delta: float) -> void:
 			return
 
 	match behavior:
+		"guide":
+			_tick_lightguide(delta, p, speed)
+		"burster":
+			_tick_burster(delta, p, speed, hostile)
+		"swarm":
+			_tick_deathrat(delta, p, speed)
+		"crane":
+			_tick_luckycrane(delta, p, speed)
+		"wanderer":
+			_tick_human(delta, p, speed)
 		"passive", "npc", "faceling":
 			_wander(delta, speed)
 			if behavior == "faceling" and hostile and p and _dist(p) < float(def.get("aggro", 10)):
@@ -812,15 +1103,336 @@ func _physics_process(delta: float) -> void:
 		Game.add_stat("sanity", -float(def.get("sanity_dps", 2.0)) * 0.35 * delta * Game.diff_scale_sanity())
 
 	# 重力
-	if not def.get("flying", false):
+	if not def.get("flying", false) and behavior != "crane":
 		if not is_on_floor():
 			velocity.y -= 18.0 * delta
 		else:
 			velocity.y = -0.5
-	else:
+	elif behavior not in ["guide", "crane"]:
 		velocity.y = 0
 	move_and_slide()
 	_update_anim()
+
+func _tick_lightguide(delta: float, p: Node3D, speed: float) -> void:
+	# 颜色变幻循环 (青色与暖白)
+	if _lightguide_light and is_instance_valid(_lightguide_light):
+		var t_col := sin(life * 0.8) * 0.5 + 0.5
+		var cur_col := Color(0.25, 0.92, 1.0).lerp(Color(1.0, 0.95, 0.82), t_col)
+		_lightguide_light.light_color = cur_col
+		if _lightguide_mesh and is_instance_valid(_lightguide_mesh) and _lightguide_mesh.material_override is StandardMaterial3D:
+			(_lightguide_mesh.material_override as StandardMaterial3D).albedo_color = cur_col
+
+	# 周期淡出并重定位 (每 25~45 秒)
+	_guide_vanish_timer -= delta
+	if _guide_vanish_timer <= 0.0 and not _guide_fading:
+		_guide_fading = true
+		var tw := create_tween()
+		tw.tween_property(body_root, "scale", Vector3.ZERO, 0.8)
+		tw.tween_callback(func():
+			if not is_instance_valid(self): return
+			var p2 := _nearest_player()
+			if p2:
+				var ang := randf() * TAU
+				var dist := randf_range(20.0, 40.0)
+				global_position = p2.global_position + Vector3(cos(ang) * dist, randf_range(1.0, 2.0), sin(ang) * dist)
+			var tw_in := create_tween()
+			var orig_s := float(def.get("scale", 0.35))
+			tw_in.tween_property(body_root, "scale", Vector3(orig_s, orig_s, orig_s), 0.8)
+			tw_in.tween_callback(func():
+				_guide_fading = false
+				_guide_vanish_timer = randf_range(25.0, 45.0)
+			)
+		)
+
+	# 触碰玩家恢复 1 点理智
+	_guide_touch_cd = maxf(0.0, _guide_touch_cd - delta)
+	if p and _dist(p) < 1.3 and _guide_touch_cd <= 0.0:
+		_guide_touch_cd = 2.5
+		Game.add_stat("sanity", 1.0)
+
+	# 重新挑选引导目标点 (每 3 秒)
+	_guide_retarget_cd -= delta
+	if _guide_retarget_cd <= 0.0 or _guide_target_pos == Vector3.INF:
+		_guide_retarget_cd = 3.0
+		_guide_target_pos = _find_guide_target(p)
+
+	# 玩家跟随与停等逻辑 (3m 内前方 4~6m 处停下等待，8m 外继续飘)
+	var dp := _dist(p) if p else 999.0
+	if dp < 3.0:
+		_guide_waiting = true
+	elif dp > 8.0:
+		_guide_waiting = false
+
+	if _guide_waiting and p:
+		var p_fwd := -p.global_transform.basis.z
+		p_fwd.y = 0.0
+		if p_fwd.length_squared() < 0.01:
+			p_fwd = Vector3.FORWARD
+		else:
+			p_fwd = p_fwd.normalized()
+		var wait_spot := p.global_position + p_fwd * 5.0 + Vector3(0, 1.2, 0)
+		var to_wait := wait_spot - global_position
+		if to_wait.length() > 0.5:
+			velocity = to_wait.normalized() * (speed * 1.1)
+		else:
+			velocity = Vector3(cos(life * 1.8) * 0.2, sin(life * 2.2) * 0.15, sin(life * 1.8) * 0.2)
+	else:
+		if _guide_target_pos != Vector3.INF:
+			var to_tgt := _guide_target_pos - global_position
+			if to_tgt.length() > 1.2:
+				var norm := to_tgt.normalized()
+				var perp := Vector3(-norm.z, 0, norm.x).normalized()
+				var curve := perp * (sin(life * 2.0) * 0.35)
+				var move_dir := (norm + curve).normalized()
+				move_dir.y = sin(life * 1.6) * 0.15 + clampf((_guide_target_pos.y + 1.0) - global_position.y, -0.3, 0.3)
+				velocity = move_dir * speed
+				rotation.y = lerp_angle(rotation.y, atan2(move_dir.x, move_dir.z), 0.06)
+			else:
+				_guide_retarget_cd = 0.0
+				velocity = Vector3(0, sin(life * 1.5) * 0.1, 0)
+		else:
+			_wander(delta, speed * 0.5)
+
+func _find_guide_target(p: Node3D) -> Vector3:
+	var best_d := 1e9
+	var best_pos := Vector3.INF
+	# 优先：最近的 pickup
+	for item in get_tree().get_nodes_in_group("pickups"):
+		if is_instance_valid(item) and item is Node3D:
+			var d := global_position.distance_to(item.global_position)
+			if d < best_d:
+				best_d = d
+				best_pos = item.global_position
+	if best_pos != Vector3.INF:
+		return best_pos
+
+	# 其次：本层出口门
+	for door in get_tree().get_nodes_in_group("exit_doors"):
+		if is_instance_valid(door) and door is Node3D:
+			var d := global_position.distance_to(door.global_position)
+			if d < best_d:
+				best_d = d
+				best_pos = door.global_position
+	if best_pos != Vector3.INF:
+		return best_pos
+
+	# 再次：随机周围点
+	if p:
+		var ang := randf() * TAU
+		return p.global_position + Vector3(cos(ang) * 12.0, 1.2, sin(ang) * 12.0)
+	return global_position + Vector3(randf_range(-8, 8), 0, randf_range(-8, 8))
+
+func _tick_burster(delta: float, p: Node3D, speed: float, hostile: bool) -> void:
+	match _burster_state:
+		"dormant":
+			body_root.rotation.x = 0.5
+			velocity.x = 0
+			velocity.z = 0
+			if hostile and p and _dist(p) < float(def.get("aggro", 6.0)):
+				var pv: Vector3 = p.velocity if p.get("velocity") != null else Vector3.ZERO
+				if pv.length() > 0.5:
+					_burster_state = "warning"
+					_burster_warn_timer = 0.35
+		"warning":
+			_burster_warn_timer -= delta
+			var pulse := sin(_burster_warn_timer * 35.0) * 0.5 + 0.5
+			for pust in _burster_pustules:
+				if is_instance_valid(pust) and pust.material_override is StandardMaterial3D:
+					(pust.material_override as StandardMaterial3D).emission_energy_multiplier = 1.0 + pulse * 3.5
+			velocity.x = 0
+			velocity.z = 0
+			if p:
+				var to_p := p.global_position - global_position
+				to_p.y = 0.0
+				if to_p.length_squared() > 0.01:
+					rotation.y = lerp_angle(rotation.y, atan2(to_p.x, to_p.z), 0.25)
+			if _burster_warn_timer <= 0.0:
+				for pust in _burster_pustules:
+					if is_instance_valid(pust) and pust.material_override is StandardMaterial3D:
+						(pust.material_override as StandardMaterial3D).emission_energy_multiplier = 1.0
+				_trigger_burst(float(def.get("dmg", 9)), true)
+				_burster_state = "chase"
+				body_root.rotation.x = 0.0
+		"chase":
+			body_root.rotation.x = 0.0
+			if hostile and p and _dist(p) < 18.0:
+				_chase_player(p, speed)
+				_try_attack(p)
+			else:
+				_wander(delta, speed * 0.6)
+
+func _trigger_burst(burst_dmg: float, do_blind: bool) -> void:
+	_play_entity_growl(3.0, 1.45)
+	var p := _nearest_player()
+	if p == null:
+		return
+	var to_p := p.global_position - global_position
+	var dist := to_p.length()
+	if dist <= 3.5:
+		var fwd := Vector3(sin(rotation.y), 0, cos(rotation.y)).normalized()
+		var to_p_h := Vector3(to_p.x, 0, to_p.z).normalized()
+		if fwd.dot(to_p_h) >= 0.866:
+			p.hurt(burst_dmg * Game.diff_scale_dmg(), def.get("name", ["", ""])[0])
+			if do_blind:
+				get_tree().call_group("ui", "flash", Color(0.85, 0.98, 0.85, 0.92), randf_range(3.0, 5.0))
+
+func _tick_deathrat(delta: float, p: Node3D, speed: float) -> void:
+	for i in range(_swarm_rats.size()):
+		var rat: Node3D = _swarm_rats[i]
+		if is_instance_valid(rat):
+			rat.rotation.y = sin(life * 15.0 + float(i) * 1.5) * 0.15
+
+	if p and _dist(p) < float(def.get("attack_r", 0.7)) and attack_cd <= 0.0:
+		provoked = true
+		target = p
+		_try_attack(p)
+
+	_rat_scream_timer -= delta
+	if _rat_scream_timer <= 0.0 and not _rat_screaming:
+		_rat_screaming = true
+		_rat_scream_dur = randf_range(5.0, 8.0)
+		_rat_scream_timer = randf_range(60.0, 150.0)
+		var best_prey: Node3D = null
+		var bd := 1e9
+		for node in get_tree().get_nodes_in_group("damageable"):
+			if node != self and is_instance_valid(node) and not bool(node.get("dead")):
+				if not node.is_in_group("player"):
+					var is_hostile := false
+					if node.get("def") is Dictionary:
+						is_hostile = bool(node.get("def").get("hostile", false))
+					elif node.get("hostile") != null:
+						is_hostile = bool(node.get("hostile"))
+					if is_hostile:
+						var d := global_position.distance_to(node.global_position)
+						if d < bd and d < 30.0:
+							bd = d
+							best_prey = node
+		if best_prey == null:
+			best_prey = p
+		_rat_scream_prey = best_prey
+		_play_entity_growl(4.0, 1.85)
+		_trigger_light_flicker(12.0, _rat_scream_dur)
+
+	if _rat_screaming:
+		_rat_scream_dur -= delta
+		var valid_prey: bool = _rat_scream_prey != null and is_instance_valid(_rat_scream_prey) and not bool(_rat_scream_prey.get("dead"))
+		if valid_prey and _rat_scream_dur > 0.0:
+			_chase_player(_rat_scream_prey, speed)
+			if global_position.distance_to(_rat_scream_prey.global_position) < float(def.get("attack_r", 0.7)):
+				_try_attack(_rat_scream_prey)
+		else:
+			_rat_screaming = false
+			_rat_scream_prey = null
+			_wander(delta, speed)
+	elif provoked and (target or p):
+		var tgt: Node3D = target if (target and is_instance_valid(target)) else p
+		_chase_player(tgt, speed)
+		_try_attack(tgt)
+	else:
+		_wander(delta, speed)
+
+func _trigger_light_flicker(radius: float, duration: float) -> void:
+	var lvl = get_tree().get_first_node_in_group("level")
+	if lvl == null or not lvl.get("lights_all") is Array:
+		return
+	for l in lvl.lights_all:
+		if is_instance_valid(l) and l is Light3D:
+			if l.global_position.distance_to(global_position) <= radius:
+				var orig_e: float = float(l.get_meta("orig_energy", l.light_energy))
+				l.set_meta("orig_energy", orig_e)
+				var tw := create_tween().bind_node(l)
+				var steps := int(duration / 0.25)
+				for s in range(steps):
+					var target_e := 0.05 if (s % 2 == 0) else orig_e
+					tw.tween_property(l, "light_energy", target_e, randf_range(0.08, 0.16))
+				tw.tween_property(l, "light_energy", orig_e, 0.1)
+
+func _tick_luckycrane(delta: float, p: Node3D, speed: float) -> void:
+	if provoked:
+		var flap := sin(life * 28.0) * 0.45
+		if _crane_wing_l and is_instance_valid(_crane_wing_l):
+			_crane_wing_l.rotation.z = flap
+		if _crane_wing_r and is_instance_valid(_crane_wing_r):
+			_crane_wing_r.rotation.z = -flap
+	else:
+		_crane_flap_cd -= delta
+		if _crane_flap_cd <= 0.0:
+			_crane_flap_cd = randf_range(2.5, 5.0)
+			_crane_flapping_timer = 0.6
+		if _crane_flapping_timer > 0.0:
+			_crane_flapping_timer -= delta
+			var flap := sin(_crane_flapping_timer * 16.0) * 0.35
+			if _crane_wing_l and is_instance_valid(_crane_wing_l):
+				_crane_wing_l.rotation.z = flap
+			if _crane_wing_r and is_instance_valid(_crane_wing_r):
+				_crane_wing_r.rotation.z = -flap
+		else:
+			if _crane_wing_l and is_instance_valid(_crane_wing_l):
+				_crane_wing_l.rotation.z = 0.1
+			if _crane_wing_r and is_instance_valid(_crane_wing_r):
+				_crane_wing_r.rotation.z = -0.1
+
+	if provoked:
+		var tgt: Node3D = target if (target and is_instance_valid(target)) else p
+		if tgt and is_instance_valid(tgt) and not bool(tgt.get("dead")):
+			var to_tgt := tgt.global_position + Vector3(0, 1.0, 0) - global_position
+			var norm := to_tgt.normalized() if to_tgt.length() > 0.01 else Vector3.FORWARD
+			var flutter := Vector3(sin(life * 14.0), cos(life * 11.0), sin(life * 17.0)) * 0.55
+			velocity = (norm + flutter).normalized() * 3.5
+			rotation.y = lerp_angle(rotation.y, atan2(norm.x, norm.z), 0.15)
+			if _dist(tgt) < float(def.get("attack_r", 0.8)):
+				_try_attack(tgt)
+		else:
+			provoked = false
+			speed_mult = 1.0
+			_stand_still()
+	else:
+		velocity.x = cos(life * 0.7) * (speed * 0.3)
+		velocity.z = sin(life * 0.7) * (speed * 0.3)
+		velocity.y = sin(life * 1.4) * 0.08
+
+func alert_crane_swarm(attacker: Node3D) -> void:
+	provoked = true
+	target = attacker
+	speed_mult = 3.5 / float(def.get("speed", 0.8))
+
+func _tick_human(delta: float, p: Node3D, speed: float) -> void:
+	_human_speak_cd = maxf(0.0, _human_speak_cd - delta)
+	if state == "flee":
+		_flee_timer -= delta
+		if _flee_timer <= 0.0 or not p:
+			state = "wander"
+			speed_mult = 1.0
+		else:
+			var away := global_position - p.global_position
+			away.y = 0.0
+			if away.length() > 0.1:
+				var dir := away.normalized()
+				if not _path_clear(dir):
+					dir = dir.rotated(Vector3.UP, PI / 3.0)
+				velocity.x = dir.x * (speed * speed_mult)
+				velocity.z = dir.z * (speed * speed_mult)
+				rotation.y = lerp_angle(rotation.y, atan2(dir.x, dir.z), 0.15)
+	else:
+		var d := _dist(p) if p else 999.0
+		if p and d < 8.0:
+			var to_p := p.global_position - global_position
+			to_p.y = 0.0
+			if to_p.length() > 0.1:
+				rotation.y = lerp_angle(rotation.y, atan2(to_p.x, to_p.z), 0.1)
+			if d < 3.0 and _human_speak_cd <= 0.0:
+				_human_speak_cd = randf_range(16.0, 26.0)
+				_human_stop_timer = 2.5
+				var lines := ["human_dialog_warn", "human_dialog_guide", "human_dialog_water"]
+				var line_key: String = lines[randi() % lines.size()]
+				Game.msg("「" + e_name(kind) + "」" + L.t(line_key), Color(0.92, 0.88, 0.78))
+			if _human_stop_timer > 0.0:
+				_human_stop_timer -= delta
+				_stand_still()
+			else:
+				_wander(delta, speed)
+		else:
+			_wander(delta, speed)
 
 func _dist(p: Node3D) -> float:
 	return global_position.distance_to(p.global_position)
@@ -928,6 +1540,8 @@ func _base_growl_pitch() -> float:
 		"bone_thief": return 0.55
 		"dog": return 1.25
 		"partygoer": return 1.0
+		"burster": return 1.45
+		"deathrat": return 1.85
 		_: return 0.85
 
 func _play_entity_growl(vol_db := 0.0, pitch_mult := 1.0) -> void:
@@ -1003,11 +1617,29 @@ func _path_clear(dir: Vector3) -> bool:
 # ---- 受击 ----
 
 func hurt(dmg: float, _from = null) -> void:
-	if dead:
+	if dead or def.get("invulnerable", false):
 		return
 	hp -= dmg
 	if kind == "faceling":
 		provoked = true
+	elif kind == "deathrat":
+		provoked = true
+		if _from is Node3D:
+			target = _from
+	elif kind == "burster" and _burster_state == "dormant":
+		_trigger_burst(float(def.get("dmg", 9)), true)
+		_burster_state = "chase"
+		body_root.rotation.x = 0.0
+	elif kind == "luckycrane":
+		var atk_node: Node3D = _from if _from is Node3D else _nearest_player()
+		for e in get_tree().get_nodes_in_group("entities"):
+			if is_instance_valid(e) and e.get("kind") == "luckycrane":
+				if global_position.distance_to(e.global_position) <= 15.0:
+					e.call("alert_crane_swarm", atk_node)
+	elif kind == "human":
+		state = "flee"
+		_flee_timer = randf_range(6.0, 10.0)
+		speed_mult = 3.0 / float(def.get("speed", 1.5))
 	_play_entity_growl(2.0, 1.25)
 	if hp <= 0.0:
 		die()
@@ -1022,6 +1654,8 @@ func splash_almond() -> void:
 		_repel(12.0)
 
 func die() -> void:
+	if kind == "burster":
+		_trigger_burst(float(def.get("dmg", 9)) * 0.5, true)
 	_play_entity_growl(0.0, 0.75)
 	dead = true
 	visible = false
@@ -1054,6 +1688,8 @@ func _repel(dist: float) -> void:
 # ---- 互动 ----
 
 func ilabel(_p) -> String:
+	if def.get("pickup", "") != "":
+		return L.tf("interact_pickup", [e_name(kind)])
 	if def.get("trader", false):
 		return L.t("interact_trader") + " · " + e_name(kind)
 	if def.get("humanoid", false) and not def.get("hostile", false):
@@ -1061,8 +1697,21 @@ func ilabel(_p) -> String:
 	return e_name(kind)
 
 func interact(_p) -> void:
+	if def.get("pickup", "") != "":
+		var itm := str(def.get("pickup", ""))
+		var left: int = _p.give(itm, 1, {})
+		if left <= 0:
+			Audio.play_at_player("world/pickup_1")
+			queue_free()
+		else:
+			Game.msg(L.t("inv_full"), Color(1, 0.8, 0.6))
+		return
 	if def.get("trader", false):
 		get_tree().call_group("ui", "open_trade", trade_key, e_name(kind))
+	elif kind == "human":
+		var lines := ["human_dialog_warn", "human_dialog_guide", "human_dialog_water"]
+		var line_key: String = lines[randi() % lines.size()]
+		Game.msg("「" + e_name(kind) + "」" + L.t(line_key), Color(0.92, 0.88, 0.78))
 
 # ---- 网络镜像 ----
 

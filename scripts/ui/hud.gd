@@ -606,6 +606,13 @@ func damage_flash() -> void:
 	dmg_fx.color = Color(0.8, 0.05, 0.05, 0.32)
 	tw.tween_property(dmg_fx, "color:a", 0.0, 0.6)
 
+func flash(col := Color(0.9, 1.0, 0.85, 0.85), dur := 3.5) -> void:
+	if dmg_fx == null:
+		return
+	var tw := create_tween()
+	dmg_fx.color = col
+	tw.tween_property(dmg_fx, "color:a", 0.0, dur)
+
 func fade_out(cb: Callable, hold := 0.2) -> void:
 	# 切出：黑屏一下（默认无任何音效或粒子）
 	var tw := create_tween()

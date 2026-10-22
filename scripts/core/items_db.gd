@@ -206,6 +206,13 @@ var ITEMS := {
 		"desc_en": "A placeable wooden worktable with scattered hand tools and shavings.",
 		"placeable": "crafting_table",
 	},
+	"paper_crane": {
+		"name_zh": "幸运纸鹤", "name_en": "Lucky Crane",
+		"kind": "misc", "shape": "flat", "color": Color(0.95, 0.92, 0.88),
+		"stack": 10, "weight": 0.05,
+		"desc_zh": "高级折纸做的纸鹤，1~5 英寸。被动、不伤人。据说是好运的象征。",
+		"desc_en": "Paper cranes folded from high-quality origami paper, 1-5 inches across. Passive and non-hostile. Said to be a symbol of good luck.",
+	},
 	# ---- 纸笔类 ----
 	"paper_pen": {
 		"name_zh": "纸和笔", "name_en": "Pen and Paper",
