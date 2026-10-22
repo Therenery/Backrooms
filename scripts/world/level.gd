@@ -82,8 +82,13 @@ func setup(def_in: Dictionary, seed_in: int) -> void:
 	if not tiled:
 		_make_env()
 	match builder:
-		"maze", "dark", "water":
+		"maze", "dark":
 			_gen_maze()
+		"water":
+			if str(def.get("id", "")) == "L7":
+				_gen_ocean()
+			else:
+				_gen_maze()
 		"zenith":
 			_gen_zenith()
 		"snack":
@@ -725,10 +730,16 @@ func _make_env() -> void:
 
 # ------------------------------------------------------------------ 迷宫类
 
+func _mark_walk(p: Vector3) -> void:
+	walk_pts.append(p)
+
 func _cell(i: int, j: int) -> Vector3:
 	return Vector3((i + 0.5) * cell, 0, (j + 0.5) * cell)
 
 func _gen_maze() -> void:
+	if str(def.get("id", "")) == "L7":
+		_gen_ocean()
+		return
 	# Prim 生成 + 按密度拆墙成环
 	grid.clear()
 	for i in range(W):
@@ -3273,6 +3284,9 @@ func _gen_playland() -> void:
 ## 空间逻辑：**机房大空间 + 成排配电柜/服务器机架**，中间是检修通道。
 ## =====================================================================================
 func _gen_station() -> void:
+	if str(def.get("id", "")) == "L3":
+		_gen_electric()
+		return
 	_init_grid_open()
 	var sh := _shell("concrete", 0.6)
 	var wb: Geom.Builder = sh["wall"]
@@ -3354,6 +3368,12 @@ func _gen_station() -> void:
 
 
 func _gen_parking() -> void:
+	if str(def.get("id", "")) == "L1":
+		_gen_warehouse()
+		return
+	if str(def.get("id", "")) == "L33":
+		_gen_mall()
+		return
 	var tw := W * cell
 	var th := H * cell
 	# grid 是在 _gen_maze 里分配的；这个生成器不走迷宫，得自己初始化，
@@ -3664,6 +3684,748 @@ func _decorate_fun() -> void:
 		tab.add_child(body)
 		var cake := Props.box_mesh(Vector3(0.4, 0.25, 0.4), Geom.plain_material("cake", Color(0.78, 0.74, 0.68), 0.95), Vector3(0, 0.9, 0))
 		tab.add_child(cake)
+
+## =====================================================================================
+## Level 7「Thalassophobia」深海恐惧 —— 忠实于 Wikidot 原著
+##
+## 原著描述（backrooms-wiki.wikidot.com/level-7）：
+##   · 两层空间：第 1 层是淹水大厅/入口房间（水深及踝至及胸），天花板高约 3m，
+##     有门或缺口通向外部无垠的未知大洋。
+##   · 第 2 层是无边无际、深不见底的寒冷黑暗大洋，深处重力异常，下潜极深。
+##   · 水面稀疏散布几处露出水面的礁石/浮岛，大小 2~4m，露出水面 0.3~1.2m。
+##   · 出口：水下洞穴通往 Level 8，水下石台上的木门通往 Level 9。
+## =====================================================================================
+func _gen_ocean() -> void:
+	W = 32
+	H = 32
+	cell = 4.5
+	wall_h = 3.0
+	_init_grid_open()
+
+	var tw := W * cell
+	var th := H * cell
+	var wh := 0.15
+	set_meta("water_y", wh)
+
+	# 1. 入口淹水房间 (12m x 12m, y: 0.0 -> 3.0, 内部水深 0.15m)
+	var rx0 := 8.0
+	var rx1 := 20.0
+	var rz0 := 8.0
+	var rz1 := 20.0
+
+	var b_room := Geom.Builder.new()
+	b_room.mat = _pbr("concrete_slab_wall_02", 2.0, Color(0.32, 0.38, 0.40))
+	var b_room_floor := Geom.Builder.new()
+	b_room_floor.mat = _pbr("brushed_concrete_04", 2.0, Color(0.22, 0.26, 0.28))
+	var b_room_ceil := Geom.Builder.new()
+	b_room_ceil.mat = _pbr("concrete_slab_wall_02", 2.0, Color(0.28, 0.32, 0.34))
+
+	# 房间地面 (y = -0.3 .. 0.0) 与天花板 (y = 3.0 .. 3.4)
+	b_room_floor.box(Vector3(rx0, -0.3, rz0), Vector3(rx1, 0.0, rz1))
+	b_room_ceil.box(Vector3(rx0, 3.0, rz0), Vector3(rx1, 3.4, rz1))
+
+	# 房间三面墙（西、南、东）
+	b_room.box(Vector3(rx0 - 0.4, 0.0, rz0 - 0.4), Vector3(rx0, 3.0, rz1 + 0.4))
+	b_room.box(Vector3(rx0, 0.0, rz0 - 0.4), Vector3(rx1, 3.0, rz0))
+	b_room.box(Vector3(rx1, 0.0, rz0 - 0.4), Vector3(rx1 + 0.4, 3.0, rz1 + 0.4))
+
+	# 北墙：左右两段，中间留下 4 米宽的敞口通往开阔海洋 (x: 12..16 为门洞)
+	b_room.box(Vector3(rx0, 0.0, rz1), Vector3(rx0 + 4.0, 3.0, rz1 + 0.4))
+	b_room.box(Vector3(rx1 - 4.0, 0.0, rz1), Vector3(rx1, 3.0, rz1 + 0.4))
+	b_room.box(Vector3(rx0 + 4.0, 2.5, rz1), Vector3(rx1 - 4.0, 3.0, rz1 + 0.4))
+
+	_commit_boxes(b_room)
+	_commit_boxes(b_room_floor)
+	_commit_boxes(b_room_ceil)
+
+	# 入口房间内照明与陈设
+	_make_light(Vector3((rx0 + rx1) * 0.5, 2.7, (rz0 + rz1) * 0.5), false)
+	var box_pb = PropBatch.new()
+	box_pb.add("prop_crate_wood", Vector3(rx0 + 2.0, 0.0, rz0 + 2.0), 0.3, true)
+	box_pb.add("prop_barrel", Vector3(rx0 + 2.2, 0.0, rz0 + 3.2), 0.0, true)
+	box_pb.flush(self)
+
+	# 入口房间内行走点与出生点
+	spawn_cell = Vector3((rx0 + rx1) * 0.5, 0.0, (rz0 + rz1) * 0.5)
+	player_spawn = spawn_cell + Vector3(0, 0.2, 0)
+	for ix in range(int(rx0) + 2, int(rx1) - 1, 2):
+		for iz in range(int(rz0) + 2, int(rz1) - 1, 2):
+			_mark_walk(Vector3(float(ix), 0.15, float(iz)))
+	_mark_walk(Vector3((rx0 + rx1) * 0.5, 0.15, rz1 + 2.0))
+
+	# 2. 开阔大洋海底与深渊 (y = -14.0)
+	var b_seabed := Geom.Builder.new()
+	b_seabed.mat = Geom.plain_material("ocean_abyss", Color(0.04, 0.06, 0.08), 0.95, 0.0)
+	b_seabed.box(Vector3(-10.0, -16.0, -10.0), Vector3(tw + 10.0, -14.0, th + 10.0))
+	_commit_boxes(b_seabed)
+
+	# 3. 巨型水面生成 (长宽 144m >= 120m)
+	_make_water(wh)
+	def["water_h"] = 0.0
+
+	# 4. 散布 6~10 个露出水面的礁石 / 浮岛 (大小 2~4m, 露出水面 0.3~1.2m)
+	var reef_count := rng.randi_range(7, 10)
+	var b_reefs := Geom.Builder.new()
+	b_reefs.mat = _pbr("dirty_tiles", 2.0, Color(0.20, 0.24, 0.26))
+	var reef_pb = PropBatch.new()
+
+	for k in range(reef_count):
+		var rx := rng.randf_range(25.0, tw - 20.0)
+		var rz := rng.randf_range(25.0, th - 20.0)
+		var rw := rng.randf_range(2.0, 4.0)
+		var rd := rng.randf_range(2.0, 4.0)
+		var rh_above := rng.randf_range(0.3, 1.2)
+		var top_y := wh + rh_above
+
+		b_reefs.box(Vector3(rx - rw * 0.5, -14.0, rz - rd * 0.5), Vector3(rx + rw * 0.5, top_y, rz + rd * 0.5))
+		b_reefs.box(Vector3(rx - rw * 0.7, -14.0, rz - rd * 0.7), Vector3(rx + rw * 0.7, wh - 0.2, rz + rd * 0.7))
+
+		var reef_center := Vector3(rx, top_y, rz)
+		_mark_walk(reef_center)
+		_mark_walk(reef_center + Vector3(0.6, 0, 0))
+		_mark_walk(reef_center + Vector3(-0.6, 0, 0))
+
+		if rng.randf() < 0.4:
+			reef_pb.add("prop_crate_wood", reef_center, rng.randf() * TAU, true)
+
+	reef_pb.flush(self)
+	_commit_boxes(b_reefs)
+
+	# 5. 水下台阶与出口平台 (为 L8 洞穴与 L9 水下木门提供合理水下承载)
+	var b_shelf := Geom.Builder.new()
+	b_shelf.mat = _pbr("dirty_tiles", 1.5, Color(0.16, 0.20, 0.22))
+	var l8_pos := Vector3(tw * 0.75, wh - 3.5, th * 0.7)
+	b_shelf.box(l8_pos - Vector3(4.0, 1.0, 4.0), l8_pos + Vector3(4.0, 0.0, 4.0))
+	_mark_walk(l8_pos + Vector3(0, 0.2, 0))
+
+	var l9_pos := Vector3(tw * 0.35, wh - 0.8, th * 0.8)
+	b_shelf.box(l9_pos - Vector3(3.5, 1.0, 3.5), l9_pos + Vector3(3.5, 0.0, 3.5))
+	_mark_walk(l9_pos + Vector3(0, 0.2, 0))
+	_commit_boxes(b_shelf)
+
+	# 开阔水域中布撒若干深水巡逻点
+	for m in range(20):
+		var wx := rng.randf_range(20.0, tw - 20.0)
+		var wz := rng.randf_range(20.0, th - 20.0)
+		_mark_walk(Vector3(wx, wh, wz))
+
+	# 6. 环境天空盒与海洋大雾 (能见度 60~90m)
+	if env != null:
+		var sky := Sky.new()
+		var sm := ProceduralSkyMaterial.new()
+		sm.sky_top_color = Color(0.45, 0.47, 0.50)
+		sm.sky_horizon_color = Color(0.28, 0.31, 0.34)
+		sm.ground_bottom_color = Color(0.04, 0.07, 0.09)
+		sm.ground_horizon_color = Color(0.18, 0.21, 0.24)
+		sky.sky_material = sm
+		env.background_mode = Environment.BG_SKY
+		env.sky = sky
+		env.fog_enabled = true
+		env.fog_light_color = Color(0.30, 0.34, 0.36)
+		env.fog_density = 0.014
+		env.fog_depth_begin = 20.0
+		env.fog_depth_end = 85.0
+
+## =====================================================================================
+## Level 33「The Infinite Mall」无尽商场 —— 忠实于 Wikidot 原著
+##
+## 原著描述（backrooms-wiki.wikidot.com/level-33）：
+##   · 空荡巨大的室内购物中心，店铺林立但货架近乎全空，卷帘门与玻璃门关闭。
+##   · 挑高中庭（高达 9m），停在半空的自动扶梯（悬空不动），玻璃护栏与休息椅。
+##   · 美食广场桌椅陈列；地下一层/中庭水池偶有发光水母（50%概率微光）。
+##   · 层高：普通店铺 4.2m，主走廊 5.0m，挑高中庭 9.0m。
+## =====================================================================================
+func _gen_mall() -> void:
+	W = 16
+	H = 40
+	cell = 4.0
+	var tw := W * cell
+	var th := H * cell
+	_init_grid_open()
+
+	var mat_mall_tile := _pbr("dirty_tiles", 1.5, Color(0.85, 0.83, 0.78))
+	var mat_mall_wall := _pbr("beige_wall_001", 2.0, Color(0.86, 0.84, 0.80))
+	var mat_store_front := _pbr("concrete_slab_wall_02", 2.0, Color(0.45, 0.45, 0.46))
+	var mat_glass := StandardMaterial3D.new()
+	mat_glass.albedo_color = Color(0.7, 0.85, 0.95, 0.35)
+	mat_glass.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat_glass.roughness = 0.1
+	mat_glass.metallic = 0.4
+	var mat_brass_trim := Geom.plain_material("mall_brass", Color(0.78, 0.65, 0.32), 0.3, 0.8)
+	var mat_atrium_skylight := StandardMaterial3D.new()
+	mat_atrium_skylight.albedo_color = Color(0.92, 0.95, 1.0)
+	mat_atrium_skylight.emission_enabled = true
+	mat_atrium_skylight.emission = Color(0.88, 0.92, 0.98)
+	mat_atrium_skylight.emission_energy_multiplier = 0.8
+
+	# 全局地面 (z: 0..160, x: 0..64)
+	var b_floor := Geom.Builder.new(); b_floor.mat = mat_mall_tile
+	b_floor.box(Vector3(-1.0, -0.5, -1.0), Vector3(tw + 1.0, 0.0, th + 1.0))
+	_commit_boxes(b_floor)
+
+	# 外围闭合墙 (高 5.0m)
+	var b_outer := Geom.Builder.new(); b_outer.mat = mat_mall_wall
+	b_outer.box(Vector3(-0.5, 0, -0.5), Vector3(tw + 0.5, 5.0, 0))
+	b_outer.box(Vector3(-0.5, 0, th), Vector3(tw + 0.5, 5.0, th + 0.5))
+	b_outer.box(Vector3(-0.5, 0, -0.5), Vector3(0, 5.0, th + 0.5))
+	b_outer.box(Vector3(tw, 0, -0.5), Vector3(tw + 0.5, 5.0, th + 0.5))
+	_commit_boxes(b_outer)
+
+	# 天花板
+	var b_ceil_shop := Geom.Builder.new(); b_ceil_shop.mat = _pbr("ceiling_interior", 2.0, Color(0.88, 0.88, 0.85))
+	var b_ceil_corr := Geom.Builder.new(); b_ceil_corr.mat = _pbr("ceiling_interior", 2.0, Color(0.90, 0.90, 0.88))
+	var b_ceil_atrium := Geom.Builder.new(); b_ceil_atrium.mat = mat_atrium_skylight
+	var b_walls := Geom.Builder.new(); b_walls.mat = mat_mall_wall
+	var b_fronts := Geom.Builder.new(); b_fronts.mat = mat_store_front
+	var b_glass := Geom.Builder.new(); b_glass.mat = mat_glass
+	var b_metal := Geom.Builder.new(); b_metal.mat = mat_brass_trim
+
+	# 中庭挑高 9.0m
+	b_ceil_atrium.box(Vector3(0, 9.0, 50.0), Vector3(tw, 9.4, 76.0))
+	b_ceil_atrium.box(Vector3(0, 9.0, 110.0), Vector3(tw, 9.4, 136.0))
+
+	# 主走廊天花 (高 5.0m)
+	b_ceil_corr.box(Vector3(28.0, 5.0, 0.0), Vector3(36.0, 5.3, 50.0))
+	b_ceil_corr.box(Vector3(28.0, 5.0, 76.0), Vector3(36.0, 5.3, 110.0))
+	b_ceil_corr.box(Vector3(28.0, 5.0, 136.0), Vector3(36.0, 5.3, 160.0))
+
+	# 商铺区天花 (高 4.2m)
+	b_ceil_shop.box(Vector3(0.0, 4.2, 0.0), Vector3(28.0, 4.4, 50.0))
+	b_ceil_shop.box(Vector3(36.0, 4.2, 0.0), Vector3(tw, 4.4, 50.0))
+	b_ceil_shop.box(Vector3(0.0, 4.2, 76.0), Vector3(28.0, 4.4, 110.0))
+	b_ceil_shop.box(Vector3(36.0, 4.2, 76.0), Vector3(tw, 4.4, 110.0))
+	b_ceil_shop.box(Vector3(0.0, 4.2, 136.0), Vector3(28.0, 4.4, 160.0))
+	b_ceil_shop.box(Vector3(36.0, 4.2, 136.0), Vector3(tw, 4.4, 160.0))
+
+	# 商铺隔断墙与店铺门面 (面宽 10~14m)
+	var store_z_ranges := [[4.0, 48.0], [78.0, 108.0], [138.0, 156.0]]
+	for r in store_z_ranges:
+		var z_start: float = r[0]
+		var z_end: float = r[1]
+		var cur_z := z_start
+		while cur_z < z_end - 6.0:
+			var w_store := rng.randf_range(10.0, 14.0)
+			if cur_z + w_store > z_end:
+				w_store = z_end - cur_z
+			var next_z := cur_z + w_store
+
+			b_walls.box(Vector3(0, 0, cur_z - 0.15), Vector3(28.0, 4.2, cur_z + 0.15))
+			b_walls.box(Vector3(36.0, 0, cur_z - 0.15), Vector3(tw, 4.2, cur_z + 0.15))
+
+			b_fronts.box(Vector3(27.8, 0, cur_z), Vector3(28.2, 4.2, cur_z + 2.0))
+			b_fronts.box(Vector3(27.8, 0, next_z - 2.0), Vector3(28.2, 4.2, next_z))
+			b_fronts.box(Vector3(27.8, 3.2, cur_z + 2.0), Vector3(28.2, 4.2, next_z - 2.0))
+			b_glass.box(Vector3(27.95, 0.4, cur_z + 2.0), Vector3(28.05, 3.2, cur_z + 4.5))
+
+			b_fronts.box(Vector3(35.8, 0, cur_z), Vector3(36.2, 4.2, cur_z + 2.0))
+			b_fronts.box(Vector3(35.8, 0, next_z - 2.0), Vector3(36.2, 4.2, next_z))
+			b_fronts.box(Vector3(35.8, 3.2, cur_z + 2.0), Vector3(36.2, 4.2, next_z - 2.0))
+			b_glass.box(Vector3(35.95, 0.4, cur_z + 2.0), Vector3(36.05, 3.2, cur_z + 4.5))
+
+			_mark_walk(Vector3(14.0, 0.0, (cur_z + next_z) * 0.5))
+			_mark_walk(Vector3(50.0, 0.0, (cur_z + next_z) * 0.5))
+			cur_z = next_z
+
+	# 悬空自动扶梯 (停在半空的自动扶梯)
+	var esc_x := 32.0
+	var esc_z0 := 54.0
+	var esc_len := 16.0
+	for step in range(20):
+		var t_esc := float(step) / 20.0
+		var sy := t_esc * 4.5
+		var sz := esc_z0 + t_esc * esc_len
+		b_metal.box(Vector3(esc_x - 1.0, sy, sz), Vector3(esc_x + 1.0, sy + 0.22, sz + 0.8))
+	b_metal.box(Vector3(esc_x - 1.15, 0, esc_z0), Vector3(esc_x - 0.95, 5.0, esc_z0 + esc_len))
+	b_metal.box(Vector3(esc_x + 0.95, 0, esc_z0), Vector3(esc_x + 1.15, 5.0, esc_z0 + esc_len))
+
+	# 中庭二层回廊与玻璃护栏
+	b_metal.box(Vector3(12.0, 4.4, 50.0), Vector3(20.0, 4.6, 76.0))
+	b_glass.box(Vector3(19.9, 4.6, 50.0), Vector3(20.1, 5.6, 76.0))
+	b_metal.box(Vector3(44.0, 4.4, 50.0), Vector3(52.0, 4.6, 76.0))
+	b_glass.box(Vector3(43.9, 4.6, 50.0), Vector3(44.1, 5.6, 76.0))
+
+	# 水池
+	var b_pool := Geom.Builder.new(); b_pool.mat = _pbr("dirty_tiles", 1.0, Color(0.2, 0.45, 0.55))
+	b_pool.box(Vector3(27.0, -0.4, 65.0), Vector3(37.0, 0.05, 73.0))
+	b_pool.box(Vector3(28.0, -0.4, 66.0), Vector3(36.0, -0.05, 72.0))
+	_commit_boxes(b_pool)
+
+	var pool_water := MeshInstance3D.new()
+	var pm_pool := PlaneMesh.new()
+	pm_pool.size = Vector2(8.0, 6.0)
+	pool_water.mesh = pm_pool
+	pool_water.position = Vector3(32.0, -0.1, 69.0)
+	var mat_pwater := StandardMaterial3D.new()
+	mat_pwater.albedo_color = Color(0.15, 0.55, 0.65, 0.7)
+	mat_pwater.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat_pwater.roughness = 0.1
+	pool_water.material_override = mat_pwater
+	add_child(pool_water)
+
+	if rng.randf() < 0.5:
+		var jf_light := OmniLight3D.new()
+		jf_light.light_color = Color(0.25, 0.95, 0.90)
+		jf_light.light_energy = 2.4
+		jf_light.omni_range = 7.0
+		jf_light.position = Vector3(32.0, 0.5, 69.0)
+		add_child(jf_light)
+
+		var b_jf := Geom.Builder.new()
+		var mat_jf := StandardMaterial3D.new()
+		mat_jf.albedo_color = Color(0.3, 0.95, 0.9, 0.8)
+		mat_jf.emission_enabled = true
+		mat_jf.emission = Color(0.35, 1.0, 0.95)
+		mat_jf.emission_energy_multiplier = 2.5
+		b_jf.mat = mat_jf
+		for j in range(4):
+			var jx := 32.0 + rng.randf_range(-2.5, 2.5)
+			var jz := 69.0 + rng.randf_range(-1.8, 1.8)
+			b_jf.box(Vector3(jx - 0.2, 0.1, jz - 0.2), Vector3(jx + 0.2, 0.45, jz + 0.2))
+		if not b_jf.is_empty():
+			var jmi: MeshInstance3D = b_jf.build(b_jf.mat)
+			add_child(jmi)
+
+	# 美食广场
+	var food_pb = PropBatch.new()
+	for row in range(4):
+		for col in range(3):
+			var tx := 24.0 + float(col) * 8.0
+			var tz := 114.0 + float(row) * 5.0
+			food_pb.add("prop_table_wood", Vector3(tx, 0, tz), 0.0, true)
+			food_pb.add("prop_chair_school", Vector3(tx - 0.8, 0, tz), PI * 0.5, true)
+			food_pb.add("prop_chair_school", Vector3(tx + 0.8, 0, tz), -PI * 0.5, true)
+			_mark_walk(Vector3(tx, 0, tz + 1.8))
+	food_pb.flush(self)
+
+	# 商铺陈设杂物
+	var mall_pb = PropBatch.new()
+	for sz in [12.0, 26.0, 40.0, 86.0, 100.0, 144.0]:
+		mall_pb.add("prop_shelf_steel", Vector3(10.0, 0, sz), PI * 0.5, true)
+		mall_pb.add("prop_shelf_steel", Vector3(54.0, 0, sz), -PI * 0.5, true)
+		mall_pb.add("prop_box_cardboard", Vector3(14.0, 0, sz + 1.0), 0.4, false)
+		mall_pb.add("prop_box_cardboard", Vector3(50.0, 0, sz - 1.0), -0.6, false)
+		mall_pb.add("prop_trash_can_metal", Vector3(27.0, 0, sz), 0.0, true)
+		mall_pb.add("prop_trash_can_metal", Vector3(37.0, 0, sz), 0.0, true)
+	mall_pb.flush(self)
+
+	_commit_boxes(b_ceil_shop)
+	_commit_boxes(b_ceil_corr)
+	_commit_boxes(b_ceil_atrium)
+	_commit_boxes(b_walls)
+	_commit_boxes(b_fronts)
+	_commit_boxes(b_glass)
+	_commit_boxes(b_metal)
+
+	# 预设 M.E.G. 前哨基地位置
+	var bases: Array = def.get("bases", [])
+	if not bases.is_empty():
+		base_rooms.append({"base": bases[0], "cell": Vector3(20.0, 0.0, 120.0)})
+
+	# 走廊主照明
+	for lz in range(4, int(th) - 4, 8):
+		var lh := 8.2 if ((lz >= 50 and lz <= 76) or (lz >= 110 and lz <= 136)) else 4.6
+		_make_light(Vector3(32.0, lh, float(lz)), false)
+
+	# 行走点
+	for pz in range(2, int(th) - 2, 3):
+		_mark_walk(Vector3(32.0, 0.0, float(pz)))
+		_mark_walk(Vector3(30.0, 0.0, float(pz)))
+		_mark_walk(Vector3(34.0, 0.0, float(pz)))
+
+	_mark_walk(Vector3(24.0, 0.0, 60.0))
+	_mark_walk(Vector3(40.0, 0.0, 60.0))
+	_mark_walk(Vector3(32.0, 0.0, 63.0))
+
+	spawn_cell = Vector3(32.0, 0.0, 16.0)
+	player_spawn = spawn_cell + Vector3(0, 0.2, 0)
+
+## =====================================================================================
+## Level 1「The Habitable Zone」可居区 —— 忠实于 Wikidot 原著
+##
+## 原著描述（backrooms-wiki.wikidot.com/level-1）：
+##   · 巨大空旷的工业仓库大厅，挑高 4.5~6.0m，立柱跨度大（8m+）。
+##   · 天花板下 0.5m 处横贯 2~3 根工业管道，偶传敲击声；地面常有积水滩（15~25处，y=0.005）。
+##   · 货物堆放：木托盘、瓦楞纸箱与木箱堆叠成排，货架林立。
+##   · 工业荧光灯管：每隔 40~90 秒有 0.6~1.5 秒的接触不良频闪与断电。
+##   · 三大前哨基地：
+##       1. M.E.G. Base Alpha (30x30m 防护隔离区、指挥台、军用床铺、工作台)
+##       2. Tom's Diner (汤姆餐馆，木吧台、餐桌椅、招牌)
+##       3. B.N.T.G. Trader's Keep (商人之堡，货箱城堡、贸易柜台)
+## =====================================================================================
+func _gen_warehouse() -> void:
+	W = 20
+	H = 20
+	cell = 8.0
+	wall_h = 5.4
+	var tw := W * cell
+	var th := H * cell
+	_init_grid_open()
+
+	var mat_wh_floor := _pbr("brushed_concrete_04", 2.0, Color(0.42, 0.44, 0.45))
+	var mat_wh_wall := _pbr("concrete_slab_wall_02", 2.0, Color(0.58, 0.58, 0.56))
+	var mat_wh_col := _pbr("concrete_slab_wall_02", 2.0, Color(0.52, 0.52, 0.50))
+	var mat_pipe := _pbr("green_metal_rust", 1.5, Color(0.35, 0.42, 0.38))
+	var mat_puddle := StandardMaterial3D.new()
+	mat_puddle.albedo_color = Color(0.18, 0.22, 0.24, 0.85)
+	mat_puddle.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat_puddle.roughness = 0.04
+	mat_puddle.metallic = 0.2
+
+	# 1. 仓库整体地面、天花板与外围墙体
+	var b_floor := Geom.Builder.new(); b_floor.mat = mat_wh_floor
+	b_floor.box(Vector3(-1.0, -0.6, -1.0), Vector3(tw + 1.0, 0.0, th + 1.0))
+	_commit_boxes(b_floor)
+
+	var b_ceil := Geom.Builder.new(); b_ceil.mat = mat_wh_wall
+	b_ceil.box(Vector3(-1.0, wall_h, -1.0), Vector3(tw + 1.0, wall_h + 0.5, th + 1.0))
+	_commit_boxes(b_ceil)
+
+	var b_wall := Geom.Builder.new(); b_wall.mat = mat_wh_wall
+	b_wall.box(Vector3(-1.0, 0, -1.0), Vector3(tw + 1.0, wall_h, 0))
+	b_wall.box(Vector3(-1.0, 0, th), Vector3(tw + 1.0, wall_h, th + 1.0))
+	b_wall.box(Vector3(-1.0, 0, 0), Vector3(0, wall_h, th))
+	b_wall.box(Vector3(tw, 0, 0), Vector3(tw + 1.0, wall_h, th))
+	_commit_boxes(b_wall)
+
+	# 2. 8m 跨度立柱网格 (0.9m x 0.9m 方柱) 与吊顶梁
+	var b_cols := Geom.Builder.new(); b_cols.mat = mat_wh_col
+	var col_size := 0.45
+	for i in range(1, W):
+		for j in range(1, H):
+			var cx := float(i) * cell
+			var cz := float(j) * cell
+			if cx > 20.0 and cx < 44.0 and cz > 20.0 and cz < 44.0:
+				continue
+			b_cols.box(Vector3(cx - col_size, 0, cz - col_size), Vector3(cx + col_size, wall_h, cz + col_size))
+
+	for i in range(1, W):
+		var cx := float(i) * cell
+		b_cols.box(Vector3(cx - 0.25, wall_h - 0.45, 0), Vector3(cx + 0.25, wall_h, th))
+	for j in range(1, H):
+		var cz := float(j) * cell
+		b_cols.box(Vector3(0, wall_h - 0.45, cz - 0.25), Vector3(tw, wall_h, cz + 0.25))
+	_commit_boxes(b_cols)
+
+	# 3. 天花板下 0.5m 处横贯全场的 3 根工业管道
+	var b_pipes := Geom.Builder.new(); b_pipes.mat = mat_pipe
+	var py := wall_h - 0.5
+	var pr := 0.14
+	for px in [32.0, 80.0, 128.0]:
+		b_pipes.box(Vector3(px - pr, py - pr, 0.0), Vector3(px + pr, py + pr, th))
+		for pz in range(8, int(th), 16):
+			b_pipes.box(Vector3(px - 0.04, py, float(pz) - 0.04), Vector3(px + 0.04, wall_h, float(pz) + 0.04))
+	for pz in [48.0, 112.0]:
+		b_pipes.box(Vector3(0.0, py - pr * 0.8, pz - pr * 0.8), Vector3(tw, py + pr * 0.8, pz + pr * 0.8))
+	_commit_boxes(b_pipes)
+
+	# 4. 15~25 处贴地积水潭 (y = 0.005, 不加碰撞避免绊脚)
+	var b_puddle := Geom.Builder.new(); b_puddle.mat = mat_puddle
+	var puddle_count := rng.randi_range(18, 24)
+	for k in range(puddle_count):
+		var pdx := rng.randf_range(12.0, tw - 12.0)
+		var pdz := rng.randf_range(12.0, th - 12.0)
+		var pdw := rng.randf_range(1.5, 3.8)
+		var pdh := rng.randf_range(1.5, 4.2)
+		b_puddle.box(Vector3(pdx - pdw * 0.5, 0.004, pdz - pdh * 0.5), Vector3(pdx + pdw * 0.5, 0.007, pdz + pdh * 0.5))
+	if not b_puddle.is_empty():
+		var pmi: MeshInstance3D = b_puddle.build(b_puddle.mat)
+		add_child(pmi)
+
+	# 5. 三大前哨基地
+	# A. M.E.G. Base Alpha (30m x 30m, X: 16..46, Z: 16..46)
+	var b_alpha := Geom.Builder.new(); b_alpha.mat = mat_wh_col
+	b_alpha.box(Vector3(16.0, 0, 16.0), Vector3(16.4, 1.2, 46.0))
+	b_alpha.box(Vector3(16.0, 0, 16.0), Vector3(46.0, 1.2, 16.4))
+	b_alpha.box(Vector3(45.6, 0, 16.0), Vector3(46.0, 1.2, 46.0))
+	b_alpha.box(Vector3(16.0, 0, 45.6), Vector3(28.0, 1.2, 46.0))
+	b_alpha.box(Vector3(34.0, 0, 45.6), Vector3(46.0, 1.2, 46.0))
+	_commit_boxes(b_alpha)
+
+	var banner_alpha := Props.base_banner("M.E.G. BASE ALPHA")
+	banner_alpha.position = Vector3(31.0, 3.2, 45.8)
+	add_child(banner_alpha)
+
+	var pb_alpha = PropBatch.new()
+	pb_alpha.add("prop_bed", Vector3(20.0, 0, 22.0), 0.0, true)
+	pb_alpha.add("prop_bed", Vector3(24.0, 0, 22.0), 0.0, true)
+	pb_alpha.add("prop_desk_metal", Vector3(36.0, 0, 24.0), PI, true)
+	pb_alpha.add("prop_office_chair", Vector3(36.0, 0, 22.8), 0.0, true)
+	pb_alpha.add("prop_cabinet", Vector3(42.0, 0, 20.0), -PI * 0.5, true)
+	pb_alpha.add("prop_whiteboard", Vector3(36.0, 0, 18.0), 0.0, true)
+	pb_alpha.flush(self)
+
+	# B. Tom's Diner (汤姆餐馆，X: 64..88, Z: 20..40)
+	var b_tom := Geom.Builder.new(); b_tom.mat = Geom.plain_material("tom_wood", Color(0.42, 0.28, 0.16), 0.7)
+	b_tom.box(Vector3(68.0, 0, 24.0), Vector3(78.0, 1.1, 25.0))
+	b_tom.box(Vector3(77.0, 0, 25.0), Vector3(78.0, 1.1, 30.0))
+	_commit_boxes(b_tom)
+
+	var banner_tom := Props.base_banner("TOM'S DINER")
+	banner_tom.position = Vector3(73.0, 2.8, 24.5)
+	add_child(banner_tom)
+
+	var pb_tom = PropBatch.new()
+	pb_tom.add("prop_table_wood", Vector3(68.0, 0, 34.0), 0.0, true)
+	pb_tom.add("prop_chair_school", Vector3(66.8, 0, 34.0), PI * 0.5, true)
+	pb_tom.add("prop_chair_school", Vector3(69.2, 0, 34.0), -PI * 0.5, true)
+	pb_tom.add("prop_table_wood", Vector3(76.0, 0, 34.0), 0.0, true)
+	pb_tom.add("prop_chair_school", Vector3(74.8, 0, 34.0), PI * 0.5, true)
+	pb_tom.add("prop_chair_school", Vector3(77.2, 0, 34.0), -PI * 0.5, true)
+	pb_tom.flush(self)
+
+	# C. B.N.T.G. Trader's Keep (商人之堡，X: 20..50, Z: 88..118)
+	var b_keep := Geom.Builder.new(); b_keep.mat = mat_wh_col
+	b_keep.box(Vector3(30.0, 0, 98.0), Vector3(40.0, 1.2, 100.0))
+	_commit_boxes(b_keep)
+
+	var banner_keep := Props.base_banner("B.N.T.G. TRADER'S KEEP")
+	banner_keep.position = Vector3(35.0, 3.2, 99.0)
+	add_child(banner_keep)
+
+	var pb_keep = PropBatch.new()
+	for ci in range(3):
+		pb_keep.add("prop_crate_wood", Vector3(28.0 + float(ci) * 4.0, 0, 94.0), 0.2, true)
+		pb_keep.add("prop_crate_wood", Vector3(28.0 + float(ci) * 4.0, 1.0, 94.0), -0.1, true)
+		pb_keep.add("prop_pallet", Vector3(28.0 + float(ci) * 4.0, 0, 104.0), 0.0, true)
+	pb_keep.flush(self)
+
+	# 精确定位 3 大基地，由 _place_bases() 自动生成基地生活设施与 NPC
+	var wh_bases: Array = def.get("bases", [])
+	if wh_bases.size() >= 3:
+		base_rooms.append({"base": wh_bases[0], "cell": Vector3(31.0, 0.0, 31.0)})
+		base_rooms.append({"base": wh_bases[1], "cell": Vector3(35.0, 0.0, 103.0)})
+		base_rooms.append({"base": wh_bases[2], "cell": Vector3(73.0, 0.0, 31.0)})
+
+	# 6. 仓库常规货物堆垛
+	var cargo_pb = PropBatch.new()
+	for qx in range(60, int(tw) - 16, 16):
+		for qz in range(60, int(th) - 16, 16):
+			cargo_pb.add("prop_shelf_steel", Vector3(float(qx), 0, float(qz)), 0.0, true)
+			cargo_pb.add("prop_pallet", Vector3(float(qx) + 3.0, 0, float(qz)), 0.0, true)
+			cargo_pb.add("prop_crate_wood", Vector3(float(qx) + 3.0, 0.2, float(qz)), 0.1, true)
+			cargo_pb.add("prop_box_cardboard", Vector3(float(qx) - 3.0, 0, float(qz)), 0.4, false)
+			cargo_pb.add("prop_box_cardboard", Vector3(float(qx) - 3.0, 0.5, float(qz)), -0.2, false)
+	cargo_pb.flush(self)
+
+	# 7. 仓库高棚吊灯布设
+	for lx in range(16, int(tw), 16):
+		for lz in range(16, int(th), 16):
+			_make_light(Vector3(float(lx), wall_h - 0.4, float(lz)), false)
+
+	# 8. 行走点记录
+	for wx in range(8, int(tw) - 8, 8):
+		for wz in range(8, int(th) - 8, 8):
+			_mark_walk(Vector3(float(wx), 0.0, float(wz)))
+			_mark_walk(Vector3(float(wx) + 4.0, 0.0, float(wz) + 4.0))
+
+	_mark_walk(Vector3(26.0, 0.0, 28.0))
+	_mark_walk(Vector3(34.0, 0.0, 28.0))
+	_mark_walk(Vector3(31.0, 0.0, 42.0))
+
+	spawn_cell = Vector3(31.0, 0.0, 48.0)
+	player_spawn = spawn_cell + Vector3(0, 0.2, 0)
+
+## =====================================================================================
+## Level 3「Electrical Station」电气站 —— 忠实于 Wikidot 原著
+##
+## 原著描述（backrooms-wiki.wikidot.com/level-3）：
+##   · 极度闷热、机器轰鸣的电缆隧道与变电走廊，高度 1.2~6.0m，平均 1.6m 狭窄逼仄走廊。
+##   · 墙壁布满电线桥架、3~5 根挂墙电缆（直径 0.06m）、配电箱（0.6x0.9x0.25m）与变压器。
+##   · 25%~35% 地面积水/油污/电缆积叠（厚度 0.15m），但不阻挡 walk_pts。
+##   · 走廊贯穿约 120m，深处有 20x25m、高 8m 的中央变电大厅。
+##   · 紫化（Purpification）：全后室仅记录到 17 例！
+##     一具半截嵌进墙里的尸体，与周围墙体整体异变成紫色结晶，带有紫色 OmniLight3D 微光
+##     和神秘字迹 "My beautiful creation..."！
+## =====================================================================================
+func _gen_electric() -> void:
+	W = 28
+	H = 28
+	cell = 4.0
+	wall_h = 3.2
+	var tw := W * cell
+	var th := H * cell
+	_init_grid_open()
+
+	var mat_elec_floor := _pbr("brushed_concrete_04", 2.0, Color(0.24, 0.25, 0.28))
+	var mat_elec_wall := _pbr("dirty_tiles", 1.5, Color(0.32, 0.33, 0.36))
+	var mat_tunnel_ceil := _pbr("concrete_slab_wall_02", 2.0, Color(0.28, 0.28, 0.30))
+	var mat_cable := Geom.plain_material("cable_black", Color(0.12, 0.12, 0.13), 0.7, 0.0)
+	var mat_box := Geom.plain_material("power_panel", Color(0.38, 0.40, 0.42), 0.4, 0.6)
+	var mat_oil_puddle := StandardMaterial3D.new()
+	mat_oil_puddle.albedo_color = Color(0.08, 0.08, 0.09, 0.9)
+	mat_oil_puddle.roughness = 0.06
+	mat_oil_puddle.metallic = 0.5
+	mat_oil_puddle.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+
+	# 1. 基础地面与封闭外围
+	var b_floor := Geom.Builder.new(); b_floor.mat = mat_elec_floor
+	b_floor.box(Vector3(-1.0, -0.6, -1.0), Vector3(tw + 1.0, 0.0, th + 1.0))
+	_commit_boxes(b_floor)
+
+	var b_outer := Geom.Builder.new(); b_outer.mat = mat_elec_wall
+	b_outer.box(Vector3(-1.0, 0, -1.0), Vector3(tw + 1.0, 8.5, 0))
+	b_outer.box(Vector3(-1.0, 0, th), Vector3(tw + 1.0, 8.5, th + 1.0))
+	b_outer.box(Vector3(-1.0, 0, 0), Vector3(0, 8.5, th))
+	b_outer.box(Vector3(tw, 0, 0), Vector3(tw + 1.0, 8.5, th))
+	_commit_boxes(b_outer)
+
+	# 2. 狭窄逼仄走廊系统 (走廊宽 1.6m，高 1.6m~2.4m)
+	var b_t_wall := Geom.Builder.new(); b_t_wall.mat = mat_elec_wall
+	var b_t_ceil := Geom.Builder.new(); b_t_ceil.mat = mat_tunnel_ceil
+	var b_cables := Geom.Builder.new(); b_cables.mat = mat_cable
+	var b_boxes := Geom.Builder.new(); b_boxes.mat = mat_box
+	var b_oil := Geom.Builder.new(); b_oil.mat = mat_oil_puddle
+
+	var tunnel_coords := [12.0, 24.0, 36.0, 48.0, 60.0, 72.0]
+	var corr_half_w := 0.8
+
+	for i in range(tunnel_coords.size() - 1):
+		for j in range(tunnel_coords.size() - 1):
+			var x0: float = tunnel_coords[i] + corr_half_w
+			var x1: float = tunnel_coords[i + 1] - corr_half_w
+			var z0: float = tunnel_coords[j] + corr_half_w
+			var z1: float = tunnel_coords[j + 1] - corr_half_w
+			b_t_wall.box(Vector3(x0, 0, z0), Vector3(x1, 2.4, z1))
+
+	for i in range(tunnel_coords.size()):
+		var tx: float = tunnel_coords[i]
+		var ch: float = 1.6 if (i % 2 == 0) else 2.4
+		b_t_ceil.box(Vector3(tx - corr_half_w, ch, 8.0), Vector3(tx + corr_half_w, ch + 0.3, 76.0))
+
+		for cable_idx in range(4):
+			var cy := 0.6 + float(cable_idx) * 0.22
+			b_cables.box(Vector3(tx - corr_half_w, cy - 0.03, 8.0), Vector3(tx - corr_half_w + 0.06, cy + 0.03, 76.0))
+			b_cables.box(Vector3(tx + corr_half_w - 0.06, cy - 0.03, 8.0), Vector3(tx + corr_half_w, cy + 0.03, 76.0))
+
+		for pz in range(14, 70, 16):
+			b_boxes.box(Vector3(tx - corr_half_w, 0.8, float(pz) - 0.3), Vector3(tx - corr_half_w + 0.25, 1.7, float(pz) + 0.3))
+
+	for j in range(tunnel_coords.size()):
+		var tz: float = tunnel_coords[j]
+		var ch2: float = 1.8 if (j % 2 == 1) else 2.2
+		b_t_ceil.box(Vector3(8.0, ch2, tz - corr_half_w), Vector3(76.0, ch2 + 0.3, tz + corr_half_w))
+
+		for cable_idx in range(3):
+			var cy2 := 0.7 + float(cable_idx) * 0.25
+			b_cables.box(Vector3(8.0, cy2 - 0.03, tz - corr_half_w), Vector3(76.0, cy2 + 0.03, tz - corr_half_w + 0.06))
+
+	for i in range(tunnel_coords.size()):
+		var tx: float = tunnel_coords[i]
+		for pz in range(12, 70, 8):
+			if rng.randf() < 0.30:
+				b_oil.box(Vector3(tx - corr_half_w + 0.05, 0.005, float(pz) - 1.5), Vector3(tx + corr_half_w - 0.05, 0.015, float(pz) + 1.5))
+
+	_commit_boxes(b_t_wall)
+	_commit_boxes(b_t_ceil)
+	_commit_boxes(b_cables)
+	_commit_boxes(b_boxes)
+	if not b_oil.is_empty():
+		var omi: MeshInstance3D = b_oil.build(b_oil.mat)
+		add_child(omi)
+
+	# 3. 中央变电大厅 (20m x 25m, 高 8.0m！X: 84..104, Z: 50..75)
+	var gx0 := 84.0; var gx1 := 104.0
+	var gz0 := 50.0; var gz1 := 75.0
+	var gh := 8.0
+
+	var b_gen_hall := Geom.Builder.new(); b_gen_hall.mat = mat_elec_wall
+	var b_gen_ceil := Geom.Builder.new(); b_gen_ceil.mat = mat_tunnel_ceil
+	var b_gen_mach := Geom.Builder.new(); b_gen_mach.mat = Geom.plain_material("machinery_dark", Color(0.2, 0.22, 0.25), 0.4, 0.7)
+
+	b_gen_ceil.box(Vector3(gx0, gh, gz0), Vector3(gx1, gh + 0.5, gz1))
+
+	b_gen_mach.box(Vector3(88.0, 0, 56.0), Vector3(100.0, 3.5, 60.0))
+	b_gen_mach.box(Vector3(88.0, 0, 65.0), Vector3(100.0, 3.5, 69.0))
+	for ins_x in [90.0, 94.0, 98.0]:
+		b_gen_mach.box(Vector3(ins_x - 0.3, 3.5, 57.7), Vector3(ins_x + 0.3, 5.2, 58.3))
+		b_gen_mach.box(Vector3(ins_x - 0.3, 3.5, 66.7), Vector3(ins_x + 0.3, 5.2, 67.3))
+
+	b_gen_mach.box(Vector3(gx0, 4.2, gz0), Vector3(gx0 + 2.0, 4.4, gz1))
+	b_gen_mach.box(Vector3(gx1 - 2.0, 4.2, gz0), Vector3(gx1, 4.4, gz1))
+
+	_commit_boxes(b_gen_hall)
+	_commit_boxes(b_gen_ceil)
+	_commit_boxes(b_gen_mach)
+
+	# 4. 紫化（Purpification）绝妙核心场景 —— 全后室仅记录到 17 例！
+	var px0 := 84.0; var px1 := 92.0
+	var pz0 := 18.0; var pz1 := 26.0
+
+	var mat_purple := StandardMaterial3D.new()
+	mat_purple.albedo_color = Color(0.65, 0.05, 0.85)
+	mat_purple.emission_enabled = true
+	mat_purple.emission = Color(0.85, 0.1, 0.95)
+	mat_purple.emission_energy_multiplier = 2.2
+	mat_purple.roughness = 0.2
+	mat_purple.metallic = 0.1
+
+	var b_purp := Geom.Builder.new(); b_purp.mat = mat_purple
+	var b_purp_room := Geom.Builder.new(); b_purp_room.mat = mat_elec_wall
+	var b_purp_ceil := Geom.Builder.new(); b_purp_ceil.mat = mat_tunnel_ceil
+
+	b_purp_ceil.box(Vector3(px0, 3.0, pz0), Vector3(px1, 3.3, pz1))
+	b_purp_room.box(Vector3(px0, 0, pz0 - 0.3), Vector3(px1 + 0.3, 3.0, pz0))
+	b_purp_room.box(Vector3(px0, 0, pz1), Vector3(px1 + 0.3, 3.0, pz1 + 0.3))
+	b_purp_room.box(Vector3(px1, 0, pz0), Vector3(px1 + 0.3, 3.0, pz1))
+
+	var wall_center_z := (pz0 + pz1) * 0.5
+	b_purp.box(Vector3(px1 - 0.45, 0.9, wall_center_z - 0.25), Vector3(px1 + 0.1, 1.45, wall_center_z + 0.25))
+	b_purp.box(Vector3(px1 - 0.38, 1.45, wall_center_z - 0.16), Vector3(px1 + 0.05, 1.78, wall_center_z + 0.16))
+	b_purp.box(Vector3(px1 - 0.75, 1.05, wall_center_z + 0.2), Vector3(px1 - 0.35, 1.18, wall_center_z + 0.32))
+
+	for vi in range(7):
+		var v_off := (float(vi) - 3.0) * 0.75
+		b_purp.box(Vector3(px1 - 0.08, 0.2 + float(vi) * 0.35, wall_center_z + v_off - 0.2),
+			Vector3(px1 + 0.02, 0.5 + float(vi) * 0.35, wall_center_z + v_off + 0.2))
+		b_purp.box(Vector3(px1 - 1.8 + float(vi) * 0.22, 0.005, wall_center_z + v_off * 0.6),
+			Vector3(px1 - 0.1, 0.04, wall_center_z + v_off * 0.6 + 0.35))
+
+	_commit_boxes(b_purp_room)
+	_commit_boxes(b_purp_ceil)
+	_commit_boxes(b_purp)
+
+	var label_purp := Props.make_label3d("My beautiful creation...", 28, Color(0.9, 0.3, 1.0))
+	label_purp.position = Vector3(px1 - 0.06, 2.1, wall_center_z)
+	label_purp.rotation.y = -PI * 0.5
+	add_child(label_purp)
+
+	var purp_light := OmniLight3D.new()
+	purp_light.light_color = Color(0.78, 0.12, 0.98)
+	purp_light.light_energy = 2.6
+	purp_light.omni_range = 6.5
+	purp_light.position = Vector3((px0 + px1) * 0.5, 2.2, wall_center_z)
+	add_child(purp_light)
+
+	# 5. 灯光布设
+	for tx in tunnel_coords:
+		for tz in tunnel_coords:
+			var lamp := _make_light(Vector3(tx, 2.1, tz), false)
+			lamp.light_color = Color(0.85, 0.88, 0.92)
+			lamp.light_energy = 1.6
+
+	_make_light(Vector3(94.0, 7.2, 58.0), false)
+	_make_light(Vector3(94.0, 7.2, 67.0), false)
+
+	# 6. 行走点生成
+	for i in range(tunnel_coords.size()):
+		var tx: float = tunnel_coords[i]
+		for pz in range(8, 76, 4):
+			_mark_walk(Vector3(tx, 0.0, float(pz)))
+	for j in range(tunnel_coords.size()):
+		var tz: float = tunnel_coords[j]
+		for px in range(8, 76, 4):
+			_mark_walk(Vector3(float(px), 0.0, tz))
+
+	for gx in range(int(gx0) + 2, int(gx1) - 2, 4):
+		for gz in range(int(gz0) + 2, int(gz1) - 2, 4):
+			_mark_walk(Vector3(float(gx), 0.0, float(gz)))
+
+	_mark_walk(Vector3((px0 + px1) * 0.5, 0.0, wall_center_z))
+	_mark_walk(Vector3(px1 - 1.2, 0.0, wall_center_z))
+
+	spawn_cell = Vector3(12.0, 0.0, 12.0)
+	player_spawn = spawn_cell + Vector3(0, 0.2, 0)
+
 
 ## =====================================================================================
 ## 欢乐号游轮（Level 26「The SS Fun =)」）—— 忠于 Wikidot 原著
@@ -5644,8 +6406,16 @@ func _place_exits() -> void:
 				var ga := Props.passage("gate", Game.resolve_exit_target(str(def.get("id", "")), e), {"w": 2.6, "h": 2.4})
 				ga.position = p6
 				add_child(ga)
-			"hole", "noclip", "travel", "road":
-				pass  # hole 由 hub 动态生成；noclip/travel 由系统管
+			"hole":
+				var ok_hole := not (str(e.get("to", "")) in ["DOORS", "ANY", "RANDOM"])
+				if ok_hole:
+					for _i in range(int(e.get("count", 1))):
+						var p7 := _random_walk_far(8.0)
+						var ho := Props.passage("hole", Game.resolve_exit_target(str(def.get("id", "")), e), {"w": 1.6, "h": 0.4})
+						ho.position = Vector3(p7.x, 0.02, p7.z)
+						add_child(ho)
+			"noclip", "travel", "road":
+				pass  # noclip/travel 由系统管
 
 func _place_bases() -> void:
 	for rec in base_rooms:
@@ -6026,6 +6796,7 @@ func _process(delta: float) -> void:
 	_tick_hub_hole(delta)
 	_tick_projectiles(delta)
 	_tick_blackout(delta)
+	_tick_warehouse_flicker(delta)
 	_tick_ambient_bark(delta)
 	_tick_wood_creak(delta)
 	var authoritative := (not Net.connected) or Net.is_server
@@ -6085,6 +6856,34 @@ func _tick_blackout(delta: float) -> void:
 		for l in lights_all:
 			if is_instance_valid(l):
 				l.visible = true
+
+## ---- Level 1 仓库工业灯接触不良与频闪断电（40~90秒间隔，持续 0.6~1.5秒）----
+var _wh_blackout_timer := 45.0
+var _wh_flicker_dur := 0.0
+var _wh_flickering := false
+
+func _tick_warehouse_flicker(delta: float) -> void:
+	if str(def.get("id", "")) != "L1":
+		return
+	if _wh_flickering:
+		_wh_flicker_dur -= delta
+		var dip: float = 0.0 if rng.randf() < 0.45 else rng.randf_range(0.1, 0.4)
+		for l in lights_all:
+			if is_instance_valid(l) and l is OmniLight3D:
+				l.visible = (dip > 0.05)
+				l.light_energy = float(def.get("light_e", 3.2)) * dip
+		if _wh_flicker_dur <= 0.0:
+			_wh_flickering = false
+			_wh_blackout_timer = rng.randf_range(40.0, 90.0)
+			for l in lights_all:
+				if is_instance_valid(l) and l is OmniLight3D:
+					l.visible = true
+					l.light_energy = float(def.get("light_e", 3.2))
+	else:
+		_wh_blackout_timer -= delta
+		if _wh_blackout_timer <= 0.0:
+			_wh_flickering = true
+			_wh_flicker_dur = rng.randf_range(0.6, 1.5)
 
 ## ---- 环境的远处声响（氛围；Wiki 各层都有这种描写）----
 var amb_bark_t := 12.0

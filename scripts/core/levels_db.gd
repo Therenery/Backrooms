@@ -393,6 +393,7 @@ const LEVELS := [
 		"exits": [
 			{"to": "ANY", "kind": "noclip", "surface": "any", "w": 1, "chance": 1.0},
 			{"to": "HUB", "kind": "door", "style": "glyph", "w": 1, "chance": 0.5},
+			{"to": "L232", "kind": "door", "style": "wood", "w": 1, "chance": 0.25},
 		],
 	},
 	{
@@ -433,7 +434,6 @@ const LEVELS := [
 		"bases": [],
 		"exits": [
 			{"to": "L11", "kind": "noclip", "surface": "wall", "w": 1, "chance": 1.0},
-			{"to": "L421", "kind": "hole", "style": "ballpit", "w": 1, "chance": 0.25}, {"to": "L974", "kind": "noclip", "surface": "wall", "w": 1, "chance": 0.1},
 			{"to": "L7", "kind": "water", "style": "pool", "w": 1, "chance": 1.0},
 		],
 	},
@@ -635,6 +635,8 @@ const LEVELS := [
 		"bases": [],
 		"exits": [{"to": "L601", "kind": "door", "style": "library", "w": 1, "chance": 1.0},
 			{"to": "L11", "kind": "noclip", "surface": "wall", "w": 1, "chance": 1.0},
+			{"to": "L421", "kind": "hole", "style": "ballpit", "w": 1, "chance": 0.25},
+			{"to": "L974", "kind": "noclip", "surface": "wall", "w": 1, "chance": 0.1},
 		],
 		"special": "l283",
 	},
