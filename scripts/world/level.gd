@@ -862,7 +862,7 @@ func _wall_material_info() -> Dictionary:
 		"L37", "L268":
 			# 泳池与卫生间墙砖
 			return {"id": "dirty_tiles", "tile_meters": 1.5, "tint": col}
-		"L601":
+		"L601", "L906":
 			return {"id": "wood", "tile_meters": 1.6, "tint": col}
 		"L8":
 			return {"id": "sand", "tile_meters": 3.0, "tint": col}
@@ -901,8 +901,10 @@ func _floor_material_info() -> Dictionary:
 		"L37", "L268":
 			# 泳池与浴室地砖
 			return {"id": "dirty_tiles", "tile_meters": 1.5, "tint": col, "kind": "tile"}
-		"L10", "L404", "L906", "L388":
+		"L10", "L404", "L388":
 			return {"id": "grass", "tile_meters": 2.6, "tint": col, "kind": "grass"}
+		"L906":
+			return {"id": "poly_wool_herringbone", "tile_meters": 2.0, "tint": col, "kind": "carpet_archive"}
 		"L8":
 			return {"id": "sand", "tile_meters": 3.0, "tint": col, "kind": "sand"}
 		"L601":
@@ -2137,24 +2139,72 @@ func _gen_cave() -> void:
 	_make_light(spawn_cell + Vector3(0, wall_h - 0.5, 0), true)
 
 ## =====================================================================================
-## 终点（The End）
+## 图书馆生成器：Level 601（终点）与 Level 906（天鹅座档案）
 ##
-## 空间逻辑：**无尽图书馆**：成排高书架形成的走廊网 + 零散的老式终端机。
+## L601: 阴暗旧书架网 + 散落小箱子 + 独台 CRT 终端机
+## L906: 优雅考究的宏伟图书馆：暖木书架 + 黄铜顶灯 + 深绿地毯 + 典雅阅览区 + 地球仪/挂画
 ## =====================================================================================
+func _spawn_globe(pos: Vector3) -> Node3D:
+	var root := Node3D.new()
+	root.position = pos
+	var base_mesh := CylinderMesh.new()
+	base_mesh.top_radius = 0.12
+	base_mesh.bottom_radius = 0.15
+	base_mesh.height = 0.05
+	var brass_mat := StandardMaterial3D.new()
+	brass_mat.albedo_color = Color(0.85, 0.68, 0.28)
+	brass_mat.metallic = 0.85
+	brass_mat.roughness = 0.3
+	var mi_base := MeshInstance3D.new()
+	mi_base.mesh = base_mesh
+	mi_base.material_override = brass_mat
+	mi_base.position = Vector3(0, 0.025, 0)
+	root.add_child(mi_base)
+
+	var pole_mesh := CylinderMesh.new()
+	pole_mesh.top_radius = 0.02
+	pole_mesh.bottom_radius = 0.02
+	pole_mesh.height = 0.22
+	var mi_pole := MeshInstance3D.new()
+	mi_pole.mesh = pole_mesh
+	mi_pole.material_override = brass_mat
+	mi_pole.position = Vector3(0, 0.16, 0)
+	root.add_child(mi_pole)
+
+	var sphere_mesh := SphereMesh.new()
+	sphere_mesh.radius = 0.18
+	sphere_mesh.height = 0.36
+	var globe_mat := StandardMaterial3D.new()
+	globe_mat.albedo_color = Color(0.22, 0.35, 0.48)
+	globe_mat.roughness = 0.5
+	var mi_sphere := MeshInstance3D.new()
+	mi_sphere.mesh = sphere_mesh
+	mi_sphere.material_override = globe_mat
+	mi_sphere.position = Vector3(0, 0.36, 0)
+	mi_sphere.rotation = Vector3(0.4, 0.2, 0)
+	root.add_child(mi_sphere)
+
+	add_child(root)
+	return root
+
 func _gen_library() -> void:
 	_init_grid_open()
-	var sh := _shell("wood", 0.7)
+	var is_archive := str(def.get("id", "")) == "L906"
+	var sh := _shell("ceiling" if is_archive else "wood", 0.7)
 	var wb: Geom.Builder = sh["wall"]
 	var tw: float = sh["tw"]
 	var th: float = sh["th"]
 
-	# 书架排：每两格一排，排间是通道（这就是图书馆的空间逻辑）
-	# 真货架一节 1.03 米宽，按 1.05 米间距首尾相接铺满每一段，整批合并。
 	var lib_pb = PropBatch.new()
 	var shelf_w := 1.05
+	var shelf_model := "display_shelf" if (is_archive and ModelsDB.has("display_shelf")) else "prop_shelf_steel"
+
+	var center_i := W / 2
+	var center_j := H / 2
+	var reading_r := 3 if is_archive else 0
+
 	for j in range(2, H - 2, 2):
 		var z := float(j) * cell
-		# 一条书架中间留几个缺口，避免完全直线
 		var x := 1.0
 		while x < tw - 1.0:
 			var seg := rng.randf_range(cell * 2.5, cell * 5.0)
@@ -2163,42 +2213,89 @@ func _gen_library() -> void:
 			if seg > 0.4:
 				var n := maxi(1, int(seg / shelf_w))
 				for k in range(n):
-					lib_pb.add("prop_shelf_steel", Vector3(x + 0.5 + float(k) * shelf_w, 0, z), 0.0, true)
-			x += seg + rng.randf_range(1.0, 2.4)
+					var sx := x + 0.5 + float(k) * shelf_w
+					if is_archive and absf(sx - float(center_i) * cell) < float(reading_r) * cell * 0.9 and absf(z - float(center_j) * cell) < float(reading_r) * cell * 0.9:
+						continue
+					lib_pb.add(shelf_model, Vector3(sx, 0, z), 0.0, true)
+			x += seg + rng.randf_range(1.2, 2.5)
 	lib_pb.flush(self)
 	_commit_boxes(wb)
 
-	# 阅览桌 + 椅子（真模型），个别桌上摆一台老式终端机
 	var read_pb = PropBatch.new()
-	var n_tab := clampi(int(W * H * 0.02), 3, 12)
-	for k in range(n_tab):
-		var p := _cell(rng.randi_range(1, W - 2), rng.randi_range(1, H - 2))
-		var yaw := float(rng.randi() % 4) * PI * 0.5
-		var dir := Vector3(sin(yaw), 0, cos(yaw))
-		read_pb.add("prop_table_wood", p, yaw, true)
-		read_pb.add("prop_chair_school", p + dir * 0.85, yaw + PI, false)
-		read_pb.add("prop_chair_school", p - dir * 0.85, yaw, false)
-		if k % 2 == 0 and ModelsDB.has("tv"):
-			_spawn_model("tv", p + Vector3(0, 0.8, 0), false, yaw)
-	read_pb.flush(self)
-	# 书：散落的小箱子
-	for k in range(int(W * H * 0.03)):
-		var p2 := _cell(rng.randi_range(1, W - 2), rng.randi_range(1, H - 2))
-		if ModelsDB.has("box"):
-			_spawn_model("box", p2)
+	if is_archive:
+		var cp := _cell(center_i, center_j)
+		var offsets: Array[Vector3] = [
+			Vector3(0, 0, 0),
+			Vector3(-3.2, 0, 0),
+			Vector3(3.2, 0, 0),
+			Vector3(0, 0, -2.8),
+			Vector3(0, 0, 2.8),
+			Vector3(-3.2, 0, -2.8),
+			Vector3(3.2, 0, 2.8),
+		]
+		for idx in range(offsets.size()):
+			var p := cp + offsets[idx]
+			var yaw := 0.0
+			var dir := Vector3.FORWARD
+			read_pb.add("prop_table_wood", p, yaw, true)
+			read_pb.add("prop_chair_school", p + dir * 0.85, yaw + PI, false)
+			read_pb.add("prop_chair_school", p - dir * 0.85, yaw, false)
+			if idx == 0:
+				_spawn_globe(p + Vector3(0, 0.75, 0))
+			else:
+				if ModelsDB.has("desk_lamp") and idx % 2 == 1:
+					_spawn_model("desk_lamp", p + Vector3(0.4, 0.75, 0.2), false, rng.randf_range(0, TAU))
+				elif ModelsDB.has("blend_notebook"):
+					_spawn_model("blend_notebook", p + Vector3(-0.3, 0.75, 0.1), false, rng.randf_range(0, TAU))
+		read_pb.flush(self)
 
-	# 台灯式照明（图书馆是暖黄的台灯 + 顶灯混合）
-	for i in range(2, W - 1, 3):
-		for j in range(2, H - 1, 3):
-			var l := _make_light(_cell(i, j) + Vector3(0, wall_h - 0.35, 0), true)
-			l.light_color = Color(1.0, 0.88, 0.65)
-			l.light_energy *= 1.25
+		var frame_m := "frame" if ModelsDB.has("frame") else ("blend_frame" if ModelsDB.has("blend_frame") else "")
+		if frame_m != "":
+			for k in range(8):
+				var fp := _cell(rng.randi_range(2, W - 3), rng.randi_range(2, H - 3))
+				fp.y = 1.8
+				_spawn_model(frame_m, fp, false, float(rng.randi() % 4) * PI * 0.5)
 
-	for i in range(W):
-		for j in range(H):
-			walk_pts.append(_cell(i, j))
-	spawn_cell = _cell(2, 2)
-	player_spawn = spawn_cell + Vector3(0, 0.2, 0)
+		for i in range(1, W, 3):
+			for j in range(1, H, 3):
+				var l := _make_light(_cell(i, j) + Vector3(0, wall_h - 0.4, 0), true)
+				l.light_color = Color(1.0, 0.93, 0.80)
+				l.light_energy = 2.8
+				l.omni_range = 10.0
+
+		for i in range(W):
+			for j in range(H):
+				walk_pts.append(_cell(i, j))
+		spawn_cell = _cell(center_i, center_j)
+		player_spawn = spawn_cell + Vector3(0, 0.2, 1.8)
+	else:
+		var n_tab := clampi(int(W * H * 0.02), 3, 12)
+		for k in range(n_tab):
+			var p := _cell(rng.randi_range(1, W - 2), rng.randi_range(1, H - 2))
+			var yaw := float(rng.randi() % 4) * PI * 0.5
+			var dir := Vector3(sin(yaw), 0, cos(yaw))
+			read_pb.add("prop_table_wood", p, yaw, true)
+			read_pb.add("prop_chair_school", p + dir * 0.85, yaw + PI, false)
+			read_pb.add("prop_chair_school", p - dir * 0.85, yaw, false)
+			if k % 2 == 0 and ModelsDB.has("tv"):
+				_spawn_model("tv", p + Vector3(0, 0.8, 0), false, yaw)
+		read_pb.flush(self)
+		for k in range(int(W * H * 0.03)):
+			var p2 := _cell(rng.randi_range(1, W - 2), rng.randi_range(1, H - 2))
+			if ModelsDB.has("box"):
+				_spawn_model("box", p2)
+
+		for i in range(2, W - 1, 3):
+			for j in range(2, H - 1, 3):
+				var l := _make_light(_cell(i, j) + Vector3(0, wall_h - 0.35, 0), true)
+				l.light_color = Color(1.0, 0.88, 0.65)
+				l.light_energy *= 1.25
+
+		for i in range(W):
+			for j in range(H):
+				walk_pts.append(_cell(i, j))
+		spawn_cell = _cell(2, 2)
+		player_spawn = spawn_cell + Vector3(0, 0.2, 0)
 
 ## =====================================================================================
 ## 腐坏之地（Level 283）
@@ -3621,10 +3718,11 @@ func _place_level_special(sp: String, id: String) -> void:
 				esc.rotation.y = float(rng.randi() % 4) * PI / 2.0
 				add_child(esc)
 		"l906":
-			for _i in range(2):
-				var th := Props.treehouse(rng)
-				th.position = _random_walk_far(12.0)
-				add_child(th)
+			# 天鹅座档案：典藏文件柜
+			var center_p := _cell(W / 2, H / 2)
+			if ModelsDB.has("filing_cabinet"):
+				_spawn_model("filing_cabinet", center_p + Vector3(4.0, 0, 0), true, -PI * 0.5)
+				_spawn_model("filing_cabinet", center_p + Vector3(-4.0, 0, 0), true, PI * 0.5)
 		"l3999":
 			# 霓虹步阶与长桌咖啡
 			var t2 := Props.furniture("table", rng)
