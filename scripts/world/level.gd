@@ -121,6 +121,8 @@ func setup(def_in: Dictionary, seed_in: int) -> void:
 		"fun":
 			_gen_maze()
 			_decorate_fun()
+		"cruise":
+			_gen_cruise()
 		_:
 			_gen_maze()
 
@@ -3197,6 +3199,457 @@ func _decorate_fun() -> void:
 		tab.add_child(body)
 		var cake := Props.box_mesh(Vector3(0.4, 0.25, 0.4), Geom.plain_material("cake", Color(0.78, 0.74, 0.68), 0.95), Vector3(0, 0.9, 0))
 		tab.add_child(cake)
+
+## =====================================================================================
+## 欢乐号游轮（Level 26「The SS Fun =)」）—— 忠于 Wikidot 原著
+##
+## 原著描述（backrooms-wiki.wikidot.com/level-26）：
+##   · 一艘近 500 英尺（约 150 米）、宽约 60 英尺（18 米）的远洋游轮
+##   · 原名 Adventure，船名被涂改成 SS Fun =)
+##   · 靠绿雾切入切出移动，电力永不中断
+##   · 上甲板：被派对客糟蹋成垃圾场，满地血污；血红色的泳池（漂浮遇害者遗物）；
+##     露天餐厅/酒吧残骸（翻倒桌椅、破碎吊灯）；甲板栏杆、舷窗、救生艇架
+##   · 主轴走廊贯穿船体（>60米），两侧成排对称客舱（现在是垃圾堆）
+##   · 下甲板：无限延伸的派对房间与走廊，派对客总部
+## =====================================================================================
+func _gen_cruise() -> void:
+	_init_grid_open()
+	var tw := W * cell
+	var th := H * cell
+
+	# 标记船体网格范围（保证寻路/切出只在船体内部）
+	# W=36, H=18, cell=4.0
+	for i in range(W):
+		for j in range(H):
+			grid[i][j] = (i >= 2 and i <= 33 and j >= 6 and j <= 11)
+
+	# 材质定义
+	var mat_hull := Geom.plain_material("cruise_hull", Color(0.18, 0.20, 0.22), 0.7, 0.4)
+	var mat_deck := Geom.plain_material("cruise_deck", Color(0.48, 0.38, 0.26), 0.75, 0.05)
+	var mat_cabin_floor := Geom.plain_material("cruise_cabin_floor", Color(0.40, 0.32, 0.26), 0.85, 0.0)
+	var mat_party_floor := Geom.plain_material("cruise_party_floor", Color(0.56, 0.35, 0.42), 0.7, 0.0)
+	var mat_cabin_wall := Geom.plain_material("cruise_cabin_wall", Color(0.78, 0.74, 0.62), 0.8, 0.0)
+	var mat_party_wall := Geom.plain_material("cruise_party_wall", Color(0.82, 0.75, 0.45), 0.7, 0.0)
+	var mat_super := Geom.plain_material("cruise_super", Color(0.84, 0.82, 0.80), 0.6, 0.1)
+	var mat_rail := Geom.plain_material("cruise_rail", Color(0.92, 0.92, 0.94), 0.3, 0.5)
+	var mat_davit := Geom.plain_material("cruise_davit", Color(0.25, 0.27, 0.30), 0.4, 0.7)
+	var mat_blood := Geom.plain_material("cruise_blood", Color(0.35, 0.02, 0.03), 0.2, 0.0)
+	var mat_brass := Geom.plain_material("cruise_brass", Color(0.72, 0.60, 0.28), 0.3, 0.8)
+
+	var b_hull := Geom.Builder.new(); b_hull.mat = mat_hull
+	var b_deck := Geom.Builder.new(); b_deck.mat = mat_deck
+	var b_cfloor := Geom.Builder.new(); b_cfloor.mat = mat_cabin_floor
+	var b_pfloor := Geom.Builder.new(); b_pfloor.mat = mat_party_floor
+	var b_cwall := Geom.Builder.new(); b_cwall.mat = mat_cabin_wall
+	var b_pwall := Geom.Builder.new(); b_pwall.mat = mat_party_wall
+	var b_super := Geom.Builder.new(); b_super.mat = mat_super
+	var b_rail := Geom.Builder.new(); b_rail.mat = mat_rail
+	var b_davit := Geom.Builder.new(); b_davit.mat = mat_davit
+	var b_blood := Geom.Builder.new(); b_blood.mat = mat_blood
+	var b_metal := Geom.Builder.new(); b_metal.mat = mat_brass
+
+	var cz := 36.0 # 船体中心线 Z
+	var port_z := 25.0
+	var star_z := 47.0
+
+	# -------------------------------------------------------------
+	# 1. 船体外壳 (Hull) & 船底
+	# -------------------------------------------------------------
+	# 主船体（X: 20 -> 134, Z: 25 -> 47, Y: -2.5 -> 3.6）
+	b_hull.box(Vector3(20.0, -2.5, port_z), Vector3(134.0, 0.0, star_z)) # 船底主基座
+	b_hull.box(Vector3(20.0, -2.5, port_z - 0.4), Vector3(134.0, 3.6, port_z)) # 左舷外壳
+	b_hull.box(Vector3(20.0, -2.5, star_z), Vector3(134.0, 3.6, star_z + 0.4)) # 右舷外壳
+	b_hull.box(Vector3(134.0, -2.5, port_z - 0.4), Vector3(134.4, 3.6, star_z + 0.4)) # 艉部外壁
+
+	# 船艏尖楔形外壳 (X: 8 -> 20)
+	var bow_segs := [
+		{"x0": 8.0, "x1": 12.0, "z0": cz - 3.5, "z1": cz + 3.5},
+		{"x0": 12.0, "x1": 16.0, "z0": cz - 6.5, "z1": cz + 6.5},
+		{"x0": 16.0, "x1": 20.0, "z0": cz - 9.5, "z1": cz + 9.5},
+	]
+	for seg in bow_segs:
+		b_hull.box(Vector3(seg["x0"], -2.5, seg["z0"]), Vector3(seg["x1"], 3.6, seg["z1"]))
+		b_deck.box(Vector3(seg["x0"], 3.5, seg["z0"]), Vector3(seg["x1"], 3.6, seg["z1"]))
+
+	# -------------------------------------------------------------
+	# 2. 地板与天花板分层
+	# -------------------------------------------------------------
+	# 主甲板地板 (Y = 0.0): X 16 -> 96 为客舱区，X 96 -> 134 为派对区
+	b_cfloor.box(Vector3(16.0, -0.3, port_z), Vector3(96.0, 0.0, star_z))
+	b_pfloor.box(Vector3(96.0, -0.3, port_z), Vector3(134.0, 0.0, star_z))
+
+	# 上甲板地板 / 主甲板吊顶 (Y = 3.6)
+	b_deck.box(Vector3(20.0, 3.5, port_z), Vector3(27.0, 3.6, star_z))
+	b_deck.box(Vector3(27.0, 3.5, port_z), Vector3(33.0, 3.6, 34.6))
+	b_deck.box(Vector3(27.0, 3.5, 37.4), Vector3(33.0, 3.6, star_z))
+	b_deck.box(Vector3(33.0, 3.5, port_z), Vector3(42.0, 3.6, star_z))
+	# 泳池两侧与两头甲板
+	b_deck.box(Vector3(42.0, 3.5, port_z), Vector3(54.0, 3.6, 32.5))
+	b_deck.box(Vector3(42.0, 3.5, 39.5), Vector3(54.0, 3.6, star_z))
+	b_deck.box(Vector3(54.0, 3.5, port_z), Vector3(64.0, 3.6, star_z))
+	# 餐厅内部地板 (X: 64 -> 92)
+	b_deck.box(Vector3(64.0, 3.5, port_z), Vector3(91.0, 3.6, star_z))
+	b_deck.box(Vector3(91.0, 3.5, port_z), Vector3(97.0, 3.6, 34.6))
+	b_deck.box(Vector3(91.0, 3.5, 37.4), Vector3(97.0, 3.6, star_z))
+	b_deck.box(Vector3(97.0, 3.5, port_z), Vector3(134.0, 3.6, star_z))
+
+	# -------------------------------------------------------------
+	# 3. 主甲板主轴走廊（>60m）与成排客舱
+	# -------------------------------------------------------------
+	# 走廊净宽 2.8m (Z: 34.6 -> 37.4), 长度 X: 18 -> 94 (共 76 米，远超 60 米要求！)
+	var x_cabins := [18.0, 28.0, 38.0, 48.0, 58.0, 68.0, 78.0, 88.0]
+	for k in range(x_cabins.size() - 1):
+		var x0: float = x_cabins[k]
+		var x1: float = x_cabins[k + 1]
+		var mid_x: float = (x0 + x1) * 0.5
+
+		# 走廊左舷隔墙 (Z = 34.6)，留 1.2m 门洞
+		b_cwall.box(Vector3(x0, 0.0, 34.4), Vector3(mid_x - 0.6, 3.6, 34.6))
+		b_cwall.box(Vector3(mid_x + 0.6, 0.0, 34.4), Vector3(x1, 3.6, 34.6))
+		b_cwall.box(Vector3(mid_x - 0.6, 2.4, 34.4), Vector3(mid_x + 0.6, 3.6, 34.6))
+
+		# 走廊右舷隔墙 (Z = 37.4)，留 1.2m 门洞
+		b_cwall.box(Vector3(x0, 0.0, 37.4), Vector3(mid_x - 0.6, 3.6, 37.6))
+		b_cwall.box(Vector3(mid_x + 0.6, 0.0, 37.4), Vector3(x1, 3.6, 37.6))
+		b_cwall.box(Vector3(mid_x - 0.6, 2.4, 37.4), Vector3(mid_x + 0.6, 3.6, 37.6))
+
+		# 客舱间横向隔墙
+		b_cwall.box(Vector3(x0, 0.0, port_z), Vector3(x0 + 0.2, 3.6, 34.6))
+		b_cwall.box(Vector3(x0, 0.0, 37.4), Vector3(x0 + 0.2, 3.6, star_z))
+
+		# 舷窗 (Portholes): 外墙上的黄铜圆环与暗色反光玻璃
+		b_metal.box(Vector3(mid_x - 0.5, 1.4, port_z - 0.05), Vector3(mid_x + 0.5, 2.4, port_z + 0.05))
+		b_metal.box(Vector3(mid_x - 0.5, 1.4, star_z - 0.05), Vector3(mid_x + 0.5, 2.4, star_z + 0.05))
+
+		# 客舱内布置（曾经的客舱，现在被派对客糟蹋成垃圾堆）
+		var c_port := Vector3(mid_x, 0.0, 29.5)
+		if ModelsDB.has("prop_bed"):
+			_spawn_model("prop_bed", c_port + Vector3(-1.2, 0, -2.5), true, 0.0)
+		if ModelsDB.has("prop_suitcase") and k % 2 == 0:
+			_spawn_model("prop_suitcase", c_port + Vector3(0.8, 0, 1.0), false, rng.randf_range(0, TAU))
+		if ModelsDB.has("prop_box_cardboard"):
+			_spawn_model("prop_box_cardboard", c_port + Vector3(-0.5, 0, 1.5), true, rng.randf_range(0, TAU))
+
+		var c_star := Vector3(mid_x, 0.0, 42.5)
+		if ModelsDB.has("prop_bed"):
+			_spawn_model("prop_bed", c_star + Vector3(-1.2, 0, 2.5), true, PI)
+		if ModelsDB.has("prop_nightstand"):
+			_spawn_model("prop_nightstand", c_star + Vector3(1.0, 0, -1.0), true, rng.randf_range(0, TAU))
+		if ModelsDB.has("prop_trash_can_metal") and k % 3 == 0:
+			_spawn_model("prop_trash_can_metal", c_star + Vector3(-1.0, 0, -2.0), false, 0.0)
+
+		# 客舱内地面积血
+		b_blood.box(Vector3(mid_x - 1.0, 0.01, 28.5), Vector3(mid_x + 0.8, 0.02, 31.0))
+		b_blood.box(Vector3(mid_x - 0.6, 0.01, 41.0), Vector3(mid_x + 1.2, 0.02, 43.5))
+
+		# 记录客舱与走廊漫步点
+		walk_pts.append(c_port)
+		walk_pts.append(c_star)
+		walk_pts.append(Vector3(mid_x, 0.2, cz))
+
+	# 封死走廊前后端隔墙
+	b_cwall.box(Vector3(17.8, 0.0, port_z), Vector3(18.0, 3.6, star_z))
+	b_cwall.box(Vector3(88.0, 0.0, port_z), Vector3(88.2, 3.6, 34.6))
+	b_cwall.box(Vector3(88.0, 0.0, 37.4), Vector3(88.2, 3.6, star_z))
+
+	# 走廊吊灯
+	for lx in range(20, 92, 8):
+		var cl := _make_light(Vector3(float(lx), 3.2, cz), true)
+		cl.light_color = Color(1.0, 0.88, 0.60)
+		cl.light_energy = 2.2
+		cl.omni_range = 8.0
+
+	# -------------------------------------------------------------
+	# 4. 双向连通楼梯（甲板层与下层连通）
+	# -------------------------------------------------------------
+	# 前部阶梯: X 27 -> 33, 从上甲板 Y=3.6 下到主甲板 Y=0.0
+	var stair_steps := 16
+	for s in range(stair_steps):
+		var t0 := float(s) / float(stair_steps)
+		var t1 := float(s + 1) / float(stair_steps)
+		var sx0 := lerpf(27.0, 33.0, t0)
+		var sx1 := lerpf(27.0, 33.0, t1)
+		var sy0 := lerpf(3.6, 0.0, t0)
+		b_deck.box(Vector3(sx0, 0.0, 34.6), Vector3(sx1, sy0, 37.4))
+		walk_pts.append(Vector3((sx0 + sx1) * 0.5, sy0 + 0.3, cz))
+
+	# 后部阶梯: X 91 -> 97, 从上甲板餐厅 Y=3.6 下到下甲板派对区 Y=0.0
+	for s in range(stair_steps):
+		var t0 := float(s) / float(stair_steps)
+		var t1 := float(s + 1) / float(stair_steps)
+		var sx0 := lerpf(91.0, 97.0, t0)
+		var sx1 := lerpf(91.0, 97.0, t1)
+		var sy0 := lerpf(3.6, 0.0, t0)
+		b_deck.box(Vector3(sx0, 0.0, 34.6), Vector3(sx1, sy0, 37.4))
+		walk_pts.append(Vector3((sx0 + sx1) * 0.5, sy0 + 0.3, cz))
+
+	# -------------------------------------------------------------
+	# 5. 上甲板露天平台（栏杆、救生艇架、涂鸦、血池与躺椅）
+	# -------------------------------------------------------------
+	# 船舷栏杆 (Railings): 三横两立柱制式
+	for rx in range(12, 134, 3):
+		var fx := float(rx)
+		b_rail.box(Vector3(fx - 0.04, 3.6, port_z - 0.04), Vector3(fx + 0.04, 4.75, port_z + 0.04))
+		b_rail.box(Vector3(fx - 0.04, 3.6, star_z - 0.04), Vector3(fx + 0.04, 4.75, star_z + 0.04))
+	b_rail.box(Vector3(12.0, 4.70, port_z - 0.03), Vector3(134.0, 4.76, port_z + 0.03))
+	b_rail.box(Vector3(12.0, 4.25, port_z - 0.02), Vector3(134.0, 4.29, port_z + 0.02))
+	b_rail.box(Vector3(12.0, 3.85, port_z - 0.02), Vector3(134.0, 3.89, port_z + 0.02))
+	b_rail.box(Vector3(12.0, 4.70, star_z - 0.03), Vector3(134.0, 4.76, star_z + 0.03))
+	b_rail.box(Vector3(12.0, 4.25, star_z - 0.02), Vector3(134.0, 4.29, star_z + 0.02))
+	b_rail.box(Vector3(12.0, 3.85, star_z - 0.02), Vector3(134.0, 3.89, star_z + 0.02))
+
+	# 救生艇架 (Lifeboat Davits): 坚固的吊艇钢架
+	var davit_pos := [22.0, 38.0, 56.0, 102.0, 118.0]
+	for dx in davit_pos:
+		# 左舷吊架
+		b_davit.box(Vector3(dx - 0.15, 3.6, port_z - 0.15), Vector3(dx + 0.15, 6.2, port_z + 0.15))
+		b_davit.box(Vector3(dx - 0.12, 6.0, port_z - 1.5), Vector3(dx + 0.12, 6.2, port_z + 0.15))
+		b_davit.box(Vector3(dx - 0.02, 4.2, port_z - 1.4), Vector3(dx + 0.02, 6.0, port_z - 1.36))
+		# 右舷吊架
+		b_davit.box(Vector3(dx - 0.15, 3.6, star_z - 0.15), Vector3(dx + 0.15, 6.2, star_z + 0.15))
+		b_davit.box(Vector3(dx - 0.12, 6.0, star_z - 0.15), Vector3(dx + 0.12, 6.2, star_z + 1.5))
+		b_davit.box(Vector3(dx - 0.02, 4.2, star_z + 1.36), Vector3(dx + 0.02, 6.0, star_z + 1.4))
+
+	# 船艏立面 (X = 26.0) 与涂改船名涂鸦
+	b_super.box(Vector3(25.8, 3.6, port_z), Vector3(26.0, 6.8, star_z))
+	var graffiti := Label3D.new()
+	graffiti.text = "~~Adventure~~\nSS Fun =)"
+	graffiti.font_size = 56
+	graffiti.modulate = Color(0.85, 0.12, 0.15)
+	graffiti.pixel_size = 0.008
+	graffiti.position = Vector3(25.7, 5.2, cz)
+	graffiti.rotation.y = -PI * 0.5
+	add_child(graffiti)
+
+	# 艏部露天甲板垃圾堆
+	if ModelsDB.has("prop_box_cardboard"):
+		_spawn_model("prop_box_cardboard", Vector3(18.0, 3.6, cz + 2.0), true, 0.4)
+		_spawn_model("prop_box_cardboard", Vector3(17.5, 3.6, cz - 1.8), true, -0.6)
+	if ModelsDB.has("prop_barrel"):
+		_spawn_model("prop_barrel", Vector3(21.0, 3.6, cz + 3.2), true, 0.0)
+
+	# -------------------------------------------------------------
+	# 6. 上甲板血色泳池 (The Crimson Pool) & 池边躺椅
+	# -------------------------------------------------------------
+	# 泳池池底与侧壁
+	b_hull.box(Vector3(42.0, 2.2, 32.5), Vector3(54.0, 2.3, 39.5))
+	b_hull.box(Vector3(41.8, 2.2, 32.3), Vector3(42.0, 3.6, 39.7))
+	b_hull.box(Vector3(54.0, 2.2, 32.3), Vector3(54.2, 3.6, 39.7))
+	b_hull.box(Vector3(41.8, 2.2, 32.3), Vector3(54.2, 3.6, 32.5))
+	b_hull.box(Vector3(41.8, 2.2, 39.5), Vector3(54.2, 3.6, 39.7))
+	# 泳池外凸起边框 (Pool Rim)
+	b_super.box(Vector3(41.6, 3.6, 32.1), Vector3(54.4, 3.95, 32.6))
+	b_super.box(Vector3(41.6, 3.6, 39.4), Vector3(54.4, 3.95, 39.9))
+	b_super.box(Vector3(41.6, 3.6, 32.1), Vector3(42.1, 3.95, 39.9))
+	b_super.box(Vector3(53.9, 3.6, 32.1), Vector3(54.4, 3.95, 39.9))
+
+	# 血红色半透明水体 (Crimson Pool Water)
+	var pool_water := MeshInstance3D.new()
+	var qm := QuadMesh.new()
+	qm.size = Vector2(12.0, 7.0)
+	pool_water.mesh = qm
+	pool_water.rotation.x = -PI * 0.5
+	pool_water.position = Vector3(48.0, 3.5, cz)
+	var water_mat := StandardMaterial3D.new()
+	water_mat.albedo_color = Color(0.68, 0.05, 0.05, 0.82)
+	water_mat.roughness = 0.05
+	water_mat.metallic = 0.1
+	water_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	water_mat.emission_enabled = true
+	water_mat.emission = Color(0.35, 0.02, 0.02)
+	water_mat.emission_energy_multiplier = 0.8
+	pool_water.material_override = water_mat
+	add_child(pool_water)
+
+	# 泳池内漂浮遇害者残骸 / 遗物
+	if ModelsDB.has("prop_suitcase"):
+		_spawn_model("prop_suitcase", Vector3(45.0, 3.48, cz - 1.2), false, 0.8)
+		_spawn_model("prop_suitcase", Vector3(50.0, 3.48, cz + 1.5), false, -1.2)
+	if ModelsDB.has("blend_boots"):
+		_spawn_model("blend_boots", Vector3(47.5, 3.48, cz - 0.5), false, 2.1)
+	elif ModelsDB.has("prop_box_cardboard"):
+		_spawn_model("prop_box_cardboard", Vector3(47.5, 3.48, cz - 0.5), false, 2.1)
+
+	# 池边躺椅 (Sun Loungers): 泳池两侧成排布置
+	for px in range(43, 54, 3):
+		var flx := float(px)
+		var chair_l := Props.box_mesh(Vector3(1.8, 0.35, 0.75), Geom.plain_material("deck_lounger", Color(0.72, 0.70, 0.65), 0.6), Vector3(0, 0.175, 0))
+		chair_l.position = Vector3(flx, 3.6, 30.2)
+		chair_l.rotation.y = PI * 0.5
+		add_child(chair_l)
+		var chair_r := Props.box_mesh(Vector3(1.8, 0.35, 0.75), Geom.plain_material("deck_lounger", Color(0.72, 0.70, 0.65), 0.6), Vector3(0, 0.175, 0))
+		chair_r.position = Vector3(flx, 3.6, 41.8)
+		chair_r.rotation.y = -PI * 0.5
+		add_child(chair_r)
+
+	# 泳池周边大片血渍贴花与垃圾
+	b_blood.box(Vector3(39.0, 3.61, 29.0), Vector3(43.0, 3.62, 33.0))
+	b_blood.box(Vector3(53.0, 3.61, 38.0), Vector3(57.0, 3.62, 43.0))
+	b_blood.box(Vector3(45.0, 3.61, 28.0), Vector3(51.0, 3.62, 31.5))
+	for wx in range(36, 62, 4):
+		walk_pts.append(Vector3(float(wx), 3.8, 28.5))
+		walk_pts.append(Vector3(float(wx), 3.8, 43.5))
+
+	# -------------------------------------------------------------
+	# 7. 餐厅与酒吧区域残骸 (Restaurant / Bar / Lounge)
+	# -------------------------------------------------------------
+	# 上层建筑外立面 (X: 64 -> 92, Z: 25 -> 47, Y: 3.6 -> 6.8)
+	b_super.box(Vector3(64.0, 3.6, port_z), Vector3(64.2, 6.8, star_z))
+	b_super.box(Vector3(92.0, 3.6, port_z), Vector3(92.2, 6.8, star_z))
+	b_super.box(Vector3(64.0, 3.6, port_z), Vector3(92.0, 6.8, port_z + 0.3))
+	b_super.box(Vector3(64.0, 3.6, star_z - 0.3), Vector3(92.0, 6.8, star_z))
+	b_super.box(Vector3(64.0, 6.8, port_z), Vector3(92.0, 7.0, star_z))
+
+	# 吧台 (Bar Counter: L形木质长台)
+	b_cwall.box(Vector3(68.0, 3.6, 28.0), Vector3(78.0, 4.65, 29.0))
+	b_cwall.box(Vector3(77.0, 3.6, 29.0), Vector3(78.0, 4.65, 33.0))
+	# 吧台后酒架
+	b_cwall.box(Vector3(68.0, 4.2, port_z + 0.35), Vector3(78.0, 6.2, port_z + 0.75))
+
+	# 餐厅内翻倒的桌椅
+	var dining_spots := [
+		Vector3(70.0, 3.6, 38.0), Vector3(75.0, 3.6, 42.0),
+		Vector3(82.0, 3.6, 32.0), Vector3(84.0, 3.6, 40.0),
+		Vector3(88.0, 3.6, 36.0),
+	]
+	for idx in range(dining_spots.size()):
+		var pt: Vector3 = dining_spots[idx]
+		if ModelsDB.has("prop_table_wood"):
+			var t := _spawn_model("prop_table_wood", pt, true, rng.randf_range(0, TAU))
+			if t != null and idx % 2 == 1:
+				t.rotation.z = 1.4
+		if ModelsDB.has("prop_chair_school"):
+			var c1 := _spawn_model("prop_chair_school", pt + Vector3(0.9, 0, 0.4), false, rng.randf_range(0, TAU))
+			if c1 != null and idx % 3 == 0:
+				c1.rotation.x = 1.3
+
+	# 破碎的吊灯 (Broken Hanging Chandelier)
+	var chandelier := Node3D.new()
+	var ch_mesh := Props.box_mesh(Vector3(1.2, 0.25, 1.2), mat_brass, Vector3(0, 0, 0))
+	chandelier.add_child(ch_mesh)
+	chandelier.position = Vector3(77.0, 5.4, cz)
+	chandelier.rotation.z = 0.35
+	chandelier.rotation.x = -0.2
+	var ch_light := OmniLight3D.new()
+	ch_light.light_color = Color(1.0, 0.82, 0.45)
+	ch_light.light_energy = 3.5
+	ch_light.omni_range = 10.0
+	chandelier.add_child(ch_light)
+	add_child(chandelier)
+
+	# 餐厅内部血迹与漫步点
+	b_blood.box(Vector3(74.0, 3.61, 35.0), Vector3(79.0, 3.62, 40.0))
+	for rx in range(68, 90, 4):
+		walk_pts.append(Vector3(float(rx), 3.8, cz))
+		walk_pts.append(Vector3(float(rx), 3.8, 38.0))
+
+	# -------------------------------------------------------------
+	# 8. 下甲板派对总部 (Lower Deck Party Headquarters, X: 96 -> 134)
+	# -------------------------------------------------------------
+	b_pwall.box(Vector3(108.0, 0.0, port_z), Vector3(108.2, 3.6, 32.0))
+	b_pwall.box(Vector3(108.0, 0.0, 38.0), Vector3(108.2, 3.6, star_z))
+	b_pwall.box(Vector3(120.0, 0.0, port_z), Vector3(120.2, 3.6, cz - 1.5))
+	b_pwall.box(Vector3(120.0, 0.0, cz + 1.5), Vector3(120.2, 3.6, star_z))
+	b_pwall.box(Vector3(96.0, 0.0, cz - 0.1), Vector3(120.0, 3.6, cz + 0.1))
+
+	for px in range(100, 132, 6):
+		walk_pts.append(Vector3(float(px), 0.2, 30.0))
+		walk_pts.append(Vector3(float(px), 0.2, 42.0))
+
+	# 派对气球
+	var party_cols := [Color(0.72, 0.22, 0.24), Color(0.24, 0.38, 0.65), Color(0.75, 0.62, 0.25), Color(0.28, 0.58, 0.35), Color(0.68, 0.32, 0.58)]
+	for nb in range(45):
+		var b_pos := Vector3(rng.randf_range(98.0, 132.0), 2.2 + rng.randf() * 0.9, rng.randf_range(port_z + 1.5, star_z - 1.5))
+		var bal := MeshInstance3D.new()
+		var sph := SphereMesh.new()
+		sph.radius = 0.18
+		bal.mesh = sph
+		bal.material_override = Geom.plain_material("partybal" + str(nb), party_cols[rng.randi() % party_cols.size()], 0.85)
+		bal.position = b_pos
+		add_child(bal)
+
+	# 派对长桌与蛋糕（千万别吃）
+	var cake_spots := [
+		Vector3(104.0, 0.0, 30.0), Vector3(114.0, 0.0, 42.0),
+		Vector3(126.0, 0.0, 32.0), Vector3(128.0, 0.0, 41.0),
+	]
+	for cs in cake_spots:
+		var tab := Props.box_mesh(Vector3(1.8, 0.75, 1.0), Geom.plain_material("partytab", Color(0.55, 0.50, 0.44), 0.9), Vector3(0, 0.375, 0))
+		tab.position = cs
+		add_child(tab)
+		var body := Geom.box_body(Vector3(1.8, 0.8, 1.0))
+		body.position = Vector3(0, 0.4, 0)
+		tab.add_child(body)
+		var cake := Props.box_mesh(Vector3(0.45, 0.28, 0.45), Geom.plain_material("cake", Color(0.85, 0.78, 0.68), 0.9), Vector3(0, 0.9, 0))
+		tab.add_child(cake)
+
+	# 墙壁笑脸 =) 涂鸦
+	var smiley_spots := [
+		{"pos": Vector3(107.9, 2.0, 30.0), "rot": PI * 0.5},
+		{"pos": Vector3(120.3, 2.0, 42.0), "rot": -PI * 0.5},
+		{"pos": Vector3(133.8, 2.0, cz), "rot": PI},
+	]
+	for sp in smiley_spots:
+		var sl := Label3D.new()
+		sl.text = "=)"
+		sl.font_size = 64
+		sl.modulate = Color(0.92, 0.15, 0.15)
+		sl.pixel_size = 0.009
+		sl.position = sp["pos"]
+		sl.rotation.y = sp["rot"]
+		add_child(sl)
+
+	# 派对房间温暖明亮灯光
+	for lx in [104, 114, 126]:
+		var pl1 := _make_light(Vector3(float(lx), 3.1, 30.0), true)
+		pl1.light_color = Color(1.0, 0.88, 0.52)
+		pl1.light_energy = 2.6
+		var pl2 := _make_light(Vector3(float(lx), 3.1, 42.0), true)
+		pl2.light_color = Color(1.0, 0.88, 0.52)
+		pl2.light_energy = 2.6
+
+	# -------------------------------------------------------------
+	# 9. 绿色浓雾区域 (Green Fog Volumes)
+	# -------------------------------------------------------------
+	var fog_boxes := [
+		{"pos": Vector3(tw * 0.5, 2.0, port_z - 6.0), "size": Vector3(tw, 10.0, 14.0)},
+		{"pos": Vector3(tw * 0.5, 2.0, star_z + 6.0), "size": Vector3(tw, 10.0, 14.0)},
+		{"pos": Vector3(8.0, 2.0, cz), "size": Vector3(18.0, 10.0, 30.0)},
+		{"pos": Vector3(136.0, 2.0, cz), "size": Vector3(18.0, 10.0, 30.0)},
+	]
+	for fb in fog_boxes:
+		var fv := FogVolume.new()
+		var fm := FogMaterial.new()
+		fm.density = 0.85
+		fm.albedo = Color(0.12, 0.46, 0.18)
+		fm.emission = Color(0.04, 0.18, 0.06)
+		fv.material = fm
+		fv.size = fb["size"]
+		fv.position = fb["pos"]
+		add_child(fv)
+
+	# -------------------------------------------------------------
+	# 10. 几何体合并提交 (Commit)
+	# -------------------------------------------------------------
+	_commit_boxes(b_hull)
+	_commit_boxes(b_deck)
+	_commit_boxes(b_cfloor)
+	_commit_boxes(b_pfloor)
+	_commit_boxes(b_cwall)
+	_commit_boxes(b_pwall)
+	_commit_boxes(b_super)
+	_commit_boxes(b_rail)
+	_commit_boxes(b_davit)
+	_commit_boxes(b_metal)
+
+	# 血迹贴花几何（不参与物理碰撞）
+	if not b_blood.is_empty():
+		var blood_mi := b_blood.build(b_blood.mat)
+		add_child(blood_mi)
+
+	# 出生点设置在艏甲板
+	spawn_cell = Vector3(18.0, 3.6, cz)
+	player_spawn = spawn_cell + Vector3(0, 0.2, 0)
 
 # ------------------------------------------------------------------ 城市类
 
