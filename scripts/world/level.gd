@@ -865,6 +865,8 @@ func _wall_material_info() -> Dictionary:
 			return {"id": "beige_wall_001", "tile_meters": 2.0, "tint": col}
 		"L61":
 			return {"id": "beige_wall_001", "tile_meters": 2.0, "tint": col}
+		"L52":
+			return {"id": "concrete_slab_wall_02", "tile_meters": 2.0, "tint": col}
 		"L0", "LEX":
 			# L0 黄墙纸 / 废弃层墙纸
 			return {"id": "decrepit_wallpaper", "tile_meters": 2.0, "tint": col}
@@ -914,6 +916,8 @@ func _floor_material_info() -> Dictionary:
 			return {"id": "caban", "tile_meters": 2.0, "tint": col, "kind": "carpet_l0b"}
 		"L61":
 			return {"id": "dirty_tiles", "tile_meters": 1.5, "tint": col, "kind": "tile_mall"}
+		"L52":
+			return {"id": "brushed_concrete_04", "tile_meters": 2.0, "tint": col, "kind": "concrete_desolate"}
 		"L0", "L26":
 			# L0 潮湿地毯、废弃层地毯
 			return {"id": "dirty_carpet", "tile_meters": 2.0, "tint": col, "kind": "carpet_l0"}
@@ -969,6 +973,8 @@ func _ceil_material_info() -> Dictionary:
 		return {"id": "ceiling_interior", "tile_meters": 2.0, "tint": col}
 	if id == "L61":
 		return {"id": "ceiling_interior", "tile_meters": 2.0, "tint": col}
+	if id == "L52":
+		return {"id": "concrete_slab_wall_02", "tile_meters": 2.0, "tint": col}
 	if id == "L5":
 		return {"id": "beige_wall_001", "tile_meters": 2.0, "tint": col}
 	if id in ["L1", "L33", "L810"]:
@@ -4631,6 +4637,17 @@ func _gen_corridor() -> void:
 	var cb := _b("ceil")
 	var pos := Vector3(cell * 2, 0, cell * 2)
 	var dir := Vector3.RIGHT
+
+	if str(def.get("id", "")) == "L52":
+		var p_remains := pos + dir * 3.0 + Vector3(0.6, 0.0, 0.6)
+		var pb_l52 := PropBatch.new()
+		if ModelsDB.has("prop_suitcase"):
+			pb_l52.add("prop_suitcase", p_remains, rng.randf_range(0, TAU), true)
+		if ModelsDB.has("blend_notebook"):
+			_spawn_model("blend_notebook", p_remains + Vector3(0.3, 0.05, 0.2), false, rng.randf_range(0, TAU))
+		if ModelsDB.has("blend_stationery"):
+			_spawn_model("blend_stationery", p_remains + Vector3(-0.3, 0.05, 0.1), false, rng.randf_range(0, TAU))
+		pb_l52.flush(self)
 
 	# 规划大厅段位置（避开首段，均匀分布）
 	var hall_segs := {}
