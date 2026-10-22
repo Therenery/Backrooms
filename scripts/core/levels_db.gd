@@ -86,9 +86,9 @@ const LEVELS := [
 		"desc_zh": "一座太空观星站。金属舱壁、控制台与低频嗡鸣，巨大的玻璃舷窗外是无尽星空，远方能看见被称为 Sol 的恒星与地球。",
 		"desc_en": "An observatory space station. Metal bulkheads, consoles, humming air ducts, and massive windows overlooking endless stars, with Sol and Earth gleaming far away.",
 		"size": [24, 24], "cell": 4.0, "wall_h": 3.6, "density": 0.25,
-		"col_wall": Color(0.48, 0.52, 0.56), "col_floor": Color(0.35, 0.38, 0.42), "col_ceil": Color(0.28, 0.30, 0.35),
-		"fog": Color(0.005, 0.005, 0.015), "fog_d": 0.001, "ambient": 0.52, "exposure": 1.0,
-		"light_chance": 0.5, "light_col": Color(0.85, 0.92, 1.0), "light_e": 2.6, "flicker": 0.0,
+		"col_wall": Color(0.55, 0.58, 0.62), "col_floor": Color(0.42, 0.45, 0.48), "col_ceil": Color(0.38, 0.40, 0.45),
+		"fog": Color(0.08, 0.10, 0.15), "fog_d": 0.001, "ambient": 0.68, "ambient_floor": 0.65, "exposure": 1.05, "amb_mult": 0.75,
+		"light_chance": 0.5, "light_col": Color(0.85, 0.92, 1.0), "light_e": 3.6, "flicker": 0.0,
 		"sanity_drain": 0.0, "tear_max": 2, "tear_dark_bias": false,
 		"anim": {"freq": 48.0, "wave": 0, "gain": 0.012, "noise": 0.004},
 		"entities": [],
@@ -106,9 +106,9 @@ const LEVELS := [
 		"desc_zh": "Level 0 的翻新版：干燥红地毯、刷白的墙面、稳定工作的 Wi-Fi 和插座。整洁只是表面——被触碰过的地方会迅速剥落崩坏。偶尔能找到还在运转的卫生间。",
 		"desc_en": "A remodeled Level 0: dry red carpet, freshly painted white walls, working Wi-Fi and outlets. Skin-deep neatness that crumbles on interaction. Occasional functioning bathrooms.",
 		"size": [22, 22], "cell": 4.2, "wall_h": 3.1, "density": 0.40,
-		"col_wall": Color(0.96, 0.96, 0.96), "col_floor": Color(0.72, 0.16, 0.18), "col_ceil": Color(0.95, 0.95, 0.95),
-		"fog": Color(0.85, 0.85, 0.85), "fog_d": 0.015, "ambient": 0.65,
-		"light_chance": 0.55, "light_col": Color(1.0, 1.0, 0.98), "light_e": 2.8, "flicker": 0.05,
+		"col_wall": Color(0.80, 0.80, 0.80), "col_floor": Color(0.72, 0.16, 0.18), "col_ceil": Color(0.75, 0.75, 0.75),
+		"fog": Color(0.55, 0.55, 0.55), "fog_d": 0.015, "ambient": 0.48, "exposure": 0.72,
+		"light_chance": 0.40, "light_col": Color(1.0, 1.0, 0.98), "light_e": 2.1, "flicker": 0.05,
 		"sanity_drain": 0.8, "tear_max": 3, "tear_wall_only": true, "tear_dark_bias": false,
 		"anim": {"freq": 120.0, "wave": 0, "gain": 0.012, "noise": 0.008},
 		"entities": [{"kind": "wretch", "chance": 0.02}, {"kind": "duller", "chance": 0.02}],
@@ -125,8 +125,8 @@ const LEVELS := [
 		"desc_en": "Concrete halls and parking decks. Pipes knock overhead. Home to Base Alpha, Trader's Keep and Tom's Diner.",
 		"size": [20, 20], "cell": 8.0, "wall_h": 3.3, "density": 0.30,
 		"col_wall": Color(0.60, 0.60, 0.58), "col_floor": Color(0.38, 0.39, 0.40), "col_ceil": Color(0.56, 0.56, 0.55),
-		"fog": Color(0.29, 0.29, 0.28), "fog_d": 0.020, "ambient": 0.52, "ambient_floor": 0.48, "exposure": 0.85,
-		"light_chance": 0.18, "light_col": Color(0.79, 0.84, 0.88), "light_e": 3.2, "flicker": 0.14,
+		"fog": Color(0.29, 0.29, 0.28), "fog_d": 0.020, "ambient": 0.62, "ambient_floor": 0.58, "exposure": 1.0,
+		"light_chance": 0.18, "light_col": Color(0.85, 0.88, 0.92), "light_e": 4.4, "flicker": 0.14,
 		"sanity_drain": 1.3, "tear_max": 3, "tear_dark_bias": true,
 		"anim": {"freq": 62.0, "wave": 2, "gain": 0.045, "noise": 0.022},
 		"entities": [{"kind": "duller", "chance": 0.030}, {"kind": "deathmoth", "chance": 0.04},
@@ -152,13 +152,13 @@ const LEVELS := [
 	{
 		"id": "L2", "num": "2", "title_zh": "管道", "title_en": "Abandoned Utility Halls",
 		"net": true, "net_ms": 350,
-		"cls": 2, "builder": "pipes", "infinite": true, "no_volfog": true, "ssao_i": 0.9, "exposure": 0.95, "wiki": "level-2",
+		"cls": 2, "builder": "pipes", "infinite": true, "no_volfog": true, "ssao_i": 0.9, "exposure": 0.80, "wiki": "level-2",
 		"desc_zh": "闷热的维修走廊，机器与管线。最常见的出口是通往 Level 1、3、4 的未上锁的门。",
 		"desc_en": "Sweltering utility halls of machinery and pipes. Exits: unlocked doors to Levels 1, 3, 4.",
 		"size": [26, 26], "cell": 2.9, "wall_h": 2.4, "density": 0.52,
 		"col_wall": Color(0.58, 0.60, 0.55), "col_floor": Color(0.44, 0.46, 0.42), "col_ceil": Color(0.46, 0.48, 0.43),
 		"fog": Color(0.28, 0.31, 0.28), "fog_d": 0.040, "ambient": 0.30,
-		"light_chance": 0.20, "light_col": Color(1.0, 0.85, 0.63), "light_e": 2.4, "flicker": 0.55,
+		"light_chance": 0.20, "light_col": Color(1.0, 0.85, 0.63), "light_e": 2.0, "flicker": 0.55,
 		"sanity_drain": 1.8, "tear_max": 0, "tear_disabled": true,
 		"anim": {"freq": 84.0, "wave": 3, "gain": 0.030, "noise": 0.045},
 		"entities": [{"kind": "smiler", "chance": 0.05}, {"kind": "deathmoth", "chance": 0.05},
@@ -179,9 +179,9 @@ const LEVELS := [
 		"desc_zh": "砖石机房与电线隧道。越往里越热，墙壁周期性地泛紫——他们管那叫“紫化”。",
 		"desc_en": "Brick machine rooms and cable tunnels; hotter deeper in, walls cycle purple — 'purpification'.",
 		"size": [26, 26], "cell": 3.6, "wall_h": 3.1, "density": 0.44, "purple": true,
-		"col_wall": Color(0.30, 0.31, 0.35), "col_floor": Color(0.20, 0.21, 0.24), "col_ceil": Color(0.25, 0.26, 0.30),
-		"fog": Color(0.13, 0.13, 0.18), "fog_d": 0.085, "ambient": 0.16,
-		"light_chance": 0.10, "light_col": Color(0.81, 0.84, 0.91), "light_e": 1.8, "flicker": 0.75,
+		"col_wall": Color(0.42, 0.43, 0.46), "col_floor": Color(0.32, 0.33, 0.36), "col_ceil": Color(0.35, 0.36, 0.40),
+		"fog": Color(0.22, 0.20, 0.28), "fog_d": 0.018, "ambient": 0.65, "ambient_floor": 0.62, "exposure": 0.95, "amb_mult": 0.75,
+		"light_chance": 0.35, "light_col": Color(0.88, 0.90, 0.95), "light_e": 3.2, "flicker": 0.35,
 		"sanity_drain": 1.5, "tear_max": 1, "tear_dark_bias": true,
 		"anim": {"freq": 120.0, "wave": 3, "gain": 0.030, "noise": 0.038},
 		"entities": [{"kind": "clump", "chance": 0.05}, {"kind": "smiler", "chance": 0.05},
@@ -203,8 +203,8 @@ const LEVELS := [
 		"desc_en": "Endless empty offices. Vending machines, coolers and fountains — the best Almond Water source. Exits vanish when unobserved.",
 		"size": [24, 24], "cell": 4.6, "wall_h": 2.75, "density": 0.34, "tear_ephemeral": true,
 		"col_wall": Color(0.89, 0.88, 0.85), "col_floor": Color(0.29, 0.30, 0.32), "col_ceil": Color(0.80, 0.80, 0.78),
-		"fog": Color(0.72, 0.71, 0.65), "fog_d": 0.022, "ambient": 0.55, "exposure": 0.75,
-		"light_chance": 0.55, "light_col": Color(0.96, 0.97, 1.0), "light_e": 2.0, "flicker": 0.18,
+		"fog": Color(0.72, 0.71, 0.65), "fog_d": 0.020, "ambient": 0.62, "ambient_floor": 0.58, "exposure": 0.98,
+		"light_chance": 0.55, "light_col": Color(0.96, 0.97, 1.0), "light_e": 3.0, "flicker": 0.18,
 		"sanity_drain": 0.7, "tear_max": 2, "tear_dark_bias": false,
 		"anim": {"freq": 100.0, "wave": 0, "gain": 0.026, "noise": 0.010},
 		"entities": [{"kind": "windows", "chance": 0.02}, {"kind": "bone_thief", "chance": 0.003}],
@@ -228,8 +228,8 @@ const LEVELS := [
 		"desc_en": "A 1930s infinite hotel, unnaturally clean. Whispers, shoulder taps, staring paintings; the boiler room leads down.",
 		"size": [24, 24], "cell": 4.0, "wall_h": 3.2, "density": 0.42,
 		"col_wall": Color(0.42, 0.17, 0.16), "col_floor": Color(0.36, 0.13, 0.13), "col_ceil": Color(0.62, 0.58, 0.50),
-		"fog": Color(0.29, 0.16, 0.14), "fog_d": 0.038, "ambient": 0.42, "exposure": 0.80,
-		"light_chance": 0.40, "light_col": Color(1.0, 0.85, 0.66), "light_e": 1.8, "flicker": 0.22,
+		"fog": Color(0.29, 0.16, 0.14), "fog_d": 0.020, "ambient": 0.65, "ambient_floor": 0.60, "exposure": 1.04,
+		"light_chance": 0.40, "light_col": Color(1.0, 0.85, 0.66), "light_e": 3.0, "flicker": 0.22,
 		"sanity_drain": 1.2, "tear_max": 2, "tear_dark_bias": true,
 		"anim": {"freq": 96.0, "wave": 2, "gain": 0.030, "noise": 0.020},
 		"entities": [{"kind": "duller", "chance": 0.05}, {"kind": "windows", "chance": 0.03},
@@ -288,9 +288,9 @@ const LEVELS := [
 		"desc_zh": "淹没的黑暗大厅，水深及胸。恐惧不在实体，而在水面之下。",
 		"desc_en": "Drowned dark halls, chest-deep water. The fear isn't entities — it's what's below.",
 		"size": [22, 22], "cell": 4.8, "wall_h": 3.8, "density": 0.30,
-		"col_wall": Color(0.24, 0.33, 0.35), "col_floor": Color(0.13, 0.19, 0.21), "col_ceil": Color(0.19, 0.28, 0.30),
-		"fog": Color(0.07, 0.13, 0.15), "fog_d": 0.072, "ambient": 0.14,
-		"light_chance": 0.12, "light_col": Color(0.62, 0.82, 0.88), "light_e": 1.8, "flicker": 0.30,
+		"col_wall": Color(0.38, 0.45, 0.48), "col_floor": Color(0.25, 0.30, 0.32), "col_ceil": Color(0.32, 0.38, 0.40),
+		"fog": Color(0.18, 0.25, 0.28), "fog_d": 0.018, "ambient": 0.65, "ambient_floor": 0.60, "exposure": 0.95, "amb_mult": 0.75,
+		"light_chance": 0.32, "light_col": Color(0.72, 0.88, 0.95), "light_e": 3.2, "flicker": 0.20,
 		"sanity_drain": 1.45, "tear_max": 1, "tear_dark_bias": true,
 		"anim": {"freq": 52.0, "wave": 0, "gain": 0.020, "noise": 0.05},
 		"entities": [{"kind": "thing7", "chance": 0.012}],
@@ -355,7 +355,8 @@ const LEVELS := [
 		"desc_en": "Endless wheat under a fixed overcast noon, occasional light rain. The dirt road may lead to Level 11.",
 		"size": [40, 40], "cell": 6.4, "wall_h": 2.4, "density": 0.0,
 		"col_wall": Color(0.73, 0.66, 0.42), "col_floor": Color(0.79, 0.64, 0.31), "col_ceil": Color(0.75, 0.78, 0.80),
-		"fog": Color(0.68, 0.71, 0.74), "fog_d": 0.014, "ambient": 0.72, "outdoor": true,
+		"fog": Color(0.55, 0.58, 0.60), "fog_d": 0.014, "ambient": 0.36, "ambient_floor": 0.36, "exposure": 0.70, "outdoor": true,
+		"sky_top": Color(0.42, 0.46, 0.52), "sky_horizon": Color(0.58, 0.60, 0.62), "sun_e": 0.40,
 		"light_chance": 0.0, "light_col": Color(0.95, 0.93, 0.85), "light_e": 2.2, "flicker": 0.0,
 		"sanity_drain": 0.35, "tear_max": 0, "tear_disabled": true,
 		"anim": {"freq": 66.0, "wave": 0, "gain": 0.012, "noise": 0.03},
@@ -444,9 +445,9 @@ const LEVELS := [
 		"desc_zh": "无限的中转隧道。门后几乎通向每一层——但大多数门需要对应的层级钥匙。地上偶尔会开出去往 94 的洞。",
 		"desc_en": "An endless transit tunnel. Doors lead to nearly every level — most need their Level Key. Holes to Level 94 open in the floor.",
 		"size": [30, 6], "cell": 5.2, "wall_h": 4.2, "density": 0.12,
-		"col_wall": Color(0.33, 0.31, 0.29), "col_floor": Color(0.16, 0.16, 0.16), "col_ceil": Color(0.22, 0.21, 0.20),
-		"fog": Color(0.15, 0.14, 0.12), "fog_d": 0.016, "ambient": 0.34,
-		"light_chance": 0.42, "light_col": Color(1.0, 0.78, 0.49), "light_e": 1.7, "flicker": 0.03,
+		"col_wall": Color(0.48, 0.46, 0.44), "col_floor": Color(0.32, 0.32, 0.32), "col_ceil": Color(0.36, 0.35, 0.34),
+		"fog": Color(0.22, 0.22, 0.20), "fog_d": 0.015, "ambient": 0.65, "ambient_floor": 0.62, "exposure": 0.95, "amb_mult": 0.75,
+		"light_chance": 0.55, "light_col": Color(1.0, 0.84, 0.58), "light_e": 3.2, "flicker": 0.03,
 		"sanity_drain": -0.4, "tear_max": 0, "tear_disabled": true,
 		"anim": {"freq": 0.0, "wave": 0, "gain": 0.0, "noise": 0.0},
 		"entities": [],
@@ -504,7 +505,8 @@ const LEVELS := [
 		"desc_en": "A stop-motion cartoon town. At night the screening starts and they step out. The water tower stores Almond Water.",
 		"size": [22, 22], "cell": 5.8, "wall_h": 2.1, "density": 0.52,
 		"col_wall": Color(0.60, 0.55, 0.43), "col_floor": Color(0.46, 0.51, 0.25), "col_ceil": Color(0.56, 0.54, 0.44),
-		"fog": Color(0.70, 0.66, 0.53), "fog_d": 0.012, "ambient": 0.85,
+		"fog": Color(0.60, 0.56, 0.48), "fog_d": 0.012, "ambient": 0.40, "ambient_floor": 0.40, "exposure": 0.74,
+		"sky_top": Color(0.44, 0.40, 0.32), "sky_horizon": Color(0.60, 0.56, 0.46), "sun_e": 0.45,
 		"light_chance": 0.22, "light_col": Color(1.0, 0.91, 0.69), "light_e": 2.3, "flicker": 0.05,
 		"sanity_drain": 0.5, "tear_max": 2, "tear_dark_bias": true,
 		"anim": {"freq": 88.0, "wave": 2, "gain": 0.028, "noise": 0.018},
@@ -667,8 +669,8 @@ const LEVELS := [
 		"desc_en": "A massive, seemingly endless library extensively decorated with elegant woodwork and deep green carpet. Safe, tranquil, and filled with archived knowledge.",
 		"size": [24, 24], "cell": 4.5, "wall_h": 3.8, "density": 0.35,
 		"col_wall": Color(0.42, 0.26, 0.14), "col_floor": Color(0.12, 0.30, 0.18), "col_ceil": Color(0.88, 0.84, 0.76),
-		"fog": Color(0.78, 0.74, 0.65), "fog_d": 0.008, "ambient": 0.75, "exposure": 1.0,
-		"light_chance": 0.45, "light_col": Color(1.0, 0.92, 0.78), "light_e": 2.8, "flicker": 0.0,
+		"fog": Color(0.78, 0.74, 0.65), "fog_d": 0.008, "ambient": 0.58, "ambient_floor": 0.56, "exposure": 0.85,
+		"light_chance": 0.45, "light_col": Color(1.0, 0.92, 0.78), "light_e": 2.1, "light_range": 9.0, "flicker": 0.0,
 		"sanity_drain": 0.0, "tear_max": 2, "tear_dark_bias": false,
 		"anim": {"freq": 40.0, "wave": 0, "gain": 0.01, "noise": 0.005},
 		"entities": [],
@@ -759,7 +761,8 @@ const LEVELS := [
 		"desc_en": "Perpetual dusk. The grass is orange-red, the wind has no direction. It remembers when you leave — don't miss the last train.",
 		"size": [26, 26], "cell": 5.2, "wall_h": 2.2, "density": 0.05,
 		"col_wall": Color(0.85, 0.5, 0.3), "col_floor": Color(0.72, 0.45, 0.25), "col_ceil": Color(0.9, 0.6, 0.45),
-		"fog": Color(0.78, 0.5, 0.3), "fog_d": 0.014, "ambient": 0.75,
+		"fog": Color(0.60, 0.40, 0.28), "fog_d": 0.014, "ambient": 0.48, "ambient_floor": 0.48, "exposure": 0.78,
+		"sky_top": Color(0.48, 0.30, 0.22), "sky_horizon": Color(0.72, 0.50, 0.35), "sun_e": 0.58,
 		"light_chance": 0.15, "light_col": Color(1.0, 0.7, 0.4), "light_e": 2.0, "flicker": 0.05,
 		"sanity_drain": 0.2, "tear_max": 1,
 		"anim": {"freq": 70.0, "wave": 0, "gain": 0.02, "noise": 0.008},
@@ -775,8 +778,9 @@ const LEVELS := [
 		"desc_zh": "一座看似没有山基的无尽孤峰，酷似喜马拉雅山脉与珠穆朗玛峰。所有实体在此死亡。狂暴的风雪撕扯着视野，极度的严寒不断削减理智与体温。",
 		"desc_en": "A seemingly baseless mountain resembling Mount Everest. All discovered entities perish here. Howling blizzards, sheer rock faces, and fatal subzero cold.",
 		"size": [26, 26], "cell": 4.5, "wall_h": 6.0, "density": 0.35,
-		"col_wall": Color(0.32, 0.35, 0.38), "col_floor": Color(0.90, 0.94, 0.98), "col_ceil": Color(0.70, 0.75, 0.82),
-		"fog": Color(0.72, 0.78, 0.85), "fog_d": 0.045, "ambient": 0.55,
+		"col_wall": Color(0.32, 0.35, 0.38), "col_floor": Color(0.75, 0.80, 0.86), "col_ceil": Color(0.70, 0.75, 0.82),
+		"fog": Color(0.60, 0.66, 0.72), "fog_d": 0.045, "ambient": 0.35, "ambient_floor": 0.35, "exposure": 0.68,
+		"sky_top": Color(0.35, 0.42, 0.52), "sky_horizon": Color(0.55, 0.60, 0.68), "sun_e": 0.32,
 		"light_chance": 0.15, "light_col": Color(0.85, 0.92, 1.0), "light_e": 2.2, "flicker": 0.2,
 		"sanity_drain": 2.2, "tear_max": 2, "tear_dark_bias": true,
 		"anim": {"freq": 35.0, "wave": 2, "gain": 0.05, "noise": 0.04},
@@ -823,7 +827,11 @@ func _apply_amb_defaults(d: Dictionary) -> void:
 		var id: String = str(d.get("id", ""))
 		var builder: String = str(d.get("builder", ""))
 		var cls: int = int(d.get("cls", -1))
-		if id == "L666":
+		if bool(d.get("silence", false)):
+			# 消音室（L6）：原文就是 soundproof room，不该有任何底噪。
+			d["amb"] = "none"
+			d["amb_vol"] = -80.0
+		elif id == "L666":
 			d["amb"] = "none"
 			d["amb_vol"] = -30.0
 		elif id == "L93":
@@ -838,7 +846,7 @@ func _apply_amb_defaults(d: Dictionary) -> void:
 		elif builder in ["cave", "water", "field", "dark", "city", "suburb"]:
 			d["amb"] = "drone"
 			d["amb_vol"] = -12.0
-		elif builder in ["maze", "office", "hotel", "pipes", "bathroom", "library", "corridor", "fun", "playland", "lightsout", "toon"]:
+		elif builder in ["maze", "office", "hotel", "pipes", "bathroom", "library", "corridor", "fun", "playland", "toon"]:
 			d["amb"] = "hum"
 			d["amb_vol"] = -12.0
 		else:

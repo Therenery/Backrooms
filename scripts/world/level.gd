@@ -44,6 +44,7 @@ var loot_uid := 1
 var net_timer := 0.0
 var tear_uid := 1
 var _scatter_pending := false
+var _catch_floor_added := false
 
 var base_rooms: Array = []
 var noclip_mgr
@@ -182,6 +183,14 @@ func setup(def_in: Dictionary, seed_in: int) -> void:
 
 	player_spawn = spawn_cell + Vector3(0, 0.2, 0)
 	Game.entry_pos = player_spawn
+
+	# 露天层级（L9 郊区 / L11 不夜城 / 麦田 / 卡通镇）**没有外墙**：
+	# 生成器只管摆建筑，地图边缘是敞开的。补一层兜底地板接住下坠，
+	# 再围一圈隐形碰撞墙，把玩家关在地图里。
+	if builder in ["city", "suburb", "field", "toon"]:
+		_add_catch_floor()
+		_add_boundary_walls()
+
 	# 开局补给不能在这里撒：setup() 时层级**还没进场景树**，
 	# 而 pickups.gd 的 build() 要用 get_tree().create_timer()，会拿到 null。
 	# 所以标记一下，等 _ready()（已进树）再撒。
@@ -306,6 +315,9 @@ func _process_infinite() -> void:
 ## 外墙能挡走路，但 /tp、切出、飞行都可能把人送出边界；有了它，
 ## 即使出去了也只是站在看不见的地板上，不会无止境下坠。
 func _add_catch_floor() -> void:
+	if _catch_floor_added:
+		return
+	_catch_floor_added = true
 	var tw := W * cell
 	var th := H * cell
 	var body := StaticBody3D.new()
@@ -320,6 +332,26 @@ func _add_catch_floor() -> void:
 	cs.position = Vector3(tw * 0.5, -2.5, th * 0.5)
 	body.add_child(cs)
 	add_child(body)
+
+## 地图边缘一圈隐形碰撞墙：只有碰撞体，没有网格、贴图、阴影。
+## 露天层级（郊区/不夜城/麦田/卡通镇）本来就没有外墙，玩家跑出地图边缘
+## 会一路坠进虚空；兜底地板只保证"不会无限下落"，这一圈墙保证"根本出不去"。
+func _add_boundary_walls() -> void:
+	var tw := W * cell
+	var th := H * cell
+	var margin := 8.0       # 墙离地图边缘的距离（兜底地板够宽，接得住）
+	var wall_hh := 40.0     # 足够高：走不上去，也翻不出去
+	var thick := 0.6
+	var specs := [
+		[Vector3(-margin, wall_hh * 0.5, th * 0.5), Vector3(thick, wall_hh, th + margin * 2.0)],
+		[Vector3(tw + margin, wall_hh * 0.5, th * 0.5), Vector3(thick, wall_hh, th + margin * 2.0)],
+		[Vector3(tw * 0.5, wall_hh * 0.5, -margin), Vector3(tw + margin * 2.0, wall_hh, thick)],
+		[Vector3(tw * 0.5, wall_hh * 0.5, th + margin), Vector3(tw + margin * 2.0, wall_hh, thick)],
+	]
+	for s in specs:
+		var body := Geom.box_body(s[1])
+		body.position = s[0]
+		add_child(body)
 
 ## 在指定位置生成一个实体（/summon 用）
 func summon_entity(kind: String, pos: Vector3) -> void:
@@ -619,19 +651,24 @@ func _make_env() -> void:
 		var sm := ProceduralSkyMaterial.new()
 		match builder:
 			"field":
-				sm.sky_top_color = Color(0.62, 0.66, 0.70)
-				sm.sky_horizon_color = Color(0.80, 0.80, 0.78)
+				sm.sky_top_color = def.get("sky_top", Color(0.62, 0.66, 0.70))
+				sm.sky_horizon_color = def.get("sky_horizon", Color(0.80, 0.80, 0.78))
 				sm.ground_bottom_color = Color(0.55, 0.50, 0.40)
 				sm.ground_horizon_color = Color(0.75, 0.72, 0.65)
 			"city":
-				sm.sky_top_color = Color(0.05, 0.07, 0.12)
-				sm.sky_horizon_color = Color(0.16, 0.20, 0.30)
+				sm.sky_top_color = def.get("sky_top", Color(0.05, 0.07, 0.12))
+				sm.sky_horizon_color = def.get("sky_horizon", Color(0.16, 0.20, 0.30))
 			"suburb":
-				sm.sky_top_color = Color(0.015, 0.02, 0.035)
-				sm.sky_horizon_color = Color(0.06, 0.07, 0.11)
+				sm.sky_top_color = def.get("sky_top", Color(0.015, 0.02, 0.035))
+				sm.sky_horizon_color = def.get("sky_horizon", Color(0.06, 0.07, 0.11))
 			"toon":
-				sm.sky_top_color = Color(0.55, 0.5, 0.38)
-				sm.sky_horizon_color = Color(0.78, 0.72, 0.55)
+				sm.sky_top_color = def.get("sky_top", Color(0.55, 0.5, 0.38))
+				sm.sky_horizon_color = def.get("sky_horizon", Color(0.78, 0.72, 0.55))
+			"mountain":
+				sm.sky_top_color = def.get("sky_top", Color(0.35, 0.42, 0.52))
+				sm.sky_horizon_color = def.get("sky_horizon", Color(0.55, 0.62, 0.72))
+				sm.ground_bottom_color = Color(0.40, 0.45, 0.50)
+				sm.ground_horizon_color = Color(0.55, 0.60, 0.68)
 		sky.sky_material = sm
 		env.background_mode = Environment.BG_SKY
 		env.sky = sky
@@ -639,7 +676,11 @@ func _make_env() -> void:
 		env.background_mode = Environment.BG_COLOR
 		env.background_color = fogc
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = fogc.lightened(0.25)
+	# 环境光颜色跟着雾色走，但太空站、洞穴这类雾色接近纯黑的层，
+	# 环境光颜色也会被压成黑——那样 ambient 能量调多高都照不亮墙面。
+	# 这里给每个通道一个下限，只影响原本就极暗的层，亮层的配色不变。
+	var amb_col: Color = def.get("amb_col", fogc.lightened(0.30))
+	env.ambient_light_color = Color(maxf(amb_col.r, 0.35), maxf(amb_col.g, 0.35), maxf(amb_col.b, 0.35))
 	# 室内环境光：这是"铺底光"，最可靠的可见度来源。
 	# 实测教训：只靠点光源没用 —— L2 管道层有 82 盏灯、能量 3.84、范围 7.5 米，
 	# 6 米内就有 2 盏，但因为层里材质**反照率太低**（0.3~0.5），
@@ -647,7 +688,7 @@ func _make_env() -> void:
 	# 所以这里必须有下限，靠环境光把基础可见度撑起来。
 	var amb_base := float(def.get("ambient", 0.3))
 	var amb_floor := float(def.get("ambient_floor", 0.48))
-	var amb_mult := 1.0 if outdoor else (0.75 if builder == "garage" else (0.70 if builder == "office" else 0.45))
+	var amb_mult := float(def.get("amb_mult", 1.0 if outdoor else (0.75 if builder == "garage" else (0.70 if builder == "office" else 0.55))))
 	env.ambient_light_energy = maxf(amb_base, amb_floor) * amb_mult
 	# 逼近 UE5 真实感的画面强化配置
 	env.ssao_enabled = true
@@ -713,18 +754,22 @@ func _make_env() -> void:
 		sun.rotation_degrees = Vector3(-55, 30, 0)
 		match builder:
 			"field":
-				sun.light_energy = 0.8
+				sun.light_energy = float(def.get("sun_e", 0.8))
 				sun.light_color = Color(0.95, 0.94, 0.88)
 				sun.shadow_enabled = Settings.shadows
 			"city":
-				sun.light_energy = 0.25
+				sun.light_energy = float(def.get("sun_e", 0.25))
 				sun.light_color = Color(0.5, 0.6, 0.8)
 			"suburb":
-				sun.light_energy = 0.06
+				sun.light_energy = float(def.get("sun_e", 0.06))
 				sun.light_color = Color(0.4, 0.5, 0.75)
 			"toon":
-				sun.light_energy = 0.9
+				sun.light_energy = float(def.get("sun_e", 0.9))
 				sun.light_color = Color(1.0, 0.9, 0.7)
+			"mountain":
+				sun.light_energy = float(def.get("sun_e", 0.35))
+				sun.light_color = Color(0.85, 0.90, 1.0)
+				sun.shadow_enabled = Settings.shadows
 		sun.name = "SunLight"
 		add_child(sun)
 
@@ -1185,11 +1230,13 @@ func _pipes() -> void:
 
 func _remodel_deco() -> void:
 	var b_trim := Geom.Builder.new()
-	b_trim.mat = Geom.plain_material("trim_remodel", Color(0.92, 0.92, 0.92), 0.4, 0.1)
+	# 踢脚线是哑光深色木/橡胶，不能带自发光，也不能接近纯白——
+	# 之前 0.92 白 + emission 让墙脚变成一条霓虹灯带，画面里最扎眼的就是它。
+	b_trim.mat = Geom.plain_material("trim_remodel", Color(0.35, 0.32, 0.28), 0.85, 0.0)
 	var outlet_b := Geom.Builder.new()
 	var outlet_mat := StandardMaterial3D.new()
-	outlet_mat.albedo_color = Color(0.98, 0.98, 0.98)
-	outlet_mat.roughness = 0.2
+	outlet_mat.albedo_color = Color(0.55, 0.55, 0.53)
+	outlet_mat.roughness = 0.6
 	outlet_mat.emission_enabled = true
 	outlet_mat.emission = Color(0.2, 0.8, 0.3)
 	outlet_mat.emission_energy_multiplier = 0.6
@@ -1296,7 +1343,7 @@ func _wallpaper_trim(col: Color) -> void:
 	b.mat = Geom.plain_material("trim0", col, 0.85, 0.0)
 	b.use_col = false
 	var outlet_b := Geom.Builder.new()
-	outlet_b.mat = Geom.plain_material("outlet", Color(0.85, 0.85, 0.8), 0.5)
+	outlet_b.mat = Geom.plain_material("outlet", Color(0.62, 0.62, 0.58), 0.6)
 	outlet_b.use_col = false
 	
 	var th := 0.12 # 踢脚线高度
@@ -1401,14 +1448,53 @@ func _office_deco() -> void:
 		pc.rotation.y = rng.randf() * PI * 2
 		add_child(pc)
 
-func _hotel_deco() -> void:
-	# 挂画 + 地毯边
-	for n2 in range(20):
-		var c: Vector3 = walk_pts[rng.randi() % walk_pts.size()]
-		var pic := Props.box_mesh(Vector3(0.7, 0.5, 0.04), Geom.plain_material("paint5:" + str(n2), Color(0.35, 0.25, 0.2) * (0.7 + rng.randf() * 0.6), 0.9), Vector3(0, 0, 0))
-		pic.position = c + Vector3(0, 1.6, rng.randf_range(-cell/2 + 0.2, cell/2 - 0.2))
-		add_child(pic)
-	# 深色木门已经在 exits 里做
+## 走廊挂画：原著里 1930 年代的走廊墙上挂着一幅幅肖像画。
+## 只挂在**主廊两侧客房前墙**的走廊面上，位置避开隔墙与门洞，保证不穿模。
+## corr_z 是主廊中心线；没有传参数（旧迷宫路径）时直接跳过。
+func _hotel_deco(corr_z: Array = [], tw := 0.0, th := 0.0) -> void:
+	if corr_z.is_empty() or tw <= 0.0 or th <= 0.0:
+		return
+	var half := HOTEL_CORRIDOR * 0.5
+	var wall_half := 0.11                 # _hotel_wall 墙厚 0.22 的一半
+	var frame_mat := Geom.plain_material("hotel_frame", Color(0.24, 0.16, 0.10), 0.7)
+	var canvases: Array = []
+	for k in range(4):
+		# 画芯用暗调（深褐）：走廊本身很亮，浅色画芯会被曝光拉成一片白板
+		canvases.append(Geom.plain_material("paint5_%d" % k,
+			Color(0.20, 0.15, 0.12) * (0.55 + float(k) * 0.30), 0.95))
+	# 先把所有可挂位置收集起来，再均匀抽 20 个 ——
+	# 否则第一个循环就把名额用完，20 幅全挤在同一面墙上。
+	var slots: Array = []                 # [x, z_face, inward]
+	for cz: float in corr_z:
+		for side: float in [-1.0, 1.0]:
+			var z_near: float = cz + side * half
+			var z_far: float = z_near + side * HOTEL_ROOM_D
+			# 这条客房带不存在（超出地图）时那面墙也没建，别把画挂在空气里
+			if z_far < 1.0 or z_far > th - 1.0 or z_near < 1.0 or z_near > th - 1.0:
+				continue
+			var inward := Vector3(0, 0, -side)          # 由墙面指向走廊内侧
+			var face := cz + side * half - side * wall_half
+			var x := 0.5
+			while x + HOTEL_ROOM_W <= tw - 0.5:
+				var px: float = x + 0.75                # 隔墙在 x，门洞在 x+1.5..x+2.5，取两者之间的墙心
+				# 锅炉房占了东北角，那里没有客房前墙
+				if not (px > tw - 10.0 and cz > th - 10.0):
+					slots.append([px, face, inward])
+				x += HOTEL_ROOM_W
+	if slots.is_empty():
+		return
+	var stride := maxi(1, slots.size() / 20)
+	var count := 0
+	for i in range(0, slots.size(), stride):
+		if count >= 20:
+			break
+		var s: Array = slots[i]
+		var at := Vector3(s[0], 1.62, s[1])
+		var inward: Vector3 = s[2]
+		add_child(Props.box_mesh(Vector3(0.80, 0.60, 0.05), frame_mat, at + inward * 0.025))
+		add_child(Props.box_mesh(Vector3(0.68, 0.48, 0.03),
+			canvases[count % canvases.size()], at + inward * 0.062))
+		count += 1
 
 func _decorate_garage() -> void:
 	pass
@@ -1431,12 +1517,13 @@ func _gen_office() -> void:
 	cb.box(Vector3(-1, wall_h, -1), Vector3(tw + 1, wall_h + 0.5, th + 1), 8 | 4)
 	_commit(Geom.Builder.new(), fb, cb)
 
-	# 外墙
+	# 外墙：L4 是无限拼贴层，每块都围一圈墙会在块与块之间露出边界，所以跳过。
 	var wb := _b("wall")
-	wb.box(Vector3(-1, 0, -1), Vector3(tw + 1, wall_h, 0), 4 | 16 | 32)
-	wb.box(Vector3(-1, 0, th), Vector3(tw + 1, wall_h, th + 1), 4 | 16 | 32)
-	wb.box(Vector3(-1, 0, 0), Vector3(0, wall_h, th), 4 | 16 | 32)
-	wb.box(Vector3(tw, 0, 0), Vector3(tw + 1, wall_h, th), 4 | 16 | 32)
+	if not def.get("infinite", false):
+		wb.box(Vector3(-1, 0, -1), Vector3(tw + 1, wall_h, 0), 4 | 16 | 32)
+		wb.box(Vector3(-1, 0, th), Vector3(tw + 1, wall_h, th + 1), 4 | 16 | 32)
+		wb.box(Vector3(-1, 0, 0), Vector3(0, wall_h, th), 4 | 16 | 32)
+		wb.box(Vector3(tw, 0, 0), Vector3(tw + 1, wall_h, th), 4 | 16 | 32)
 	# 几道把大平层切开的整墙（但要留出宽通道，不是迷宫）
 	var part := Geom.Builder.new()
 	part.mat = wb.mat
@@ -1450,9 +1537,7 @@ func _gen_office() -> void:
 		var pmi: MeshInstance3D = part.build(part.mat)
 		add_child(pmi)
 		pmi.add_child(Geom.add_collision(pmi))
-	var wmi: MeshInstance3D = wb.build(wb.mat)
-	add_child(wmi)
-	wmi.add_child(Geom.add_collision(wmi))
+	_commit_boxes(wb)
 
 	# 踢脚线：办公层墙脚 10cm 高的深色条
 	var baseboard := Geom.Builder.new()
@@ -1624,11 +1709,13 @@ func _gen_pipes() -> void:
 			var c := _cell(i, j)
 			wb.box(Vector3(c.x - cell * 0.5, 0, c.z - cell * 0.5),
 				Vector3(c.x + cell * 0.5, wall_h, c.z + cell * 0.5))
-	# 外墙
-	wb.box(Vector3(-1, 0, -1), Vector3(tw + 1, wall_h, 0), 4 | 16 | 32)
-	wb.box(Vector3(-1, 0, th), Vector3(tw + 1, wall_h, th + 1), 4 | 16 | 32)
-	wb.box(Vector3(-1, 0, 0), Vector3(0, wall_h, th), 4 | 16 | 32)
-	wb.box(Vector3(tw, 0, 0), Vector3(tw + 1, wall_h, th), 4 | 16 | 32)
+	# 外墙：无限延伸的层**不能**有外墙 —— 每块拼贴都围一圈的话，
+	# 玩家走一段就撞墙，"无限"是假的。边界由拼贴本身衔接。
+	if not def.get("infinite", false):
+		wb.box(Vector3(-1, 0, -1), Vector3(tw + 1, wall_h, 0), 4 | 16 | 32)
+		wb.box(Vector3(-1, 0, th), Vector3(tw + 1, wall_h, th + 1), 4 | 16 | 32)
+		wb.box(Vector3(-1, 0, 0), Vector3(0, wall_h, th), 4 | 16 | 32)
+		wb.box(Vector3(tw, 0, 0), Vector3(tw + 1, wall_h, th), 4 | 16 | 32)
 	_commit_boxes(wb)
 
 	# 头顶密集管网：横竖都有，压得很低
@@ -2123,6 +2210,11 @@ func _gen_hotel() -> void:
 
 	# ---------- 锅炉房：角落，通往下一层 ----------
 	_hotel_boiler_room(Vector3(tw - 9.0, 0, th - 9.0))
+
+	# ---------- 走廊挂画 ----------
+	# 之前只在 _gen_maze 的 L5 分支里调过 _hotel_deco，但 L5 的 builder 是 hotel，
+	# 那条分支永远走不到 —— 结果整层一幅挂画都没有。
+	_hotel_deco(corr_z, tw, th)
 
 	# 可走点：整张网格都算（玩家在走廊和房间里都能走）
 	for i in range(W):
@@ -3020,9 +3112,9 @@ func _process(delta: float) -> void:
 		for i in range(1, W, 3):
 			for j in range(1, H, 3):
 				var l := _make_light(_cell(i, j) + Vector3(0, wall_h - 0.4, 0), true)
-				l.light_color = Color(1.0, 0.93, 0.80)
-				l.light_energy = 2.8
-				l.omni_range = 10.0
+				l.light_color = def.get("light_col", Color(1.0, 0.93, 0.80))
+				l.light_energy = float(def.get("light_e", 2.8))
+				l.omni_range = float(def.get("light_range", 10.0))
 
 		for i in range(W):
 			for j in range(H):
@@ -3519,7 +3611,10 @@ func _gen_parking() -> void:
 		car.rotation.y = PI * 0.5 if rng.randf() < 0.5 else 0.0
 		add_child(car)
 
-	# 灯管：密切成排、均匀覆盖，布置于结构梁下方，确保全场无死黑盲区
+	# 灯管：密切成排、均匀覆盖，布置于结构梁下方，确保全场无死黑盲区。
+	# 换成真实 PBR 贴图后混凝土反照率只剩 0.2 左右，原来 16 米一格的灯
+	# 只够照亮灯下那一圈，柱子背后和车位深处全是黑的，所以中间再补一排灯，
+	# 把照明网格压到 8 米一格（灯具几何仍是合批的，只多几个 OmniLight）。
 	var light_step := 2
 	for i in range(1, W - 1, light_step):
 		for j in range(1, H - 1, light_step):
@@ -3527,6 +3622,11 @@ func _gen_parking() -> void:
 			var lamp := _make_light(c + Vector3(0, wall_h - 0.35, 0), false)
 			lamp.light_energy = float(def.get("light_e", 3.4))
 			lamp.omni_range = cell * 2.2
+			if i + 1 < W - 1 and j + 1 < H - 1:
+				var c2 := _cell(i + 1, j + 1)
+				var lamp2 := _make_light(c2 + Vector3(0, wall_h - 0.35, 0), false)
+				lamp2.light_energy = float(def.get("light_e", 3.4))
+				lamp2.omni_range = cell * 2.2
 
 	# 可走点：车道中心线（避开柱子）
 	for i in range(W):
@@ -5866,15 +5966,36 @@ func _gen_zenith() -> void:
 	pb.flush(self)
 
 	# 5. 行走点与室内灯光
-	var cx_pts := [min_x, center.x, max_x]
-	var cz_pts := [min_z, center.z, max_z]
-	for px in cx_pts:
-		for pz in cz_pts:
+	var l_step := cell * 2.0
+	for px in [min_x, max_x]:
+		var pz := min_z
+		while pz <= max_z:
 			walk_pts.append(Vector3(px, 1.0, pz))
 			var l := _make_light(Vector3(px, wall_h - 0.3, pz), false)
-			l.light_color = Color(0.82, 0.90, 1.0)
-			l.light_energy = 2.4
-			l.omni_range = 9.0
+			l.light_color = def.get("light_col", Color(0.85, 0.92, 1.0))
+			l.light_energy = float(def.get("light_e", 3.2))
+			l.omni_range = cell * 3.5
+			pz += l_step
+	for pz in [min_z, max_z]:
+		var px := min_x + l_step
+		while px < max_x:
+			walk_pts.append(Vector3(px, 1.0, pz))
+			var l := _make_light(Vector3(px, wall_h - 0.3, pz), false)
+			l.light_color = def.get("light_col", Color(0.85, 0.92, 1.0))
+			l.light_energy = float(def.get("light_e", 3.2))
+			l.omni_range = cell * 3.5
+			px += l_step
+	# 交叉连廊与中心舱灯光
+	for pz in [min_z + l_step, min_z + l_step * 2.0, max_z - l_step * 2.0, max_z - l_step]:
+		var l_conn := _make_light(Vector3(center.x, wall_h - 0.3, pz), false)
+		l_conn.light_color = def.get("light_col", Color(0.85, 0.92, 1.0))
+		l_conn.light_energy = float(def.get("light_e", 3.0))
+		l_conn.omni_range = cell * 3.0
+	var l_ctr := _make_light(Vector3(center.x, wall_h - 0.3, center.z), false)
+	l_ctr.light_color = def.get("light_col", Color(0.85, 0.92, 1.0))
+	l_ctr.light_energy = float(def.get("light_e", 3.6))
+	l_ctr.omni_range = hub_r * 1.5
+	walk_pts.append(Vector3(center.x, 1.0, center.z))
 
 	var step_w := cell * 2.0
 	var wx := min_x

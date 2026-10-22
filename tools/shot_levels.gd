@@ -251,6 +251,10 @@ static func execute(tree: SceneTree, w_root: Window, is_scene_mode := false) -> 
 				elif absf(vis - max_vis) <= 0.1 and vis > 0.0:
 					best_dirs.append(dir)
 
+			# 全黑层（L6）里八条射线都看不到尽头，best_dirs 会是空的，
+			# 直接取模会除零崩掉整个截图流程，这里给个朝前的兜底方向
+			if best_dirs.is_empty():
+				best_dirs = [Vector3.FORWARD]
 			var dir_picked: Vector3 = best_dirs[rng.randi() % best_dirs.size()]
 			fallback_pos = cand_pos
 			fallback_dir = dir_picked
@@ -294,6 +298,17 @@ static func execute(tree: SceneTree, w_root: Window, is_scene_mode := false) -> 
 				chosen_pos = pulled
 			else:
 				chosen_pos = fallback_pos
+
+		# 眼高固定 1.65m，但低矮层（L3 电缆隧道净高只有 1.6m）会把相机顶进天花板，
+		# 拍出来一片纯黑。这里向上打一条射线，把眼高压到天花板下方。
+		var q_up := PhysicsRayQueryParameters3D.create(
+			Vector3(chosen_pos.x, 0.2, chosen_pos.z),
+			Vector3(chosen_pos.x, chosen_pos.y + 2.0, chosen_pos.z), Geom.LAYER_WORLD)
+		var hit_up: Dictionary = space.intersect_ray(q_up)
+		if not hit_up.is_empty():
+			var ceil_y: float = hit_up["position"].y
+			if ceil_y - 0.25 < chosen_pos.y:
+				chosen_pos.y = maxf(ceil_y - 0.25, 0.6)
 
 		cam.global_position = chosen_pos
 		cam.look_at(chosen_pos + chosen_dir, Vector3.UP)

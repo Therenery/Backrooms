@@ -50,8 +50,17 @@ func _run() -> void:
 	var pass_count := 0
 	var fail_count := 0
 
+	var target_ids: Array = []
+	for a in OS.get_cmdline_user_args():
+		for item in str(a).split(","):
+			var t := item.strip_edges()
+			if t != "":
+				target_ids.append(t)
+
 	for fn: String in files:
 		var id: String = fn.get_basename()
+		if not target_ids.is_empty() and not target_ids.has(id):
+			continue
 		var img_path: String = global_dir + "/" + fn
 		var img := Image.new()
 		var err := img.load(img_path)
@@ -123,7 +132,7 @@ func _run() -> void:
 		])
 
 	print("==========================================================================================")
-	print("总计统计层级: %d 个 | 合格: %d 个 | 超标: %d 个" % [files.size(), pass_count, fail_count])
+	print("总计统计层级: %d 个 | 合格: %d 个 | 超标: %d 个" % [pass_count + fail_count, pass_count, fail_count])
 	print("全部曝光达标: %s" % ("YES (全部合格)" if all_passed else "NO (有超标层级)"))
 	print("==========================================================================================")
 
