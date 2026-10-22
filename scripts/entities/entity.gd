@@ -129,9 +129,6 @@ const ENTITY_DEFS := {
 	"bone_thief": {"name": ["骨盗", "Bone Thief"], "hp": 9999, "dmg": 999, "speed": 0.0, "aggro": 0,
 		"attack_r": 12.0, "behavior": "bonethief", "ghost": true, "scale": 2.2, "wiki": "entity-121", "num": "121",
 		"hostile": true, "static_form": true},
-	# 友好 NPC — 流浪者（可交换物品）
-	"npc_wanderer": {"name": ["流浪者", "Wanderer"], "hp": 9999, "dmg": 0, "speed": 1.2, "aggro": 0,
-		"attack_r": 0, "behavior": "npc", "humanoid": true, "scale": 1.0, "hostile": false, "trader": true, "trades": "bntg"},
 	# 5 个新 Wikidot 实体
 	"lightguide": {"name": ["光导", "Light Guide"], "hp": 999, "dmg": 0, "speed": 1.6, "aggro": 0,
 		"attack_r": 0, "behavior": "guide", "scale": 0.35, "wiki": "entity-35", "num": "35",
@@ -153,7 +150,9 @@ const ENTITY_DEFS := {
 var trade_key := ""
 
 static func get_def(kind2: String) -> Dictionary:
-	return ENTITY_DEFS.get(kind2, {})
+	# 兼容旧存档/旧调用：流浪者商人现在就是人类，不再单开种类
+	var k := "human" if kind2 == "npc_wanderer" else kind2
+	return ENTITY_DEFS.get(k, {})
 
 static func e_name(kind2: String) -> String:
 	var d := get_def(kind2)
@@ -170,7 +169,8 @@ static func all_kinds() -> Array:
 
 func setup(kind2: String, level_def: Dictionary) -> void:
 	kind = kind2
-	def = get_def(kind2)
+	# 复制一份：def 是共享常量，改它会影响同类的所有实例
+	def = get_def(kind2).duplicate(true)
 	# 死亡飞蛾：只有雌蛾会攻击（晓艾尔杜/弹字典读者和官方描述一致）
 	if kind2 == "deathmoth":
 		moth_female = randf() < 0.5
@@ -255,6 +255,13 @@ func setup(kind2: String, level_def: Dictionary) -> void:
 		visible = false
 	else:
 		visible = true
+
+## 让某个普通人变成能交易的流浪者——不是单独的种类，Wiki 里就是人类（Entity 1）
+func set_trader(key: String) -> void:
+	if key == "":
+		return
+	trade_key = key
+	def["trader"] = true
 
 func _ready() -> void:
 	pass
