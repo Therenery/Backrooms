@@ -17,6 +17,7 @@ var my_name := ""
 var remote_avatars := {}  # id -> Node3D
 var entity_net := {}      # net_id -> entity Node（客户端镜像）
 var next_entity_id := 1
+var _hb_t := 0.0
 
 func _ready() -> void:
 	multiplayer.peer_connected.connect(_on_peer_connected)
@@ -59,6 +60,29 @@ func close_game() -> void:
 	entity_net.clear()
 	Game.is_multi = false
 
+## 应用层心跳：ENet 长时间无数据包时可能被误判超时，用空 RPC 保活
+func _process(delta: float) -> void:
+	if not connected or multiplayer.multiplayer_peer == null:
+		return
+	_hb_t += delta
+	if _hb_t < 1.0:
+		return
+	_hb_t = 0.0
+	if is_server:
+		if multiplayer.get_peers().size() > 0:
+			rpc("_hb")
+	else:
+		rpc_id(1, "_hb")
+
+@rpc("any_peer", "unreliable")
+func _hb() -> void:
+	if is_server:
+		rpc_id(multiplayer.get_remote_sender_id(), "_hb_ack")
+
+@rpc("authority", "unreliable")
+func _hb_ack() -> void:
+	pass
+
 func my_id() -> int:
 	return multiplayer.get_unique_id() if connected else 1
 
@@ -72,6 +96,9 @@ func peer_names() -> Array:
 
 func _on_connected_to_server() -> void:
 	connected = true
+	var _hp = multiplayer.multiplayer_peer.get_peer(1)
+	if _hp != null:
+		_hp.set_timeout(64, 5000, 60000)
 	rpc_id(1, "_hello", my_name, Settings.language)
 
 func _on_connect_failed() -> void:
