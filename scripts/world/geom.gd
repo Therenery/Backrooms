@@ -1292,7 +1292,7 @@ static func pbr_texture(id: String, tile_meters := 2.0, tint := Color.WHITE, ext
 		fb.normal_texture = s.get("normal")
 		fb.roughness_texture = s.get("rough")
 		fb.roughness = 1.0
-		fb.uv1_scale = Vector3(1.0 / tile_meters, 1.0 / tile_meters, 1.0)
+		fb.uv1_scale = Vector3(1.0 / tile_meters, 1.0 / tile_meters, 1.0 / tile_meters)
 		fb.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 		_pbr_tex_cache[ck] = fb
 		return fb
@@ -1313,7 +1313,7 @@ static func pbr_texture(id: String, tile_meters := 2.0, tint := Color.WHITE, ext
 		m.metallic = float(extra.get("metallic", 1.0 if tex_id == "green_metal_rust" else 0.0))
 
 	# UV 缩放：tile_meters=2.0 即每 2 米平铺一次
-	m.uv1_scale = Vector3(1.0 / tile_meters, 1.0 / tile_meters, 1.0)
+	m.uv1_scale = Vector3(1.0 / tile_meters, 1.0 / tile_meters, 1.0 / tile_meters)
 	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 
 	# 统一三平面世界坐标投影，彻底解决大面拉伸和转角接缝

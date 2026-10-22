@@ -777,7 +777,7 @@ func _gen_maze() -> void:
 	# 装饰
 	match str(def.get("id", "")):
 		"L0":
-			_wallpaper_trim(Color(0.72, 0.62, 0.40))
+			_wallpaper_trim(Color(0.35, 0.32, 0.28))
 		"L3":
 			_server_racks()
 		"L4":
@@ -1081,9 +1081,9 @@ func _pipes() -> void:
 		add_child(b.build(b.mat))
 
 func _wallpaper_trim(col: Color) -> void:
-	# Level 0 的踢脚线、顶角线和插座（增强真实感细节）
+	# Level 0 的踢脚线、顶角线和插座（哑光深色无发光，避免无限块外墙空绕）
 	var b := Geom.Builder.new()
-	b.mat = Geom.plain_material("trim0", col, 0.8)
+	b.mat = Geom.plain_material("trim0", col, 0.85, 0.0)
 	b.use_col = false
 	var outlet_b := Geom.Builder.new()
 	outlet_b.mat = Geom.plain_material("outlet", Color(0.85, 0.85, 0.8), 0.5)
@@ -1093,28 +1093,29 @@ func _wallpaper_trim(col: Color) -> void:
 	var td := 0.04 # 踢脚线厚度
 	var ch := 0.08 # 顶角线高度
 	var wh := float(def.get("wall_h", 2.8))
+	var inf := bool(def.get("infinite", false))
 	
 	for i in range(W):
 		for j in range(H):
 			if not grid[i][j]: continue
 			var c := _cell(i, j)
 			
-			if _wall_between(i, j, i - 1, j):
+			if (not inf or i > 0) and _wall_between(i, j, i - 1, j):
 				b.box(Vector3(c.x - cell/2, 0, c.z - cell/2), Vector3(c.x - cell/2 + td, th, c.z + cell/2))
 				b.box(Vector3(c.x - cell/2, wh - ch, c.z - cell/2), Vector3(c.x - cell/2 + td, wh, c.z + cell/2))
 				if j % 4 == 0: outlet_b.box(Vector3(c.x - cell/2, 0.3, c.z - 0.1), Vector3(c.x - cell/2 + 0.02, 0.45, c.z + 0.1))
 			
-			if _wall_between(i, j, i + 1, j):
+			if (not inf or i < W - 1) and _wall_between(i, j, i + 1, j):
 				b.box(Vector3(c.x + cell/2 - td, 0, c.z - cell/2), Vector3(c.x + cell/2, th, c.z + cell/2))
 				b.box(Vector3(c.x + cell/2 - td, wh - ch, c.z - cell/2), Vector3(c.x + cell/2, wh, c.z + cell/2))
 				if j % 5 == 0: outlet_b.box(Vector3(c.x + cell/2 - 0.02, 0.3, c.z - 0.1), Vector3(c.x + cell/2, 0.45, c.z + 0.1))
 			
-			if _wall_between(i, j, i, j - 1):
+			if (not inf or j > 0) and _wall_between(i, j, i, j - 1):
 				b.box(Vector3(c.x - cell/2, 0, c.z - cell/2), Vector3(c.x + cell/2, th, c.z - cell/2 + td))
 				b.box(Vector3(c.x - cell/2, wh - ch, c.z - cell/2), Vector3(c.x + cell/2, wh, c.z - cell/2 + td))
 				if i % 4 == 0: outlet_b.box(Vector3(c.x - 0.1, 0.3, c.z - cell/2), Vector3(c.x + 0.1, 0.45, c.z - cell/2 + 0.02))
 			
-			if _wall_between(i, j, i, j + 1):
+			if (not inf or j < H - 1) and _wall_between(i, j, i, j + 1):
 				b.box(Vector3(c.x - cell/2, 0, c.z + cell/2 - td), Vector3(c.x + cell/2, th, c.z + cell/2))
 				b.box(Vector3(c.x - cell/2, wh - ch, c.z + cell/2 - td), Vector3(c.x + cell/2, wh, c.z + cell/2))
 				if i % 5 == 0: outlet_b.box(Vector3(c.x - 0.1, 0.3, c.z + cell/2 - 0.02), Vector3(c.x + 0.1, 0.45, c.z + cell/2))
@@ -2502,13 +2503,14 @@ func _gen_parking() -> void:
 		car.rotation.y = PI * 0.5 if rng.randf() < 0.5 else 0.0
 		add_child(car)
 
-	# 灯管：成排、均匀，布置于结构梁下方
-	for i in range(2, W - 1, col_step):
-		for j in range(2, H - 1, col_step):
+	# 灯管：密切成排、均匀覆盖，布置于结构梁下方，确保全场无死黑盲区
+	var light_step := 2
+	for i in range(1, W - 1, light_step):
+		for j in range(1, H - 1, light_step):
 			var c := _cell(i, j)
-			var lamp := _make_light(c + Vector3(0, wall_h - 0.40, 0), false)
-			lamp.light_energy = float(def.get("light_e", 3.2))
-			lamp.omni_range = cell * 1.8
+			var lamp := _make_light(c + Vector3(0, wall_h - 0.35, 0), false)
+			lamp.light_energy = float(def.get("light_e", 3.4))
+			lamp.omni_range = cell * 2.2
 
 	# 可走点：车道中心线（避开柱子）
 	for i in range(W):
@@ -2815,7 +2817,7 @@ func _gen_city() -> void:
 		for j in range(H):
 			var c := _cell(i, j)
 			walk_pts.append(c + Vector3(0, 0.2, 0))
-			if builder in ["city", "suburb"] and j % 2 == 0 and rng.randf() < float(def.get("light_chance", 0.5)):
+			if builder in ["city", "suburb"] and rng.randf() < float(def.get("light_chance", 0.85)):
 				var p := c + Vector3(1.8, 0, 0)
 				# 统一合并路灯立柱与悬挑横臂到 b_pole，发光罩到 b_lantern
 				b_pole.box(p + Vector3(-0.06, 0, -0.06), p + Vector3(0.06, 5.0, 0.06))
@@ -2824,8 +2826,8 @@ func _gen_city() -> void:
 				var l := OmniLight3D.new()
 				l.position = p + Vector3(-0.65, 4.7, 0)
 				l.light_color = def.get("light_col", Color(0.9, 0.85, 0.7))
-				l.light_energy = float(def.get("light_e", 2.0))
-				l.omni_range = cell * 2.5
+				l.light_energy = float(def.get("light_e", 3.8))
+				l.omni_range = cell * 3.2
 				l.shadow_enabled = false
 				add_child(l)
 				lights_all.append(l)

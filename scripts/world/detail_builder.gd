@@ -182,7 +182,7 @@ static func _build_construction(level: Node3D, segments: Array, builder: String,
 	elif builder in ["garage", "station", "pipes"]:
 		trim_mat = _get_mat("trim_ind", Color(0.24, 0.24, 0.25), 0.85)
 	else:
-		trim_mat = _get_mat("trim_wood", Color(0.32, 0.22, 0.14), 0.65)
+		trim_mat = _get_mat("trim_wood", Color(0.35, 0.32, 0.28), 0.85)
 
 	var trim_b := Geom.Builder.new()
 	trim_b.mat = trim_mat

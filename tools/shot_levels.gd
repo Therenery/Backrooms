@@ -140,9 +140,21 @@ static func execute(tree: SceneTree, w_root: Window, is_scene_mode := false) -> 
 		rng.seed = world_seed + hash(id)
 
 		# 规则 1：从 level.walk_pts 里挑点，向 8 个水平方向打 2 米射线，取最短距离最大的点
+		var is_inf := bool(def.get("infinite", false))
+		var w_bound: float = float(level.get("W")) * float(level.get("cell"))
+		var h_bound: float = float(level.get("H")) * float(level.get("cell"))
 		var pts: Array = level.walk_pts
 		if pts.is_empty():
 			pts = [spawn]
+		elif is_inf and w_bound > 0.0 and h_bound > 0.0:
+			# 无限层级：相机位置必须距离 chunk 边界至少 2.5 个格子，避免拍到单 chunk 边缘虚空露馅
+			var margin := float(level.get("cell")) * 2.5
+			var filtered_pts: Array = []
+			for p in pts:
+				if p.x >= margin and p.x <= w_bound - margin and p.z >= margin and p.z <= h_bound - margin:
+					filtered_pts.append(p)
+			if not filtered_pts.is_empty():
+				pts = filtered_pts
 
 		var stride: int = maxi(1, pts.size() / 160)
 		var best_candidates: Array = []
@@ -186,15 +198,21 @@ static func execute(tree: SceneTree, w_root: Window, is_scene_mode := false) -> 
 			for k in range(8):
 				var ang: float = k * TAU / 8.0 + angle_jitter
 				var dir := Vector3(cos(ang), 0, sin(ang))
-				var q := PhysicsRayQueryParameters3D.create(cand_pos, cand_pos + dir * 12.0, Geom.LAYER_WORLD)
+				var q := PhysicsRayQueryParameters3D.create(cand_pos, cand_pos + dir * 16.0, Geom.LAYER_WORLD)
 				var hit: Dictionary = space.intersect_ray(q)
-				var vis := 12.0
+				var vis := 16.0
 				if not hit.is_empty():
-					vis = cand_pos.distance_to(hit["position"])
+					var hit_p: Vector3 = hit["position"]
+					if is_inf and (hit_p.x <= 0.3 or hit_p.x >= w_bound - 0.3 or hit_p.z <= 0.3 or hit_p.z >= h_bound - 0.3):
+						vis = -1.0
+					else:
+						vis = cand_pos.distance_to(hit_p)
+				elif is_inf:
+					vis = -1.0
 				if vis > max_vis + 0.1:
 					max_vis = vis
 					best_dirs = [dir]
-				elif absf(vis - max_vis) <= 0.1:
+				elif absf(vis - max_vis) <= 0.1 and vis > 0.0:
 					best_dirs.append(dir)
 
 			var dir_picked: Vector3 = best_dirs[rng.randi() % best_dirs.size()]
@@ -211,6 +229,19 @@ static func execute(tree: SceneTree, w_root: Window, is_scene_mode := false) -> 
 					blocked = true
 					break
 
+			if not blocked and is_inf:
+				# 无限层：确认视锥正前方打到的是内部墙体，绝不能穿出 chunk 边界到虚空
+				for yaw_offset in [0.0, -0.42, 0.42]:
+					var test_dir := dir_picked.rotated(Vector3.UP, yaw_offset)
+					var q_inf := PhysicsRayQueryParameters3D.create(cand_pos, cand_pos + test_dir * 28.0, Geom.LAYER_WORLD)
+					var hit_inf: Dictionary = space.intersect_ray(q_inf)
+					if hit_inf.is_empty():
+						blocked = true
+						break
+					var hp: Vector3 = hit_inf["position"]
+					if hp.x <= 0.5 or hp.x >= w_bound - 0.5 or hp.z <= 0.5 or hp.z >= h_bound - 0.5:
+						blocked = true
+						break
 			if not blocked:
 				chosen_pos = cand_pos
 				chosen_dir = dir_picked
