@@ -66,8 +66,7 @@ func _build_door() -> Node3D:
 	b.box(Vector3(-0.50, 0.0, -0.05), Vector3(-0.42, 2.10, 0.05))
 	b.box(Vector3(0.42, 0.0, -0.05), Vector3(0.50, 2.10, 0.05))
 	b.box(Vector3(-0.50, 2.02, -0.05), Vector3(0.50, 2.10, 0.05))
-	var mi := MeshInstance3D.new()
-	mi.mesh = b.build(b.mat)
+	var mi: MeshInstance3D = b.build(b.mat)
 	root.add_child(mi)
 	return root
 
