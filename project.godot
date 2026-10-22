@@ -32,7 +32,6 @@ Recipes="*res://scripts/core/recipes.gd"
 Net="*res://scripts/core/net.gd"
 Saves="*res://scripts/core/save_game.gd"
 Game="*res://scripts/core/game.gd"
-_fennara_game_capture="*res://addons/fennara/runtime/game_capture_helper.gd"
 McpInteractionServer="*res://autoload/mcp_interaction_server.gd"
 
 [debug]
