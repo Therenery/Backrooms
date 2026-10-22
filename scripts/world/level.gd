@@ -2002,14 +2002,14 @@ func _hotel_room_door(pos: Vector3, side: float, num: int, frame_b: Geom.Builder
 	if frame_b == null:
 		_commit_boxes(fb)
 
+	var floor_no := 1 + (num / 40)
+	var room_no := 100 * floor_no + (num % 40) + 1
 	var is_hero_room := (num % 36 == 1)
 	if is_hero_room:
 		var d = Props.exit_door("wood", "", rng)
 		if d != null:
 			d.position = Vector3(pos.x, 0, z + float(side) * 0.02)
 			add_child(d)
-		var floor_no := 1 + (num / 40)
-		var room_no := 100 * floor_no + (num % 40) + 1
 		var lab := Props.make_label3d(str(room_no), 30, Color(0.92, 0.86, 0.66))
 		lab.position = Vector3(pos.x, h + 0.34, z)
 		add_child(lab)
@@ -2020,8 +2020,11 @@ func _hotel_room_door(pos: Vector3, side: float, num: int, frame_b: Geom.Builder
 		db.box(Vector3(pos.x - w * 0.48, 0.02, z - 0.04), Vector3(pos.x + w * 0.48, h - 0.02, z + 0.04))
 		if door_b == null:
 			_commit_boxes(db)
+		var lab := Props.make_label3d(str(room_no), 22, Color(0.72, 0.62, 0.42))
+		lab.position = Vector3(pos.x, h + 0.28, z)
+		add_child(lab)
 
-## 大堂：出生点附近的开阔区，前台 + 沙发 + 挂牌
+## 大堂：出生点附近的开阔区，前台 + 沙发 + 挂牌 + 6m 挑高水晶吊灯 + 6×8 钥匙格架
 func _hotel_lobby(origin: Vector3) -> void:
 	var desk := origin + Vector3(0, 0, HOTEL_CORRIDOR * 0.5 + 1.2)
 	var db := Geom.Builder.new()
@@ -2050,7 +2053,238 @@ func _hotel_lobby(origin: Vector3) -> void:
 	rug.box(origin + Vector3(-4.0, 0.016, -2.0), origin + Vector3(4.0, 0.03, 4.0))
 	_commit_boxes(rug)
 
-## 锅炉房：角落一个小间，里面有通往下一层的门（原著线索）
+	# 大堂天花板挑高到 6m + 中央水晶吊灯
+	var lobby_ceil_h := 6.0
+	var high_ceil_mat := StandardMaterial3D.new()
+	high_ceil_mat.albedo_color = Color(0.58, 0.52, 0.44)
+	high_ceil_mat.roughness = 0.85
+	var high_ceil := Props.box_mesh(Vector3(10.0, 0.25, 10.0), high_ceil_mat,
+		Vector3(origin.x + 1.0, lobby_ceil_h + 0.125, origin.z + 1.0))
+	add_child(high_ceil)
+	var upper_wall_b := Geom.Builder.new()
+	upper_wall_b.mat = _wall_mat()
+	upper_wall_b.box(Vector3(origin.x - 4.0, wall_h, origin.z - 4.0), Vector3(origin.x + 6.0, lobby_ceil_h, origin.z - 3.78))
+	upper_wall_b.box(Vector3(origin.x - 4.0, wall_h, origin.z + 5.78), Vector3(origin.x + 6.0, lobby_ceil_h, origin.z + 6.0))
+	upper_wall_b.box(Vector3(origin.x - 4.0, wall_h, origin.z - 4.0), Vector3(origin.x - 3.78, lobby_ceil_h, origin.z + 6.0))
+	upper_wall_b.box(Vector3(origin.x + 5.78, wall_h, origin.z - 4.0), Vector3(origin.x + 6.0, lobby_ceil_h, origin.z + 6.0))
+	_commit_boxes(upper_wall_b)
+
+	var chand_pos := origin + Vector3(0.0, 0.0, 1.0)
+	var rod_mat := StandardMaterial3D.new()
+	rod_mat.albedo_color = Color(0.78, 0.64, 0.28)
+	rod_mat.metallic = 0.85
+	rod_mat.roughness = 0.25
+	var rod_mi := MeshInstance3D.new()
+	var rod_cyl := CylinderMesh.new()
+	rod_cyl.top_radius = 0.03
+	rod_cyl.bottom_radius = 0.03
+	rod_cyl.height = 1.8
+	rod_mi.mesh = rod_cyl
+	rod_mi.material_override = rod_mat
+	rod_mi.position = chand_pos + Vector3(0.0, lobby_ceil_h - 0.9, 0.0)
+	add_child(rod_mi)
+
+	var crystal_mat := StandardMaterial3D.new()
+	crystal_mat.albedo_color = Color(1.0, 0.95, 0.82)
+	crystal_mat.roughness = 0.12
+	crystal_mat.metallic = 0.35
+	crystal_mat.emission_enabled = true
+	crystal_mat.emission = Color(1.0, 0.88, 0.62)
+	crystal_mat.emission_energy_multiplier = 0.75
+	var crystal_sphere := SphereMesh.new()
+	crystal_sphere.radius = 0.12
+	crystal_sphere.height = 0.24
+	var crystal_count := 8
+	for ci in range(crystal_count):
+		var ang := float(ci) * TAU / float(crystal_count)
+		var c_mi := MeshInstance3D.new()
+		c_mi.mesh = crystal_sphere
+		c_mi.material_override = crystal_mat
+		c_mi.position = chand_pos + Vector3(cos(ang) * 0.65, lobby_ceil_h - 1.8, sin(ang) * 0.65)
+		add_child(c_mi)
+
+	var chand_light := OmniLight3D.new()
+	chand_light.position = chand_pos + Vector3(0.0, lobby_ceil_h - 2.0, 0.0)
+	chand_light.light_color = Color(1.0, 0.86, 0.64)
+	chand_light.light_energy = 1.5
+	chand_light.omni_range = 12.0
+	add_child(chand_light)
+
+	# 钥匙格架：前台背后一整面墙的木格架，BoxMesh 排成 6×8 的格子（横向 6 列、纵向 8 行）
+	var rack_mat := StandardMaterial3D.new()
+	rack_mat.albedo_color = Color(0.28, 0.18, 0.11)
+	rack_mat.roughness = 0.78
+	var rack_center := desk + Vector3(0.0, 0.0, 1.15)
+	var rack_w := 2.7
+	var rack_h := 1.92
+	var rack_y0 := 0.75
+	var cols_n := 6
+	var rows_n := 8
+	var back_wall := Props.box_mesh(Vector3(rack_w + 0.16, rack_h + 0.16, 0.06), rack_mat,
+		rack_center + Vector3(0.0, rack_y0 + rack_h * 0.5, 0.08))
+	add_child(back_wall)
+	for col_i in range(cols_n + 1):
+		var gx := -rack_w * 0.5 + float(col_i) * (rack_w / float(cols_n))
+		var v_bar := Props.box_mesh(Vector3(0.03, rack_h, 0.16), rack_mat,
+			rack_center + Vector3(gx, rack_y0 + rack_h * 0.5, 0.0))
+		add_child(v_bar)
+	for row_i in range(rows_n + 1):
+		var gy := rack_y0 + float(row_i) * (rack_h / float(rows_n))
+		var h_bar := Props.box_mesh(Vector3(rack_w, 0.03, 0.16), rack_mat,
+			rack_center + Vector3(0.0, gy, 0.0))
+		add_child(h_bar)
+
+## Beverly Room 宴会厅：大堂旁 20m × 12m 开敞空间，3 张长条宴会桌 + 烛台 + 舞台 + 三角钢琴
+func _hotel_ballroom(origin: Vector3) -> void:
+	var bw := 20.0
+	var bd := 12.0
+	var floor_mat := StandardMaterial3D.new()
+	floor_mat.albedo_color = Color(0.32, 0.12, 0.12)
+	floor_mat.roughness = 0.88
+	var floor_mi := Props.box_mesh(Vector3(bw, 0.02, bd), floor_mat, origin + Vector3(0.0, 0.045, 0.0))
+	add_child(floor_mi)
+
+	var sign_lab := Props.make_label3d("THE BEVERLY ROOM", 32, Color(0.90, 0.78, 0.46))
+	sign_lab.position = origin + Vector3(-bw * 0.5 + 0.4, 2.55, 0.0)
+	add_child(sign_lab)
+
+	# 3 张长条宴会桌：浅色（米白）扁 BoxMesh 桌布 + 深色桌腿 + 每桌 3 个烛台
+	var cloth_mat := StandardMaterial3D.new()
+	cloth_mat.albedo_color = Color(0.94, 0.91, 0.84)
+	cloth_mat.roughness = 0.86
+	var leg_mat := StandardMaterial3D.new()
+	leg_mat.albedo_color = Color(0.20, 0.13, 0.08)
+	leg_mat.roughness = 0.78
+	var candle_mat := StandardMaterial3D.new()
+	candle_mat.albedo_color = Color(0.85, 0.74, 0.42)
+	candle_mat.metallic = 0.65
+	candle_mat.roughness = 0.35
+	var candle_cyl := CylinderMesh.new()
+	candle_cyl.top_radius = 0.025
+	candle_cyl.bottom_radius = 0.04
+	candle_cyl.height = 0.22
+
+	for ti in range(3):
+		var tz := (float(ti) - 1.0) * 3.4
+		var tpos := origin + Vector3(-2.2, 0.0, tz)
+		# 米白扁 BoxMesh 桌布（带下垂裙边感）
+		var cloth_top := Props.box_mesh(Vector3(5.6, 0.16, 1.25), cloth_mat, tpos + Vector3(0.0, 0.72, 0.0))
+		add_child(cloth_top)
+		# 4 根深色桌腿
+		for lx in [-2.45, 2.45]:
+			for lz in [-0.48, 0.48]:
+				var leg := Props.box_mesh(Vector3(0.10, 0.68, 0.10), leg_mat, tpos + Vector3(lx, 0.34, lz))
+				add_child(leg)
+		var tbody := Geom.box_body(Vector3(5.6, 0.80, 1.25))
+		tbody.position = tpos + Vector3(0.0, 0.40, 0.0)
+		add_child(tbody)
+
+		# 每张桌上 3 个烛台：细圆柱 + 顶端橙色小 OmniLight3D（light_energy < 0.5，omni_range ≈ 3m）
+		for ci in range(3):
+			var cx := (float(ci) - 1.0) * 1.8
+			var cpos := tpos + Vector3(cx, 0.80, 0.0)
+			var c_mi := MeshInstance3D.new()
+			c_mi.mesh = candle_cyl
+			c_mi.material_override = candle_mat
+			c_mi.position = cpos + Vector3(0.0, 0.11, 0.0)
+			add_child(c_mi)
+
+			var cl := OmniLight3D.new()
+			cl.position = cpos + Vector3(0.0, 0.26, 0.0)
+			cl.light_color = Color(1.0, 0.58, 0.22)
+			cl.light_energy = 0.38
+			cl.omni_range = 3.0
+			add_child(cl)
+
+	# 一端舞台：抬高 0.4m 的平台，深色木纹色
+	var stage_mat := StandardMaterial3D.new()
+	stage_mat.albedo_color = Color(0.24, 0.15, 0.09)
+	stage_mat.roughness = 0.65
+	var stage_pos := origin + Vector3(bw * 0.5 - 2.8, 0.0, 0.0)
+	var stage_mi := Props.box_mesh(Vector3(4.6, 0.4, 8.4), stage_mat, stage_pos + Vector3(0.0, 0.2, 0.0))
+	add_child(stage_mi)
+	var stage_body := Geom.box_body(Vector3(4.6, 0.4, 8.4))
+	stage_body.position = stage_pos + Vector3(0.0, 0.2, 0.0)
+	add_child(stage_body)
+
+	# 舞台上一架三角钢琴：用 BoxMesh 拼出轮廓（琴身 + 掀起的琴盖 + 三个琴腿），深黑
+	var piano_mat := StandardMaterial3D.new()
+	piano_mat.albedo_color = Color(0.05, 0.05, 0.06)
+	piano_mat.roughness = 0.22
+	piano_mat.metallic = 0.15
+	var keys_mat := StandardMaterial3D.new()
+	keys_mat.albedo_color = Color(0.92, 0.90, 0.84)
+	keys_mat.roughness = 0.35
+	var ppos := stage_pos + Vector3(-0.2, 0.4, 0.0)
+	# 三个琴腿
+	var leg_offsets := [
+		Vector3(-0.72, 0.34, -0.58),
+		Vector3(-0.72, 0.34, 0.58),
+		Vector3(0.82, 0.34, 0.0),
+	]
+	for lo in leg_offsets:
+		add_child(Props.box_mesh(Vector3(0.09, 0.68, 0.09), piano_mat, ppos + lo))
+	# 琴身（前宽体 + 后收窄琴尾 + 琴键条）
+	add_child(Props.box_mesh(Vector3(1.10, 0.36, 1.44), piano_mat, ppos + Vector3(-0.32, 0.86, 0.0)))
+	add_child(Props.box_mesh(Vector3(0.95, 0.34, 0.96), piano_mat, ppos + Vector3(0.55, 0.85, -0.16)))
+	add_child(Props.box_mesh(Vector3(0.24, 0.07, 1.28), keys_mat, ppos + Vector3(-0.96, 0.78, 0.0)))
+	# 掀起的琴盖 + 撑杆
+	var lid := Props.box_mesh(Vector3(1.85, 0.04, 1.38), piano_mat, ppos + Vector3(0.06, 1.36, 0.0))
+	lid.rotation.x = 0.50
+	add_child(lid)
+	var prop_stick := Props.box_mesh(Vector3(0.03, 0.50, 0.03), piano_mat, ppos + Vector3(-0.28, 1.24, 0.46))
+	prop_stick.rotation.x = -0.22
+	add_child(prop_stick)
+	var p_body := Geom.box_body(Vector3(2.1, 1.5, 1.5))
+	p_body.position = ppos + Vector3(0.0, 0.75, 0.0)
+	add_child(p_body)
+
+	# 宴会厅灯光整体比走廊暗一档（走廊为 1.1~1.35，这里给 0.45）
+	_hotel_light(origin + Vector3(-4.0, wall_h - 0.4, 0.0), 0.45)
+	_hotel_light(origin + Vector3(4.5, wall_h - 0.4, 0.0), 0.45)
+
+## 电梯：黄铜双开滑动门板（中间留 2cm 缝）+ 门楣微弱自发光楼层指示牌 + 通往 L3 出口
+func _hotel_elevator(pos: Vector3, rot_y := 0.0) -> void:
+	var target := "L3"
+	for e in def.get("exits", []):
+		if str(e.get("kind", "")) == "elevator":
+			target = Game.resolve_exit_target(str(def.get("id", "L5")), e)
+			break
+	var ev := Props.passage("elevator", target)
+	ev.position = pos
+	ev.rotation.y = rot_y
+	add_child(ev)
+
+	var brass_mat := StandardMaterial3D.new()
+	brass_mat.albedo_color = Color(0.76, 0.60, 0.26)
+	brass_mat.metallic = 0.85
+	brass_mat.roughness = 0.30
+	var frame_mat := StandardMaterial3D.new()
+	frame_mat.albedo_color = Color(0.48, 0.36, 0.16)
+	frame_mat.metallic = 0.75
+	frame_mat.roughness = 0.40
+
+	var door_h := 2.20
+	var leaf_w := 0.74
+	var gap := 0.02
+	var off_x := leaf_w * 0.5 + gap * 0.5
+	# 双开滑动门板（两块 BoxMesh，中间留 2cm = 0.02m 缝）
+	ev.add_child(Props.box_mesh(Vector3(leaf_w, door_h, 0.08), brass_mat, Vector3(-off_x, door_h * 0.5, 0.04)))
+	ev.add_child(Props.box_mesh(Vector3(leaf_w, door_h, 0.08), brass_mat, Vector3(off_x, door_h * 0.5, 0.04)))
+	# 黄铜门框
+	ev.add_child(Props.box_mesh(Vector3(0.10, door_h + 0.16, 0.16), frame_mat, Vector3(-(leaf_w + gap * 0.5 + 0.05), (door_h + 0.16) * 0.5, 0.04)))
+	ev.add_child(Props.box_mesh(Vector3(0.10, door_h + 0.16, 0.16), frame_mat, Vector3(leaf_w + gap * 0.5 + 0.05, (door_h + 0.16) * 0.5, 0.04)))
+	ev.add_child(Props.box_mesh(Vector3(leaf_w * 2.0 + gap + 0.20, 0.16, 0.16), frame_mat, Vector3(0.0, door_h + 0.08, 0.04)))
+
+	# 门楣：发光楼层指示牌（小 BoxMesh + 微弱自发光材质，不开 OmniLight3D）
+	var ind_mat := StandardMaterial3D.new()
+	ind_mat.albedo_color = Color(0.95, 0.78, 0.38)
+	ind_mat.emission_enabled = true
+	ind_mat.emission = Color(1.0, 0.76, 0.32)
+	ind_mat.emission_energy_multiplier = 0.55
+	ev.add_child(Props.box_mesh(Vector3(0.46, 0.18, 0.08), ind_mat, Vector3(0.0, door_h + 0.25, 0.08)))
+
+## 锅炉房：角落一个小间，里面有通往下一层的门（原著线索）+ 铸铁管道 + 立式圆筒锅炉 + 红光闪烁
 func _hotel_boiler_room(origin: Vector3) -> void:
 	var room := Vector3(6.0, 0, 6.0)
 	_hotel_wall(origin, origin + Vector3(room.x, 0, 0), wall_h)
@@ -2059,10 +2293,73 @@ func _hotel_boiler_room(origin: Vector3) -> void:
 	_hotel_wall(origin + Vector3(room.x, 0, 0), origin + Vector3(room.x, 0, room.z), wall_h,
 		"z", 0.22, [{"t0": 2.4, "t1": 3.6}])
 	var c := origin + Vector3(2.0, 0, 3.0)
-	var bb := Geom.Builder.new()
-	bb.mat = Geom.plain_material("boiler", Color(0.26, 0.24, 0.22), 0.85)
-	bb.box(c - Vector3(0.8, 0, 0.8), c + Vector3(0.8, 2.6, 0.8))
-	_commit_boxes(bb)
+
+	# 锅炉：CylinderMesh 立式圆筒（直径 1.6m -> 半径 0.8m，高 2.6m），锈红棕色 + 顶部排气管
+	var boiler_mat := StandardMaterial3D.new()
+	boiler_mat.albedo_color = Color(0.46, 0.20, 0.13)
+	boiler_mat.roughness = 0.78
+	boiler_mat.metallic = 0.45
+	var boiler_mi := MeshInstance3D.new()
+	var boiler_cyl := CylinderMesh.new()
+	boiler_cyl.top_radius = 0.8
+	boiler_cyl.bottom_radius = 0.8
+	boiler_cyl.height = 2.6
+	boiler_mi.mesh = boiler_cyl
+	boiler_mi.material_override = boiler_mat
+	boiler_mi.position = c + Vector3(0.0, 1.3, 0.0)
+	add_child(boiler_mi)
+	var boiler_body := Geom.box_body(Vector3(1.6, 2.6, 1.6))
+	boiler_body.position = c + Vector3(0.0, 1.3, 0.0)
+	add_child(boiler_body)
+
+	var exhaust_mi := MeshInstance3D.new()
+	var exhaust_cyl := CylinderMesh.new()
+	exhaust_cyl.top_radius = 0.18
+	exhaust_cyl.bottom_radius = 0.18
+	exhaust_cyl.height = 0.6
+	exhaust_mi.mesh = exhaust_cyl
+	exhaust_mi.material_override = boiler_mat
+	exhaust_mi.position = c + Vector3(0.0, 2.9, 0.0)
+	add_child(exhaust_mi)
+
+	# 铸铁管道：沿三面墙各走一根 CylinderMesh 横管（直径 0.25m，高 2.4m 处），深灰近黑 + 3 根竖向支管连到地面
+	var pipe_mat := StandardMaterial3D.new()
+	pipe_mat.albedo_color = Color(0.12, 0.12, 0.13)
+	pipe_mat.roughness = 0.55
+	pipe_mat.metallic = 0.75
+	var h_pipe_mesh := CylinderMesh.new()
+	h_pipe_mesh.top_radius = 0.125
+	h_pipe_mesh.bottom_radius = 0.125
+	h_pipe_mesh.height = room.x - 0.4
+	var wall_pipes := [
+		{"pos": origin + Vector3(room.x * 0.5, 2.4, 0.25), "rot": Vector3(0.0, 0.0, PI * 0.5)},
+		{"pos": origin + Vector3(room.x * 0.5, 2.4, room.z - 0.25), "rot": Vector3(0.0, 0.0, PI * 0.5)},
+		{"pos": origin + Vector3(0.25, 2.4, room.z * 0.5), "rot": Vector3(PI * 0.5, 0.0, 0.0)},
+	]
+	for wp in wall_pipes:
+		var p_mi := MeshInstance3D.new()
+		p_mi.mesh = h_pipe_mesh
+		p_mi.material_override = pipe_mat
+		p_mi.position = wp["pos"]
+		p_mi.rotation = wp["rot"]
+		add_child(p_mi)
+
+	var v_pipe_mesh := CylinderMesh.new()
+	v_pipe_mesh.top_radius = 0.08
+	v_pipe_mesh.bottom_radius = 0.08
+	v_pipe_mesh.height = 2.4
+	var branch_positions := [
+		origin + Vector3(1.5, 1.2, 0.25),
+		origin + Vector3(4.2, 1.2, room.z - 0.25),
+		origin + Vector3(0.25, 1.2, 4.5),
+	]
+	for bp in branch_positions:
+		var vp_mi := MeshInstance3D.new()
+		vp_mi.mesh = v_pipe_mesh
+		vp_mi.material_override = pipe_mat
+		vp_mi.position = bp
+		add_child(vp_mi)
+
 	var d = Props.exit_door("iron", "L6", rng)
 	if d != null:
 		d.position = origin + Vector3(room.x, 0, 3.0)
@@ -2070,10 +2367,12 @@ func _hotel_boiler_room(origin: Vector3) -> void:
 		add_child(d)
 	var l := OmniLight3D.new()
 	l.position = c + Vector3(0, 2.9, 0)
-	l.light_color = Color(0.85, 0.9, 1.0)
-	l.light_energy = 0.8
+	l.light_color = Color(1.0, 0.35, 0.2)
+	l.light_energy = 1.2
 	l.omni_range = 6.0
 	add_child(l)
+	if float(def.get("flicker", 0.22)) > 0.0:
+		flickers.append({"l": l, "base": l.light_energy, "seed": rng.randf() * 100.0})
 
 ## 走廊吊灯：创建实际光源，实体灯具由 DetailBuilder 批处理统一构建
 func _hotel_light(pos: Vector3, energy := 1.0) -> void:
@@ -2092,7 +2391,7 @@ func _near_corridor_z(z: float, corr_z: Array, half: float) -> bool:
 
 func _gen_hotel() -> void:
 	_init_grid_open()
-	var sh := _shell()
+	var sh := _shell("__none__")
 	var tw: float = sh["tw"]
 	var th: float = sh["th"]
 	var wb: Geom.Builder = sh["wall"]
@@ -2118,12 +2417,13 @@ func _gen_hotel() -> void:
 	carpet.mat = _pbr("caban", 2.0, Color(0.36, 0.13, 0.13))
 	var ceil_b := Geom.Builder.new()
 	ceil_b.mat = _pbr("beige_wall_001", 2.0, Color(0.62, 0.58, 0.50))
+	# 除大堂 6m 挑高区（x < 8.5, z < 8.5）外，其余区域铺设标准层高天花板
+	ceil_b.box(Vector3(8.5, wall_h, -1.0), Vector3(tw + 1.0, wall_h + 0.2, 8.5))
+	ceil_b.box(Vector3(-1.0, wall_h, 8.5), Vector3(tw + 1.0, wall_h + 0.2, th + 1.0))
 	for cz in corr_z:
 		carpet.box(Vector3(0, 0.012, cz - HOTEL_CORRIDOR * 0.5), Vector3(tw, 0.03, cz + HOTEL_CORRIDOR * 0.5))
-		ceil_b.box(Vector3(0, wall_h, cz - HOTEL_CORRIDOR * 0.5), Vector3(tw, wall_h + 0.2, cz + HOTEL_CORRIDOR * 0.5))
 	for cx in corr_x:
 		carpet.box(Vector3(cx - HOTEL_CORRIDOR * 0.5, 0.012, 0), Vector3(cx + HOTEL_CORRIDOR * 0.5, 0.03, th))
-		ceil_b.box(Vector3(cx - HOTEL_CORRIDOR * 0.5, wall_h, 0), Vector3(cx + HOTEL_CORRIDOR * 0.5, wall_h + 0.2, th))
 	_commit_boxes(carpet)
 	_commit_boxes(ceil_b)
 	_commit_boxes(wb)
@@ -2156,10 +2456,12 @@ func _gen_hotel() -> void:
 				continue
 			if z_near < 1.0 or z_near > th - 1.0:
 				continue
+			# 第一条房间带的前段留空给大堂与 20m × 12m 的 Beverly Room 宴会厅
+			var x_start := 28.5 if z_near < 16.0 else 0.5
 			# 客房地板（比走廊浅一点，视觉上分区）
-			room_carpet_b.box(Vector3(0.5, 0.008, minf(z_near, z_far)), Vector3(tw - 0.5, 0.02, maxf(z_near, z_far)))
+			room_carpet_b.box(Vector3(x_start, 0.008, minf(z_near, z_far)), Vector3(tw - 0.5, 0.02, maxf(z_near, z_far)))
 			# 沿 x 方向切分房间
-			var x := 0.5
+			var x := x_start
 			while x + HOTEL_ROOM_W <= tw - 0.5:
 				room_count += 1
 				var x0 := x
@@ -2183,7 +2485,7 @@ func _gen_hotel() -> void:
 					float(side), room_count, furn_pb)
 				x += HOTEL_ROOM_W
 			# 房间带的外墙（远离走廊那侧）
-			_hotel_wall(Vector3(0, 0, z_far), Vector3(tw, 0, z_far), wall_h, "", 0.22, [], hotel_wall_b)
+			_hotel_wall(Vector3(x_start, 0, z_far), Vector3(tw, 0, z_far), wall_h, "", 0.22, [], hotel_wall_b)
 
 	_commit_boxes(hotel_wall_b)
 	_commit_boxes(frame_b)
@@ -2193,7 +2495,15 @@ func _gen_hotel() -> void:
 
 	# ---------- 大堂：出生点附近的开阔区 ----------
 	# 把第一条主廊的一端留空当大堂
-	_hotel_lobby(Vector3(corr_x[0], 0, corr_z[0]))
+	var lobby_pos := Vector3(corr_x[0], 0, corr_z[0])
+	_hotel_lobby(lobby_pos)
+
+	# ---------- 大堂两侧各一部电梯（通往 L3） ----------
+	_hotel_elevator(lobby_pos + Vector3(-2.1, 0, 1.2), PI * 0.5)
+	_hotel_elevator(lobby_pos + Vector3(3.8, 0, 1.2), -PI * 0.5)
+
+	# ---------- Beverly Room 宴会厅：大堂旁 20m × 12m 开敞区 ----------
+	_hotel_ballroom(lobby_pos + Vector3(16.0, 0, 7.5))
 
 	# ---------- 吊灯 ----------
 	# 原著：昏暗暖色。走廊每隔一段一盏，客房自己有一盏壁灯。
