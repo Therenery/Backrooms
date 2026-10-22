@@ -1,0 +1,9 @@
+.godot/
+*.import
+export_presets.cfg
+*.tmp
+
+# third-party binaries (large, not source)
+addons/ziva_agent/**/bin-deps/
+addons/ziva_agent/**/windows_x86_64/
+*.exe

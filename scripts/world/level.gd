@@ -1,0 +1,3589 @@
+extends Node3D
+## 关卡：生成几何 / 灯光 / 出口与通道 / 基地 / 实体 / 切出点 / 战利品 / 行进式出口。
+## 按 levels_db 的定义忠实于 Wiki：Wiki 说有的才出现。
+
+const EntityScene := preload("res://scripts/entities/entity.gd")
+const NoclipScript := preload("res://scripts/world/noclip.gd")
+# 掉落物：用 preload 常量而不是全局类名 Pickups。
+# 原因：class_name 只在编辑器/正常启动时注册，在某些运行方式（比如 --script 工具）
+# 下解析不到，Pickups.spawn(...) 这种静态调用会直接报"函数不存在"，
+# 结果就是掉落物一个都刷不出来。preload 不依赖类名注册，任何情况下都能用。
+const PickupsScript := preload("res://scripts/world/pickups.gd")
+# 内部类的类型引用也要走常量（局部变量不能当类型用）
+const PickupClass := preload("res://scripts/world/pickup.gd")
+# 外部 CC0 模型库（preload，不依赖全局类名注册）
+const ModelsDB := preload("res://scripts/world/models.gd")
+
+var def := {}
+var rng := RandomNumberGenerator.new()
+var grid := []            # [i][j] 是否可走
+var W := 0
+var H := 0
+var cell := 4.0
+var wall_h := 2.8
+var builder := "maze"
+
+var walk_pts: Array = []
+var light_pts: Array = []
+var flickers: Array = []
+var safe_pts: Array = []     # Level ! 灯下安全点
+var water_cells: Array = []  # 浅水洄区
+var spawn_cell := Vector3.ZERO
+var player_spawn := Vector3.ZERO
+var main_axis := Vector3.RIGHT
+
+var entities: Array = []
+var entity_timer := 4.0
+var loot_timer := 6.0
+var tear_timer := 8.0
+var loot_uid := 1
+var net_timer := 0.0
+var tear_uid := 1
+var _scatter_pending := false
+
+var base_rooms: Array = []
+var noclip_mgr
+var travel_done := false
+var travel_progress := 0.0
+var travel_last_pos := Vector3.INF
+
+var day_timer := 0.0
+var is_night := false
+var horde_cd := 0.0
+var hole_cd := 20.0
+var hub_hole: Node3D = null
+
+var env_node: WorldEnvironment
+var env: Environment
+
+var cell_walls := {}  # "i,j,dir" -> true 有墙
+
+signal tear_spawned(pos, normal, target, life, surface)
+
+func setup(def_in: Dictionary, seed_in: int) -> void:
+	def = def_in
+	add_to_group("level")
+	rng.seed = seed_in + hash(str(def.get("id", "")))
+	W = int(def.get("size", [20, 20])[0])
+	H = int(def.get("size", [20, 20])[1])
+	cell = float(def.get("cell", 4.0))
+	wall_h = float(def.get("wall_h", 2.8))
+	builder = str(def.get("builder", "maze"))
+	# 拼贴副本：只造几何。环境、灯光、道具、出口都由"本体"那份负责，
+	# 否则 25 块各来一套灯和道具，性能和内存都受不了，光也会叠到过曝。
+	# 用 meta 传标记（不能用 get("_is_tile")：没有这个属性时 get 会直接报错）。
+	var tiled := bool(get_meta("is_tile", false))
+
+	# 副本不建环境（25 份 WorldEnvironment 会互相打架、也浪费）
+	if not tiled:
+		_make_env()
+	match builder:
+		"maze", "dark", "water":
+			_gen_maze()
+		"garage":
+			_gen_parking()
+		"office":
+			_gen_office()
+		"pipes":
+			_gen_pipes()
+		"hotel":
+			_gen_hotel()
+		"bathroom":
+			_gen_bathroom()
+		"station":
+			_gen_station()
+		"lightsout":
+			_gen_lightsout()
+		"cave":
+			_gen_cave()
+		"library":
+			_gen_library()
+		"playland":
+			_gen_playland()
+		"city", "suburb", "toon":
+			_gen_city()
+		"field":
+			_gen_field()
+		"corridor":
+			_gen_corridor()
+		"hub":
+			_gen_hub()
+		"fun":
+			_gen_maze()
+			_decorate_fun()
+		_:
+			_gen_maze()
+
+	set_meta("walk_points", walk_pts)
+	set_meta("light_points", light_pts)
+	set_meta("is_night", false)
+
+	# 水
+	if float(def.get("water_h", 0.0)) > 0.0:
+		_make_water(float(def.get("water_h", 0.0)))
+
+	# 拼贴副本到此为止：只要几何。后面这些都是"每层一份"的东西。
+	if tiled:
+		# 副本不参与游戏逻辑，也不该被当成当前层
+		remove_from_group("level")
+		set_meta("walk_points", [])
+		# 副本里的灯够多了会过曝，砍掉一半
+		player_spawn = spawn_cell + Vector3(0, 0.2, 0)
+		return
+
+	# 出入口与基地
+	_place_exits()
+	if base_rooms.is_empty() and not def.get("bases", []).is_empty():
+		for b in def.get("bases", []):
+			base_rooms.append({"base": b, "cell": _random_walk_far(10.0)})
+	_place_bases()
+	_place_props_special()
+	_place_real_props()
+
+	# 切出点系统
+	noclip_mgr = Node3D.new()
+	noclip_mgr.set_script(NoclipScript)
+	noclip_mgr.setup(self, def, rng)
+	add_child(noclip_mgr)
+	if Net.connected:
+		tear_spawned.connect(_on_tear_spawned)
+
+	player_spawn = spawn_cell + Vector3(0, 0.2, 0)
+	Game.entry_pos = player_spawn
+	# 开局补给不能在这里撒：setup() 时层级**还没进场景树**，
+	# 而 pickups.gd 的 build() 要用 get_tree().create_timer()，会拿到 null。
+	# 所以标记一下，等 _ready()（已进树）再撒。
+	_scatter_pending = true
+
+func _ready() -> void:
+	# 无限延伸的层：先把本层几何隐藏掉、改为用"拼贴块"呈现
+	if bool(def.get("infinite", false)):
+		# _setup_infinite() 内部已经做了合成台和兜底地板
+		_setup_infinite()
+	else:
+		# 出生点旁边一定要有合成台。之前合成台只在基地房间里才有，
+		# 而 Level 0 没有基地 —— 结果新手层按 E 永远打不开合成表。
+		_place_spawn_crafting_table()
+		# 兜底地板：防止掉进虚空
+		_add_catch_floor()
+	# ↓ 下面这两件**所有层都要做**。
+	#
+	# 原来无限层在上面的分支里直接 `return` 掉了，于是 L0 永远收不到
+	# 「挂墙道具」和「开局补给」—— 玩家一进 L0 一件物品都没有，
+	# 没水没食物，加上理智/饥饿一起掉，体感就是"进去几秒就死"。
+	# 挂墙道具要等进树后（get_world_3d 才有值）
+	_place_wall_mounted()
+	if _scatter_pending:
+		_scatter_pending = false
+		_scatter_initial_loot()
+
+# ---------------- 无限延伸（区块拼贴）----------------
+#
+# 用户反馈：后室该像沙盒游戏那样**无限延伸**，走不到边界。
+# 做法：本层只负责"造一块"几何，然后在玩家周围拼贴 (2R+1)^2 块副本，
+# 每块都摆在它"应该在"的绝对格坐标上 —— 于是场景看起来无限连续。
+#
+# 关键实现细节：**本层自己当作第 (0,0) 块，固定在原点不动**，
+# 其它块（含一块"本层的副本"用来顶替玩家所在格）作为子节点按相对偏移摆放。
+# 这样不用去动父节点的 transform（那会连带影响所有子节点）。
+const TILE_R := 2          # 2 => 5x5 = 25 块
+
+var _tiles: Array = []
+var _tile_w := 0.0
+var _tile_h := 0.0
+var _tile_last := Vector2i(1 << 30, 1 << 30)
+var _tile_names := []
+
+## 建立拼贴：本层保留为 (0,0)，其余 24 块是"只有几何"的副本
+func _setup_infinite() -> void:
+	_tile_w = W * cell
+	_tile_h = H * cell
+	# 本层自己的几何照常保留（它就是一块）
+	for dx in range(-TILE_R, TILE_R + 1):
+		for dz in range(-TILE_R, TILE_R + 1):
+			if dx == 0 and dz == 0:
+				continue
+			var t := _make_tile(Vector2i(dx, dz))
+			if t != null:
+				_tiles.append(t)
+	# 出生点仍在原点那块里
+	_place_spawn_crafting_table()
+	_realign_tiles(true)
+	# 无限层不需要兜底地板（永远有地面），但保留一层以防万一
+	_add_catch_floor()
+
+## 造一块只有几何的副本
+func _make_tile(off: Vector2i) -> Node3D:
+	var holder := Node3D.new()
+	holder.name = "Tile_%d_%d" % [off.x, off.y]
+	holder.set_meta("tile_off", off)
+	add_child(holder)
+	var tile := Node3D.new()
+	tile.set_script(get_script())
+	tile.set_meta("is_tile", true)      # 副本标记：跳过环境/灯光/道具/出口
+	holder.add_child(tile)
+	tile.setup(def, rng.seed)
+	# 注意：副本块的灯在 _make_light() 里就不会创建（见那里的 is_tile 判断），
+	# 不能事后 queue_free —— 灯还被 lights_all 引用着，闪烁循环会访问已释放对象。
+	return holder
+
+## 按玩家位置增量平移拼贴网格，让玩家始终待在原点那一块。
+##
+## 关键：不能"让玩家一直往前走"，否则他会走出 5×5 的拼贴范围。
+## 所以当玩家越过半块时，把**所有块**反向平移一整块、同时把玩家也平移回来 ——
+## 因为每块内容相同，这个操作在视觉上完全看不出来（沙盒游戏就是这么做的）。
+var _pending_shift := Vector3.ZERO
+
+func _realign_tiles(force := false) -> void:
+	if _tiles.is_empty():
+		return
+	if force:
+		for holder in _tiles:
+			if is_instance_valid(holder):
+				var off: Vector2i = holder.get_meta("tile_off", Vector2i.ZERO)
+				(holder as Node3D).position = Vector3(
+					float(off.x) * _tile_w, 0.0, float(off.y) * _tile_h)
+		return
+	var p = get_tree().get_first_node_in_group("player")
+	if p == null:
+		return
+	var pos: Vector3 = p.global_position
+	var sx := 0.0
+	var sz := 0.0
+	if pos.x > _tile_w * 0.5:
+		sx = -_tile_w
+	elif pos.x < -_tile_w * 0.5:
+		sx = _tile_w
+	if pos.z > _tile_h * 0.5:
+		sz = -_tile_h
+	elif pos.z < -_tile_h * 0.5:
+		sz = _tile_h
+	if sx == 0.0 and sz == 0.0:
+		return
+	var shift := Vector3(sx, 0.0, sz)
+	for holder in _tiles:
+		if is_instance_valid(holder):
+			(holder as Node3D).position += shift
+	p.global_position = pos + shift
+
+## 每帧检查要不要重新对位
+func _process_infinite() -> void:
+	_realign_tiles(false)
+
+## 隐形兜底地板：铺满整个关卡的横向范围，放在正常地板下方一点。
+## 外墙能挡走路，但 /tp、切出、飞行都可能把人送出边界；有了它，
+## 即使出去了也只是站在看不见的地板上，不会无止境下坠。
+func _add_catch_floor() -> void:
+	var tw := W * cell
+	var th := H * cell
+	var body := StaticBody3D.new()
+	body.collision_layer = Geom.LAYER_WORLD
+	body.collision_mask = 0
+	var cs := CollisionShape3D.new()
+	var shape := BoxShape3D.new()
+	# 无限层要铺得更大（覆盖整个拼贴范围）
+	var pad := 40.0 + (float(TILE_R) * 2.0 * maxf(tw, th) if not _tiles.is_empty() else 0.0)
+	shape.size = Vector3(tw + pad, 0.5, th + pad)
+	cs.shape = shape
+	cs.position = Vector3(tw * 0.5, -2.5, th * 0.5)
+	body.add_child(cs)
+	add_child(body)
+
+## 在指定位置生成一个实体（/summon 用）
+func summon_entity(kind: String, pos: Vector3) -> void:
+	if EntityScene.get_def(kind).is_empty():
+		return
+	var e := EntityScene.new()
+	e.setup(kind, def)
+	e.position = pos
+	add_child(e)
+
+## 在出生点附近放一个合成台（找个离出生点 1.6 米以外的最近可走点）
+func _place_spawn_crafting_table() -> void:
+	var pos := player_spawn + Vector3(1.4, 0, 0)
+	if not walk_pts.is_empty():
+		var best: Vector3 = walk_pts[0]
+		var bd := 1e9
+		for wp: Vector3 in walk_pts:
+			var d := wp.distance_to(player_spawn)
+			if d > 1.4 and d < bd:
+				bd = d
+				best = wp
+		if bd < 1e9:
+			pos = best
+	var ct := Props.crafting_table()
+	ct.position = pos
+	add_child(ct)
+
+## 在可走点位上撒一批真实 CC0 模型（垃圾桶、纸箱、警示牌、灭火器……）。
+## 没有下载模型时这个函数什么都不做，游戏照常跑。
+func _place_real_props() -> void:
+	if walk_pts.is_empty():
+		return
+	# 每种层型的道具配方：相对权重越大越多
+	var recipe: Dictionary = {}
+	var id := str(def.get("id", ""))
+	var indoor := not (builder == "city" or builder == "suburb" or builder == "field")
+	if indoor:
+		recipe = {
+			"trashcan": 2.0, "trashbag": 2.0, "box": 2.4,
+			"wet_floor_sign": 1.2, "extinguisher": 1.0,
+		}
+		if id in ["L4", "L11", "L1", "L33"]:
+			recipe["desk"] = 2.0
+			recipe["chair"] = 2.4
+			recipe["shelf"] = 1.2
+			recipe["cabinet"] = 1.0
+			recipe["plant"] = 1.2
+			recipe["plant2"] = 0.8
+		if id in ["L1", "L4", "L11"]:
+			recipe["payphone"] = 0.4
+			recipe["desk_lamp"] = 0.8
+		if id in ["L0", "L5"]:
+			recipe["plant"] = 0.5
+		if id in ["L2", "L3", "L8"]:
+			recipe["pipes"] = 1.2
+			recipe["utility_box"] = 0.8
+			recipe["airduct"] = 0.8
+		if id in ["L2", "L3", "L6", "L9"]:
+			recipe["barrier"] = 0.6
+		# 手工器具：随手丢在桌上地上的工具，"有人来过"的痕迹
+		recipe["wrench"] = 0.5
+		recipe["hammer"] = 0.4
+		recipe["screwdriver"] = 0.5
+		recipe["toolbox"] = 0.4
+		recipe["ladder"] = 0.35
+		recipe["tyre"] = 0.4
+		recipe["wheel_rim"] = 0.3
+		# 随身杂物（第二批素材）：文具、笔记本、胶带、打火机、胶靴、罐头、容器
+		recipe["blend_stationery"] = 0.5
+		recipe["blend_notebook"] = 0.4
+		recipe["blend_tape"] = 0.4
+		recipe["blend_lighter"] = 0.35
+		recipe["blend_food"] = 0.45
+		recipe["blend_container"] = 0.35
+		recipe["blend_boots"] = 0.25
+		recipe["blend_gasmask"] = 0.15
+		# 线缆与电杆（工业层/室外）
+		if id in ["L2", "L3", "L9", "L11"]:
+			recipe["blend_poles"] = 0.5
+			recipe["blend_cables"] = 0.6
+			recipe["blend_pipes"] = 0.6
+		# 植被与石头：给室外和洞穴层"自然感"
+		if builder == "field" or builder == "cave" or builder == "suburb":
+			recipe["blend_grass"] = 1.6
+			recipe["blend_periwinkle"] = 0.8
+			recipe["blend_boulder"] = 0.7
+		if id in ["L1", "L4", "L5", "L11", "L189"]:
+			recipe["notepads"] = 0.6
+			recipe["torch"] = 0.4
+			recipe["office_desk"] = 0.8
+			recipe["bed_frame"] = 0.4
+			recipe["pillows"] = 0.4
+			recipe["football"] = 0.3
+		# 用户提供的整套场景模型（比程序化房间/方块好得多的"大件"）
+		if id in ["L1", "L4", "L11", "L33"]:
+			recipe["user_office"] = 0.5        # 一整间办公室
+		if id in ["L2", "L3", "L6", "garage"]:
+			recipe["user_parking"] = 0.35      # 地下停车场
+		if id in ["L5"]:
+			recipe["user_hotelhall"] = 0.4     # 酒店大厅
+		if id in ["L94"]:
+			recipe["user_house94"] = 0.6       # Level 94 的房子
+		# Neon 招牌：给有霓虹的层当点缀
+		if id in ["L11", "L9", "L37", "LEX"]:
+			recipe["user_neon"] = 0.5
+	else:
+		recipe = {"barrier": 2.0, "box": 1.0, "trashbag": 1.2, "traffic_cone": 1.6}
+		# 室外层加车。注意 Kenney 是低模卡通风，只当远景点缀。
+		if builder == "city" or builder == "suburb":
+			recipe["car_sedan"] = 1.0
+			recipe["car_van"] = 0.6
+			recipe["car_taxi"] = 0.4
+			recipe["car_truck"] = 0.4
+			recipe["car_delivery"] = 0.3
+			recipe["car_debris"] = 0.3
+		if id in ["L9"]:
+			recipe["car_police"] = 0.3
+			recipe["car_ambulance"] = 0.2
+		# 用户提供的真车模型（比 Kenney 的卡通车好得多），室外层用它当主车
+		if builder == "city" or builder == "suburb" or builder == "field":
+			recipe["user_car"] = 0.8
+
+	# 只保留真的有模型的条目
+	var usable := {}
+	for k in recipe.keys():
+		if float(recipe[k]) <= 0.0:
+			continue
+		if ModelsDB.has(str(k)):
+			usable[k] = float(recipe[k])
+	if usable.is_empty():
+		return
+	var total := 0.0
+	for k in usable.keys():
+		total += float(usable[k])
+	# 数量随层的可走点位数量缩放，别固定值（大层需要更多才显得有人味）
+	var n := clampi(int(walk_pts.size() * 0.08), 6, 60)
+	for _i in range(n):
+		var pos: Vector3 = walk_pts[rng.randi() % walk_pts.size()]
+		if pos.distance_to(player_spawn) < 4.0:
+			continue
+		var roll := rng.randf() * total
+		var pick := ""
+		for k in usable.keys():
+			roll -= float(usable[k])
+			if roll <= 0.0:
+				pick = str(k)
+				break
+		if pick == "":
+			continue
+		_spawn_model(pick, pos)
+	_place_wall_mounted()
+
+## 挂墙的东西：挂钟、挂画、壁灯、插座、监控、灭火器。
+## 这些不能随便丢在地上——必须贴到一面墙上，朝向背离墙面。
+## 注意：必须在层级**已进场景树**之后调用，否则 get_world_3d() 是 null，射线会炸。
+func _place_wall_mounted() -> void:
+	if walk_pts.is_empty():
+		return
+	if not is_inside_tree() or get_world_3d() == null:
+		return
+	var wall_kit := ["wall_clock", "wall_clock2", "frame", "frame2", "sconce", "camera", "extinguisher"]
+	var usable: Array = []
+	for k in wall_kit:
+		if ModelsDB.has(k):
+			usable.append(k)
+	if usable.is_empty():
+		return
+	var n := clampi(int(walk_pts.size() * 0.03), 3, 24)
+	var space := PhysicsRayQueryParameters3D.create(Vector3.ZERO, Vector3.ZERO, Geom.LAYER_WORLD)
+	for _i in range(n):
+		var base: Vector3 = walk_pts[rng.randi() % walk_pts.size()]
+		if base.distance_to(player_spawn) < 3.0:
+			continue
+		# 从格子中心向四个方向找最近的墙
+		var dirs := [Vector3.FORWARD, Vector3.BACK, Vector3.LEFT, Vector3.RIGHT]
+		dirs.shuffle()
+		for d: Vector3 in dirs:
+			var from := base + Vector3(0, 1.55, 0)
+			space.from = from
+			space.to = from + d * (cell * 0.75)
+			var hit: Dictionary = get_world_3d().direct_space_state.intersect_ray(space)
+			if hit.is_empty():
+				continue
+			var nrm: Vector3 = hit.get("normal", Vector3.ZERO)
+			# 贴墙挂着的东西要装在**竖直**墙面上
+			if absf(nrm.y) > 0.3:
+				continue
+			var name: String = str(usable[rng.randi() % usable.size()])
+			var info: Dictionary = ModelsDB.spawn(name)
+			if info["node"] == null:
+				continue
+			var holder: Node3D = info["node"]
+			var p: Vector3 = (hit["position"] as Vector3) + nrm * 0.04
+			holder.position = Vector3(p.x, 1.55, p.z)
+			# 让模型的 +Z 朝向房间内（-nrm）
+			holder.rotation.y = atan2(-nrm.x, -nrm.z)
+			add_child(holder)
+			break
+
+## 放一个真实模型（带碰撞），贴地、随机朝向
+func _spawn_model(name: String, pos: Vector3, collide := true) -> Node3D:
+	var info: Dictionary = ModelsDB.spawn_with_collision(name) if collide else ModelsDB.spawn(name)
+	if info["node"] == null:
+		return null
+	var holder: Node3D = info["node"]
+	var box: AABB = info["aabb"]
+	holder.position = Vector3(pos.x, -box.position.y, pos.z)
+	holder.rotation.y = rng.randf() * TAU
+	add_child(holder)
+	return holder
+
+
+## 数量由 def 的 "initial_loot" 指定（int 或 {id: 数量} 都行），默认 0。
+## 之所以要这个：_tick_loot 是**慢速随机刷**，还有总量上限，
+## 玩家在 Level 0 转半天可能一瓶杏仁水都遇不到。
+func _scatter_initial_loot() -> void:
+	var spec = def.get("initial_loot", 0)
+	if spec is int or spec is float:
+		var n := int(spec)
+		if n <= 0:
+			return
+		_scatter_random(n, 0.0)
+	elif spec is Dictionary:
+		for id in spec.keys():
+			_scatter_random(int(spec[id]), 0.0, str(id))
+
+## 在离出生点足够远的可走点上撒 n 份补给。
+## min_dist 用来避免一出生脚边就堆一堆（默认 8 米外）。
+func _scatter_random(n: int, min_dist := 8.0, force_id := "") -> void:
+	if walk_pts.is_empty():
+		return
+	var loot: Dictionary = def.get("loot", {})
+	for _i in range(n):
+		var tries := 0
+		var pos: Vector3 = Vector3.INF
+		while tries < 24:
+			tries += 1
+			var c: Vector3 = walk_pts[rng.randi() % walk_pts.size()]
+			if c.distance_to(player_spawn) < min_dist:
+				continue
+			pos = c
+			break
+		if pos == Vector3.INF:
+			continue
+		var id := force_id
+		if id == "":
+			id = _roll_loot_id(loot)
+		if id == "":
+			continue
+		var meta := {}
+		if id == "level_key":
+			var pool := Levels.all_ids(false)
+			meta = {"level": pool[rng.randi() % pool.size()]}
+		spawn_pickup(id, 1, pos, meta)
+
+## 按 def 的 loot 权重表抽一个物品 id
+func _roll_loot_id(loot: Dictionary) -> String:
+	if loot.is_empty():
+		return ""
+	var total := 0.0
+	for k in loot.keys():
+		total += float(loot[k])
+	if total <= 0.0:
+		return ""
+	var roll := rng.randf() * total
+	for k in loot.keys():
+		roll -= float(loot[k])
+		if roll <= 0.0:
+			return str(k)
+	return str(loot.keys()[0])
+
+# ------------------------------------------------------------------ 环境
+
+func _make_env() -> void:
+	env_node = WorldEnvironment.new()
+	env = Environment.new()
+	env_node.environment = env
+	add_child(env_node)
+	var fogc: Color = def.get("fog", Color(0.2, 0.2, 0.2))
+	var outdoor: bool = def.get("outdoor", false)
+	if outdoor:
+		var sky := Sky.new()
+		var sm := ProceduralSkyMaterial.new()
+		match builder:
+			"field":
+				sm.sky_top_color = Color(0.62, 0.66, 0.70)
+				sm.sky_horizon_color = Color(0.80, 0.80, 0.78)
+				sm.ground_bottom_color = Color(0.55, 0.50, 0.40)
+				sm.ground_horizon_color = Color(0.75, 0.72, 0.65)
+			"city":
+				sm.sky_top_color = Color(0.05, 0.07, 0.12)
+				sm.sky_horizon_color = Color(0.16, 0.20, 0.30)
+			"suburb":
+				sm.sky_top_color = Color(0.015, 0.02, 0.035)
+				sm.sky_horizon_color = Color(0.06, 0.07, 0.11)
+			"toon":
+				sm.sky_top_color = Color(0.55, 0.5, 0.38)
+				sm.sky_horizon_color = Color(0.78, 0.72, 0.55)
+		sky.sky_material = sm
+		env.background_mode = Environment.BG_SKY
+		env.sky = sky
+	else:
+		env.background_mode = Environment.BG_COLOR
+		env.background_color = fogc
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = fogc.lightened(0.25)
+	# 室内环境光：这是"铺底光"，最可靠的可见度来源。
+	# 实测教训：只靠点光源没用 —— L2 管道层有 82 盏灯、能量 3.84、范围 7.5 米，
+	# 6 米内就有 2 盏，但因为层里材质**反照率太低**（0.3~0.5），
+	# 暗光乘暗色 = 黑，画面 95% 像素接近全黑。
+	# 所以这里必须有下限，靠环境光把基础可见度撑起来。
+	var amb_base := float(def.get("ambient", 0.3))
+	var amb_floor := float(def.get("ambient_floor", 0.48))
+	env.ambient_light_energy = maxf(amb_base, amb_floor) * (1.0 if outdoor else 0.42)
+	# 逼近 UE5 真实感的画面强化配置
+	env.ssao_enabled = true
+	env.ssao_radius = 1.2
+	# 注意：SSAO 是**变暗**的效果，在本来就不亮的层里会把画面压死。
+	# 所以暗层调低（可用来层定义里的 ssao_i 覆盖）。
+	env.ssao_intensity = float(def.get("ssao_i", 2.4))
+	env.ssao_power = 1.8
+	
+	# 屏幕空间间接光照 (光线反弹着色)
+	env.ssil_enabled = true
+	env.ssil_radius = 2.0
+	env.ssil_intensity = 1.0
+	
+	# 屏幕空间反射 (水洼/潮湿地毯反光)
+	env.ssr_enabled = true
+	env.ssr_max_steps = 32
+
+	# 雾气系统：启用基于物理的体积雾 (丁达尔光晕)
+	# 体积雾会**吸收光**。暗层本来光就少，再叠体积雾等于雪上加霜，
+	# 所以给一个开关：暗层可以在定义里写 "no_volfog": true。
+	var fd := clampf(float(def.get("fog_d", 0.03)), 0.0, 0.35)
+	if bool(def.get("no_volfog", false)):
+		fd = 0.0
+	if fd > 0.005:
+		env.volumetric_fog_enabled = true
+		env.volumetric_fog_density = fd * 0.4 # 体积雾浓度换算
+		env.volumetric_fog_albedo = fogc
+		env.volumetric_fog_emission = fogc * 0.1
+	else:
+		env.fog_enabled = true
+		env.fog_light_color = fogc
+		env.fog_density = fd
+
+	env.glow_enabled = true
+	env.glow_intensity = 0.3
+	env.glow_bloom = 0.08
+	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SCREEN
+	# 只有特别亮的东西才起辉光，否则整个白墙都发光 -> 一片白
+	env.glow_hdr_threshold = 1.1
+
+	env.tonemap_mode = Environment.TONE_MAPPER_ACES # 电影级 ACES 曲线，比 FILMIC 色彩更真实
+	# ACES 本身偏亮，曝光给 1.0 会把室内吊顶/白墙冲成一片白（细节全丢），
+	# 这里默认压到 0.8；想更亮可以在层的定义里加 "exposure"。
+	env.tonemap_exposure = float(def.get("exposure", 0.8))
+	env.tonemap_white = 1.4
+	env.adjustment_enabled = true
+	# gamma_to_brightness() 已经把 0.6..1.7 映射到 0.72..1.55，
+	# 之前这里写死 clampf(..., 0.6, 1.15)，导致玩家把亮度拉满也只能到 1.15
+	# ——滑条拉到 1.7 却看不出变化，就是这个原因。
+	env.adjustment_brightness = Settings.gamma_to_brightness()
+	env.adjustment_contrast = 1.08
+	env.adjustment_saturation = 1.0
+	if def.get("toon", false):
+		env.adjustment_saturation = 0.62
+		env.adjustment_contrast = 1.18
+	Settings.changed.connect(func(k):
+		if k == "gamma":
+			env.adjustment_brightness = Settings.gamma_to_brightness())
+
+	if outdoor:
+		var sun := DirectionalLight3D.new()
+		sun.rotation_degrees = Vector3(-55, 30, 0)
+		match builder:
+			"field":
+				sun.light_energy = 0.8
+				sun.light_color = Color(0.95, 0.94, 0.88)
+				sun.shadow_enabled = Settings.shadows
+			"city":
+				sun.light_energy = 0.25
+				sun.light_color = Color(0.5, 0.6, 0.8)
+			"suburb":
+				sun.light_energy = 0.06
+				sun.light_color = Color(0.4, 0.5, 0.75)
+			"toon":
+				sun.light_energy = 0.9
+				sun.light_color = Color(1.0, 0.9, 0.7)
+		sun.name = "SunLight"
+		add_child(sun)
+
+# ------------------------------------------------------------------ 迷宫类
+
+func _cell(i: int, j: int) -> Vector3:
+	return Vector3((i + 0.5) * cell, 0, (j + 0.5) * cell)
+
+func _gen_maze() -> void:
+	# Prim 生成 + 按密度拆墙成环
+	grid.clear()
+	for i in range(W):
+		grid.append([])
+		for j in range(H):
+			grid[i].append(false)
+	var start_i := W / 2
+	var start_j := H / 2
+	grid[start_i][start_j] = true
+	var frontier := []
+	_add_frontier(start_i, start_j, frontier)
+	while not frontier.is_empty():
+		var f = frontier[rng.randi() % frontier.size()]
+		frontier.erase(f)
+		var fi: int = f[0]; var fj: int = f[1]
+		if grid[fi][fj]:
+			continue
+		grid[fi][fj] = true
+		# 打通到已访问邻居
+		var nb := _visited_neighbors(fi, fj)
+		if not nb.is_empty():
+			var pick = nb[rng.randi() % nb.size()]
+			_set_wall(fi, fj, pick[0], pick[1], false)
+		_add_frontier(fi, fj, frontier)
+	# 额外拆墙（环）
+	var density := float(def.get("density", 0.4))
+	for i in range(W):
+		for j in range(H):
+			for d in [[1, 0], [0, 1]]:
+				var ni: int = i + int(d[0]); var nj: int = j + int(d[1])
+				if ni >= W or nj >= H:
+					continue
+				if rng.randf() < density * 0.55:
+					_set_wall(i, j, ni, nj, false)
+	# 补出可走集合与墙
+	_rebuild_walls()
+
+	# 基地要在几何前先开孔（Gen_maze 里先记录，主流程 _place_bases 再装饰）
+	_carve_base_rooms()
+
+	# 网格 → 几何与点位
+	# 无限延伸的层：**跳过所有贴着块边界的墙**。
+	# 因为每块都会在自己边界上围一圈墙，拼贴之后块与块之间就出现一堵
+	# 贯穿整个场景的墙 —— 路被堵死，一眼就看出边界。
+	# 去掉边界墙后，相邻块的内部通道自然接得上，看起来是连续的。
+	var inf := bool(def.get("infinite", false))
+	var wall_builder := _b("wall")
+	var floor_builder := _b("floor")
+	var ceil_builder := _b("ceil")
+	for i in range(W):
+		for j in range(H):
+			var c := _cell(i, j)
+			if grid[i][j]:
+				walk_pts.append(c + Vector3(0, 1.0, 0))
+			# 四面墙（只生成一侧避免重复）
+			if (not inf or i > 0) and _wall_between(i, j, i - 1, j):
+				wall_builder.box(Vector3(c.x - cell/2 - 0.15, 0, c.z - cell/2 - 0.15),
+					Vector3(c.x - cell/2 + 0.15, wall_h, c.z + cell/2 + 0.15))
+			if (not inf or j > 0) and _wall_between(i, j, i, j - 1):
+				wall_builder.box(Vector3(c.x - cell/2 - 0.15, 0, c.z - cell/2 - 0.15),
+					Vector3(c.x + cell/2 + 0.15, wall_h, c.z - cell/2 + 0.15))
+			if i == W - 1 and (not inf) and _wall_between(i, j, i + 1, j):
+				wall_builder.box(Vector3(c.x + cell/2 - 0.15, 0, c.z - cell/2 - 0.15),
+					Vector3(c.x + cell/2 + 0.15, wall_h, c.z + cell/2 + 0.15))
+			if j == H - 1 and (not inf) and _wall_between(i, j, i, j + 1):
+				wall_builder.box(Vector3(c.x - cell/2 - 0.15, 0, c.z + cell/2 - 0.15),
+					Vector3(c.x + cell/2 + 0.15, wall_h, c.z + cell/2 + 0.15))
+			# 灯光
+			var lc := float(def.get("light_chance", 0.3))
+			if grid[i][j] and rng.randf() < lc:
+				_make_light(c + Vector3(0, wall_h - 0.35, 0), false)
+	# 地板/天花整面
+	var tw := W * cell; var th := H * cell
+	floor_builder.box(Vector3(-1, -0.6, -1), Vector3(tw + 1, 0, th + 1), 4 | 8)
+	if not def.get("no_ceil", false):
+		ceil_builder.box(Vector3(-1, wall_h, -1), Vector3(tw + 1, wall_h + 0.6, th + 1), 8 | 4)
+	_commit(wall_builder, floor_builder, ceil_builder)
+
+	# 仓库柱（garage）
+	if builder == "garage":
+		_columns()
+	# 管道（L1/L2 头顶）
+	if str(def.get("id", "")) in ["L1", "L2"]:
+		_pipes()
+	# 装饰
+	match str(def.get("id", "")):
+		"L0":
+			_wallpaper_trim(Color(0.72, 0.62, 0.40))
+		"L3":
+			_server_racks()
+		"L4":
+			_office_deco()
+		"L5":
+			_hotel_deco()
+		"L10":
+			pass
+	# 出生点：中心格
+	spawn_cell = _cell(start_i, start_j)
+	main_axis = Vector3.RIGHT
+
+func _b(role: String) -> Geom.Builder:
+	var b := Geom.Builder.new()
+	# 顶点色只做极轻微的明暗变化（0.03）。以前是 0.12，那样每块面亮度都不一样，
+	# 看起来像贴图碎了。大尺度的斑驳已经烘进贴图本身。
+	b.use_col = true
+	b.vert_hash = 0.03
+	var id := str(def.get("id", "?"))
+	match role:
+		"wall":
+			var wall_kind := _wall_surface_kind()
+			b.mat = Geom.pbr(wall_kind, def.get("col_wall", Color(0.7, 0.7, 0.6)), rng.randi())
+			b.uv_scale = 1.0 / Geom.kind_uv_meters(wall_kind)
+		"floor":
+			var floor_kind := _floor_surface_kind()
+			b.mat = Geom.pbr(floor_kind, def.get("col_floor", Color(0.5, 0.5, 0.45)), rng.randi())
+			b.uv_scale = 1.0 / Geom.kind_uv_meters(floor_kind)
+		"ceil":
+			var ceil_kind := _ceiling_surface_kind()
+			# 吊顶贴图偏亮，乘个 0.72 的基准色压一下，否则 ACES 下会整片泛白
+			var cc: Color = def.get("col_ceil", Color(0.8, 0.8, 0.7))
+			b.mat = Geom.pbr(ceil_kind, Color(cc.r * 0.72, cc.g * 0.72, cc.b * 0.72), rng.randi())
+			b.uv_scale = 1.0 / Geom.kind_uv_meters(ceil_kind)
+		_:
+			b.mat = Geom.plain_material("x", Color(0.5, 0.5, 0.5))
+	return b
+
+## 墙、地、天花各用哪种表面
+func _wall_surface_kind() -> String:
+	match str(def.get("id", "")):
+		"L0", "L4", "LEX": return "wallpaper"      # 后室的标志：黄花纹壁纸
+		"L5": return "plaster"                     # 恐怖旅馆：高档酒店的破损灰泥墙
+		"L2", "L3": return "brick_patch"           # 工业层：灰泥掉光露砖
+		"L6": return "painted_concrete"            # 熄灯：刷漆混凝土
+		"L8": return "sand"                        # 洞穴：砂石岩壁
+		"L9", "L11", "L94": return "plaster"       # 室外街区：住宅外墙
+		"L37": return "tile"
+		_: return "concrete"
+
+## 吊顶：室内层用程序化矿棉板，室外层/工业层用混凝土
+func _ceiling_surface_kind() -> String:
+	if builder == "city" or builder == "suburb" or builder == "field":
+		return "concrete"
+	if str(def.get("id", "")) == "L5":
+		return "plaster"          # 旅馆吊顶：灰泥顶（不是矿棉板）
+	return "ceiling"
+
+func _floor_surface_kind() -> String:
+	match str(def.get("id", "")):
+		"L0", "L4", "L5", "LFUN": return "carpet"
+		"L37": return "tile"
+		"L2", "L3", "L6": return "concrete_floor"   # 工业层：混凝土
+		"L8": return "sand"                          # 洞穴：砂石
+		_:
+			if builder == "city" or builder == "suburb":
+				return "asphalt"
+			if builder == "field":
+				return "grass"                       # 麦田：草地
+			return "concrete_floor"
+
+func _wall_pattern() -> String:
+	match str(def.get("id", "")):
+		"L0": return "stripes"
+		"L2", "L3": return "brick"
+		"L4", "L5": return "stripes"
+		"L37": return "tile"
+		_: return "noise"
+
+func _floor_pattern() -> String:
+	match str(def.get("id", "")):
+		"L0", "L5", "LFUN": return "carpet"
+		"L37": return "tile"
+		"L4": return "carpet"
+		_: return "noise"
+
+func _commit(wb: Geom.Builder, fb: Geom.Builder, cb: Geom.Builder) -> void:
+	for b in [fb, cb, wb]:
+		if b.is_empty():
+			continue
+		var mi: MeshInstance3D = b.build(b.mat)
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+		add_child(mi)
+		var body := Geom.add_collision(mi)
+		mi.add_child(body)
+
+func _wall_between(i1: int, j1: int, i2: int, j2: int) -> bool:
+	if i2 < 0 or j2 < 0 or i2 >= W or j2 >= H:
+		return true
+	if not grid[i1][j1] or not grid[i2][j2]:
+		return true
+	return cell_walls.get(_wk(i1, j1, i2, j2), true)
+
+func _wk(i1, j1, i2, j2) -> String:
+	if i1 * 1000 + j1 < i2 * 1000 + j2:
+		return str(i1) + "," + str(j1) + "-" + str(i2) + "," + str(j2)
+	return str(i2) + "," + str(j2) + "-" + str(i1) + "," + str(j1)
+
+func _set_wall(i1, j1, i2, j2, v: bool) -> void:
+	cell_walls[_wk(i1, j1, i2, j2)] = v
+
+func _add_frontier(i: int, j: int, frontier: Array) -> void:
+	for d in [[1, 0], [-1, 0], [0, 1], [0, -1]]:
+		var ni: int = i + int(d[0]); var nj: int = j + int(d[1])
+		if ni >= 0 and nj >= 0 and ni < W and nj < H and not grid[ni][nj]:
+			frontier.append([ni, nj])
+
+func _visited_neighbors(i: int, j: int) -> Array:
+	var out := []
+	for d in [[1, 0], [-1, 0], [0, 1], [0, -1]]:
+		var ni: int = i + int(d[0]); var nj: int = j + int(d[1])
+		if ni >= 0 and nj >= 0 and ni < W and nj < H and grid[ni][nj]:
+			out.append([ni, nj])
+	return out
+
+func _rebuild_walls() -> void:
+	for i in range(W):
+		for j in range(H):
+			if not grid[i][j]:
+				continue
+			for d in [[1, 0], [-1, 0], [0, 1], [0, -1]]:
+				var ni: int = i + int(d[0]); var nj: int = j + int(d[1])
+				if ni < 0 or nj < 0 or ni >= W or nj >= H or not grid[ni][nj]:
+					_set_wall(i, j, ni, nj, true)
+				elif not cell_walls.has(_wk(i, j, ni, nj)):
+					_set_wall(i, j, ni, nj, true)
+
+func _carve_base_rooms() -> void:
+	# 给每个基地开 3x3 的房间
+	base_rooms.clear()
+	for b in def.get("bases", []):
+		var ci: int = 2 + rng.randi() % max(1, W - 5)
+		var cj: int = 2 + rng.randi() % max(1, H - 5)
+		for di in range(-1, 2):
+			for dj in range(-1, 2):
+				grid[ci + di][cj + dj] = true
+		for di in range(-1, 2):
+			for dj in range(-1, 2):
+				for d in [[1, 0], [0, 1]]:
+					var ni2: int = ci + int(di) + int(d[0]); var nj2: int = cj + int(dj) + int(d[1])
+					if absf(float(di + d[0])) <= 1 and absf(float(dj + d[1])) <= 1:
+						_set_wall(ci + di, cj + dj, ni2, nj2, false)
+		# 连通到外界：朝随机边开一门
+		var dirs := [[2, 0], [-2, 0], [0, 2], [0, -2]]
+		var pick = dirs[rng.randi() % dirs.size()]
+		if ci + pick[0] >= 0 and cj + pick[1] >= 0 and ci + pick[0] < W and cj + pick[1] < H:
+			grid[ci + pick[0]][cj + pick[1]] = true
+			_set_wall(ci + sign(pick[0]), cj + sign(pick[1]), ci + pick[0], cj + pick[1], false)
+		# 存下基地房间中心（本局记录，不污染数据库）
+		base_rooms.append({"base": b, "cell": _cell(ci, cj)})
+	_rebuild_walls()
+
+func _make_light(pos: Vector3, strong_safe := false) -> OmniLight3D:
+	# 拼贴副本不造灯：25 块各带一套灯会叠到过曝，几千盏灯也很拖性能。
+	# 这里**直接不创建真实灯**，但返回一个"不入树的空灯"作为占位，
+	# 这样各生成器里的 `lamp.light_energy *= x` 之类写法不用逐个加 null 判断
+	# （返回 null 的话那些地方全会报错，很容易漏改）。
+	# 也不能建好再 queue_free：那样 lights_all 会留下已释放引用，
+	# 闪烁循环会报 "invalid previously freed instance"。
+	if bool(get_meta("is_tile", false)):
+		return OmniLight3D.new()
+	var l := OmniLight3D.new()
+	l.light_color = def.get("light_col", Color(1, 0.95, 0.8))
+	l.light_energy = float(def.get("light_e", 2.0)) * (1.6 if strong_safe else 1.0) \
+		* float(def.get("light_mult", 1.0))
+	l.omni_range = cell * (2.2 if not strong_safe else 2.6) * float(def.get("light_range_mult", 1.0))
+	l.omni_attenuation = 0.9
+	l.position = pos
+	add_child(l)
+	light_pts.append(pos)
+	lights_all.append(l)
+	if strong_safe:
+		safe_pts.append(pos)
+	# 天花板灯片
+	var pan := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = Vector3(minf(cell * 0.5, 1.6), 0.06, minf(cell * 0.28, 0.8))
+	pan.mesh = bm
+	var em := StandardMaterial3D.new()
+	em.albedo_color = def.get("light_col", Color(1, 0.95, 0.8))
+	em.emission_enabled = true
+	em.emission = def.get("light_col", Color(1, 0.95, 0.8))
+	em.emission_energy_multiplier = 2.2
+	pan.material_override = em
+	pan.position = pos + Vector3(0, 0.18, 0)
+	add_child(pan)
+	if float(def.get("flicker", 0.0)) > 0.0:
+		flickers.append({"l": l, "base": l.light_energy, "seed": rng.randf() * 100.0})
+	return l
+
+func _columns() -> void:
+	var b := _b("wall")
+	for i in range(1, W, 4):
+		for j in range(1, H, 4):
+			var c := _cell(i, j)
+			if not grid[i][j]:
+				continue
+			b.box(Vector3(c.x - 0.5, 0, c.z - 0.5), Vector3(c.x + 0.5, wall_h, c.z + 0.5))
+			# 停车线
+	for k in range(0, W, 2):
+		pass
+	if not b.is_empty():
+		var mi: MeshInstance3D = b.build(b.mat)
+		add_child(mi)
+		mi.add_child(Geom.add_collision(mi))
+		# 车辆
+		for n2 in range(W * H / 30):
+			var c2: Vector3 = walk_pts[rng.randi() % walk_pts.size()]
+			var car := Props.container("car", ["cloth", "alcohol", "glowstick", "ration", "lighter"])
+			car.position = c2 + Vector3(rng.randf_range(-2, 2), 0, rng.randf_range(-2, 2))
+			car.rotation.y = rng.randf() * PI
+			add_child(car)
+
+func _pipes() -> void:
+	var b := Geom.Builder.new()
+	b.use_col = false
+	b.mat = Geom.plain_material("pipes", Color(0.35, 0.3, 0.28), 0.6)
+	var step := max(2, int(cell))
+	var x := 2.0
+	while x < W * cell - 2:
+		var z := 2.0
+		while z < H * cell - 2:
+			if rng.randf() < 0.3:
+				var len := cell * rng.randf_range(1.5, 3.5)
+				b.box(Vector3(x - 0.09, wall_h - 0.35, z), Vector3(x + 0.09, wall_h - 0.17, z + len))
+			z += step * rng.randf_range(1.0, 2.0)
+		x += step * rng.randf_range(1.0, 2.3)
+	if not b.is_empty():
+		add_child(b.build(b.mat))
+
+func _wallpaper_trim(col: Color) -> void:
+	# Level 0 的踢脚线、顶角线和插座（增强真实感细节）
+	var b := Geom.Builder.new()
+	b.mat = Geom.plain_material("trim0", col, 0.8)
+	b.use_col = false
+	var outlet_b := Geom.Builder.new()
+	outlet_b.mat = Geom.plain_material("outlet", Color(0.85, 0.85, 0.8), 0.5)
+	outlet_b.use_col = false
+	
+	var th := 0.12 # 踢脚线高度
+	var td := 0.04 # 踢脚线厚度
+	var ch := 0.08 # 顶角线高度
+	var wh := float(def.get("wall_h", 2.8))
+	
+	for i in range(W):
+		for j in range(H):
+			if not grid[i][j]: continue
+			var c := _cell(i, j)
+			
+			if _wall_between(i, j, i - 1, j):
+				b.box(Vector3(c.x - cell/2, 0, c.z - cell/2), Vector3(c.x - cell/2 + td, th, c.z + cell/2))
+				b.box(Vector3(c.x - cell/2, wh - ch, c.z - cell/2), Vector3(c.x - cell/2 + td, wh, c.z + cell/2))
+				if j % 4 == 0: outlet_b.box(Vector3(c.x - cell/2, 0.3, c.z - 0.1), Vector3(c.x - cell/2 + 0.02, 0.45, c.z + 0.1))
+			
+			if _wall_between(i, j, i + 1, j):
+				b.box(Vector3(c.x + cell/2 - td, 0, c.z - cell/2), Vector3(c.x + cell/2, th, c.z + cell/2))
+				b.box(Vector3(c.x + cell/2 - td, wh - ch, c.z - cell/2), Vector3(c.x + cell/2, wh, c.z + cell/2))
+				if j % 5 == 0: outlet_b.box(Vector3(c.x + cell/2 - 0.02, 0.3, c.z - 0.1), Vector3(c.x + cell/2, 0.45, c.z + 0.1))
+			
+			if _wall_between(i, j, i, j - 1):
+				b.box(Vector3(c.x - cell/2, 0, c.z - cell/2), Vector3(c.x + cell/2, th, c.z - cell/2 + td))
+				b.box(Vector3(c.x - cell/2, wh - ch, c.z - cell/2), Vector3(c.x + cell/2, wh, c.z - cell/2 + td))
+				if i % 4 == 0: outlet_b.box(Vector3(c.x - 0.1, 0.3, c.z - cell/2), Vector3(c.x + 0.1, 0.45, c.z - cell/2 + 0.02))
+			
+			if _wall_between(i, j, i, j + 1):
+				b.box(Vector3(c.x - cell/2, 0, c.z + cell/2 - td), Vector3(c.x + cell/2, th, c.z + cell/2))
+				b.box(Vector3(c.x - cell/2, wh - ch, c.z + cell/2 - td), Vector3(c.x + cell/2, wh, c.z + cell/2))
+				if i % 5 == 0: outlet_b.box(Vector3(c.x - 0.1, 0.3, c.z + cell/2 - 0.02), Vector3(c.x + 0.1, 0.45, c.z + cell/2))
+				
+	if not b.is_empty():
+		add_child(b.build(b.mat))
+	if not outlet_b.is_empty():
+		add_child(outlet_b.build(outlet_b.mat))
+
+func _server_racks() -> void:
+	var bm2 := Geom.plain_material("rack", Color(0.12, 0.13, 0.16), 0.5)
+	for n2 in range(26):
+		var c: Vector3 = walk_pts[rng.randi() % walk_pts.size()]
+		var rack := Props.box_mesh(Vector3(0.8, 2.0, 0.6), bm2, Vector3(0, 1.0, 0))
+		rack.position = c + Vector3(rng.randf_range(-1, 1), 0, rng.randf_range(-1, 1))
+		rack.rotation.y = rng.randi() % 4 * PI / 2.0
+		add_child(rack)
+		var body := Geom.box_body(Vector3(0.85, 2.0, 0.65))
+		body.position = Vector3(0, 1.0, 0)
+		rack.add_child(body)
+		if rng.randf() < 0.4:
+			var led := OmniLight3D.new()
+			led.light_color = Color(0.3, 0.8, 1.0)
+			led.light_energy = 0.25
+			led.omni_range = 1.5
+			led.position = Vector3(0, 1.5, 0.4)
+			rack.add_child(led)
+
+func _office_deco() -> void:
+	# 工位 + 售货机 + 饮水机
+	for n2 in range(30):
+		var c: Vector3 = walk_pts[rng.randi() % walk_pts.size()]
+		var desk := Props.box_mesh(Vector3(1.3, 0.75, 0.7), Geom.plain_material("desk4", Color(0.6, 0.55, 0.45), 0.9), Vector3(0, 0.375, 0))
+		desk.position = c + Vector3(rng.randf_range(-1, 1), 0, rng.randf_range(-1, 1))
+		desk.rotation.y = rng.randi() % 4 * PI / 2.0
+		add_child(desk)
+	for n2 in range(10):
+		var c2: Vector3 = walk_pts[rng.randi() % walk_pts.size()]
+		var v := Props.vending(Color(0.55 + rng.randf() * 0.2, 0.6, 0.75))
+		v.position = c2 + Vector3(rng.randf_range(-1.5, 1.5), 0, rng.randf_range(-1.5, 1.5))
+		add_child(v)
+	for n2 in range(6):
+		var c3: Vector3 = walk_pts[rng.randi() % walk_pts.size()]
+		var f := Props.container("fountain", ["almond", "almond"])
+		f.position = c3 + Vector3(rng.randf_range(-1.5, 1.5), 0, rng.randf_range(-1.5, 1.5))
+		add_child(f)
+	# 办公电脑：有的图形界面，有的只有命令行（Wiki: Object 13 办公终端）
+	for n2 in range(8):
+		var c4: Vector3 = walk_pts[rng.randi() % walk_pts.size()]
+		var os: String = "freedos" if rng.randf() < 0.4 else str(["reactos", "free95", "classic"][rng.randi() % 3])
+		var pc := Props.computer(os)
+		pc.position = c4 + Vector3(rng.randf_range(-1.5, 1.5), 0, rng.randf_range(-1.5, 1.5))
+		pc.rotation.y = rng.randf() * PI * 2
+		add_child(pc)
+
+func _hotel_deco() -> void:
+	# 挂画 + 地毯边
+	for n2 in range(20):
+		var c: Vector3 = walk_pts[rng.randi() % walk_pts.size()]
+		var pic := Props.box_mesh(Vector3(0.7, 0.5, 0.04), Geom.plain_material("paint5:" + str(n2), Color(0.35, 0.25, 0.2) * (0.7 + rng.randf() * 0.6), 0.9), Vector3(0, 0, 0))
+		pic.position = c + Vector3(0, 1.6, rng.randf_range(-cell/2 + 0.2, cell/2 - 0.2))
+		add_child(pic)
+	# 深色木门已经在 exits 里做
+
+func _decorate_garage() -> void:
+	pass
+
+## =====================================================================================
+## 空办公室（Level 4）
+##
+## 和迷宫完全不同的空间逻辑：**正规吊顶网格 + 工位隔间阵列 + 成排日光灯**。
+## 迷宫是"窄通道 + 到处是墙"，办公室是"开阔大平层 + 成组的矮隔断"。
+## =====================================================================================
+func _gen_office() -> void:
+	var tw := W * cell
+	var th := H * cell
+	_init_grid_open()
+
+	# 地板 + 正规吊顶（比走廊高一档，办公室层高更大）
+	var fb := _b("floor")
+	fb.box(Vector3(-1, -0.6, -1), Vector3(tw + 1, 0, th + 1), 4 | 8)
+	var cb := _b("ceil")
+	cb.box(Vector3(-1, wall_h, -1), Vector3(tw + 1, wall_h + 0.5, th + 1), 8 | 4)
+	_commit(Geom.Builder.new(), fb, cb)
+
+	# 外墙
+	var wb := _b("wall")
+	wb.box(Vector3(-1, 0, -1), Vector3(tw + 1, wall_h, 0), 4 | 16 | 32)
+	wb.box(Vector3(-1, 0, th), Vector3(tw + 1, wall_h, th + 1), 4 | 16 | 32)
+	wb.box(Vector3(-1, 0, 0), Vector3(0, wall_h, th), 4 | 16 | 32)
+	wb.box(Vector3(tw, 0, 0), Vector3(tw + 1, wall_h, th), 4 | 16 | 32)
+	# 几道把大平层切开的整墙（但要留出宽通道，不是迷宫）
+	var part := Geom.Builder.new()
+	part.mat = wb.mat
+	for k in range(1, 4):
+		var z := th * float(k) / 4.0
+		# 每道墙留一个宽口
+		var gap := rng.randf_range(0.25, 0.6)
+		part.box(Vector3(0, 0, z), Vector3(tw * gap, wall_h, z + 0.2))
+		part.box(Vector3(tw * (gap + 0.18), 0, z), Vector3(tw, wall_h, z + 0.2))
+	if not part.is_empty():
+		var pmi: MeshInstance3D = part.build(part.mat)
+		add_child(pmi)
+		pmi.add_child(Geom.add_collision(pmi))
+	var wmi: MeshInstance3D = wb.build(wb.mat)
+	add_child(wmi)
+	wmi.add_child(Geom.add_collision(wmi))
+
+	# 工位隔间：2x2 格的矮隔断组，中间留走道
+	var cub := Geom.Builder.new()
+	cub.mat = Geom.plain_material("cubicle", Color(0.62, 0.60, 0.55), 0.85)
+	for i in range(2, W - 3, 4):
+		for j in range(2, H - 3, 4):
+			var c := _cell(i, j)
+			var h := 1.45    # 矮隔断：能看到对面，和迷宫的实心墙完全不同
+			# 一个工位的三面隔断（留一个口进出）
+			cub.box(Vector3(c.x - 1.6, 0, c.z - 1.6), Vector3(c.x + 1.6, h, c.z - 1.5))
+			cub.box(Vector3(c.x - 1.6, 0, c.z + 1.5), Vector3(c.x + 1.6, h, c.z + 1.6))
+			cub.box(Vector3(c.x - 1.6, 0, c.z - 1.6), Vector3(c.x - 1.5, h, c.z + 1.6))
+			if rng.randf() < 0.25:
+				continue
+			# 工位里塞点家具
+			if ModelsDB.has("blend_desk") or ModelsDB.has("desk"):
+				var dn := "blend_desk" if ModelsDB.has("blend_desk") else "desk"
+				_spawn_model(dn, c + Vector3(rng.randf_range(-0.8, 0.8), 0, rng.randf_range(-0.8, 0.8)))
+			if ModelsDB.has("chair"):
+				_spawn_model("chair", c + Vector3(rng.randf_range(-1.0, 1.0), 0, rng.randf_range(-1.0, 1.0)))
+	if not cub.is_empty():
+		var cmi: MeshInstance3D = cub.build(cub.mat)
+		add_child(cmi)
+		cmi.add_child(Geom.add_collision(cmi))
+
+	# 日光灯：成排规则分布（办公室的照明就是这么整齐）。办公室要够亮，
+	# 不然看不出"开阔平层 + 工位"这个空间逻辑。
+	for i in range(3, W - 1, 4):
+		for j in range(3, H - 1, 4):
+			var lamp := _make_light(_cell(i, j) + Vector3(0, wall_h - 0.3, 0), true)
+			lamp.light_energy *= 1.6
+			lamp.omni_range *= 1.4
+
+	# 可走点：整个平层（避开隔断中心）
+	for i in range(W):
+		for j in range(H):
+			walk_pts.append(_cell(i, j))
+
+	# 天花通风口 + 管道（办公楼典型）
+	_pipes()
+	spawn_cell = _cell(2, 2)
+	player_spawn = spawn_cell + Vector3(0, 0.2, 0)
+
+## =====================================================================================
+## 管道层（Level 2）
+##
+## 空间逻辑：**窄通道网格 + 头顶密集管网 + 蒸汽阀**。
+## 比迷宫更规整（走廊都是直的、等宽），但天花板极低、管道压到头顶。
+## =====================================================================================
+func _gen_pipes() -> void:
+	var tw := W * cell
+	var th := H * cell
+	_init_grid_open()
+
+	var fb := _b("floor")
+	fb.box(Vector3(-1, -0.6, -1), Vector3(tw + 1, 0, th + 1), 4 | 8)
+	# 管道层天花板是**金属格栅**感，颜色偏暗
+	var cb := _b("ceil")
+	cb.box(Vector3(-1, wall_h, -1), Vector3(tw + 1, wall_h + 0.4, th + 1), 8 | 4)
+	_commit(Geom.Builder.new(), fb, cb)
+
+	# ---- 规整的走廊网格 ----
+	# 横竖每 3 格一条通道，通道交叉成网格；通道以外的格子是实心墙。
+	# 上一版这里是错的：写了个空的双层循环（内层只 pass），
+	# 然后横向隔墙一刀切满整宽、没留门洞 —— 结果整层被切成互不相通的死巷，
+	# 出生点正好落在墙里，画面全黑。这一版用 grid 先算好通道，再按格建墙。
+	var is_corridor := func(i: int, j: int) -> bool:
+		return (i % 3 == 1) or (j % 3 == 1)
+
+	# 先把通道标出来，非通道格子从 walk_pts 里排除
+	for i in range(W):
+		for j in range(H):
+			grid[i][j] = is_corridor.call(i, j)
+
+	var wb := _b("wall")
+	# 实心墙块
+	for i in range(W):
+		for j in range(H):
+			if grid[i][j]:
+				continue
+			var c := _cell(i, j)
+			wb.box(Vector3(c.x - cell * 0.5, 0, c.z - cell * 0.5),
+				Vector3(c.x + cell * 0.5, wall_h, c.z + cell * 0.5))
+	# 外墙
+	wb.box(Vector3(-1, 0, -1), Vector3(tw + 1, wall_h, 0), 4 | 16 | 32)
+	wb.box(Vector3(-1, 0, th), Vector3(tw + 1, wall_h, th + 1), 4 | 16 | 32)
+	wb.box(Vector3(-1, 0, 0), Vector3(0, wall_h, th), 4 | 16 | 32)
+	wb.box(Vector3(tw, 0, 0), Vector3(tw + 1, wall_h, th), 4 | 16 | 32)
+	_commit_boxes(wb)
+
+	# 头顶密集管网：横竖都有，压得很低
+	_pipes()
+	# 阀门与压力表（用配电箱顶替）
+	for k in range(int(W * H * 0.02)):
+		var ci := rng.randi_range(1, W - 2)
+		var cj := rng.randi_range(1, H - 2)
+		if not grid[ci][cj]:
+			continue
+		if ModelsDB.has("utility_box"):
+			_spawn_model("utility_box", _cell(ci, cj))
+	# 灯：铺在通道上（通道格 = i%3==1 或 j%3==1）
+	for i in range(W):
+		for j in range(H):
+			if not grid[i][j]:
+				continue
+			if (i % 3 == 1) and (j % 3 == 1):
+				var lamp := _make_light(_cell(i, j) + Vector3(0, wall_h - 0.35, 0), true)
+				lamp.light_color = def.get("light_col", Color(1.0, 0.85, 0.63))
+				lamp.light_energy *= 1.5
+				lamp.omni_range *= 1.5
+
+	# 可走点 = 通道格
+	for i in range(W):
+		for j in range(H):
+			if grid[i][j]:
+				walk_pts.append(_cell(i, j))
+	# 出生点必须落在通道里
+	_set_spawn_on_walkable(2, 2)
+	# 出生点给一盏亮灯，保证睁眼看得见
+	_make_light(player_spawn + Vector3(0, wall_h - 0.4, 0), true)
+
+## 把出生点放到离 (i0,j0) 最近的可走格上（避免出生在墙里）
+func _set_spawn_on_walkable(i0: int, j0: int) -> void:
+	var best := Vector3.INF
+	var bd := 1e9
+	for wp: Vector3 in walk_pts:
+		var d := wp.distance_to(_cell(i0, j0))
+		if d < bd:
+			bd = d
+			best = wp
+	if best == Vector3.INF:
+		best = _cell(clampi(i0, 0, W - 1), clampi(j0, 0, H - 1))
+	spawn_cell = best
+	player_spawn = spawn_cell + Vector3(0, 0.2, 0)
+
+## 把 grid 初始化成全开放的 W x H（自定义生成器的公共前置）
+func _init_grid_open() -> void:
+	grid.clear()
+	grid.resize(W)
+	for i in range(W):
+		var col: Array = []
+		col.resize(H)
+		col.fill(true)
+		grid[i] = col
+	walk_pts.clear()
+
+## 所有自定义生成器共用的"地板 + 天花 + 四面外墙"
+func _shell(ceil_kind := "", ceil_h_add := 0.5) -> Dictionary:
+	var tw := W * cell
+	var th := H * cell
+	var fb := _b("floor")
+	fb.box(Vector3(-1, -0.6, -1), Vector3(tw + 1, 0, th + 1), 4 | 8)
+	var cb: Geom.Builder = null
+	if ceil_kind != "__none__":
+		cb = _b("ceil")
+		if ceil_kind != "":
+			cb.mat = Geom.pbr(ceil_kind, def.get("col_ceil", Color(0.8, 0.8, 0.7)), rng.randi())
+		cb.box(Vector3(-1, wall_h, -1), Vector3(tw + 1, wall_h + ceil_h_add, th + 1), 8 | 4)
+	_commit(Geom.Builder.new(), fb, cb if cb else Geom.Builder.new())
+	# 无限延伸的层**不建外墙**：每块都围一圈墙的话，块与块之间会出现一道
+	# 贯穿整个场景的墙，一眼就看出边界了。
+	if bool(def.get("infinite", false)) or bool(get_meta("is_tile", false)):
+		return {"wall": _b("wall"), "tw": tw, "th": th}
+	var wb := _b("wall")
+	wb.box(Vector3(-1, 0, -1), Vector3(tw + 1, wall_h, 0), 4 | 16 | 32)
+	wb.box(Vector3(-1, 0, th), Vector3(tw + 1, wall_h, th + 1), 4 | 16 | 32)
+	wb.box(Vector3(-1, 0, 0), Vector3(0, wall_h, th), 4 | 16 | 32)
+	wb.box(Vector3(tw, 0, 0), Vector3(tw + 1, wall_h, th), 4 | 16 | 32)
+	return {"wall": wb, "tw": tw, "th": th}
+
+## 把坐标夹回关卡范围内。
+##
+## 为什么需要：外墙能挡住走路，但 /tp、切出、飞行模式、被实体击退都可能把玩家
+## 送到边界外 —— 那里没有地板，玩家就一直往下掉，看起来像"掉进虚空"。
+## 所以除了外墙，还需要一个硬夹取。
+func clamp_to_bounds(p: Vector3, margin := 0.6) -> Vector3:
+	var tw := W * cell
+	var th := H * cell
+	return Vector3(
+		clampf(p.x, margin, tw - margin),
+		p.y,
+		clampf(p.z, margin, th - margin))
+
+## 关卡的世界包围盒（用于判断"是否掉出去了"）
+func world_bounds() -> AABB:
+	return AABB(Vector3(0, -2.0, 0), Vector3(W * cell, 40.0, H * cell))
+
+## 这一层的"地板高度"，掉到它下面一段就说明掉出世界了
+func fall_limit_y() -> float:
+	return -12.0
+
+## 把一批 box 请求合成一个带碰撞的 MeshInstance
+func _commit_boxes(b: Geom.Builder) -> void:
+	if b.is_empty():
+		return
+	var mi: MeshInstance3D = b.build(b.mat)
+	add_child(mi)
+	mi.add_child(Geom.add_collision(mi))
+
+## 出生点旁放合成台之前，先保证玩家不会掉出世界 —— 无限层由拼贴保证。
+func is_infinite() -> bool:
+	return bool(def.get("infinite", false))
+
+## =====================================================================================
+## 恐怖酒店（Level 5）—— 忠于 Wikidot 原著
+##
+## 原著描述（backrooms-wiki.wikidot.com/level-5「Terror Hotel」）：
+##   · 1930 年代风格的无尽酒店，**洁净得不自然**（无灰尘、无指纹、无生命迹象）
+##   · 长直走廊，两侧是成排的客房，房门上有房号
+##   · 昏暗、暖色、旧地毯；肩拍/低语/画像注视等超自然现象
+##   · 锅炉房通往下一层
+##
+## 空间逻辑（重写要点）：
+##   原实现只画了"长墙 + 门洞"，**根本没有房间** —— 走廊两侧是通的，
+##   家具又放在走廊中心，所以看着不像宾馆。现在按 4 米模数做真正的：
+##     走廊(4m) ─ 客房(4m×5m) ─ 隔墙 ─ 客房 … 两侧对称，每人一个独立房间
+##   并接上 CC0 模块化建筑套件（OpenGameArt「backrooms builder kit」），
+##   墙/地/顶/踢脚线/吊灯都是真模型；找不到就回退程序化方块。
+##
+## 结构：
+##   横向主廊 × rows（贯通）
+##   纵向支廊 × cols（把主廊连起来，形成网格）
+##   客房：主廊两侧，每 5 米一间，带 0.8 米窗洞和门框、房号牌
+##   大堂：出生点附近一片开阔区（前台 + 沙发 + 吊灯）
+##   锅炉房：角落一个小间，里面有通往下一层的门
+## =====================================================================================
+
+## 宾馆模数（米）。走廊/客房的进深都用它，和模块套件的 2/4 米制式对齐。
+const HOTEL_U := 4.0
+const HOTEL_CORRIDOR := 5.0     # 走廊净宽
+const HOTEL_ROOM_D := 5.0       # 客房进深
+const HOTEL_ROOM_W := 4.0       # 客房开间
+const HOTEL_DOOR_W := 1.0       # 门洞宽
+const HOTEL_DOOR_H := 2.2
+
+## 摆一个模块化套件部件。没有该模型就什么都不做（调用方负责回退）。
+## rot_y / scl 可选。返回节点或 null。
+func _kit(part: String, pos: Vector3, rot_y := 0.0, scl := 1.0) -> Node3D:
+	if not ModelsDB.has(part):
+		return null
+	var r: Dictionary = ModelsDB.spawn(part)
+	var nd = r.get("node")
+	if nd == null:
+		return null
+	var n := nd as Node3D
+	n.position = pos
+	if rot_y != 0.0:
+		n.rotate_y(rot_y)
+	if not is_equal_approx(scl, 1.0):
+		n.scale = Vector3(scl, scl, scl)
+	add_child(n)
+	return n
+
+## 把一段墙拼出来：优先用套件模块，没有就回退成一个 box。
+## a..b 是这段墙的世界坐标（同一水平线），h 是墙高。
+## dir 是墙的"厚度方向"（'x' 或 'z'），已废弃（自动从 a→b 推断），保留是为了兼容旧调用。
+func _hotel_wall(a: Vector3, b: Vector3, h: float, _dir := "", thick := 0.22,
+		holes: Array = []) -> void:
+	# holes: [{t0, t1}]，沿墙长度方向的开口区间（米），用于门洞
+	var total := a.distance_to(b)
+	if total < 0.01:
+		return
+	var fwd := (b - a).normalized()
+	var yaw := atan2(fwd.x, fwd.z)
+	# 套件里墙模块是按 4 米一段、1 米厚的方块；只支持横平竖直的墙
+	var axis_x := absf(fwd.x) > absf(fwd.z)
+	var mod := 4.0
+	var n_seg := maxi(1, int(round(total / mod)))
+	var seg_len := total / float(n_seg)
+	var used_kit := false
+	var kit_name := ""
+	if h >= 3.5:
+		kit_name = "kit_wall_4x4"
+	elif h >= 2.5:
+		kit_name = "kit_wall_2x3"
+	else:
+		kit_name = "kit_wall_2x2"
+	# 注意：**不能只看 ModelsDB.has()** 就认定"用上了套件"。
+	# 在编辑器导入完成之前，glb 加载不出来（`No loader found for .glb`），
+	# 这时 _kit() 会返回 null —— 如果按 has() 判断就跳过了回退几何，
+	# 结果是墙**完全空的**（截图里大片黑色虚空就是这么来的）。
+	# 所以这里改成按**实际摆放成功**来决定。
+	var kit_ok := ModelsDB.has(kit_name) and absf(fwd.y) < 0.01
+	# 先算出所有"实体段"（挖掉门洞后的区间）
+	var segs: Array = []
+	if holes.is_empty():
+		segs.append([0.0, total])
+	else:
+		var cuts: Array = [[0.0, total]]
+		for hl in holes:
+			var t0 := float(hl.get("t0", 0.0))
+			var t1 := float(hl.get("t1", 0.0))
+			var nxt: Array = []
+			for c in cuts:
+				var c0 := float(c[0])
+				var c1 := float(c[1])
+				if t1 <= c0 or t0 >= c1:
+					nxt.append(c)
+					continue
+				if t0 > c0:
+					nxt.append([c0, t0])
+				if t1 < c1:
+					nxt.append([t1, c1])
+			cuts = nxt
+		segs = cuts
+	# 逐段落地
+	var fb := Geom.Builder.new()
+	fb.mat = _wall_mat()
+	for sg in segs:
+		var t0 := float(sg[0])
+		var t1 := float(sg[1])
+		var L := t1 - t0
+		if L < 0.05:
+			continue
+		var mid := a + fwd * ((t0 + t1) * 0.5)
+		var placed_kit := false
+		if kit_ok:
+			# 套件模块是 4m 一段；按需要的长度缩放
+			var nmod := maxi(1, int(round(L / 4.0)))
+			var step := L / float(nmod)
+			var all_ok := true
+			for k in range(nmod):
+				var p := a + fwd * (t0 + (float(k) + 0.5) * step)
+				var nd := _kit(kit_name, Vector3(p.x, 0.0, p.z), yaw)
+				if nd == null:
+					all_ok = false
+					break
+				if not is_equal_approx(step, 4.0):
+					nd.scale = Vector3(step / 4.0, 1.0, 1.0)
+			placed_kit = all_ok
+		if placed_kit:
+			used_kit = true
+		else:
+			# 回退：用 box 拼（套件没导入时走这里）
+			var half := thick * 0.5
+			if axis_x:
+				fb.box(Vector3(mid.x - L * 0.5, 0, mid.z - half),
+					Vector3(mid.x + L * 0.5, h, mid.z + half))
+			else:
+				fb.box(Vector3(mid.x - half, 0, mid.z - L * 0.5),
+					Vector3(mid.x + half, h, mid.z + L * 0.5))
+	if not fb.is_empty():
+		_commit_boxes(fb)
+
+## 宾馆用的墙面材质（走 L5 的 plaster 灰泥）
+func _wall_mat() -> Material:
+	return _b("wall").mat
+
+## 一间客房的家具：床 + 床头柜 + 壁灯 + 挂画。
+## side 是房间相对走廊的方位（+1 在走廊 z+ 侧，-1 在 z- 侧）。
+func _hotel_room_furniture(center: Vector3, side: float, num: int) -> void:
+	# 床：贴靠远离走廊的那面墙
+	var bed_pos := center + Vector3(0, 0, side * (HOTEL_ROOM_D * 0.5 - 1.2))
+	var placed := false
+	for bn in ["blend_bed", "bed_frame", "blend_day_bed"]:
+		if ModelsDB.has(bn):
+			var nd := _spawn_model(bn, bed_pos)
+			if nd != null:
+				nd.rotate_y(PI * 0.5 if side > 0.0 else -PI * 0.5)
+				placed = true
+			break
+	if not placed:
+		var bb := Geom.Builder.new()
+		bb.mat = Geom.plain_material("hotelbed", Color(0.72, 0.70, 0.64), 0.9)
+		bb.box(bed_pos - Vector3(0.9, 0, 0), bed_pos + Vector3(0.9, 0.5, 2.0 * side))
+		_commit_boxes(bb)
+	# 床头柜
+	var ns_pos := bed_pos + Vector3(1.35, 0, side * 0.2)
+	var ns_ok := false
+	for nn in ["blend_nightstand", "nightstand", "blend_desk"]:
+		if ModelsDB.has(nn):
+			if _spawn_model(nn, ns_pos) != null:
+				ns_ok = true
+			break
+	if not ns_ok:
+		var nb := Geom.Builder.new()
+		nb.mat = Geom.plain_material("hotelns", Color(0.42, 0.30, 0.20), 0.85)
+		nb.box(ns_pos - Vector3(0.25, 0, 0.25), ns_pos + Vector3(0.25, 0.55, 0.25))
+		_commit_boxes(nb)
+	# 壁灯：暖色、低照度（原著是昏暗的）
+	var l := OmniLight3D.new()
+	l.position = center + Vector3(0, 1.9, side * (HOTEL_ROOM_D * 0.5 - 0.25))
+	l.light_color = Color(1.0, 0.82, 0.58)
+	l.light_energy = 0.55
+	l.omni_range = 4.2
+	l.shadow_enabled = false
+	add_child(l)
+	# 挂画（原著：会盯着人的画像）
+	var art := center + Vector3(-HOTEL_ROOM_W * 0.5 + 0.16, 1.6, side * (HOTEL_ROOM_D * 0.5 - 2.4))
+	for an in ["blend_frame", "blend_frame2"]:
+		if ModelsDB.has(an):
+			var ad := _spawn_model(an, art, false)
+			if ad != null:
+				ad.rotate_y(PI * 0.5)
+			break
+
+## 客房门：门框 + 门板 + 房号牌
+func _hotel_room_door(pos: Vector3, side: float, num: int) -> void:
+	var h := HOTEL_DOOR_H
+	var w := HOTEL_DOOR_W
+	var z := pos.z
+	var fb := Geom.Builder.new()
+	fb.mat = Geom.plain_material("hoteldoorframe", Color(0.30, 0.22, 0.15), 0.85)
+	fb.box(Vector3(pos.x - w * 0.5 - 0.09, 0, z - 0.13), Vector3(pos.x - w * 0.5, h, z + 0.13))
+	fb.box(Vector3(pos.x + w * 0.5, 0, z - 0.13), Vector3(pos.x + w * 0.5 + 0.09, h, z + 0.13))
+	fb.box(Vector3(pos.x - w * 0.5 - 0.09, h, z - 0.13), Vector3(pos.x + w * 0.5 + 0.09, h + 0.18, z + 0.13))
+	_commit_boxes(fb)
+	# 门板：用 exit_door 的 wood 样式，但目标留空（客房不是切出点）
+	var d = Props.exit_door("wood", "", rng)
+	if d != null:
+		d.position = Vector3(pos.x, 0, z + float(side) * 0.02)
+		add_child(d)
+	# 房号牌
+	var floor_no := 1 + (num / 40)
+	var room_no := 100 * floor_no + (num % 40) + 1
+	var lab := Props.make_label3d(str(room_no), 30, Color(0.92, 0.86, 0.66))
+	lab.position = Vector3(pos.x, h + 0.34, z)
+	add_child(lab)
+
+## 大堂：出生点附近的开阔区，前台 + 沙发 + 挂牌
+func _hotel_lobby(origin: Vector3) -> void:
+	var desk := origin + Vector3(0, 0, HOTEL_CORRIDOR * 0.5 + 1.2)
+	var db := Geom.Builder.new()
+	db.mat = Geom.plain_material("hoteldesk", Color(0.35, 0.24, 0.15), 0.8)
+	db.box(desk - Vector3(2.2, 0, 0.45), desk + Vector3(2.2, 1.1, 0.45))
+	_commit_boxes(db)
+	var sign_lab := Props.make_label3d("RECEPTION", 40, Color(0.95, 0.82, 0.45))
+	sign_lab.position = desk + Vector3(0, 2.4, 0.0)
+	add_child(sign_lab)
+	var sofa := origin + Vector3(-3.0, 0, 2.6)
+	var sb := Geom.Builder.new()
+	sb.mat = Geom.plain_material("hotelsofa", Color(0.32, 0.16, 0.14), 0.95)
+	sb.box(sofa - Vector3(1.1, 0, 0.45), Vector3(sofa.x + 1.1, 0.45, sofa.z + 0.45))
+	sb.box(sofa - Vector3(1.1, 0, 0.45), Vector3(sofa.x + 1.1, 0.85, sofa.z - 0.25))
+	_commit_boxes(sb)
+	_hotel_light(origin + Vector3(0, wall_h - 0.5, 1.5), 2.4)
+	var rug := Geom.Builder.new()
+	rug.mat = Geom.pbr("carpet", Color(0.42, 0.16, 0.14), rng.randi())
+	rug.box(origin + Vector3(-4.0, 0.016, -2.0), origin + Vector3(4.0, 0.03, 4.0))
+	_commit_boxes(rug)
+
+## 锅炉房：角落一个小间，里面有通往下一层的门（原著线索）
+func _hotel_boiler_room(origin: Vector3) -> void:
+	var room := Vector3(6.0, 0, 6.0)
+	_hotel_wall(origin, origin + Vector3(room.x, 0, 0), wall_h)
+	_hotel_wall(origin + Vector3(0, 0, room.z), origin + Vector3(room.x, 0, room.z), wall_h)
+	_hotel_wall(origin, origin + Vector3(0, 0, room.z), wall_h)
+	_hotel_wall(origin + Vector3(room.x, 0, 0), origin + Vector3(room.x, 0, room.z), wall_h,
+		"z", 0.22, [{"t0": 2.4, "t1": 3.6}])
+	var c := origin + Vector3(2.0, 0, 3.0)
+	var bb := Geom.Builder.new()
+	bb.mat = Geom.plain_material("boiler", Color(0.26, 0.24, 0.22), 0.85)
+	bb.box(c - Vector3(0.8, 0, 0.8), c + Vector3(0.8, 2.6, 0.8))
+	_commit_boxes(bb)
+	var d = Props.exit_door("iron", "L6", rng)
+	if d != null:
+		d.position = origin + Vector3(room.x, 0, 3.0)
+		d.rotate_y(PI * 0.5)
+		add_child(d)
+	var l := OmniLight3D.new()
+	l.position = c + Vector3(0, 2.9, 0)
+	l.light_color = Color(0.85, 0.9, 1.0)
+	l.light_energy = 0.8
+	l.omni_range = 6.0
+	add_child(l)
+
+## 走廊吊灯：优先用套件里的吊灯模型，再补一盏实际光源
+func _hotel_light(pos: Vector3, energy := 1.3) -> void:
+	var kit_used := false
+	for kn in ["kit_light_square", "kit_light_rect", "kit_light_circle"]:
+		if ModelsDB.has(kn):
+			if _kit(kn, pos, rng.randf() * TAU) != null:
+				kit_used = true
+			break
+	if not kit_used and ModelsDB.has("fluorescent"):
+		_spawn_model("fluorescent", pos, false)
+	var l := _make_light(pos, true)
+	if l != null:
+		l.light_color = Color(1.0, 0.86, 0.66)
+		l.light_energy *= energy
+		l.omni_range *= 1.3
+
+## z 是否落在某条主廊的走廊带里
+func _near_corridor_z(z: float, corr_z: Array, half: float) -> bool:
+	for cz in corr_z:
+		if absf(z - float(cz)) < half:
+			return true
+	return false
+
+func _gen_hotel() -> void:
+	_init_grid_open()
+	var sh := _shell()
+	var tw: float = sh["tw"]
+	var th: float = sh["th"]
+	var wb: Geom.Builder = sh["wall"]
+
+	# 墙纸用灰泥（原著：破损但洁净的 1930 年代墙纸）
+	var wall_mat := _wall_mat()
+
+	# ---------- 网格：主廊（横） × 支廊（纵） ----------
+	# 房间条带：主廊之间留出客房进深
+	var pitch := HOTEL_CORRIDOR + HOTEL_ROOM_D * 2.0     # 一条"走廊+两侧客房"的周期
+	var rows := maxi(2, int((th - HOTEL_CORRIDOR) / pitch))
+	var cols := maxi(2, int((tw - HOTEL_CORRIDOR) / (HOTEL_ROOM_W * 3.0 + HOTEL_CORRIDOR)))
+
+	var corr_z: Array = []    # 主廊中心线 z
+	var corr_x: Array = []    # 支廊中心线 x
+	for r in range(rows):
+		corr_z.append(HOTEL_CORRIDOR * 0.5 + float(r) * pitch)
+	for c in range(cols):
+		corr_x.append(HOTEL_CORRIDOR * 0.5 + float(c) * (HOTEL_ROOM_W * 3.0 + HOTEL_CORRIDOR))
+
+	# ---------- 地板 / 天花板 / 地毯 ----------
+	var carpet := Geom.Builder.new()
+	carpet.mat = Geom.pbr("carpet", Color(0.30, 0.13, 0.13), rng.randi())
+	var ceil_b := Geom.Builder.new()
+	ceil_b.mat = Geom.pbr("plaster", Color(0.62, 0.58, 0.50), rng.randi())
+	for cz in corr_z:
+		carpet.box(Vector3(0, 0.012, cz - HOTEL_CORRIDOR * 0.5), Vector3(tw, 0.03, cz + HOTEL_CORRIDOR * 0.5))
+		ceil_b.box(Vector3(0, wall_h, cz - HOTEL_CORRIDOR * 0.5), Vector3(tw, wall_h + 0.2, cz + HOTEL_CORRIDOR * 0.5))
+	for cx in corr_x:
+		carpet.box(Vector3(cx - HOTEL_CORRIDOR * 0.5, 0.012, 0), Vector3(cx + HOTEL_CORRIDOR * 0.5, 0.03, th))
+		ceil_b.box(Vector3(cx - HOTEL_CORRIDOR * 0.5, wall_h, 0), Vector3(cx + HOTEL_CORRIDOR * 0.5, wall_h + 0.2, th))
+	_commit_boxes(carpet)
+	_commit_boxes(ceil_b)
+	_commit_boxes(wb)
+
+	# ---------- 客房：主廊两侧成排 ----------
+	# 每间 4 米开间，进深 5 米，门洞朝走廊。
+	# 做法：在走廊两侧各铺一条"房间带"，带内每隔 4 米立一道隔墙，
+	#       面向走廊的那面墙按门洞开洞。
+	var room_count := 0
+	for ri in range(corr_z.size()):
+		var cz: float = corr_z[ri]
+		for side in [-1.0, 1.0]:
+			# 房间带的近边（贴走廊）与远边
+			var z_near: float = cz + float(side) * (HOTEL_CORRIDOR * 0.5)
+			var z_far: float = z_near + float(side) * HOTEL_ROOM_D
+			if z_far < 1.0 or z_far > th - 1.0:
+				continue
+			if z_near < 1.0 or z_near > th - 1.0:
+				continue
+			# 客房地板（比走廊浅一点，视觉上分区）
+			var rb := Geom.Builder.new()
+			rb.mat = Geom.pbr("carpet_room", Color(0.26, 0.24, 0.20), rng.randi())
+			_commit_boxes(rb)
+			# 沿 x 方向切分房间
+			var x := 0.5
+			while x + HOTEL_ROOM_W <= tw - 0.5:
+				room_count += 1
+				var x0 := x
+				var x1 := x + HOTEL_ROOM_W
+				# 隔墙：房间之间（垂直于走廊）
+				var za := Vector3(x0, 0, minf(z_near, z_far))
+				var zb := Vector3(x0, 0, maxf(z_near, z_far))
+				_hotel_wall(za, zb, wall_h)
+				# 朝向走廊的那面墙（带门洞）
+				var wx0 := Vector3(x0, 0, z_near)
+				var wx1 := Vector3(x1, 0, z_near)
+				var dw := HOTEL_DOOR_W
+				var dm := (HOTEL_ROOM_W - dw) * 0.5
+				_hotel_wall(wx0, wx1, wall_h, "x", 0.22,
+					[{"t0": dm, "t1": dm + dw}])
+				# 门框 + 房号
+				var dcenter := Vector3((x0 + x1) * 0.5, 0, z_near)
+				_hotel_room_door(dcenter, float(side), room_count)
+				# 房内家具
+				_hotel_room_furniture(Vector3((x0 + x1) * 0.5, 0, (z_near + z_far) * 0.5),
+					float(side), room_count)
+				x += HOTEL_ROOM_W
+			# 房间带的外墙（远离走廊那侧）
+			_hotel_wall(Vector3(0, 0, z_far), Vector3(tw, 0, z_far), wall_h)
+
+	# ---------- 大堂：出生点附近的开阔区 ----------
+	# 把第一条主廊的一端留空当大堂
+	_hotel_lobby(Vector3(corr_x[0], 0, corr_z[0]))
+
+	# ---------- 吊灯 ----------
+	# 原著：昏暗暖色。走廊每隔一段一盏，客房自己有一盏壁灯。
+	for cz2 in corr_z:
+		var xx := 2.0
+		while xx < tw - 2.0:
+			_hotel_light(Vector3(xx, wall_h - 0.35, cz2), 1.35)
+			xx += 8.0
+	for cx2 in corr_x:
+		var zz := 2.0
+		while zz < th - 2.0:
+			if not _near_corridor_z(zz, corr_z, HOTEL_CORRIDOR * 0.6):
+				_hotel_light(Vector3(cx2, wall_h - 0.35, zz), 1.1)
+			zz += 8.0
+
+	# ---------- 锅炉房：角落，通往下一层 ----------
+	_hotel_boiler_room(Vector3(tw - 9.0, 0, th - 9.0))
+
+	# 可走点：整张网格都算（玩家在走廊和房间里都能走）
+	for i in range(W):
+		for j in range(H):
+			walk_pts.append(_cell(i, j))
+	# 出生点放在大堂
+	spawn_cell = _cell(2, 2)
+	player_spawn = Vector3(corr_x[0], 0.2, corr_z[0]) if not corr_x.is_empty() and not corr_z.is_empty() else spawn_cell + Vector3(0, 0.2, 0)
+
+## =====================================================================================
+## 浴室（Level 189）
+##
+## 空间逻辑：**明亮瓷砖 + 成排隔间 + 洗手台长排**。层高矮、灯白、反光强。
+## =====================================================================================
+func _gen_bathroom() -> void:
+	_init_grid_open()
+	var sh := _shell("tile", 0.2)
+	var wb: Geom.Builder = sh["wall"]
+	var tw: float = sh["tw"]
+	var th: float = sh["th"]
+
+	# 隔断（每 2 格一组，中间留过道）
+	var stalls := Geom.Builder.new()
+	stalls.mat = Geom.pbr("tile", Color(0.72, 0.76, 0.74), rng.randi())
+	var stall_h := 2.0
+	for i in range(1, W - 2, 3):
+		for j in range(1, H - 2, 3):
+			var c := _cell(i, j)
+			# 一个隔间的三面墙
+			stalls.box(Vector3(c.x - 0.9, 0, c.z - 0.9), Vector3(c.x + 0.9, stall_h, c.z - 0.8))
+			stalls.box(Vector3(c.x - 0.9, 0, c.z + 0.8), Vector3(c.x + 0.9, stall_h, c.z + 0.9))
+			stalls.box(Vector3(c.x + 0.8, 0, c.z - 0.9), Vector3(c.x + 0.9, stall_h, c.z + 0.9))
+	# 洗手台长排：靠墙一排矮台，上面放水盆意象
+	var sinks := Geom.Builder.new()
+	sinks.mat = Geom.plain_material("sink", Color(0.85, 0.86, 0.85), 0.35)
+	for i in range(1, W - 1, 2):
+		var x := float(i) * cell
+		sinks.box(Vector3(x, 0, 0.35), Vector3(x + 0.9, 0.85, 1.0))
+		sinks.box(Vector3(x, 0, th - 1.0), Vector3(x + 0.9, 0.85, th - 0.35))
+	_commit_boxes(stalls)
+	_commit_boxes(sinks)
+	_commit_boxes(wb)
+
+	# 白光、密集（浴室都是这种通亮）
+	for i in range(2, W - 1, 3):
+		for j in range(2, H - 1, 4):
+			var l := _make_light(_cell(i, j) + Vector3(0, wall_h - 0.15, 0), true)
+			l.light_color = Color(0.92, 0.95, 1.0)
+			l.light_energy *= 1.4
+
+	for i in range(W):
+		for j in range(H):
+			walk_pts.append(_cell(i, j))
+	spawn_cell = _cell(W / 2, 2)
+	player_spawn = spawn_cell + Vector3(0, 0.2, 0)
+
+## =====================================================================================
+## 熄灯（Level 6）
+##
+## 空间逻辑：**开阔的大空间、几乎没有光源**。不是迷宫——是"走不完的空旷"，
+## 全黑，手电在这里失效（wiki：带入的光源全部失效）。所以这里刻意**不放灯**。
+## =====================================================================================
+func _gen_lightsout() -> void:
+	_init_grid_open()
+	var sh := _shell("concrete", 0.8)
+	var wb: Geom.Builder = sh["wall"]
+	var tw: float = sh["tw"]
+	var th: float = sh["th"]
+	# 零星几根柱子，给"空间感"一个参照（但不提供照明）
+	var cols := Geom.Builder.new()
+	cols.mat = wb.mat
+	for i in range(4, W - 3, 6):
+		for j in range(4, H - 3, 6):
+			var c := _cell(i, j)
+			cols.box(Vector3(c.x - 0.4, 0, c.z - 0.4), Vector3(c.x + 0.4, wall_h, c.z + 0.4))
+	_commit_boxes(cols)
+	_commit_boxes(wb)
+	# 刻意**不放任何灯**：这一层的恐怖感就来自"什么都看不见"。
+	# 只在地面散布水痕（用箱子顶替不了，先只做空间）
+	for i in range(W):
+		for j in range(H):
+			walk_pts.append(_cell(i, j))
+	spawn_cell = _cell(W / 2, H / 2)
+	player_spawn = spawn_cell + Vector3(0, 0.2, 0)
+
+## =====================================================================================
+## 洞穴系统（Level 8）
+##
+## 空间逻辑：**不规则岩壁 + 无天花**。和迷宫的区别是墙不是方正格子，
+## 而是随机游走凿出来的蜿蜒洞道，加上地面碎石与钟乳石。
+## =====================================================================================
+func _gen_cave() -> void:
+	_init_grid_open()
+	# 先全封死，再用随机游走凿隧道（真正的洞穴拓扑，不是格子迷宫）
+	for i in range(W):
+		for j in range(H):
+			grid[i][j] = false
+	var ci := W / 2
+	var cj := H / 2
+	grid[ci][cj] = true
+	var carved := 1
+	var target := int(W * H * 0.42)
+	var guard := 0
+	while carved < target and guard < 20000:
+		guard += 1
+		# 从已凿开的点继续挖
+		var dirs := [[1, 0], [-1, 0], [0, 1], [0, -1]]
+		dirs.shuffle()
+		var d: Array = dirs[0]
+		var ni: int = ci + int(d[0])
+		var nj: int = cj + int(d[1])
+		if ni < 1 or nj < 1 or ni >= W - 1 or nj >= H - 1:
+			ci = clampi(ci + rng.randi_range(-3, 3), 1, W - 2)
+			cj = clampi(cj + rng.randi_range(-3, 3), 1, H - 2)
+			continue
+		if not grid[ni][nj]:
+			grid[ni][nj] = true
+			carved += 1
+		# 偶尔加宽（洞道宽窄不一）
+		if rng.randf() < 0.4:
+			for ox in range(-1, 2):
+				for oz in range(-1, 2):
+					var wi: int = ni + ox
+					var wj: int = nj + oz
+					if wi >= 1 and wj >= 1 and wi < W - 1 and wj < H - 1 and not grid[wi][wj]:
+						if rng.randf() < 0.5:
+							grid[wi][wj] = true
+							carved += 1
+		ci = ni
+		cj = nj
+
+	# 岩壁：用合并网格 + 不规则高度
+	var tw := W * cell
+	var th := H * cell
+	var rock := Geom.Builder.new()
+	rock.mat = Geom.pbr("concrete", Color(0.32, 0.30, 0.27), rng.randi())
+	var ceil_b := Geom.Builder.new()
+	ceil_b.mat = rock.mat
+	for i in range(W):
+		for j in range(H):
+			if grid[i][j]:
+				# 洞顶石钟乳（高低不一）
+				if rng.randf() < 0.10:
+					var c2 := _cell(i, j)
+					var len2 := rng.randf_range(0.3, 1.4)
+					ceil_b.box(Vector3(c2.x + 0.3, wall_h - len2, c2.z + 0.3),
+						Vector3(c2.x + 0.7, wall_h, c2.z + 0.7))
+				continue
+			# 岩柱：高度随机，形成起伏的洞壁
+			var c := _cell(i, j)
+			var h := wall_h + rng.randf_range(-0.4, 0.9)
+			rock.box(Vector3(c.x - cell * 0.5, -0.6, c.z - cell * 0.5),
+				Vector3(c.x + cell * 0.5, h, c.z + cell * 0.5))
+	_commit_boxes(rock)
+	_commit_boxes(ceil_b)
+
+	# 地面 + 碎石
+	var fb := _b("floor")
+	fb.box(Vector3(-1, -0.6, -1), Vector3(tw + 1, 0, th + 1), 4 | 8)
+	_commit(Geom.Builder.new(), fb, Geom.Builder.new())
+	for k in range(int(W * H * 0.05)):
+		var p := _cell(rng.randi_range(1, W - 2), rng.randi_range(1, H - 2))
+		if not grid[int(p.x / cell)][int(p.z / cell)]:
+			continue
+		var pick: String = str(["namaqualand_boulder_02", "sand_rocks_small_01", "football", "tyre"][rng.randi() % 4])
+		if ModelsDB.has(pick):
+			_spawn_model(pick, p)
+
+	# 微弱照明：只有极少数岩缝透光。但完全不给灯的话洞里是纯黑，
+	# 玩家连"这是洞穴"都看不出来——所以给一点冷色微光。
+	for k in range(int(W * H * 0.012) + 6):
+		var lp := _cell(rng.randi_range(2, W - 3), rng.randi_range(2, H - 3))
+		if not grid[int(lp.x / cell)][int(lp.z / cell)]:
+			continue
+		var l := _make_light(lp + Vector3(0, wall_h - 0.4, 0), false)
+		l.light_color = Color(0.55, 0.68, 0.85)
+
+	for i in range(W):
+		for j in range(H):
+			if grid[i][j]:
+				walk_pts.append(_cell(i, j))
+	# 出生点要落在真正凿开的洞道里，否则会被包在岩壁中间（全黑、走不出去）
+	var best := Vector3.INF
+	var bd := 1e9
+	var center := Vector3(W * 0.5 * cell, 0, H * 0.5 * cell)
+	for wp: Vector3 in walk_pts:
+		var d := wp.distance_to(center)
+		if d < bd:
+			bd = d
+			best = wp
+	if best == Vector3.INF:
+		best = _cell(W / 2, H / 2)
+	spawn_cell = best
+	player_spawn = spawn_cell + Vector3(0, 0.2, 0)
+	# 出生点给一盏灯，保证玩家睁眼能看见东西
+	_make_light(spawn_cell + Vector3(0, wall_h - 0.5, 0), true)
+
+## =====================================================================================
+## 终点（The End）
+##
+## 空间逻辑：**无尽图书馆**：成排高书架形成的走廊网 + 零散的老式终端机。
+## =====================================================================================
+func _gen_library() -> void:
+	_init_grid_open()
+	var sh := _shell("wood", 0.7)
+	var wb: Geom.Builder = sh["wall"]
+	var tw: float = sh["tw"]
+	var th: float = sh["th"]
+
+	# 书架排：每两格一排，排间是通道（这就是图书馆的空间逻辑）
+	var shelves := Geom.Builder.new()
+	shelves.mat = Geom.pbr("wood", Color(0.34, 0.24, 0.16), rng.randi())
+	var sh_h := 2.3
+	var shelf_b: Array = []
+	for j in range(2, H - 2, 2):
+		var z := float(j) * cell
+		# 一条书架中间留几个缺口，避免完全直线
+		var x := 1.0
+		while x < tw - 1.0:
+			var seg := rng.randf_range(cell * 2.5, cell * 5.0)
+			if x + seg > tw - 1.0:
+				seg = tw - 1.0 - x
+			if seg > 0.4:
+				shelves.box(Vector3(x, 0, z - 0.35), Vector3(x + seg, sh_h, z + 0.35))
+				shelf_b.append(Vector3(x + seg * 0.5, 0, z))
+			x += seg + rng.randf_range(1.0, 2.4)
+	_commit_boxes(shelves)
+	_commit_boxes(wb)
+
+	# 零散的老式终端机（Object 13 / LEND 的"假装任务已完成"）
+	var comp := Geom.Builder.new()
+	comp.mat = Geom.plain_material("libdesk", Color(0.4, 0.32, 0.22), 0.8)
+	for k in range(int(W * H * 0.02)):
+		var p := _cell(rng.randi_range(1, W - 2), rng.randi_range(1, H - 2))
+		comp.box(Vector3(p.x - 0.7, 0, p.z - 0.45), Vector3(p.x + 0.7, 0.75, p.z + 0.45))
+		if ModelsDB.has("tv"):
+			_spawn_model("tv", p + Vector3(0, 0.8, 0))
+	# 书：散落的小箱子
+	for k in range(int(W * H * 0.03)):
+		var p2 := _cell(rng.randi_range(1, W - 2), rng.randi_range(1, H - 2))
+		if ModelsDB.has("box"):
+			_spawn_model("box", p2)
+	_commit_boxes(comp)
+
+	# 台灯式照明（图书馆是暖黄的台灯 + 顶灯混合）
+	for i in range(2, W - 1, 3):
+		for j in range(2, H - 1, 3):
+			var l := _make_light(_cell(i, j) + Vector3(0, wall_h - 0.35, 0), true)
+			l.light_color = Color(1.0, 0.88, 0.65)
+			l.light_energy *= 1.25
+
+	for i in range(W):
+		for j in range(H):
+			walk_pts.append(_cell(i, j))
+	spawn_cell = _cell(2, 2)
+	player_spawn = spawn_cell + Vector3(0, 0.2, 0)
+
+## =====================================================================================
+## 腐坏之地（Level 283）
+##
+## 空间逻辑：**开阔的游乐场**：中央旋转木马、四周摊位与充气城堡意象，
+## 地面用鲜艳但褪色的配色。
+## =====================================================================================
+func _gen_playland() -> void:
+	_init_grid_open()
+	var sh := _shell("concrete", 1.0)
+	var wb: Geom.Builder = sh["wall"]
+	var tw: float = sh["tw"]
+	var th: float = sh["th"]
+
+	# 中央旋转木马
+	var center := Vector3(tw * 0.5, 0, th * 0.5)
+	var carousel := Props.carousel()
+	carousel.position = center
+	add_child(carousel)
+	# 旋转木马周围的彩灯
+	for k in range(10):
+		var a := float(k) / 10.0 * TAU
+		var lp := center + Vector3(cos(a) * 3.2, wall_h - 0.5, sin(a) * 3.2)
+		var l := _make_light(lp, false)
+		l.light_color = Color(1.0, 0.7, 0.4) if k % 2 == 0 else Color(0.6, 0.8, 1.0)
+
+	# 摊位：一圈小房子
+	var booths := Geom.Builder.new()
+	booths.mat = Geom.pbr("wood", Color(0.55, 0.40, 0.30), rng.randi())
+	for k in range(8):
+		var a2 := float(k) / 8.0 * TAU
+		var p := center + Vector3(cos(a2), 0, sin(a2)) * (minf(tw, th) * 0.32)
+		var s := 1.6
+		booths.box(Vector3(p.x - s, 0, p.z - s), Vector3(p.x + s, 2.4, p.z + s))
+		if ModelsDB.has("box"):
+			_spawn_model("box", p + Vector3(s + 0.6, 0, 0))
+	_commit_boxes(booths)
+
+	# 糖果货架意象（用现成货架）
+	for k in range(10):
+		var p2 := _cell(rng.randi_range(2, W - 3), rng.randi_range(2, H - 3))
+		if p2.distance_to(center) < minf(tw, th) * 0.25:
+			continue
+		if ModelsDB.has("shelf"):
+			_spawn_model("shelf", p2)
+	# 散落的球
+	for k in range(int(W * H * 0.01)):
+		var p3 := _cell(rng.randi_range(1, W - 2), rng.randi_range(1, H - 2))
+		if ModelsDB.has("football"):
+			_spawn_model("football", p3)
+
+	# 照明：稀疏的暖光（游乐园晚上只开一部分灯），但密度要够看清场地
+	for i in range(3, W - 1, 4):
+		for j in range(3, H - 1, 4):
+			var l2 := _make_light(_cell(i, j) + Vector3(0, wall_h - 0.4, 0), true)
+			l2.light_color = Color(1.0, 0.82, 0.55)
+			l2.light_energy *= 1.3
+
+	for i in range(W):
+		for j in range(H):
+			walk_pts.append(_cell(i, j))
+	spawn_cell = _cell(W / 2, H - 3)
+	player_spawn = spawn_cell + Vector3(0, 0.2, 0)
+
+
+## =====================================================================================
+## 电站（Level 3）
+##
+## 空间逻辑：**机房大空间 + 成排配电柜/服务器机架**，中间是检修通道。
+## =====================================================================================
+func _gen_station() -> void:
+	_init_grid_open()
+	var sh := _shell("concrete", 0.6)
+	var wb: Geom.Builder = sh["wall"]
+	var tw: float = sh["tw"]
+	var th: float = sh["th"]
+
+	# 成排机柜：每两格一排、排间留通道
+	var racks := Geom.Builder.new()
+	racks.mat = Geom.plain_material("rackcab", Color(0.16, 0.18, 0.20), 0.5)
+	var rack_h := 2.1
+	for j in range(2, H - 2, 3):
+		for i in range(1, W - 1):
+			var c := _cell(i, j)
+			racks.box(Vector3(c.x - 0.42, 0, c.z - 1.2), Vector3(c.x + 0.42, rack_h, c.z + 1.2))
+			# 机柜上的指示灯（绿/红小方块，发光）
+	_commit_boxes(racks)
+	_commit_boxes(wb)
+
+	# 机柜指示灯
+	var leds := Geom.Builder.new()
+	var ledm := StandardMaterial3D.new()
+	ledm.emission_enabled = true
+	ledm.emission = Color(0.2, 1.0, 0.35)
+	ledm.emission_energy_multiplier = 3.0
+	ledm.albedo_color = Color(0.1, 0.5, 0.15)
+	leds.mat = ledm
+	for j in range(2, H - 2, 3):
+		for i in range(1, W - 1):
+			var c2 := _cell(i, j)
+			if rng.randf() < 0.5:
+				continue
+			leds.box(Vector3(c2.x + 0.43, 1.2, c2.z - 0.9), Vector3(c2.x + 0.46, 1.25, c2.z - 0.8))
+	_commit_boxes(leds)
+
+	# 天花线缆桥架（长条，架在机柜上方）
+	var tray := Geom.Builder.new()
+	tray.mat = Geom.plain_material("cabletray", Color(0.3, 0.3, 0.32), 0.6)
+	for j in range(2, H - 2, 3):
+		tray.box(Vector3(0, wall_h - 0.5, float(j) * cell - 0.5),
+			Vector3(tw, wall_h - 0.4, float(j) * cell + 0.5))
+	_commit_boxes(tray)
+
+	# 灯：少而亮（机房靠机柜指示灯 + 少量顶灯）
+	for i in range(3, W - 1, 5):
+		for j in range(3, H - 1, 6):
+			_make_light(_cell(i, j) + Vector3(0, wall_h - 0.25, 0), false)
+
+	# 一些配电箱、工具
+	for k in range(int(W * H * 0.02)):
+		var p := _cell(rng.randi_range(1, W - 2), rng.randi_range(1, H - 2))
+		var pick: String = str(["utility_box", "power_box", "toolbox", "wrench", "hammer"][rng.randi() % 5])
+		if ModelsDB.has(pick):
+			_spawn_model(pick, p)
+
+	for i in range(W):
+		for j in range(H):
+			walk_pts.append(_cell(i, j))
+	spawn_cell = _cell(W / 2, H / 2)
+	player_spawn = spawn_cell + Vector3(0, 0.2, 0)
+
+
+func _gen_parking() -> void:
+	var tw := W * cell
+	var th := H * cell
+	# grid 是在 _gen_maze 里分配的；这个生成器不走迷宫，得自己初始化，
+	# 否则 grid[i][j] 直接越界（Index '0' on base 'Array'）。
+	grid.clear()
+	grid.resize(W)
+	for i in range(W):
+		var col: Array = []
+		col.resize(H)
+		col.fill(false)
+		grid[i] = col
+	walk_pts.clear()
+
+	# 全部格子可走（开放空间），只有外边一圈不放东西
+	for i in range(W):
+		for j in range(H):
+			grid[i][j] = true
+
+	# 地面 + 天花：低矮（2.4 米），停车场天花板本来就压得低
+	var fb := _b("floor")
+	fb.box(Vector3(-1, -0.6, -1), Vector3(tw + 1, 0, th + 1), 4 | 8)
+	var cb := _b("ceil")
+	cb.box(Vector3(-1, wall_h, -1), Vector3(tw + 1, wall_h + 0.5, th + 1), 8 | 4)
+	_commit(Geom.Builder.new(), fb, cb)
+
+	# 外墙：只围一圈，不参与迷宫逻辑
+	var wb := _b("wall")
+	wb.box(Vector3(-1, 0, -1), Vector3(tw + 1, wall_h, 0), 4 | 16 | 32)
+	wb.box(Vector3(-1, 0, th), Vector3(tw + 1, wall_h, th + 1), 4 | 16 | 32)
+	wb.box(Vector3(-1, 0, 0), Vector3(0, wall_h, th), 4 | 16 | 32)
+	wb.box(Vector3(tw, 0, 0), Vector3(tw + 1, wall_h, th), 4 | 16 | 32)
+	var wmi: MeshInstance3D = wb.build(wb.mat)
+	add_child(wmi)
+	wmi.add_child(Geom.add_collision(wmi))
+
+	# 柱网：每 3 格一根，柱子在网格线上（不占可走点）
+	var pb := Geom.Builder.new()
+	pb.mat = Geom.pbr("concrete", Color(0.52, 0.52, 0.51), rng.randi())
+	var col_size := 0.45
+	for i in range(3, W - 2, 3):
+		for j in range(3, H - 2, 3):
+			var c := _cell(i, j)
+			# 柱子放在格子中心偏一点，让车道保持通畅
+			var cx := c.x + cell * 0.5
+			var cz := c.z + cell * 0.5
+			pb.box(Vector3(cx - col_size, 0, cz - col_size),
+				Vector3(cx + col_size, wall_h, cz + col_size))
+	if not pb.is_empty():
+		var pmi: MeshInstance3D = pb.build(pb.mat)
+		add_child(pmi)
+		pmi.add_child(Geom.add_collision(pmi))
+
+	# 车位白线 + 车道黄线（薄片，不参与行走）
+	var line_b := Geom.Builder.new()
+	var white := StandardMaterial3D.new()
+	white.albedo_color = Color(0.82, 0.82, 0.78)
+	white.roughness = 0.9
+	line_b.mat = white
+	for i in range(2, W - 2, 3):
+		for j in range(2, H - 2, 3):
+			var c := _cell(i, j)
+			# 每个"车位组"画四条分隔短线
+			for k in range(3):
+				var z := c.z + float(k) * (cell * 0.8)
+				line_b.box(Vector3(c.x, 0.01, z), Vector3(c.x + cell * 1.6, 0.02, z + 0.08))
+			line_b.box(Vector3(c.x, 0.01, c.z), Vector3(c.x + 0.08, 0.02, c.z + cell * 1.6))
+	var lmi: MeshInstance3D = line_b.build(line_b.mat)
+	add_child(lmi)
+
+	# 车位填充：一部分车位放车（真实模型 + 方块车兜底）
+	var car_slots: Array = []
+	for i in range(2, W - 2, 3):
+		for j in range(2, H - 2, 3):
+			car_slots.append(_cell(i, j) + Vector3(cell * 0.8, 0, cell * 0.8))
+	car_slots.shuffle()
+	var n_cars := int(car_slots.size() * 0.35)
+	for k in range(mini(n_cars, car_slots.size())):
+		var pos: Vector3 = car_slots[k]
+		var names := ["car_sedan", "car_van", "car_taxi", "car_suv", "car_truck", "car_delivery"]
+		var picked := ""
+		for _try in range(6):
+			var nm: String = names[rng.randi() % names.size()]
+			if ModelsDB.has(nm):
+				picked = nm
+				break
+		if picked != "":
+			var node := _spawn_model(picked, pos)
+			if node:
+				# 让车沿车位方向停放
+				node.rotation.y = (PI * 0.5 if rng.randf() < 0.5 else 0.0)
+				continue
+		# 兜底：程序化方块车
+		var car := Props.container("car", ["cloth", "alcohol", "glowstick", "ration", "lighter"])
+		car.position = pos
+		car.rotation.y = PI * 0.5 if rng.randf() < 0.5 else 0.0
+		add_child(car)
+
+	# 灯管：成排、均匀（停车场是这种照明）。停车场要够亮，
+	# 不然一片黑就看不出"这是停车场"了。
+	for i in range(2, W - 1, 3):
+		for j in range(2, H - 1, 3):
+			var c := _cell(i, j)
+			var lamp := _make_light(c + Vector3(0, wall_h - 0.25, 0), true)
+			lamp.light_energy *= 1.5
+			lamp.omni_range *= 1.35
+
+	# 可走点：车道中心线（避开柱子）
+	for i in range(W):
+		for j in range(H):
+			if i % 3 == 1 and j % 3 == 1:
+				continue
+			walk_pts.append(_cell(i, j))
+
+	# 坡道装饰（往上/往下的入口意象）+ 缴费亭
+	_garage_extras()
+
+	# 出生点
+	spawn_cell = _cell(W / 2, H / 2)
+	player_spawn = spawn_cell + Vector3(0, 0.2, 0)
+
+## 停车场的附加结构：坡道口、缴费亭、指示牌
+func _garage_extras() -> void:
+	var tw := W * cell
+	var th := H * cell
+	# 坡道：一段斜面板，视觉上像是通往别的楼层
+	var ramp_b := Geom.Builder.new()
+	ramp_b.mat = Geom.pbr("concrete", Color(0.45, 0.45, 0.44), rng.randi())
+	var rx := tw * 0.5
+	var rz := cell * 2.0
+	var steps := 10
+	for k in range(steps):
+		var t0 := float(k) / float(steps)
+		var t1 := float(k + 1) / float(steps)
+		ramp_b.box(Vector3(rx - 3.0, t0 * 1.2, rz + t0 * 6.0),
+			Vector3(rx + 3.0, t1 * 1.2, rz + t1 * 6.0))
+	var rmi: MeshInstance3D = ramp_b.build(ramp_b.mat)
+	add_child(rmi)
+	rmi.add_child(Geom.add_collision(rmi))
+
+	# 缴费亭（用现成的售货机当岗亭意象）
+	var booth := Props.vending(Color(0.35, 0.38, 0.42))
+	booth.position = Vector3(tw * 0.5 + 4.0, 0, th * 0.5)
+	add_child(booth)
+
+	# 顶上的管道（停车场都有）
+	_pipes()
+
+func _decorate_fun() -> void:
+	# 气球与彩带
+	var cols := [Color(0.9, 0.2, 0.3), Color(0.2, 0.5, 0.9), Color(0.9, 0.8, 0.2), Color(0.3, 0.9, 0.4)]
+	for n2 in range(40):
+		var c: Vector3 = walk_pts[rng.randi() % walk_pts.size()]
+		var bal := MeshInstance3D.new()
+		var sph := SphereMesh.new()
+		sph.radius = 0.16
+		bal.mesh = sph
+		bal.material_override = Geom.plain_material("fbal" + str(n2), cols[rng.randi() % cols.size()], 0.4)
+		bal.position = c + Vector3(rng.randf_range(-1.5, 1.5), 2.2 + rng.randf(), rng.randf_range(-1.5, 1.5))
+		add_child(bal)
+	# 派对桌 & 蛋糕（别吃）
+	for n2 in range(8):
+		var c2: Vector3 = walk_pts[rng.randi() % walk_pts.size()]
+		var tab := Props.box_mesh(Vector3(1.6, 0.75, 0.9), Geom.plain_material("ftab", Color(0.8, 0.75, 0.7), 0.9), Vector3(0, 0.375, 0))
+		tab.position = c2
+		add_child(tab)
+		var body := Geom.box_body(Vector3(1.6, 0.8, 0.9))
+		body.position = Vector3(0, 0.4, 0)
+		tab.add_child(body)
+		var cake := Props.box_mesh(Vector3(0.4, 0.25, 0.4), Geom.plain_material("cake", Color(0.95, 0.85, 0.9), 0.9), Vector3(0, 0.9, 0))
+		tab.add_child(cake)
+
+# ------------------------------------------------------------------ 城市类
+
+func _gen_city() -> void:
+	var tw := W * cell; var th := H * cell
+	# 地面
+	var fb := _b("floor")
+	fb.box(Vector3(-2, -0.6, -2), Vector3(tw + 2, 0, th + 2), 4 | 8)
+	if builder == "suburb":
+		fb.mat = Geom.make_material("road9", Color(0.13, 0.14, 0.15), "noise", 3, 1.0, 3.0)
+	var fmi := fb.build(fb.mat)
+	add_child(fmi)
+	fmi.add_child(Geom.add_collision(fmi))
+
+	var road_every := 4
+	var wall_mat_key := str(def.get("id", "")) + ":wall"
+	# 建筑
+	var b := Geom.Builder.new()
+	b.use_col = true
+	b.vert_hash = 0.15
+	b.uv_scale = 0.15
+	var em_win: Array = []  # 窗
+	for bi in range(int(ceil(W / float(road_every)))):
+		for bj in range(int(ceil(H / float(road_every)))):
+			var bx := bi * road_every
+			var bz := bj * road_every
+			# 块内有 road_every-1 x road_every-1 格盖楼（道路格在 road_every 的倍数上）
+			for ci in range(road_every - 1):
+				for cj in range(road_every - 1):
+					var gx := bx + ci + 1
+					var gz := bz + cj + 1
+					if gx >= W or gz >= H:
+						continue
+					if rng.randf() > float(def.get("density", 0.6)):
+						continue
+					var c := _cell(gx, gz)
+					if builder == "city":
+						var bh := rng.randf_range(9.0, float(def.get("wall_h", 11)) * rng.randf_range(1.2, 2.6))
+						b.base_col = def.get("col_wall", Color(0.3, 0.3, 0.33)) * rng.randf_range(0.8, 1.3)
+						b.box(c + Vector3(-cell/2, 0, -cell/2), c + Vector3(cell/2, bh, cell/2))
+					elif builder == "toon":
+						b.base_col = Color(0.65, 0.5 + rng.randf() * 0.3, 0.35) * rng.randf_range(0.8, 1.2)
+						b.box(c + Vector3(-cell*0.42, 0, -cell*0.42), c + Vector3(cell*0.42, wall_h + rng.randf() * 0.5, cell*0.42))
+						# 尖顶
+						b.triangle(c + Vector3(-cell*0.42, wall_h + 0.5, -cell*0.42), c + Vector3(cell*0.42, wall_h + 0.5, -cell*0.42), c + Vector3(0, wall_h + 1.1, -cell*0.42), Vector3(0, 0, -1))
+						b.triangle(c + Vector3(-cell*0.42, wall_h + 0.5, cell*0.42), c + Vector3(0, wall_h + 1.1, cell*0.42), c + Vector3(cell*0.42, wall_h + 0.5, cell*0.42), Vector3(0, 0, 1))
+					else:  # suburb 小房
+						b.base_col = Color(0.4, 0.36, 0.3) * rng.randf_range(0.7, 1.3)
+						b.box(c + Vector3(-cell*0.4, 0, -cell*0.4), c + Vector3(cell*0.4, wall_h + rng.randf() * 0.8, cell*0.4))
+	var mi := b.build(_city_wall_material())
+	add_child(mi)
+	mi.add_child(Geom.add_collision(mi))
+
+	# 路灯 + 点位
+	# 注意：这里原来写的是 `builder == "city"`，导致 **suburb（L9 郊区）一盏灯都没有**
+	# ——实测 L9 画面 95% 的像素接近全黑。郊区的街上当然也有路灯。
+	for i in range(0, W, road_every):
+		for j in range(H):
+			var c := _cell(i, j)
+			walk_pts.append(c + Vector3(0, 1, 0))
+			if builder in ["city", "suburb"] and j % 2 == 0 and rng.randf() < float(def.get("light_chance", 0.4)):
+				_street_light(c)
+	for j2 in range(0, H, road_every):
+		for i2 in range(1, W):
+			walk_pts.append(_cell(i2, j2) + Vector3(0, 1, 0))
+	spawn_cell = _cell(0, 0)
+	main_axis = Vector3.FORWARD
+
+	# 合成 Level 9 街牌
+	if builder == "suburb":
+		for k in range(1, 10):
+			var c3 := _cell(0, min(H - 1, k * (H / 10)))
+			var s := Props.sign("→ 城区 " + str(200 - k * 18) + " mi", "→ City " + str(200 - k * 18) + " mi", 2.3)
+			s.position = c3 + Vector3(0, 0, 0)
+			add_child(s)
+		# 窗户实体
+		for n2 in range(6):
+			var w2: Vector3 = walk_pts[rng.randi() % walk_pts.size()]
+			var we := Props.window_entity()
+			we.position = w2 + Vector3(rng.randf_range(-2, 2), 1.4, rng.randf_range(-2, 2))
+			add_child(we)
+	if builder == "city":
+		# 商店货架
+		for n2 in range(10):
+			var c4: Vector3 = walk_pts[rng.randi() % walk_pts.size()]
+			var sh := Props.shelf()
+			sh.position = c4 + Vector3(rng.randf_range(-1.5, 1.5), 0, rng.randf_range(-1.5, 1.5))
+			add_child(sh)
+	if builder == "toon":
+		# 水塔
+		var wt := Props.passage("tower", "", {"w": 2.0, "h": 2.6})
+		wt.position = _cell(W / 2, H / 2) + Vector3(2, 0, 2)
+		wt.set_meta("almond_tower", true)
+		add_child(wt)
+
+func _city_wall_material() -> Material:
+	var id := str(def.get("id", ""))
+	if builder == "city":
+		return Geom.make_material(id + ":bld", def.get("col_wall", Color(0.3, 0.3, 0.33)), "noise", 7, 0.8, 0.5)
+	if builder == "toon":
+		return Geom.plain_material("citytoon", Color(1, 1, 1), 1.0)
+	return Geom.make_material(id + ":house", Color(0.5, 0.45, 0.4), "noise", 8, 0.9, 1.2)
+
+func _street_light(c: Vector3) -> void:
+	# 拼贴副本不建路灯（和 _make_light 同理：几千盏灯会过曝且拖性能）
+	if bool(get_meta("is_tile", false)):
+		return
+	var off := Vector3(2.2, 0, 0)
+	var pole := Props.box_mesh(Vector3(0.12, 5.0, 0.12), Geom.plain_material("pole", Color(0.2, 0.2, 0.22), 0.7), Vector3(0, 2.5, 0))
+	pole.position = c + off
+	add_child(pole)
+	var l := OmniLight3D.new()
+	l.light_color = def.get("light_col", Color(0.75, 0.82, 0.91))
+	l.light_energy = float(def.get("light_e", 2.5))
+	l.omni_range = 9.0
+	l.position = c + off + Vector3(0, 4.8, 0)
+	add_child(l)
+	light_pts.append(l.position)
+
+# ------------------------------------------------------------------ 麦田
+
+func _gen_field() -> void:
+	var tw := W * cell
+	var fb := Geom.Builder.new()
+	fb.use_col = true
+	# 土路在 x 中线，南向 Level 11
+	var road_x := tw * 0.5
+	fb.base_col = Color(0.42, 0.33, 0.22)
+	fb.mat = Geom.make_material("road10", Color(0.42, 0.33, 0.22), "noise", 5, 1.0, 1.6)
+	fb.box(Vector3(road_x - 1.4, -0.02, -2), Vector3(road_x + 1.4, 0.01, H * cell + 2))
+	# 大地
+	var gb := Geom.Builder.new()
+	gb.use_col = true
+	gb.vert_hash = 0.1
+	gb.base_col = Color(0.5, 0.45, 0.28)
+	gb.mat = Geom.make_material("field10", Color(0.5, 0.45, 0.28), "noise", 6, 1.0, 3.0)
+	gb.box(Vector3(-tw * 0.5, -0.6, -tw * 0.5), Vector3(tw * 1.5, 0, H * cell + tw * 0.5), 4 | 8)
+	var ground_mi: MeshInstance3D = gb.build(gb.mat)
+	add_child(ground_mi)
+	ground_mi.add_child(Geom.add_collision(ground_mi))
+	var road_mi: MeshInstance3D = fb.build(fb.mat)
+	add_child(road_mi)
+	road_mi.add_child(Geom.add_collision(road_mi))
+	# 边界墙（远）
+	var boundary_builder := Geom.Builder.new()
+	boundary_builder.box(Vector3(-20, -2, -20), Vector3(tw * 1.5 + 20, 0, -19))
+	boundary_builder.box(Vector3(-20, -2, H * cell + 19), Vector3(tw * 1.5 + 20, 0, H * cell + 20))
+	var boundary_mi: MeshInstance3D = boundary_builder.build(Geom.plain_material("field_boundary", Color(0.3, 0.28, 0.2)))
+	add_child(boundary_mi)
+	boundary_mi.add_child(Geom.add_collision(boundary_mi))
+	# 麦田 MultiMesh
+	_wheat(tw, road_x)
+	# 可走点位沿路与田间
+	for i in range(W):
+		for j in range(H):
+			var c := _cell(i, j)
+			if absf(c.x - road_x) < 3.0:
+				walk_pts.append(c + Vector3(0, 1, 0))
+	for n2 in range(80):
+		walk_pts.append(Vector3(rng.randf() * tw, 1, rng.randf() * H * cell))
+	spawn_cell = Vector3(road_x, 0, 4)
+	main_axis = Vector3.FORWARD
+	# 草门（L9 方向）
+	# 风车与谷仓由 _place_bases 放；简易谷仓屋
+	var shed := Geom.Builder.new()
+	shed.mat = Geom.plain_material("shed10", Color(0.5, 0.35, 0.25), 0.95)
+	var sc := Vector3(road_x + 12, 0, H * cell * 0.4)
+	shed.box(sc + Vector3(-3, 0, -2.5), sc + Vector3(3, 3, 2.5))
+	add_child(shed.build(shed.mat))
+	# 路牌
+	var s := Props.sign("土路 → 城区", "Dirt road → City", 2.3)
+	s.position = Vector3(road_x + 2, 0, 12)
+	add_child(s)
+
+func _wheat(tw: float, road_x: float) -> void:
+	# 三片交叉面小麦：每株由 3 个互成 60° 的四边形组成，贴图裁形
+	var wmat := ShaderMaterial.new()
+	wmat.shader = load("res://assets/shaders/wheat.gdshader")
+	wmat.set_shader_parameter("wheat_tex", Geom.wheat_albedo())
+	wmat.set_shader_parameter("alpha_scissor", 0.45)
+
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var hw := 0.62          # 半宽：一丛约 1.24 米
+	var hh := 0.55          # 半高（整株约 1.1 米）
+	for k in range(3):
+		var a := float(k) * PI / 3.0
+		var dx := cos(a) * hw
+		var dz := sin(a) * hw
+		var p0 := Vector3(-dx, -hh, -dz)
+		var p1 := Vector3(dx, -hh, dz)
+		var p2 := Vector3(dx, hh, dz)
+		var p3 := Vector3(-dx, hh, -dz)
+		var n := Vector3(-sin(a), 0.0, cos(a))
+		# 两个三角形：注意 UV 下边是根部
+		st.set_normal(n); st.set_uv(Vector2(0, 1)); st.add_vertex(p0)
+		st.set_normal(n); st.set_uv(Vector2(1, 1)); st.add_vertex(p1)
+		st.set_normal(n); st.set_uv(Vector2(1, 0)); st.add_vertex(p2)
+		st.set_normal(n); st.set_uv(Vector2(0, 1)); st.add_vertex(p0)
+		st.set_normal(n); st.set_uv(Vector2(1, 0)); st.add_vertex(p2)
+		st.set_normal(n); st.set_uv(Vector2(0, 0)); st.add_vertex(p3)
+	var mesh := st.commit()
+	mesh.surface_set_material(0, wmat)
+
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = mesh
+	# 一"株"其实是一小丛（贴图里约 18 根麦秆）。网格 1.1 米一格，
+	# 每格 1~2 丛，接近真实的麦田密度（密到能挡住视线）。
+	var count := 52000
+	mm.instance_count = count
+	var step := 1.15
+	var placed := 0
+	for i in range(count):
+		var x := rng.randf_range(-8.0, tw + 8.0)
+		var z := rng.randf_range(-8.0, H * cell + 8.0)
+		if absf(x - road_x) < 2.2:
+			continue                       # 不种在路上
+		var t: Transform3D = Transform3D()
+		t.origin = Vector3(x, 0.55, z)
+		t = t.rotated(Vector3.UP, rng.randf() * TAU)
+		var s := rng.randf_range(0.85, 1.25) * (step / 1.15)
+		t = t.scaled(Vector3(s, s * rng.randf_range(0.9, 1.15), s))
+		mm.set_instance_transform(placed, t)
+		placed += 1
+	# 路上跳过的那些格子留了空实例（默认在原点、可见），缩到 0 让它们不出现
+	for i in range(placed, count):
+		mm.set_instance_transform(i, Transform3D(Basis().scaled(Vector3.ZERO), Vector3(0, -50, 0)))
+	var mmi := MultiMeshInstance3D.new()
+	mmi.multimesh = mm
+	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mmi)
+
+func _gen_corridor() -> void:
+	# Level !：长走廊，多转弯，安全灯
+	var segs := 8
+	var seg_len := cell * (W / segs)
+	var width := cell * 2.0
+	var b := _b("wall")
+	var fb := _b("floor")
+	var cb := _b("ceil")
+	var pos := Vector3(cell * 2, 0, cell * 2)
+	var dir := Vector3.RIGHT
+	for s in range(segs):
+		var len := seg_len
+		# 画走廊两侧墙
+		var right := dir.rotated(Vector3.UP, -PI / 2)
+		var p0 := pos
+		var p1 := pos + dir * len
+		fb.box(Vector3(minf(p0.x, p1.x) - width, -0.6, minf(p0.z, p1.z) - width),
+			Vector3(maxf(p0.x, p1.x) + width, 0, maxf(p0.z, p1.z) + width), 4 | 8)
+		cb.box(Vector3(minf(p0.x, p1.x) - width, wall_h, minf(p0.z, p1.z) - width),
+			Vector3(maxf(p0.x, p1.x) + width, wall_h + 0.6, maxf(p0.z, p1.z) + width), 8 | 4)
+		# 侧墙段
+		var steps := int(len / cell)
+		for k in range(steps + 1):
+			var cp := p0 + dir * cell * k
+			var w1 := cp + right * width
+			var w2 := cp - right * width
+			b.box(w1 + Vector3(-0.3, 0, -0.3) if dir == Vector3.RIGHT else w1 + Vector3(-0.3, 0, -0.3),
+				w1 + Vector3(0.3, wall_h, 0.3), 63)
+			b.box(w2 + Vector3(-0.3, 0, -0.3),
+				w2 + Vector3(0.3, wall_h, 0.3), 63)
+			walk_pts.append(Vector3(cp.x, 1, cp.z))
+			if k % 3 == 0:
+				_make_light(Vector3(cp.x, wall_h - 0.3, cp.z), false)
+		# 安全灯：走廊中段的一盏强白灯，灯下是安全区
+		if s % 2 == 1:
+			var sp := p0 + dir * len * 0.5
+			safe_pts.append(sp)
+			_make_light(Vector3(sp.x, wall_h - 0.4, sp.z), true)
+		pos = p1
+		# 转向
+		dir = dir.rotated(Vector3.UP, PI / 2.0 * (1 if s % 2 == 0 else -1))
+	_commit(b, fb, cb)
+	spawn_cell = Vector3(cell * 2, 0, cell * 2)
+	main_axis = Vector3.RIGHT
+	# 红色警报灯
+	for i in range(0, walk_pts.size(), 24):
+		var l := OmniLight3D.new()
+		l.light_color = Color(1, 0.15, 0.1)
+		l.light_energy = 1.4
+		l.omni_range = 8.0
+		l.position = walk_pts[i] + Vector3(0, wall_h - 0.5, 0)
+		add_child(l)
+		flickers.append({"l": l, "base": 1.4, "seed": rng.randf() * 50, "f": 0.0})
+
+func _gen_hub() -> void:
+	# 一条长隧道，两侧是门
+	var len := W * cell
+	var wd := H * cell
+	var fb := _b("floor")
+	var cb := _b("ceil")
+	var wb := _b("wall")
+	fb.box(Vector3(-4, -0.6, -2), Vector3(len + 4, 0, wd + 2), 4 | 8)
+	cb.box(Vector3(-4, wall_h, -2), Vector3(len + 4, wall_h + 0.6, wd + 2), 8 | 4)
+	wb.box(Vector3(-4, 0, -2.3), Vector3(len + 4, wall_h, -0.5), 63)
+	wb.box(Vector3(-4, 0, wd + 0.5), Vector3(len + 4, wall_h, wd + 2.3), 63)
+	_commit(wb, fb, cb)
+	for x in range(4, int(len / cell)):
+		var c := Vector3(x * cell + cell/2, 0, wd / 2)
+		walk_pts.append(c + Vector3(0, 1, 0))
+		if x % 3 == 0:
+			_make_light(c + Vector3(0, wall_h - 0.4, 0), false)
+	spawn_cell = Vector3(6 * cell, 0, wd / 2)
+	# 两侧门：按层排列，多数锁住
+	var levels_pool := ["L0", "L1", "L2", "L3", "L4", "L5", "L6", "L7", "L8", "L9", "L10", "L11", "L37", "LFUN", "LEX", "L94"]
+	var side := 0
+	for x in range(3, int(len / cell) - 3):
+		if x % 2 == 0:
+			continue
+		var lvl: String = levels_pool[(side / 2) % levels_pool.size()]
+		var d := Props.exit_door("glyph", lvl, rng, lvl)
+		if side % 2 == 0:
+			d.position = Vector3(x * cell, 0, -0.4)
+			d.rotation.y = PI
+		else:
+			d.position = Vector3(x * cell, 0, wd + 0.4)
+			d.rotation.y = 0
+		add_child(d)
+		side += 1
+	# 每局随机一扇门没锁
+	var kids := []
+	for c2 in get_children():
+		if c2 is Area3D and c2.get("locked_key") != null and str(c2.get("locked_key")) != "":
+			kids.append(c2)
+	if not kids.is_empty():
+		var lucky = kids[rng.randi() % kids.size()]
+		lucky.locked_key = ""
+
+# ------------------------------------------------------------------ 水
+
+func _make_water(wh: float) -> void:
+	var wmat := StandardMaterial3D.new()
+	var calm: bool = def.get("calm", false)
+	wmat.albedo_color = Color(0.15, 0.3, 0.35, 0.55) if not calm else Color(0.55, 0.8, 0.85, 0.35)
+	wmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	wmat.roughness = 0.15
+	wmat.metallic = 0.2
+	var plane := MeshInstance3D.new()
+	var pm := PlaneMesh.new()
+	pm.size = Vector2(W * cell + 8, H * cell + 8)
+	plane.mesh = pm
+	plane.position = Vector3(W * cell / 2.0, wh, H * cell / 2.0)
+	plane.material_override = wmat
+	add_child(plane)
+	set_meta("water_y", wh)
+
+# ------------------------------------------------------------------ 出口 / 基地 / 特殊道具
+
+func _place_exits() -> void:
+	for e in def.get("exits", []):
+		var kind := str(e.get("kind", ""))
+		match kind:
+			"door":
+				var ok_door := not (str(e.get("to", "")) in ["DOORS", "ANY", "RANDOM"])
+				if ok_door:
+					for _i in range(int(e.get("count", 1))):
+						var p := _random_walk_far(8.0)
+						var d := Props.exit_door(str(e.get("style", "metal")), Game.resolve_exit_target(str(def.get("id", "")), e), rng)
+						d.position = p
+						d.rotation.y = rng.randi() % 4 * PI / 2.0
+						add_child(d)
+			"stairs":
+				var p2 := _random_walk_far(10.0)
+				var st := Props.passage("stairs", Game.resolve_exit_target(str(def.get("id", "")), e), {"down": e.get("style", "") == "dark"})
+				st.position = p2
+				add_child(st)
+			"elevator":
+				var p3 := _random_walk_far(10.0)
+				var ev := Props.passage("elevator", Game.resolve_exit_target(str(def.get("id", "")), e))
+				ev.position = p3
+				add_child(ev)
+			"boiler":
+				var p4 := _random_walk_far(12.0)
+				var bo := Props.passage("boiler", Game.resolve_exit_target(str(def.get("id", "")), e))
+				bo.position = p4
+				add_child(bo)
+			"water":
+				var p5 := _random_walk_far(10.0)
+				var we := Props.passage("water", Game.resolve_exit_target(str(def.get("id", "")), e))
+				if str(e.get("style", "")) == "door":
+					we.position = p5 + Vector3(0, -float(def.get("water_h", 1.0)) + 0.2, 0)
+				else:
+					we.position = p5 + Vector3(0, float(def.get("water_h", 1.0)) * 0.2, 0)
+				add_child(we)
+			"gate":
+				var p6 := _random_walk_far(14.0)
+				var ga := Props.passage("gate", Game.resolve_exit_target(str(def.get("id", "")), e), {"w": 2.6, "h": 2.4})
+				ga.position = p6
+				add_child(ga)
+			"hole", "noclip", "travel", "road":
+				pass  # hole 由 hub 动态生成；noclip/travel 由系统管
+
+func _place_bases() -> void:
+	for rec in base_rooms:
+		var b: Dictionary = rec["base"]
+		var c: Vector3 = rec["cell"]
+		var banner := Props.base_banner(L.t(str(b.get("name_key", ""))))
+		banner.position = c + Vector3(0, 2.6, 0)
+		add_child(banner)
+		# 家具
+		for i in range(2):
+			var bed := Props.bed()
+			bed.position = c + Vector3(-2 + i * 2.2, 0, 1.8)
+			add_child(bed)
+		var ct := Props.crafting_table()
+		ct.position = c + Vector3(1.5, 0, -1.5)
+		add_child(ct)
+		var os_list := {"meg": "reactos", "bntg": "free95", "tom": "classic", "city": "kolibri"}
+		var pc := Props.computer(os_list.get(str(b.get("group", "meg")), "reactos"))
+		pc.position = c + Vector3(-1.5, 0, -1.5)
+		pc.rotation.y = PI
+		add_child(pc)
+		if str(b.get("group", "")) == "meg":
+			var v := Props.vending()
+			v.position = c + Vector3(2.6, 0, 0)
+			add_child(v)
+		# NPC
+		var npc: CharacterBody3D = EntityScene.new()
+		npc.setup("npc_wanderer", def)
+		npc.trade_key = str(b.get("trades", "meg"))
+		npc.position = c + Vector3(0.5, 0, 0.8)
+		add_child(npc)
+		entities.append(npc)
+
+func _place_props_special() -> void:
+	var id := str(def.get("id", ""))
+	_place_furniture(id)
+	_place_extinguishers(id)
+	_place_manholes_and_sewers(id)
+	_place_level_special(str(def.get("special", "")), id)
+	if id == "L94":
+		is_night = false
+		day_timer = 0.0
+
+## ---- 各层特殊装饰 ----
+
+var glitch_cubes: Array = []
+
+func _place_level_special(sp: String, id: String) -> void:
+	match sp:
+		"l404":
+			for _i in range(26):
+				var c := Props.glitch_cube(rng)
+				c.position = _random_walk_far(6.0) + Vector3(0, rng.randf_range(0.4, 4.5), 0)
+				add_child(c)
+				glitch_cubes.append(c)
+		"l283":
+			var c := Props.carousel()
+			c.position = _random_walk_far(10.0)
+			add_child(c)
+			var candy := Props.furniture("table", rng)
+			candy.position = _random_walk_far(6.0)
+			add_child(candy)
+			spawn_pickup("ration", 2, candy.position + Vector3(0, 0.9, 0), {})
+		"lend":
+			for i in range(3):
+				var row := Props.shelf_row(5)
+				row.position = _random_walk_far(8.0)
+				row.rotation.y = float(rng.randi() % 4) * PI / 2.0
+				add_child(row)
+			var term := Props.computer("terminal")
+			term.position = _random_walk_far(10.0)
+			add_child(term)
+			var note := Props.sign("输入 truth 即可离开", "type truth to leave", 2.4)
+			note.position = _random_walk_far(10.0)
+			add_child(note)
+		"l33":
+			var pool := Props.small_pool(Vector2(4.0, 3.0))
+			pool.position = _random_walk_far(8.0)
+			add_child(pool)
+			for _i in range(2):
+				var esc := Props.escalator_step(1.6, 7)
+				esc.position = _random_walk_far(6.0)
+				esc.rotation.y = float(rng.randi() % 4) * PI / 2.0
+				add_child(esc)
+		"l906":
+			for _i in range(2):
+				var th := Props.treehouse(rng)
+				th.position = _random_walk_far(12.0)
+				add_child(th)
+		"l3999":
+			# 霓虹步阶与长桌咖啡
+			var t2 := Props.furniture("table", rng)
+			t2.position = _random_walk_far(6.0)
+			add_child(t2)
+			spawn_pickup("almond", 1, t2.position + Vector3(0, 0.85, 0), {})
+		"l21":
+			# 编号之门：八扇带编号的门，随机的目标——有些会通向完全意想不到的地方
+			var id_pool := Levels.all_ids(false)
+			id_pool.erase("L21")
+			for _i in range(8):
+				var id2: String = id_pool[rng.randi() % id_pool.size()]
+				var d := Props.exit_door("metal", Game.resolve_exit_target("L21", {"to": id2}), rng)
+				d.position = _random_walk_far(8.0)
+				d.rotation.y = float(rng.randi() % 4) * PI / 2.0
+				add_child(d)
+				var num_lbl := Props.make_label3d(str(100 + rng.randi() % 900), 40, Color(1, 1, 1))
+				num_lbl.position = Vector3(0, 2.55, 0.12)
+				d.add_child(num_lbl)
+
+## ---- 家具散件：桌 / 椅 / 凳 / 长凳 / 床头柜 / 床 ----
+
+const FURN_PLAN := {
+	"L1": [["table", 3], ["bench", 4], ["stool", 2], ["chair", 2]],
+	"L2": [["bench", 2]],
+	"L3": [["bench", 2], ["stool", 1]],
+	"L4": [["desk", 10], ["chair", 10], ["nightstand", 3], ["table", 2]],
+	"L5": [{"kind": "table", "n": 3}, {"kind": "chair", "n": 6}, {"kind": "stool", "n": 2}, {"kind": "bed", "n": 4}, {"kind": "desk", "n": 2}, {"kind": "nightstand", "n": 3}],
+	"L9": [["bench", 4], ["chair", 2]],
+	"L11": [["bench", 12], ["table", 3], ["chair", 4], ["stool", 2]],
+	"HUB": [["bench", 4], ["table", 2], ["chair", 3]],
+	"LFUN": [["table", 3], ["chair", 6]],
+}
+
+func _place_furniture(id: String) -> void:
+	var plan: Array = FURN_PLAN.get(id, [])
+	for row in plan:
+		var kind2: String
+		var n: int
+		if row is Dictionary:
+			kind2 = str(row.get("kind", "table"))
+			n = int(row.get("n", 1))
+		else:
+			kind2 = str(row[0])
+			n = int(row[1])
+		for _i in range(n):
+			var p := _random_walk_far(6.0)
+			p.y = 0.0
+			if kind2 == "bed":
+				var b := Props.bed()
+				b.position = p
+				b.rotation.y = float(rng.randi() % 4) * PI / 2.0
+				add_child(b)
+			else:
+				var f := Props.furniture(kind2, rng)
+				f.position = p
+				f.rotation.y = float(rng.randi() % 4) * PI / 2.0
+				add_child(f)
+
+## ---- 墙上挂的灭火器：L1/L2/L3/L4/L11 ----
+
+func _place_extinguishers(id: String) -> void:
+	if not (id in ["L1", "L2", "L3", "L4", "L11"]):
+		return
+	for _i in range(3):
+		var p := _random_walk_far(6.0)
+		var e: Area3D = Props.ext_mount()
+		e.position = Vector3(p.x, 1.4, p.z)
+		e.rotation.y = float(rng.randi() % 4) * PI / 2.0
+		add_child(e)
+
+## ---- 井盖（L9/L11 街道装饰）与可下的下水道 ----
+
+var sewers: Array = []
+
+func _place_manholes_and_sewers(id: String) -> void:
+	if not (id in ["L9", "L11"]):
+		return
+	for _i in range(5):
+		var m := Props.manhole(rng)
+		m.position = _random_walk_far(6.0)
+		add_child(m)
+	for i in range(2):
+		var gp := _random_walk_far(9.0)
+		var grate := Props.sewer_grate(i)
+		grate.position = gp
+		add_child(grate)
+		var room := _build_sewer_room(Vector3(float(i) * 80.0, -70.0, 0.0))
+		sewers.append({"grate": grate, "room": room})
+
+func _build_sewer_room(center: Vector3) -> Dictionary:
+	# 小小的管道间：地 / 顶 / 四壁 + 管道 + 昏黄的灯 + 梯子 + 一点补给
+	var size := Vector3(6, 3, 10)
+	var mat := Geom.make_material("sewerwall", Color(0.3, 0.32, 0.3), "noise", 33)
+	_sewer_box(Vector3(size.x, 0.2, size.z), center + Vector3(0, -0.1, 0), mat)
+	_sewer_box(Vector3(size.x, 0.2, size.z), center + Vector3(0, size.y, 0), mat)
+	_sewer_box(Vector3(0.2, size.y, size.z), center + Vector3(-size.x / 2, size.y / 2, 0), mat)
+	_sewer_box(Vector3(0.2, size.y, size.z), center + Vector3(size.x / 2, size.y / 2, 0), mat)
+	_sewer_box(Vector3(size.x, size.y, 0.2), center + Vector3(0, size.y / 2, -size.z / 2), mat)
+	_sewer_box(Vector3(size.x, size.y, 0.2), center + Vector3(0, size.y / 2, size.z / 2), mat)
+	# 沿墙的管道
+	var pipe_mat := Geom.plain_material("sewerpipe", Color(0.45, 0.35, 0.25), 0.5)
+	for dz in range(-4, 5, 2):
+		var c := CylinderMesh.new()
+		c.top_radius = 0.14
+		c.bottom_radius = 0.14
+		c.height = size.x - 0.4
+		var mi := MeshInstance3D.new()
+		mi.mesh = c
+		mi.material_override = pipe_mat
+		mi.rotation_degrees = Vector3(0, 0, 90)
+		mi.position = center + Vector3(0, size.y - 0.5, float(dz))
+		add_child(mi)
+	# 尽头一盏小灯
+	var l := OmniLight3D.new()
+	l.light_color = Color(1, 0.8, 0.55)
+	l.light_energy = 1.2
+	l.omni_range = 9.0
+	l.position = center + Vector3(0, size.y - 0.5, size.z / 2 - 1.2)
+	add_child(l)
+	# 梯子（靠墙）
+	var lad := Props.sewer_ladder()
+	lad.position = center + Vector3(0, 0, -size.z / 2 + 0.5)
+	add_child(lad)
+	# 补给
+	spawn_pickup("almond", 1, center + Vector3(1.2, 0.3, 2.0), {})
+	if rng.randf() < 0.6:
+		spawn_pickup("ration", 1, center + Vector3(-1.0, 0.3, -1.0), {})
+	if rng.randf() < 0.4:
+		spawn_pickup("plastic", 2, center + Vector3(0.5, 0.3, -2.5), {})
+	# 偶尔有东西在下面陪你
+	if rng.randf() < 0.5 and Game.difficulty != "peaceful":
+		var e2: CharacterBody3D = EntityScene.new()
+		e2.setup("deathmoth", def)
+		e2.position = center + Vector3(0, 0.6, 1.5)
+		add_child(e2)
+		entities.append(e2)
+	return {"spawn": center + Vector3(0, 0.4, -size.z / 2 + 1.6)}
+
+func _sewer_box(size: Vector3, center: Vector3, mat: Material) -> void:
+	var b := StaticBody3D.new()
+	b.collision_layer = Geom.LAYER_WORLD
+	var mi := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = size
+	mi.mesh = bm
+	mi.material_override = mat
+	b.add_child(mi)
+	var cs := CollisionShape3D.new()
+	var sh := BoxShape3D.new()
+	sh.size = size
+	cs.shape = sh
+	b.add_child(cs)
+	b.position = center
+	add_child(b)
+
+func sewer_enter(idx: int) -> void:
+	if idx < 0 or idx >= sewers.size():
+		return
+	var p = get_tree().get_first_node_in_group("player")
+	if p == null:
+		return
+	p.global_position = sewers[idx]["room"]["spawn"]
+	p.velocity = Vector3.ZERO
+	Game.msg(L.t("sewer_down"), Color(0.75, 0.9, 0.6))
+
+func sewer_exit() -> void:
+	var p = get_tree().get_first_node_in_group("player")
+	if p == null:
+		return
+	for s in sewers:
+		if p.global_position.distance_to(s["room"]["spawn"]) < 14.0:
+			var g: Node3D = s["grate"]
+			p.global_position = g.global_position + Vector3(0.8, 0.2, 0)
+			p.velocity = Vector3.ZERO
+			Game.msg(L.t("sewer_up"), Color(0.75, 0.9, 0.6))
+			return
+
+## ---- 墙上的记号与便签 ----
+
+func add_wall_mark(pos: Vector3, normal: Vector3, symbol: String, col: Color, kind2: String) -> void:
+	var m := Props.wall_mark(symbol, col, kind2)
+	_orient_wall_prop(m, pos, normal, 0.012)
+	add_child(m)
+
+func add_sticky_note(text: String, pos: Vector3, normal: Vector3) -> void:
+	var m := Props.sticky_note_prop(text)
+	_orient_wall_prop(m, pos, normal, 0.02)
+	add_child(m)
+
+func _orient_wall_prop(m: Node3D, pos: Vector3, normal: Vector3, off: float) -> void:
+	m.position = pos + normal * off
+	if absf(normal.y) > 0.9:
+		m.rotation.x = -PI / 2.0 if normal.y > 0 else PI / 2.0
+		m.rotation.z = rng.randf() * 0.24 - 0.12
+	else:
+		m.rotation.y = atan2(normal.x, normal.z)
+
+## ---- 火焰 / 灭火器 ----
+
+## 道具效果：扭曲莓 / 收音机
+func teleport_player_random() -> void:
+	var p = get_tree().get_first_node_in_group("player")
+	if p == null or walk_pts.is_empty():
+		return
+	var target: Vector3 = walk_pts[rng.randi() % walk_pts.size()]
+	p.global_position = target + Vector3(0, 0.2, 0)
+	p.velocity = Vector3.ZERO
+	get_tree().call_group("hud", "fade_out", func():
+		get_tree().call_group("hud", "fade_in"))
+
+func squirt_water(from: Vector3, fwd: Vector3) -> void:
+	# 水枪：无害水花，能把面前的火浇掉
+	for i in range(6):
+		var puff := MeshInstance3D.new()
+		var q := QuadMesh.new()
+		q.size = Vector2(0.15, 0.15)
+		puff.mesh = q
+		var m := StandardMaterial3D.new()
+		m.albedo_color = Color(0.4, 0.65, 1.0, 0.7)
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		puff.material_override = m
+		add_child(puff)
+		puff.look_at_from_position(from + fwd * (0.4 + i * 0.4) + Vector3(randf_range(-0.1, 0.1), randf_range(-0.2, 0.1), randf_range(-0.1, 0.1)), from + fwd * 30.0, Vector3.UP)
+		# MeshInstance3D **没有 modulate 属性**（那是 CanvasItem/Node3D 的），
+		# 直接补间 modulate:a 会报 "property does not exist"。改成淡出材质的 alpha。
+		var tw := create_tween()
+		tw.tween_property(m, "albedo_color:a", 0.0, 0.5)
+		tw.tween_callback(puff.queue_free)
+	extinguish_fires_in_front(from, fwd, 4.0)
+
+func fire_at(pos: Vector3) -> void:
+	var f := Props.fire_patch(rng)
+	f.position = Vector3(pos.x, 0.02, pos.z)
+	add_child(f)
+
+func extinguish_fires_in_front(from: Vector3, fwd: Vector3, range_d := 3.5) -> bool:
+	var put: bool = false
+	for node in get_tree().get_nodes_in_group("fires"):
+		var to: Vector3 = node.global_position - from
+		if to.length() < range_d and fwd.dot(to.normalized()) > 0.45:
+			node.extinguish()
+			put = true
+	return put
+
+func extinguish_stagger(from: Vector3, fwd: Vector3, range_d := 3.5) -> void:
+	for e_raw in get_tree().get_nodes_in_group("damageable"):
+		var e = e_raw
+		var to: Vector3 = e.global_position - from
+		if to.length() < range_d and fwd.dot(to.normalized()) > 0.5:
+			e._repel(4.0)
+
+func ext_puff(pos: Vector3, fwd: Vector3) -> void:
+	for i in range(3):
+		var puff := MeshInstance3D.new()
+		var q := QuadMesh.new()
+		q.size = Vector2(0.5, 0.5)
+		puff.mesh = q
+		var m := StandardMaterial3D.new()
+		m.albedo_color = Color(0.95, 0.95, 0.95, 0.55)
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		puff.material_override = m
+		add_child(puff)
+		puff.look_at_from_position(pos + fwd * (0.5 + i * 0.5) + Vector3(randf_range(-0.1, 0.1), randf_range(-0.15, 0.15), 0), pos + fwd * 10.0, Vector3.UP)
+		var tw := create_tween()
+		tw.tween_property(puff, "scale", Vector3(3.2, 3.2, 3.2), 0.7)
+		tw.parallel().tween_property(m, "albedo_color:a", 0.0, 0.7)
+		tw.tween_callback(puff.queue_free)
+
+func _random_walk_far(min_d := 6.0) -> Vector3:
+	if walk_pts.is_empty():
+		return spawn_cell
+	for i in range(30):
+		var p: Vector3 = walk_pts[rng.randi() % walk_pts.size()]
+		if p.distance_to(spawn_cell) > min_d:
+			return p
+	return walk_pts[rng.randi() % walk_pts.size()]
+
+# ------------------------------------------------------------------ 运行
+
+func _process(delta: float) -> void:
+	# **拼贴副本只提供几何，绝不能跑游戏逻辑。**
+	#
+	# _setup_infinite() 会造 24 个本层的副本（5×5 拼贴）。它们和本层是同一个脚本，
+	# 所以 _process 也会被调用 —— 于是每个副本都跑一遍 _tick_sanity()，
+	# 而它用 `get_first_node_in_group("player")` 找玩家，找到的是同一个真人玩家。
+	# 结果玩家承受 **25 倍**的理智流失（实测 18.2/秒，5 秒归零），
+	# 而单个层本该只有 0.18/秒。闪烁/实体/切出点等 tick 同样被跑了 25 遍。
+	if bool(get_meta("is_tile", false)):
+		return
+	# 无限延伸：玩家跨过一整块时，把拼贴网格重新对位
+	_process_infinite()
+	_tick_flicker(delta)
+	_tick_sanity(delta)
+	_tick_water_state()
+	_tick_travel(delta)
+	_tick_dnight(delta)
+	_tick_horde(delta)
+	_tick_hub_hole(delta)
+	_tick_projectiles(delta)
+	_tick_blackout(delta)
+	_tick_ambient_bark(delta)
+	var authoritative := (not Net.connected) or Net.is_server
+	if authoritative:
+		entity_timer -= delta
+		loot_timer -= delta
+		tear_timer -= delta
+		if entity_timer <= 0.0:
+			entity_timer = 7.0
+			_tick_entities()
+		if loot_timer <= 0.0:
+			loot_timer = 9.0
+			_tick_loot()
+		if tear_timer <= 0.0:
+			tear_timer = rng.randf_range(6.0, 14.0)
+			if noclip_mgr:
+				noclip_mgr.tick_spawn()
+	if Net.connected and Net.is_server:
+		net_timer -= delta
+		if net_timer <= 0.0:
+			net_timer = 0.12
+			_net_broadcast()
+
+## ---- Level 0 停电事件（维基：荧光灯会忽然全灭）----
+var blackout := false
+var blackout_t := 35.0
+var lights_all: Array = []
+
+func _tick_blackout(delta: float) -> void:
+	if str(def.get("id", "")) != "L0":
+		return
+	if Game.difficulty == "peaceful":
+		return
+	blackout_t -= delta
+	if blackout_t > 0.0:
+		return
+	if not blackout:
+		blackout = true
+		blackout_t = rng.randf_range(9.0, 16.0)
+		for l in lights_all:
+			if is_instance_valid(l):
+				l.visible = false
+		# 黑暗中会有东西趁乱出来
+		var p = get_tree().get_first_node_in_group("player")
+		if p:
+			for _i in range(2):
+				var pos := _random_spawn_out_of_sight(p)
+				if pos != Vector3.INF:
+					var e: CharacterBody3D = EntityScene.new()
+					e.setup("smiler", def)
+					e.position = pos
+					add_child(e)
+					entities.append(e)
+	else:
+		blackout = false
+		blackout_t = rng.randf_range(45.0, 90.0)
+		for l in lights_all:
+			if is_instance_valid(l):
+				l.visible = true
+
+## ---- 环境的远处声响（氛围；Wiki 各层都有这种描写）----
+var amb_bark_t := 12.0
+const BARKS := {
+	"L2": ["amb_drag", "amb_scream", "amb_thump"],
+	"L3": ["amb_thump", "amb_drag"],
+	"L5": ["amb_drag", "amb_cry"],
+	"L6": ["amb_scream", "amb_cry"],
+	"L7": ["amb_cry"],
+	"L8": ["amb_thump", "amb_drag"],
+	"L9": ["amb_phone"],
+	"L11": ["amb_phone", "amb_thump"],
+	"L93": ["amb_cry", "amb_drag"],
+	"L666": ["amb_scream", "amb_thump"],
+	"L404": ["amb_cry", "amb_thump"],
+	"LEND": ["amb_drag"],
+}
+
+func _tick_ambient_bark(delta: float) -> void:
+	var lines: Array = BARKS.get(str(def.get("id", "")), [])
+	if lines.is_empty():
+		return
+	amb_bark_t -= delta
+	if amb_bark_t > 0.0:
+		return
+	amb_bark_t = rng.randf_range(22.0, 55.0)
+	Game.msg(L.t(lines[rng.randi() % lines.size()]), Color(0.55, 0.55, 0.6))
+
+func _tick_flicker(_delta: float) -> void:
+	var t: float = Time.get_ticks_msec() / 1000.0
+	var fk := float(def.get("flicker", 0.0))
+	var id := str(def.get("id", ""))
+	for f in flickers:
+		var l: OmniLight3D = f["l"]
+		var n := sin(t * 13.0 + f["seed"]) * 0.5 + sin(t * 61.0 + f["seed"] * 2.0) * 0.5
+		var dip := 1.0
+		if fk > 0.0 and randf() < fk * 0.012:
+			dip = 0.25
+		l.light_energy = f["base"] * (0.82 + 0.28 * n * (0.4 + fk)) * dip
+	# Level 3 紫化
+	if def.get("purple", false):
+		var ph := sin(t * 0.2) * 0.5 + 0.5
+		env.ambient_light_color = def.get("fog", Color(0.15, 0.15, 0.2)).lerp(Color(0.45, 0.3, 0.6), ph * 0.55)
+
+var _sanity_cd := 0.0
+func _tick_sanity(delta: float) -> void:
+	_sanity_cd -= delta
+	if _sanity_cd > 0.0:
+		return
+	_sanity_cd = 0.5
+	var p = get_tree().get_first_node_in_group("player")
+	if p == null or Game.is_creative():
+		return
+	var drain := float(def.get("sanity_drain", 1.0))
+	# 黑暗加成：离最近的灯距离
+	var mind := 99.0
+	for lp in light_pts:
+		mind = minf(mind, p.global_position.distance_to(lp))
+	var dark_factor := 1.35 if mind > 6.0 else 0.85
+	if def.get("no_flash", false):
+		dark_factor = 1.5
+	# 基地/Hub 恢复
+	if drain < 0.0:
+		Game.add_stat("sanity", -drain * 0.75)
+		return
+	Game.add_stat("sanity", -drain * dark_factor * 0.5 * 0.55 * Game.diff_scale_sanity())
+
+func _tick_water_state() -> void:
+	if not has_meta("water_y"):
+		return
+	var p = get_tree().get_first_node_in_group("player")
+	if p == null:
+		return
+	var wy: float = get_meta("water_y")
+	var in_water: bool = p.global_position.y < wy + 0.4
+	p.set_meta("in_water", in_water)
+	if in_water:
+		if def.get("calm", false):
+			Game.add_stat("sanity", 1.6 * get_process_delta_time())
+		elif str(def.get("id", "")) == "L7":
+			Game.add_stat("sanity", -0.5 * get_process_delta_time())
+
+func _tick_travel(delta: float) -> void:
+	if travel_done or not def.has("travel"):
+		return
+	var tv: Dictionary = def["travel"]
+	var p = get_tree().get_first_node_in_group("player")
+	if p == null:
+		return
+	if travel_last_pos == Vector3.INF:
+		travel_last_pos = p.global_position
+	var moved: Vector3 = p.global_position - travel_last_pos
+	travel_last_pos = p.global_position
+	# 朝主轴方向行进才计数（Level 9 沿牌/Level 10 沿路/Level 6 听浪；有人反着走也算走了）
+	var toward: float = absf(moved.dot(main_axis))
+	if toward > 0.0001 and not p.crouched:
+		travel_progress += toward
+	var need := float(tv.get("meters", 200))
+	if travel_progress >= need:
+		travel_done = true
+		get_tree().call_group("game", "request_travel", str(tv.get("to", "")), "travel")
+	elif fmod(travel_progress, 40.0) < 0.2:
+		get_tree().call_group("ui", "travel_hint", travel_progress / need, str(tv.get("cue", "")))
+
+func _tick_dnight(delta: float) -> void:
+	if not def.get("dnight", false):
+		return
+	day_timer += delta
+	var day_len := 240.0
+	var night_len := 120.0
+	var cycle := day_len + night_len
+	var t2 := fmod(day_timer, cycle)
+	var night_now := t2 > day_len
+	if night_now != is_night:
+		is_night = night_now
+		set_meta("is_night", is_night)
+		# 环境渐变
+		var sun := get_node_or_null("SunLight")
+		if sun:
+			var tw := create_tween()
+			tw.tween_property(sun, "light_energy", 0.02 if is_night else 0.9, 6.0)
+		var tw2 := create_tween()
+		tw2.tween_property(env, "ambient_light_energy", 0.05 if is_night else 0.85, 6.0)
+		if is_night:
+			Game.msg("🎞 " + ("天黑了。放映开始。" if Settings.language == "zh" else "Night falls. The screening begins."), Color(0.9, 0.7, 0.5))
+		else:
+			Game.msg("☀ " + ("天亮了。" if Settings.language == "zh" else "Day breaks."), Color(1, 0.95, 0.7))
+
+func _tick_horde(delta: float) -> void:
+	if str(def.get("id", "")) != "LEX":
+		return
+	if Net.connected and not Net.is_server:
+		return
+	horde_cd -= delta
+	if horde_cd > 0.0:
+		return
+	horde_cd = 5.0
+	var p = get_tree().get_first_node_in_group("player")
+	if p == null:
+		return
+	# 保持 2 只潮怪在身后
+	var hordes := 0
+	for e in entities:
+		if is_instance_valid(e) and e.kind == "horde":
+			hordes += 1
+	if hordes >= 2:
+		return
+	var behind: Vector3 = p.global_position - main_axis * rng.randf_range(14.0, 22.0)
+	var e: CharacterBody3D = EntityScene.new()
+	e.setup("horde", def)
+	e.position = behind
+	add_child(e)
+	e.set_meta("net_id", Net.entity_net_id(e) if Net.connected else -1)
+	entities.append(e)
+	_net_spawn_rpc(e, "horde")
+
+func _tick_hub_hole(delta: float) -> void:
+	if str(def.get("id", "")) != "HUB":
+		return
+	hole_cd -= delta
+	if hole_cd > 0.0:
+		return
+	# 地洞存在 25s，之后合拢
+	if hub_hole and is_instance_valid(hub_hole):
+		Game.msg(L.t("hole_closing"), Color(0.9, 0.8, 0.6))
+		hub_hole.queue_free()
+		hub_hole = null
+		hole_cd = rng.randf_range(40.0, 90.0)
+	else:
+		var p := _random_walk_far(6.0)
+		hub_hole = Props.passage("hole", "L94", {"w": 1.5, "h": 0.4})
+		hub_hole.position = Vector3(p.x, 0.02, p.z)
+		add_child(hub_hole)
+		hole_cd = 25.0
+		Game.msg(L.t("interact_hole") + "…", Color(0.8, 0.85, 1.0))
+
+var _projectiles: Array = []
+func _tick_projectiles(delta: float) -> void:
+	var done := []
+	for pr in _projectiles:
+		pr["vel"].y -= 9.8 * delta
+		pr["node"].position += pr["vel"] * delta
+		pr["t"] += delta
+		var hit: bool = false
+		var space := get_world_3d().direct_space_state
+		var q := PhysicsRayQueryParameters3D.create(pr["node"].position, pr["node"].position + pr["vel"] * delta * 2.0,
+			Geom.LAYER_WORLD, [])
+		if not space.intersect_ray(q).is_empty():
+			hit = true
+		if pr["node"].position.y < 0.05 or pr["t"] > 4.0:
+			hit = true
+		if hit:
+			_explode(pr)
+			done.append(pr)
+	for pr in done:
+		if is_instance_valid(pr["node"]):
+			pr["node"].queue_free()
+		_projectiles.erase(pr)
+
+func throw_projectile(_player_threw: Node3D, id2: String, th: Dictionary, from: Vector3, dir: Vector3) -> void:
+	var node := MeshInstance3D.new()
+	var q := SphereMesh.new()
+	q.radius = 0.09
+	node.mesh = q
+	var m := StandardMaterial3D.new()
+	m.albedo_color = Items.get_def(id2).get("color", Color(0.8, 0.8, 0.7))
+	node.material_override = m
+	node.position = from + dir * 0.5
+	add_child(node)
+	_projectiles.append({"node": node, "vel": dir * 12.0 + Vector3(0, 2.5, 0), "t": 0.0,
+		"th": th, "id": id2})
+
+func _explode(pr: Dictionary) -> void:
+	var pos: Vector3 = pr["node"].global_position
+	var th: Dictionary = pr["th"]
+	var splash := float(th.get("splash", 2.0))
+	# 光闪
+	var fl := OmniLight3D.new()
+	fl.light_color = Color(1, 0.7, 0.3)
+	fl.light_energy = 5.0
+	fl.omni_range = splash * 2.5
+	fl.position = pos
+	add_child(fl)
+	var tw := create_tween()
+	tw.tween_property(fl, "light_energy", 0.0, 0.5)
+	tw.tween_callback(fl.queue_free)
+	# 效果
+	for e_raw in get_tree().get_nodes_in_group("damageable"):
+		var e = e_raw
+		if e.global_position.distance_to(pos) < splash + 1.5:
+			if th.get("bomb", false):
+				e.splash_almond()
+				if randf() < float(th.get("kill_chance", 0.45)) and e.def.get("almond_kill", false):
+					e.die()
+			else:
+				e.hurt(float(th.get("entity_damage", 15)))
+				e._repel(6.0)
+	# 燃烧物落地留下一团火（灭火器可扑）
+	if float(th.get("burn", 0.0)) > 0.0:
+		fire_at(pos)
+
+func lure_entities(pos: Vector3, r: float) -> void:
+	for e in entities:
+		if is_instance_valid(e) and e.global_position.distance_to(pos) < r and e.has_method("_wander"):
+			e.wander_to = pos
+			e.wander_wait = 6.0
+
+# ---------------- 实体 / 战利品 ----------------
+
+func _tick_entities() -> void:
+	var p = get_tree().get_first_node_in_group("player")
+	if p == null:
+		return
+	if Game.difficulty == "peaceful":
+		return
+	var cap := 7
+	var alive := 0
+	var clean := []
+	for e in entities:
+		if is_instance_valid(e) and not e.dead:
+			# 离玩家太远就回收
+			if e.global_position.distance_to(p.global_position) > 90.0 and not e.def.get("trader", false):
+				e.queue_free()
+			else:
+				alive += 1
+				clean.append(e)
+	entities = clean
+	if alive >= cap:
+		return
+	for ed in def.get("entities", []):
+		var ch := float(ed.get("chance", 0.0)) * Game.diff_scale_spawn()
+		if rng.randf() > ch:
+			continue
+		# 检查玩家视线：必须在玩家看不到的地方生成
+		var pos := _random_spawn_out_of_sight(p)
+		if pos == Vector3.INF:
+			continue
+		var e2: CharacterBody3D = EntityScene.new()
+		e2.setup(str(ed.get("kind", "")), def)
+		e2.position = pos
+		add_child(e2)
+		if str(ed.get("kind", "")) == "thing7":
+			e2.position.y = -0.8
+		if Net.connected:
+			e2.set_meta("net_id", Net.entity_net_id(e2))
+		entities.append(e2)
+		_net_spawn_rpc(e2, str(ed.get("kind", "")))
+		break
+
+func _random_spawn_out_of_sight(p: Node3D) -> Vector3:
+	for i in range(20):
+		var pos: Vector3 = walk_pts[rng.randi() % walk_pts.size()]
+		var d := pos.distance_to(p.global_position)
+		if d < 14.0 or d > 48.0:
+			continue
+		var to: Vector3 = (pos - p.get_camera_pos()).normalized()
+		if p.get_camera_forward().dot(to) < 0.6:
+			return pos
+	return Vector3.INF
+
+func _tick_loot() -> void:
+	var p = get_tree().get_first_node_in_group("player")
+	if p == null or walk_pts.is_empty():
+		return
+	var cap := 14
+	if walk_pts.size() > 60:
+		cap = 26                       # 大层（比如 Level 0）允许更多掉落物同时存在
+	var count := 0
+	for c in get_children():
+		if c.get_class() == "Area3D" and c.has_meta("loot_uid"):
+			count += 1
+	if count >= cap:
+		return
+	var loot: Dictionary = def.get("loot", {})
+	if loot.is_empty():
+		return
+	# 权重抽取
+	var total := 0.0
+	for k in loot.keys():
+		total += float(loot[k])
+	var roll := rng.randf() * total * 3.0
+	if roll > total:
+		return
+	var pick := ""
+	for k in loot.keys():
+		roll -= float(loot[k])
+		if roll <= 0.0:
+			pick = k
+			break
+	if pick == "":
+		return
+	var pos: Vector3 = walk_pts[rng.randi() % walk_pts.size()]
+	if pos.distance_to(p.global_position) * 1.0 < 6.0:
+		return
+	var meta := {}
+	if pick == "level_key":
+		var pool := Levels.all_ids(false)
+		meta = {"level": pool[rng.randi() % pool.size()]}
+	spawn_pickup(pick, 1, pos, meta)
+
+func spawn_pickup(id2: String, n: int, pos: Vector3, meta := {}) -> void:
+	var uid := loot_uid
+	loot_uid += 1
+	PickupsScript.spawn(self, id2, n, pos, meta)
+	# 给新生成的掉落物打上 uid（用于联机同步时定位/移除）
+	for c in get_children():
+		if c is PickupClass and not c.has_meta("loot_uid"):
+			c.set_meta("loot_uid", uid)
+	if Net.connected and Net.is_server:
+		Net.rpc("_loot_spawn", uid, id2, n, pos, meta)
+
+# ---------------- 联机 ----------------
+
+func _net_spawn_rpc(e, kind2: String) -> void:
+	if Net.connected and Net.is_server:
+		Net.rpc("_ent_spawn", e.get_meta("net_id", -1), kind2, e.global_position)
+
+func _net_broadcast() -> void:
+	var batch := []
+	for e in entities:
+		if is_instance_valid(e) and not e.dead:
+			var nid: int = e.get_meta("net_id", -1)
+			if nid >= 0:
+				batch.append([nid, e.global_position, e.rotation.y, 0])
+	if not batch.is_empty():
+		Net.rpc("_ents", batch)
+
+func client_spawn_entity(net_id: int, kind2: String, pos: Vector3) -> void:
+	var e: CharacterBody3D = EntityScene.new()
+	e.setup(kind2, def)
+	e.position = pos
+	e.set_meta("net_id", net_id)
+	e.set_physics_process(false)  # 客户端镜像不动
+	add_child(e)
+	Net.entity_net[net_id] = e
+	entities.append(e)
+
+func client_spawn_loot(uid: int, id2: String, n: int, pos: Vector3, meta: Dictionary) -> void:
+	PickupsScript.spawn(self, id2, n, pos, meta)
+	for c in get_children():
+		if c is PickupClass and not c.has_meta("loot_uid"):
+			c.set_meta("loot_uid", uid)
+
+## 最近的切出点位置（笑魇找暗点、粉笔箭头指引用）
+func nearest_tear(pos: Vector3, max_d := 40.0):
+	if noclip_mgr and noclip_mgr.has_method("_nearest"):
+		return noclip_mgr._nearest(pos, max_d)
+	if noclip_mgr and noclip_mgr.get("_tears") != null:
+		var best = null
+		var bd := max_d
+		for t in noclip_mgr._tears:
+			var d: float = t.node.global_position.distance_to(pos)
+			if d < bd:
+				bd = d
+				best = t.node
+		return best
+	return null
+
+func _on_tear_spawned(pos: Vector3, normal: Vector3, target: String, life: float, surface: String) -> void:
+	if Net.is_server:
+		var uid := tear_uid
+		tear_uid += 1
+		Net.rpc("_tear_spawn", uid, pos, normal, target, life)
+
+func client_tear_spawn(uid: int, pos: Vector3, normal: Vector3, target: String, life: float, surface: String) -> void:
+	if noclip_mgr == null:
+		return
+	noclip_mgr.spawn_tear(pos, normal, target, surface)
+
+func get_spawn() -> Vector3:
+	if Game.spawn_point != Vector3.INF:
+		return Game.spawn_point
+	return player_spawn
+
+func is_safe_here(pos: Vector3) -> bool:
+	for sp in safe_pts:
+		if pos.distance_to(sp) < 6.0:
+			return true
+	return false
+
+## 是否在亮处（灯光 7m 内，且本层不是熄灯类层级）
+func is_lit(pos: Vector3) -> bool:
+	if float(def.get("ambient_light", 0.5)) < 0.05:
+		return false
+	for lp in light_pts:
+		if pos.distance_to(lp) < 7.0:
+			return true
+	return false
+
+func _time_set(what: String) -> void:
+	if not def.get("dnight", false):
+		return
+	match what:
+		"day": day_timer = 0.0
+		"night": day_timer = 240.0

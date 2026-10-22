@@ -1,0 +1,91 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/ui/chat_console.gd" id="1_ghwgs"]
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_4a0yl"]
+content_margin_left = 10.0
+content_margin_top = 6.0
+content_margin_right = 10.0
+content_margin_bottom = 6.0
+bg_color = Color(0, 0, 0, 0.55)
+corner_radius_top_left = 3
+corner_radius_top_right = 3
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_taaj5"]
+content_margin_left = 8.0
+content_margin_right = 8.0
+bg_color = Color(0, 0, 0, 0.6)
+corner_radius_bottom_right = 3
+corner_radius_bottom_left = 3
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_1wksm"]
+content_margin_left = 8.0
+content_margin_right = 8.0
+bg_color = Color(0, 0, 0, 0.72)
+corner_radius_bottom_right = 3
+corner_radius_bottom_left = 3
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_pf1wu"]
+content_margin_left = 8.0
+content_margin_top = 4.0
+content_margin_right = 8.0
+content_margin_bottom = 4.0
+bg_color = Color(0.05, 0.05, 0.06, 0.92)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.35, 0.35, 0.4, 1)
+
+[node name="Chat" type="CanvasLayer" unique_id=502481020]
+layer = 96
+script = ExtResource("1_ghwgs")
+metadata/bake_no_dynamic = true
+
+[node name="Root" type="Control" parent="." unique_id=1510918657]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+mouse_filter = 2
+
+[node name="Box" type="VBoxContainer" parent="Root" unique_id=369080675]
+layout_mode = 0
+offset_left = 14.0
+offset_top = 406.0
+offset_right = 674.0
+offset_bottom = 706.0
+mouse_filter = 2
+theme_override_constants/separation = 4
+
+[node name="Panel" type="PanelContainer" parent="Root/Box" unique_id=1375863548]
+layout_mode = 2
+mouse_filter = 2
+theme_override_styles/panel = SubResource("StyleBoxFlat_4a0yl")
+
+[node name="Log" type="RichTextLabel" parent="Root/Box/Panel" unique_id=1483122488]
+custom_minimum_size = Vector2(640, 288)
+layout_mode = 2
+size_flags_vertical = 3
+focus_mode = 0
+mouse_filter = 2
+bbcode_enabled = true
+scroll_following = true
+
+[node name="Input" type="LineEdit" parent="Root/Box" unique_id=869020294]
+visible = false
+custom_minimum_size = Vector2(640, 28)
+layout_mode = 2
+theme_override_styles/normal = SubResource("StyleBoxFlat_taaj5")
+theme_override_styles/focus = SubResource("StyleBoxFlat_1wksm")
+placeholder_text = "说点什么…（/ 开头是命令，Tab 补全）"
+
+[node name="SugPanel" type="PanelContainer" parent="Root" unique_id=1555187996]
+visible = false
+layout_mode = 0
+mouse_filter = 2
+theme_override_styles/panel = SubResource("StyleBoxFlat_pf1wu")
+
+[node name="SugBox" type="VBoxContainer" parent="Root/SugPanel" unique_id=1431952079]
+layout_mode = 2
+mouse_filter = 2

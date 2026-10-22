@@ -1,0 +1,9 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/ui/computer.gd" id="1_6s28j"]
+
+[node name="Computer" type="CanvasLayer" unique_id=441339895]
+layer = 98
+visible = false
+script = ExtResource("1_6s28j")
+metadata/bake_no_dynamic = true

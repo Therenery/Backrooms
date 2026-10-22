@@ -1,0 +1,33 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/ui/settings_ui.gd" id="1_8srmj"]
+
+[node name="Settings" type="CanvasLayer" unique_id=542807482]
+layer = 110
+visible = false
+script = ExtResource("1_8srmj")
+metadata/bake_no_dynamic = true
+
+[node name="Panel" type="Control" parent="." unique_id=409319391]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+
+[node name="Bg" type="ColorRect" parent="Panel" unique_id=901205764]
+layout_mode = 0
+anchor_right = 1.0
+anchor_bottom = 1.0
+color = Color(0, 0, 0, 0.9)
+
+[node name="Scroll" type="ScrollContainer" parent="Panel" unique_id=54830380]
+layout_mode = 0
+offset_left = 310.0
+offset_top = 80.0
+offset_right = 970.0
+offset_bottom = 640.0
+
+[node name="Box" type="VBoxContainer" parent="Panel/Scroll" unique_id=225294442]
+custom_minimum_size = Vector2(620, 0)
+layout_mode = 2
+theme_override_constants/separation = 10

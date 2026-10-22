@@ -1,0 +1,107 @@
+# 素材来源与许可（CREDITS）
+
+本项目的代码与程序化生成内容为原创。下面列出**外部素材**及其许可。
+
+**当前状态：工程还没有引入任何外部素材文件**——所有贴图与几何都是程序化生成的。
+下面这张表是"如果你按 README 的说明下载了素材，就需要如实登记"的清单。
+
+## 记录规则
+
+引入任何外部素材时，请在此文件补一行，并写清：
+
+- 素材名 / 来源页面 URL
+- 作者
+- 许可名称与版本
+- 是否修改过
+- 下载日期
+- 许可页面的核实日期（素材站的许可条款可能变更；**已获得的授权不可撤销**，
+  所以要保留"下载当时"的证据）
+
+标准的 CC-BY 署名格式（OpenGameArt 官方模板）：
+
+```
+"[素材名]" by [作者名] licensed [许可名 版本]: [素材页 URL]
+```
+
+## 许可速查（按安全性排序）
+
+| 来源 | 许可 | 需署名 | 可再分发原始文件 | 能否进开源仓库 |
+| --- | --- | --- | --- | --- |
+| ambientCG | CC0 1.0 | 否 | 是（明确允许） | 可以 |
+| Poly Haven（贴图/模型/HDRI） | CC0 | 否 | 是（明确允许） | 可以 |
+| 3DTextures.me | CC0 1.0 | 否 | 是（明确允许） | 可以 |
+| cgbookcase.com | CC0 1.0 | 否 | 是 | 可以 |
+| TextureCan | CC0 1.0 | 否 | 是（明确允许） | 可以 |
+| Kenney.nl | CC0 | 否 | 是 | 可以（低模卡通风，风格可能不合） |
+| KayKit / Kay Lousberg | CC0 1.0 | 否 | 是 | 可以（渐变图集风，风格可能不合） |
+| Oxygen3D 后室资产包 | CC0 1.0 | 否 | 是 | 可以 |
+| NaiveGoblin 后室资产包 | **CC-BY 4.0** | **是** | 是 | 可以（必须署名） |
+| Sketchfab（逐模型） | 多为 CC-BY | 视情况 | 视情况 | 需逐个核实 |
+| Quaternius | **QAL v1.0（非 CC0）** | — | **否** | 不可以 |
+| ShareTextures | 自定义 CC0 | — | **否** | 不可以 |
+| FreePBR | 免费档**禁止商用** | — | 否 | 不可以 |
+| textures.com | 专有许可 | — | 否（且禁止用于开源项目） | 不可以 |
+| Pixabay / Pexels | 自有许可 | 否 | 否（禁止以原样再分发） | 不可以 |
+| 各开源"后室"游戏项目 | 多为**无许可**或 **GPL-3.0** | — | — | 不可以 |
+
+## 关于 AI 生成内容
+
+本项目的贴图与几何由程序化算法生成，**不使用 AI 生成图片/模型作为最终素材**。
+纯 AI 输出的可版权性在多数国家尚不明确，用它做商业发行的素材存在法律不确定性。
+若将来引入带 AI 辅助声明的素材包（例如 Oxygen3D Vol.2 标注了 `AI Assisted`），
+请在此处单独声明。
+
+## 已引入的素材
+
+### 贴图（PBR 贴图集，2K）
+
+| 表面 | 素材 | 来源 | 许可 |
+| --- | --- | --- | --- |
+| 壁纸 | `decrepit_wallpaper` | [Poly Haven](https://polyhaven.com/a/decrepit_wallpaper) | CC0 1.0 |
+| 地毯 | `dirty_carpet` | [Poly Haven](https://polyhaven.com/a/dirty_carpet) | CC0 1.0 |
+| 吊顶 | `ceiling_interior` | [Poly Haven](https://polyhaven.com/a/ceiling_interior) | CC0 1.0 |
+| 瓷砖 | `long_white_tiles` | [Poly Haven](https://polyhaven.com/a/long_white_tiles) | CC0 1.0 |
+| 混凝土 | `worn_concrete_floor` | [Poly Haven](https://polyhaven.com/a/worn_concrete_floor) | CC0 1.0 |
+| 沥青 | `worn_asphalt` | [Poly Haven](https://polyhaven.com/a/worn_asphalt) | CC0 1.0 |
+| 木饰面 | `dark_wooden_planks` | [Poly Haven](https://polyhaven.com/a/dark_wooden_planks) | CC0 1.0 |
+| 办公墙 | `painted_plaster_wall` | [Poly Haven](https://polyhaven.com/a/painted_plaster_wall) | CC0 1.0 |
+
+下载方式：`tools/fetch_textures.gd`。
+
+### 3D 模型
+
+| 用途 | 数量 | 来源 | 许可 |
+| --- | --- | --- | --- |
+| 家具（货架/课桌椅/沙发/文件柜…） | 11 | [Poly Haven models](https://polyhaven.com/models) | CC0 1.0 |
+| 道具（垃圾桶/纸箱/警示牌/灭火器/配电箱…） | 16 | Poly Haven | CC0 1.0 |
+| 工业构件（风管/管道/卷帘门/荧光灯…） | 8 | Poly Haven | CC0 1.0 |
+| 植物（盆栽/花箱） | 5 | Poly Haven | CC0 1.0 |
+| 车辆与路障（轿车/SUV/货车/救护/警车/锥桶…） | 11 | [Kenney Car Kit](https://kenney.nl/assets/car-kit) | CC0 1.0 |
+
+具体清单在 `tools/fetch_models.gd` 的 `PH_MODELS` / `KENNEY` 里。
+**特地问到的那只垃圾桶**是 Poly Haven 的 `metal_trash_can`
+（https://polyhaven.com/a/metal_trash_can ，CC0 1.0，1K PBR 贴图）。
+它对口的正是"廉价办公楼/机构"题材——Poly Haven 还有一批同类道具：
+`fire_hydrant`、`korean_fire_extinguisher_01`、`WetFloorSign_01`、
+`cardboard_box_01`、`power_box_01`、`utility_box_01`、`security_camera_01`，
+本工程都已接入。
+
+### 用 Blender 本地转换的模型（`assets/models/imported/`）
+
+28 个，来自工作区的 `*.blend.zip`（Poly Haven 的 .blend 包），
+经 `tools/import_blend_packs.ps1` 用 Blender 转成 glb（贴图重映射 + 缩到 1K + 内嵌 JPEG）。
+包含：金属办公桌、垃圾桶、旧床架、躺椅、木梯、工具盒、铁丝壁灯、
+挂钟/电话钟、两幅挂画、记事本、手电、足球、旧轮胎、锈轮毂、抱枕、火警手报、
+以及一套手工器具（活动扳手、梅花扳手、羊角锤、钳子、水泵钳、螺丝刀×2、木斧、鱼刀）。
+
+**这些同样是 Poly Haven 的 CC0 素材**（同一个模型的 .blend 版）。
+多数与上面的 glTF 版重复，保留是因为它们来自你本地的下载、且经过转换流程验证。
+
+下载方式：`tools/fetch_models.gd`。Poly Haven 走官方 API 自动下载；
+**Kenney 的下载链接由页面 JS 动态生成，脚本抓不到**，需手动下载
+（[Car Kit 直链](https://kenney.nl/media/pages/assets/car-kit/1a312ec241-1775131960/kenney_car-kit.zip)）
+后解压到 `assets/models/vehicles/kenney_car_kit/`。
+
+**以上全部是 CC0 1.0：可商用、免署名、允许再分发。
+本工程不包含任何需要署名或禁止再分发的素材。**
+

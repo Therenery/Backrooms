@@ -1,0 +1,67 @@
+; Engine configuration file.
+; It's best edited using the editor UI and not directly,
+; since the parameters that go here are not all obvious.
+;
+; Format:
+;   [section] ; section goes between []
+;   param=value ; assign values to parameters
+
+config_version=5
+
+[animation]
+
+compatibility/default_parent_skeleton_in_mesh_instance_3d=true
+
+[application]
+
+config/name="The Backrooms"
+config/description="Backrooms: a game about no-clipping in and out, following the English Wikidot."
+run/main_scene="res://scenes/main.tscn"
+config/features=PackedStringArray("4.7", "Forward Plus")
+boot_splash/bg_color=Color(0, 0, 0, 1)
+boot_splash/show_image=false
+
+[autoload]
+
+L="*res://scripts/core/lang.gd"
+Settings="*res://scripts/core/settings.gd"
+Items="*res://scripts/core/items_db.gd"
+Levels="*res://scripts/core/levels_db.gd"
+WikiDB="*res://scripts/core/wiki_db.gd"
+Recipes="*res://scripts/core/recipes.gd"
+Net="*res://scripts/core/net.gd"
+Saves="*res://scripts/core/save_game.gd"
+Game="*res://scripts/core/game.gd"
+_fennara_game_capture="*res://addons/fennara/runtime/game_capture_helper.gd"
+McpInteractionServer="*res://autoload/mcp_interaction_server.gd"
+
+[debug]
+
+gdscript/warnings/inference_on_variant=1
+
+[display]
+
+window/size/viewport_width=1280
+window/size/viewport_height=720
+window/size/window_width_override=1600
+window/size/window_height_override=900
+window/stretch/mode="viewport"
+
+[dotnet]
+
+project/assembly_name="The Backrooms"
+
+[gui]
+
+theme/custom="res://assets/default_theme.tres"
+
+[rendering]
+
+lights_and_shadows/positional_shadow/soft_shadow_filter_quality=3
+textures/default_filters/anisotropic_filtering_level=4
+anti_aliasing/quality/msaa_3d=2
+environment/defaults/default_clear_color=Color(0.015, 0.015, 0.02, 1)
+anti_aliasing/quality/screen_space_aa=1
+textures/default_filters/mipmap_mode=0
+textures/default_filters/normal_mipmap_mode=0
+textures/default_filters/mipmap_generate=true

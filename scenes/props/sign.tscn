@@ -1,0 +1,36 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/props/sign.gd" id="1_script"]
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_usj2n"]
+albedo_color = Color(0.3, 0.3, 0.32, 1)
+roughness = 0.9
+texture_filter = 5
+
+[sub_resource type="BoxMesh" id="BoxMesh_cb2ey"]
+size = Vector3(0.08, 2, 0.08)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_85li6"]
+albedo_color = Color(0.15, 0.35, 0.2, 1)
+roughness = 0.7
+texture_filter = 5
+
+[sub_resource type="BoxMesh" id="BoxMesh_0dgfe"]
+size = Vector3(1, 0.5, 0.05)
+
+[node name="Sign" type="Area3D" unique_id=1274182296]
+collision_layer = 8
+script = ExtResource("1_script")
+
+[node name="Post" type="MeshInstance3D" parent="." unique_id=205887482]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 0)
+material_override = SubResource("StandardMaterial3D_usj2n")
+mesh = SubResource("BoxMesh_cb2ey")
+
+[node name="Plate" type="MeshInstance3D" parent="." unique_id=277394351]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.7, 0)
+material_override = SubResource("StandardMaterial3D_85li6")
+mesh = SubResource("BoxMesh_0dgfe")
+
+[node name="BodyShape" type="CollisionShape3D" parent="." unique_id=270166343]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 0)

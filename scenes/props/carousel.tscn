@@ -1,0 +1,119 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/props/carousel.gd" id="1_script"]
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_mwb3w"]
+albedo_color = Color(0.85, 0.7, 0.3, 1)
+roughness = 0.6
+texture_filter = 5
+
+[sub_resource type="CylinderMesh" id="CylinderMesh_vhx1s"]
+top_radius = 0.12
+bottom_radius = 0.12
+height = 3.0
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_ef3sj"]
+albedo_color = Color(0.8, 0.4, 0.45, 1)
+roughness = 0.8
+texture_filter = 5
+
+[sub_resource type="CylinderMesh" id="CylinderMesh_565t2"]
+top_radius = 2.4
+bottom_radius = 2.5
+height = 0.25
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_abygs"]
+albedo_color = Color(0.9, 0.5, 0.3, 1)
+roughness = 0.7
+texture_filter = 5
+
+[sub_resource type="CylinderMesh" id="CylinderMesh_kqj12"]
+top_radius = 0.05
+bottom_radius = 2.7
+height = 1.1
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_81416"]
+albedo_color = Color(0.64284813, 0.6806563, 0.4062405, 1)
+roughness = 0.8
+texture_filter = 5
+
+[sub_resource type="BoxMesh" id="BoxMesh_8ebg6"]
+size = Vector3(0.5, 0.8, 0.25)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_asygw"]
+albedo_color = Color(0.8620257, 0.7314157, 0.67998385, 1)
+roughness = 0.8
+texture_filter = 5
+
+[sub_resource type="BoxMesh" id="BoxMesh_84oum"]
+size = Vector3(0.5, 0.8, 0.25)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_dya75"]
+albedo_color = Color(0.98613274, 0.7812183, 0.47173053, 1)
+roughness = 0.8
+texture_filter = 5
+
+[sub_resource type="BoxMesh" id="BoxMesh_4i67h"]
+size = Vector3(0.5, 0.8, 0.25)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_6vdfr"]
+albedo_color = Color(0.969435, 0.77221245, 0.504748, 1)
+roughness = 0.8
+texture_filter = 5
+
+[sub_resource type="BoxMesh" id="BoxMesh_40bvd"]
+size = Vector3(0.5, 0.8, 0.25)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_htixa"]
+albedo_color = Color(0.8119765, 0.6657145, 0.5855028, 1)
+roughness = 0.8
+texture_filter = 5
+
+[sub_resource type="BoxMesh" id="BoxMesh_56mhr"]
+size = Vector3(0.5, 0.8, 0.25)
+
+[node name="Carousel" type="Node3D" unique_id=1301418130]
+script = ExtResource("1_script")
+
+[node name="Mesh" type="MeshInstance3D" parent="." unique_id=1598272693]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.5, 0)
+material_override = SubResource("StandardMaterial3D_mwb3w")
+mesh = SubResource("CylinderMesh_vhx1s")
+
+[node name="Platform" type="Node3D" parent="." unique_id=1536136784]
+transform = Transform3D(0.9998906, 0, 0.014780516, 0, 1, 0, -0.014780516, 0, 0.9998906, 0, 0, 0)
+
+[node name="Mesh" type="MeshInstance3D" parent="Platform" unique_id=1183949317]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.3, 0)
+material_override = SubResource("StandardMaterial3D_ef3sj")
+mesh = SubResource("CylinderMesh_565t2")
+
+[node name="Mesh2" type="MeshInstance3D" parent="Platform" unique_id=714889633]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 2.6, 0)
+material_override = SubResource("StandardMaterial3D_abygs")
+mesh = SubResource("CylinderMesh_kqj12")
+
+[node name="Mesh3" type="MeshInstance3D" parent="Platform" unique_id=1664293044]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.6, 0.95, 0)
+material_override = SubResource("StandardMaterial3D_81416")
+mesh = SubResource("BoxMesh_8ebg6")
+
+[node name="Mesh4" type="MeshInstance3D" parent="Platform" unique_id=1644213923]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.4944272, 0.95, 1.5216904)
+material_override = SubResource("StandardMaterial3D_asygw")
+mesh = SubResource("BoxMesh_84oum")
+
+[node name="Mesh5" type="MeshInstance3D" parent="Platform" unique_id=2000061626]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -1.2944272, 0.95, 0.9404564)
+material_override = SubResource("StandardMaterial3D_dya75")
+mesh = SubResource("BoxMesh_4i67h")
+
+[node name="Mesh6" type="MeshInstance3D" parent="Platform" unique_id=1879351047]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -1.2944272, 0.95, -0.9404564)
+material_override = SubResource("StandardMaterial3D_6vdfr")
+mesh = SubResource("BoxMesh_40bvd")
+
+[node name="Mesh7" type="MeshInstance3D" parent="Platform" unique_id=1601076366]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.4944272, 0.95, -1.5216904)
+material_override = SubResource("StandardMaterial3D_htixa")
+mesh = SubResource("BoxMesh_56mhr")

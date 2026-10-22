@@ -1,0 +1,156 @@
+extends Node
+## 设置：语言、亮度(伽马)、灵敏度、FOV、音量、阴影、键位绑定。
+## 存到 user://settings.cfg。键位在代码里重建 InputMap。
+
+signal changed(key)
+
+const CFG_PATH := "user://settings.cfg"
+
+var language := "zh"
+var gamma := 1.0          # 0.6 - 1.7，映射到 Environment.adjustment_brightness
+var sensitivity := 1.0    # 0.2 - 3.0
+var fov := 75.0
+var volume := 0.8
+var shadows := true
+var player_name := ""
+var last_port := 25565
+
+# 可绑定动作 -> 默认物理键码数组
+const ACTIONS := {
+	"move_forward": [KEY_W, KEY_UP],
+	"move_back": [KEY_S, KEY_DOWN],
+	"move_left": [KEY_A, KEY_LEFT],
+	"move_right": [KEY_D, KEY_RIGHT],
+	"sprint": [KEY_SHIFT],
+	"jump": [KEY_SPACE],
+	"crouch": [KEY_CTRL],
+	"interact": [KEY_E],
+	"use_item": [KEY_F],
+	"throw_item": [KEY_G],
+	"inventory": [KEY_TAB],
+	"chat": [KEY_T],
+	"flashlight": [KEY_Z],
+	"drop": [KEY_Q],
+	"mark_symbol": [KEY_R],
+	"fly": [KEY_V],
+	"plist": [KEY_P],
+}
+
+var binds := {}  # action -> PackedInt32Array(keycodes)
+
+func _ready() -> void:
+	load_cfg()
+	apply_input_map()
+	# 启动自检：键位是游戏的命脉，配坏了会表现为"WASD 完全没反应"。
+	# 这里保证 binds 绝不为空，并留一条日志方便排查。
+	var missing: Array = []
+	for a in ACTIONS.keys():
+		var arr: PackedInt32Array = binds.get(a, PackedInt32Array())
+		if arr.is_empty():
+			binds[a] = PackedInt32Array(ACTIONS[a])
+			missing.append(a)
+	if missing.is_empty():
+		print("[Settings] 键位就绪：", binds.size(), " 个动作，", ACTIONS.size(), " 个默认")
+	else:
+		print("[Settings] 以下动作的绑定为空，已回退默认：", missing)
+	if player_name == "":
+		player_name = ("流浪者" if language == "zh" else "Wanderer") + str(randi() % 1000)
+
+func load_cfg() -> void:
+	var c := ConfigFile.new()
+	if c.load(CFG_PATH) != OK:
+		for a in ACTIONS.keys():
+			binds[a] = PackedInt32Array(ACTIONS[a])
+		return
+	language = c.get_value("general", "language", "zh")
+	gamma = c.get_value("general", "gamma", 1.0)
+	sensitivity = c.get_value("general", "sensitivity", 1.0)
+	fov = c.get_value("general", "fov", 75.0)
+	volume = c.get_value("general", "volume", 0.8)
+	shadows = c.get_value("general", "shadows", true)
+	player_name = c.get_value("general", "player_name", "")
+	last_port = c.get_value("general", "last_port", 25565)
+	binds.clear()
+	for a in ACTIONS.keys():
+		var v = c.get_value("binds", a, ACTIONS[a])
+		var arr := PackedInt32Array()
+		for k in v:
+			arr.append(int(k))
+		if arr.is_empty():
+			arr = PackedInt32Array(ACTIONS[a])
+		binds[a] = arr
+	L.set_language(language)
+
+func save_cfg() -> void:
+	var c := ConfigFile.new()
+	c.set_value("general", "language", language)
+	c.set_value("general", "gamma", gamma)
+	c.set_value("general", "sensitivity", sensitivity)
+	c.set_value("general", "fov", fov)
+	c.set_value("general", "volume", volume)
+	c.set_value("general", "shadows", shadows)
+	c.set_value("general", "player_name", player_name)
+	c.set_value("general", "last_port", last_port)
+	for a in binds.keys():
+		c.set_value("binds", a, Array(binds[a]))
+	c.save(CFG_PATH)
+
+func reset_binds() -> void:
+	binds.clear()
+	for a in ACTIONS.keys():
+		binds[a] = PackedInt32Array(ACTIONS[a])
+	apply_input_map()
+	changed.emit("binds")
+
+func set_bind(action: String, keycode: int) -> void:
+	# 一个键同时只绑一个动作：先从别的动作上移除
+	for a in binds.keys():
+		var arr: PackedInt32Array = binds[a]
+		var idx := arr.find(keycode)
+		while idx != -1:
+			arr.remove_at(idx)
+			idx = arr.find(keycode)
+		binds[a] = arr
+	var arr2: PackedInt32Array = binds.get(action, PackedInt32Array())
+	arr2.append(keycode)
+	binds[action] = arr2
+	apply_input_map()
+	save_cfg()
+	changed.emit("binds")
+
+func apply_input_map() -> void:
+	# 兜底：如果 binds 是空的（配置损坏 / 加载顺序问题），先用默认值填上，
+	# 否则会把 InputMap 清空，游戏里所有按键都会失效。
+	if binds.is_empty():
+		print("[Settings] binds 为空，使用默认键位")
+		for a in ACTIONS.keys():
+			binds[a] = PackedInt32Array(ACTIONS[a])
+	for a in ACTIONS.keys():
+		if not binds.has(a) or (binds[a] as PackedInt32Array).is_empty():
+			binds[a] = PackedInt32Array(ACTIONS[a])
+	for a in binds.keys():
+		if InputMap.has_action(a):
+			InputMap.erase_action(a)
+		InputMap.add_action(a)
+		for kc in binds[a]:
+			var ev := InputEventKey.new()
+			ev.physical_keycode = kc
+			InputMap.action_add_event(a, ev)
+
+func bind_text(action: String) -> String:
+	var arr: PackedInt32Array = binds.get(action, PackedInt32Array())
+	if arr.is_empty():
+		return "-"
+	var parts := PackedStringArray()
+	for kc in arr:
+		parts.append(OS.get_keycode_string(kc))
+	return " / ".join(parts)
+
+func set_val(key: String, v) -> void:
+	set(key, v)
+	save_cfg()
+	changed.emit(key)
+
+func gamma_to_brightness() -> float:
+	# gamma 0.6..1.7 -> brightness 0.75..1.5 左右
+	return lerp(0.72, 1.55, inverse_lerp(0.6, 1.7, gamma))
