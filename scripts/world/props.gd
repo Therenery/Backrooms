@@ -257,14 +257,14 @@ class Passage extends Prop:
 ## 售货机（Level 4）：出货杏仁水，有冷却
 class Vending extends Prop:
 	var cooldown := 0.0
-	func build(col := Color(0.55, 0.65, 0.75)) -> void:
+	func build(col := Color(0.20, 0.22, 0.25)) -> void:
 		label_key = "interact_vending"
 		add_child(Props.box_mesh(Vector3(1.0, 2.0, 0.7), Geom.plain_material("vending", col, 0.6), Vector3(0, 1.0, 0)))
-		var face := Props.box_mesh(Vector3(0.85, 1.3, 0.05), Geom.plain_material("vendingface", Color(0.85, 0.95, 1.0), 0.2, 0.9), Vector3(0, 1.25, -0.36))
+		var face := Props.box_mesh(Vector3(0.85, 1.3, 0.05), Geom.plain_material("vendingface", Color(0.25, 0.28, 0.32), 0.3, 0.5), Vector3(0, 1.25, -0.36))
 		add_child(face)
 		var glow := OmniLight3D.new()
-		glow.light_color = col.lightened(0.4)
-		glow.light_energy = 0.6
+		glow.light_color = Color(0.7, 0.75, 0.82)
+		glow.light_energy = 0.45
 		glow.omni_range = 3.0
 		glow.position = Vector3(0, 1.4, -0.8)
 		add_child(glow)
@@ -430,40 +430,22 @@ class ContainerProp extends Prop:
 	var is_car := false
 	func build(size := Vector3(0.9, 1.6, 0.7), col := Color(0.6, 0.6, 0.62)) -> void:
 		if is_car:
-			# 精细程序化车辆建模 (无需外部资源)
-			var base_mat := Geom.plain_material("carbase" + str(randi() % 6), col, 0.9)
-			var glass_mat := Geom.plain_material("carglass", Color(0.1, 0.1, 0.15), 0.3)
-			var tire_mat := Geom.plain_material("cartire", Color(0.08, 0.08, 0.09), 0.95)
-			# 底盘
-			add_child(Props.box_mesh(Vector3(1.8, 0.55, 4.2), base_mat, Vector3(0, 0.45, 0)))
-			# 车厢 (车窗部分)
-			add_child(Props.box_mesh(Vector3(1.7, 0.6, 2.2), glass_mat, Vector3(0, 1.05, -0.2)))
-			# 车顶
-			add_child(Props.box_mesh(Vector3(1.72, 0.05, 2.22), base_mat, Vector3(0, 1.35, -0.2)))
-			# 四个轮子
-			for x in [-0.9, 0.9]:
-				for z in [-1.4, 1.4]:
-					var tire := MeshInstance3D.new()
-					var cyl := CylinderMesh.new()
-					# CylinderMesh 没有 radius 属性，只有 top_radius / bottom_radius
-					cyl.top_radius = 0.35
-					cyl.bottom_radius = 0.35
-					cyl.height = 0.25
-					tire.mesh = cyl; tire.material_override = tire_mat
-					tire.position = Vector3(x, 0.35, z)
-					tire.rotation.z = PI / 2.0
-					add_child(tire)
-			# 车灯
-			for x in [-0.6, 0.6]:
-				var hlight := MeshInstance3D.new()
-				var hmesh := BoxMesh.new(); hmesh.size = Vector3(0.3, 0.15, 0.05)
-				hlight.mesh = hmesh
-				var hmat := StandardMaterial3D.new()
-				hmat.emission_enabled = true; hmat.emission = Color(1, 0.9, 0.7)
-				hmat.emission_energy_multiplier = 3.0
-				hlight.material_override = hmat
-				hlight.position = Vector3(x, 0.5, 2.1)
-				add_child(hlight)
+			# 写实防尘布罩车建模（遮盖布轮廓与下垂折痕，真实比例 1.9x1.45x4.4 米）
+			var tarp_mat := Geom.plain_material("cartarp" + str(randi() % 4), Color(0.50, 0.48, 0.44), 0.95)
+			var tarp_b := Geom.Builder.new()
+			tarp_b.mat = tarp_mat
+			# 车体主体布罩
+			tarp_b.box(Vector3(-0.95, 0.08, -2.15), Vector3(0.95, 0.75, 2.15))
+			# 引擎盖斜坡
+			tarp_b.box(Vector3(-0.90, 0.70, 0.5), Vector3(0.90, 0.88, 2.0))
+			# 车顶车厢轮廓
+			tarp_b.box(Vector3(-0.88, 0.75, -1.2), Vector3(0.88, 1.45, 0.5))
+			# 后备箱轮廓
+			tarp_b.box(Vector3(-0.90, 0.70, -2.1), Vector3(0.90, 0.95, -1.2))
+			# 底部下垂裙边
+			tarp_b.box(Vector3(-0.98, 0.0, -2.18), Vector3(0.98, 0.12, 2.18))
+			var tmi := tarp_b.build(tarp_mat)
+			add_child(tmi)
 		else:
 			add_child(Props.box_mesh(size, Geom.plain_material("cont" + str(randi() % 6), col, 0.8), Vector3(0, size.y/2, 0)))
 		
@@ -562,7 +544,7 @@ static func _from_scene(key: String) -> Node:
 		n.queue_free()
 	return null
 
-static func vending(col := Color(0.55, 0.65, 0.75)) -> Area3D:
+static func vending(col := Color(0.20, 0.22, 0.25)) -> Area3D:
 	var cached := _from_scene("vending")
 	if cached != null:
 		return cached

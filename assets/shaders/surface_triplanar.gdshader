@@ -19,6 +19,7 @@ uniform float tile_meters = 2.0;
 uniform vec3 tint : source_color = vec3(1.0, 1.0, 1.0);
 uniform float normal_strength : hint_range(0.0, 4.0) = 1.0;
 uniform float rough_scale : hint_range(0.0, 2.0) = 1.0;
+uniform float specular : hint_range(0.0, 1.0) = 0.22;
 
 // 采样三个轴向的投影，按 |法线| 加权混合
 vec3 tri_albedo(vec3 p, vec3 w) {
@@ -78,5 +79,5 @@ void fragment() {
 	METALLIC = 0.0;
 	NORMAL_MAP = n * 0.5 + 0.5;
 	NORMAL_MAP_DEPTH = 1.0;
-	SPECULAR = 0.35;
+	SPECULAR = specular;
 }

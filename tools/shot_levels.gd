@@ -167,29 +167,67 @@ static func execute(tree: SceneTree, w_root: Window, is_scene_mode := false) -> 
 			elif absf(min_c - max_min_clearance) <= 0.05:
 				best_candidates.append(p)
 
-		var chosen_pt: Vector3 = best_candidates[rng.randi() % best_candidates.size()]
-		var chosen_pos := Vector3(chosen_pt.x, cam_y, chosen_pt.z)
+		# 规则 2 & 3：选点与朝向（确保相机前方 3 米内无墙，避免贴墙截到半屏墙面）
+		var chosen_pos := Vector3.ZERO
+		var chosen_dir := Vector3.FORWARD
+		var valid_shot := false
+		var fallback_pos := Vector3(best_candidates[0].x, cam_y, best_candidates[0].z)
+		var fallback_dir := Vector3.FORWARD
 
-		# 规则 3 & 4：向 8 个方向各打 12 米射线，选能看到最远的方向，加少量随机偏移
-		var angle_jitter: float = rng.randf_range(-0.12, 0.12)
-		var best_dirs: Array = []
-		var max_vis := -1.0
+		for attempt in range(20):
+			var cand_pt: Vector3 = best_candidates[rng.randi() % best_candidates.size()]
+			var cand_pos := Vector3(cand_pt.x, cam_y, cand_pt.z)
 
-		for k in range(8):
-			var ang: float = k * TAU / 8.0 + angle_jitter
-			var dir := Vector3(cos(ang), 0, sin(ang))
-			var q := PhysicsRayQueryParameters3D.create(chosen_pos, chosen_pos + dir * 12.0, Geom.LAYER_WORLD)
-			var hit: Dictionary = space.intersect_ray(q)
-			var vis := 12.0
-			if not hit.is_empty():
-				vis = chosen_pos.distance_to(hit["position"])
-			if vis > max_vis + 0.1:
-				max_vis = vis
-				best_dirs = [dir]
-			elif absf(vis - max_vis) <= 0.1:
-				best_dirs.append(dir)
+			# 向 8 个方向各打 12 米射线，选能看到最远的方向
+			var angle_jitter: float = rng.randf_range(-0.12, 0.12)
+			var best_dirs: Array = []
+			var max_vis := -1.0
 
-		var chosen_dir: Vector3 = best_dirs[rng.randi() % best_dirs.size()]
+			for k in range(8):
+				var ang: float = k * TAU / 8.0 + angle_jitter
+				var dir := Vector3(cos(ang), 0, sin(ang))
+				var q := PhysicsRayQueryParameters3D.create(cand_pos, cand_pos + dir * 12.0, Geom.LAYER_WORLD)
+				var hit: Dictionary = space.intersect_ray(q)
+				var vis := 12.0
+				if not hit.is_empty():
+					vis = cand_pos.distance_to(hit["position"])
+				if vis > max_vis + 0.1:
+					max_vis = vis
+					best_dirs = [dir]
+				elif absf(vis - max_vis) <= 0.1:
+					best_dirs.append(dir)
+
+			var dir_picked: Vector3 = best_dirs[rng.randi() % best_dirs.size()]
+			fallback_pos = cand_pos
+			fallback_dir = dir_picked
+
+			# 确认相机前方 3 米内没有墙（包括正前与视锥左右侧，避免侧边贴墙挡半屏）
+			var blocked := false
+			for yaw_offset in [0.0, -0.42, 0.42]:
+				var test_dir := dir_picked.rotated(Vector3.UP, yaw_offset)
+				var q_front := PhysicsRayQueryParameters3D.create(cand_pos, cand_pos + test_dir * 3.0, Geom.LAYER_WORLD)
+				var hit_front: Dictionary = space.intersect_ray(q_front)
+				if not hit_front.is_empty():
+					blocked = true
+					break
+
+			if not blocked:
+				chosen_pos = cand_pos
+				chosen_dir = dir_picked
+				valid_shot = true
+				break
+
+		# 20 次尝试仍贴墙：将相机往后拉 1.5 米再截
+		if not valid_shot:
+			chosen_dir = fallback_dir
+			var pulled := fallback_pos - chosen_dir * 1.5
+			var q_back := PhysicsRayQueryParameters3D.create(fallback_pos, pulled, Geom.LAYER_WORLD)
+			var hit_back: Dictionary = space.intersect_ray(q_back)
+			if hit_back.is_empty():
+				chosen_pos = pulled
+			else:
+				chosen_pos = fallback_pos
+
 		cam.global_position = chosen_pos
 		cam.look_at(chosen_pos + chosen_dir, Vector3.UP)
 
@@ -222,8 +260,8 @@ static func execute(tree: SceneTree, w_root: Window, is_scene_mode := false) -> 
 				print("[SHOT WARNING] %s 截图偏小: %d 字节 (< 200KB，可能为暗场或纯色)" % [id, fsize])
 				small_images.append({"id": id, "size": fsize, "path": out_path})
 			else:
-				print("[SHOT OK] %s 成功 -> %s (%d KB, 间距=%.2f, 纵深=%.2f)" % [
-					id, out_path, fsize / 1024, max_min_clearance, max_vis])
+				print("[SHOT OK] %s 成功 -> %s (%d KB)" % [
+					id, out_path, fsize / 1024])
 			success_levels.append(id)
 
 		# 清理当前层，释放资源

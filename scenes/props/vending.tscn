@@ -3,19 +3,20 @@
 [ext_resource type="Script" path="res://scripts/props/vending.gd" id="1_script"]
 
 [sub_resource type="StandardMaterial3D" id="StandardMaterial3D_eigqy"]
-albedo_color = Color(0.55, 0.65, 0.75, 1)
-roughness = 0.6
+albedo_color = Color(0.18, 0.20, 0.22, 1)
+roughness = 0.55
+metallic = 0.25
 texture_filter = 5
 
 [sub_resource type="BoxMesh" id="BoxMesh_t76yf"]
 size = Vector3(1, 2, 0.7)
 
 [sub_resource type="StandardMaterial3D" id="StandardMaterial3D_0wc2w"]
-albedo_color = Color(0.85, 0.95, 1, 1)
-roughness = 0.2
+albedo_color = Color(0.22, 0.24, 0.28, 1)
+roughness = 0.3
 emission_enabled = true
-emission = Color(0.85, 0.95, 1, 1)
-emission_energy_multiplier = 0.9
+emission = Color(0.65, 0.72, 0.78, 1)
+emission_energy_multiplier = 0.45
 texture_filter = 5
 
 [sub_resource type="BoxMesh" id="BoxMesh_elwhd"]

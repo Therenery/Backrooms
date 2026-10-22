@@ -139,6 +139,7 @@ func setup(def_in: Dictionary, seed_in: int) -> void:
 	_place_bases()
 	_place_props_special()
 	_place_real_props()
+	Geom.build_all_details(self, def, rng)
 
 	# 切出点系统
 	noclip_mgr = Node3D.new()
@@ -382,7 +383,7 @@ func _place_real_props() -> void:
 			recipe["pillows"] = 0.4
 			recipe["football"] = 0.3
 		# 用户提供的整套场景模型（比程序化房间/方块好得多的"大件"）
-		if id in ["L1", "L4", "L11", "L33"]:
+		if id in ["L1", "L4", "L11"]:
 			recipe["user_office"] = 0.5        # 一整间办公室
 		if id in ["L2", "L3", "L6", "garage"]:
 			recipe["user_parking"] = 0.35      # 地下停车场
@@ -422,8 +423,8 @@ func _place_real_props() -> void:
 	var total := 0.0
 	for k in usable.keys():
 		total += float(usable[k])
-	# 数量随层的可走点位数量缩放，别固定值（大层需要更多才显得有人味）
-	var n := clampi(int(walk_pts.size() * 0.08), 6, 60)
+	# 数量控制在合理范围，小物件已由 MultiMesh 批处理托管
+	var n := clampi(int(walk_pts.size() * 0.02), 4, 12)
 	for _i in range(n):
 		var pos: Vector3 = walk_pts[rng.randi() % walk_pts.size()]
 		if pos.distance_to(player_spawn) < 4.0:
@@ -601,7 +602,8 @@ func _make_env() -> void:
 	# 所以这里必须有下限，靠环境光把基础可见度撑起来。
 	var amb_base := float(def.get("ambient", 0.3))
 	var amb_floor := float(def.get("ambient_floor", 0.48))
-	env.ambient_light_energy = maxf(amb_base, amb_floor) * (1.0 if outdoor else 0.42)
+	var amb_mult := 1.0 if outdoor else (0.85 if builder == "office" else 0.42)
+	env.ambient_light_energy = maxf(amb_base, amb_floor) * amb_mult
 	# 逼近 UE5 真实感的画面强化配置
 	env.ssao_enabled = true
 	env.ssao_radius = 1.2
@@ -854,7 +856,7 @@ func _wall_pattern() -> String:
 	match str(def.get("id", "")):
 		"L0": return "stripes"
 		"L2", "L3": return "brick"
-		"L4", "L5": return "stripes"
+		"L4", "L5": return "plaster"
 		"L37": return "tile"
 		_: return "noise"
 
@@ -962,19 +964,7 @@ func _make_light(pos: Vector3, strong_safe := false) -> OmniLight3D:
 	lights_all.append(l)
 	if strong_safe:
 		safe_pts.append(pos)
-	# 天花板灯片
-	var pan := MeshInstance3D.new()
-	var bm := BoxMesh.new()
-	bm.size = Vector3(minf(cell * 0.5, 1.6), 0.06, minf(cell * 0.28, 0.8))
-	pan.mesh = bm
-	var em := StandardMaterial3D.new()
-	em.albedo_color = def.get("light_col", Color(1, 0.95, 0.8))
-	em.emission_enabled = true
-	em.emission = def.get("light_col", Color(1, 0.95, 0.8))
-	em.emission_energy_multiplier = 2.2
-	pan.material_override = em
-	pan.position = pos + Vector3(0, 0.18, 0)
-	add_child(pan)
+	# 实体灯具由 DetailBuilder._build_light_fixtures 统一几何批处理合并生成（消除重复 draw call 与节点）
 	if float(def.get("flicker", 0.0)) > 0.0:
 		flickers.append({"l": l, "base": l.light_energy, "seed": rng.randf() * 100.0})
 	return l
@@ -1178,9 +1168,13 @@ func _gen_office() -> void:
 		var bmi: MeshInstance3D = baseboard.build(baseboard.mat)
 		add_child(bmi)
 
-	# 工位隔间：2x2 格的矮隔断组，中间留走道
+	# 工位隔间与办公桌批处理：2x2 格的矮隔断组，统统使用米白石膏/涂料材质
 	var cub := Geom.Builder.new()
-	cub.mat = Geom.plain_material("cubicle", Color(0.62, 0.60, 0.55), 0.85)
+	cub.mat = wb.mat
+	var desk_b := Geom.Builder.new()
+	desk_b.mat = Geom.plain_material("office_desk_mat", Color(0.68, 0.62, 0.54), 0.7)
+	var cubicle_slots: Array = []
+
 	for i in range(2, W - 3, 4):
 		for j in range(2, H - 3, 4):
 			var c := _cell(i, j)
@@ -1189,18 +1183,41 @@ func _gen_office() -> void:
 			cub.box(Vector3(c.x - 1.6, 0, c.z - 1.6), Vector3(c.x + 1.6, h, c.z - 1.5))
 			cub.box(Vector3(c.x - 1.6, 0, c.z + 1.5), Vector3(c.x + 1.6, h, c.z + 1.6))
 			cub.box(Vector3(c.x - 1.6, 0, c.z - 1.6), Vector3(c.x - 1.5, h, c.z + 1.6))
-			if rng.randf() < 0.25:
-				continue
-			# 工位里塞点家具
-			if ModelsDB.has("blend_desk") or ModelsDB.has("desk"):
-				var dn := "blend_desk" if ModelsDB.has("blend_desk") else "desk"
-				_spawn_model(dn, c + Vector3(rng.randf_range(-0.8, 0.8), 0, rng.randf_range(-0.8, 0.8)))
-			if ModelsDB.has("chair"):
-				_spawn_model("chair", c + Vector3(rng.randf_range(-1.0, 1.0), 0, rng.randf_range(-1.0, 1.0)))
+			cubicle_slots.append(c)
+
+			# 批量构建基础办公桌（桌面 + 支撑柱/挡板），避免生成上百个复杂场景模型
+			var d_center := c + Vector3(0, 0, -0.4)
+			desk_b.box(d_center + Vector3(-0.7, 0.70, -0.35), d_center + Vector3(0.7, 0.74, 0.35))
+			desk_b.box(d_center + Vector3(-0.68, 0.0, -0.32), d_center + Vector3(-0.64, 0.70, 0.32))
+			desk_b.box(d_center + Vector3(0.64, 0.0, -0.32), d_center + Vector3(0.68, 0.70, 0.32))
+			desk_b.box(d_center + Vector3(-0.64, 0.30, -0.34), d_center + Vector3(0.64, 0.70, -0.31))
+
 	if not cub.is_empty():
 		var cmi: MeshInstance3D = cub.build(cub.mat)
 		add_child(cmi)
 		cmi.add_child(Geom.add_collision(cmi))
+	if not desk_b.is_empty():
+		var dmi: MeshInstance3D = desk_b.build(desk_b.mat)
+		add_child(dmi)
+		dmi.add_child(Geom.add_collision(dmi))
+
+	# 挑选 4~6 个重点工位摆放精细模型（转椅、CRT电脑、文件柜）
+	cubicle_slots.shuffle()
+	var hero_count := mini(5, cubicle_slots.size())
+	for k in range(hero_count):
+		var hc: Vector3 = cubicle_slots[k]
+		var chair_name := "chair" if ModelsDB.has("chair") else "plastic_chair"
+		var c_node := _spawn_model(chair_name, hc + Vector3(0, 0, 0.35))
+		if c_node:
+			c_node.rotation.y = PI + rng.randf_range(-0.3, 0.3)
+		if k < 3 and ModelsDB.has("user_crt"):
+			var pc_node := _spawn_model("user_crt", hc + Vector3(0, 0.74, -0.4), false)
+			if pc_node:
+				pc_node.rotation.y = 0.0
+		if k < 3 and ModelsDB.has("filing_cabinet"):
+			var f_node := _spawn_model("filing_cabinet", hc + Vector3(1.1, 0, 0.8))
+			if f_node:
+				f_node.rotation.y = -PI * 0.5
 
 	# 日光灯：成排规则分布（办公室的照明就是这么整齐）。办公室要够亮，
 	# 不然看不出"开阔平层 + 工位"这个空间逻辑。
@@ -1434,32 +1451,13 @@ func _kit(part: String, pos: Vector3, rot_y := 0.0, scl := 1.0) -> Node3D:
 ## a..b 是这段墙的世界坐标（同一水平线），h 是墙高。
 ## dir 是墙的"厚度方向"（'x' 或 'z'），已废弃（自动从 a→b 推断），保留是为了兼容旧调用。
 func _hotel_wall(a: Vector3, b: Vector3, h: float, _dir := "", thick := 0.22,
-		holes: Array = []) -> void:
-	# holes: [{t0, t1}]，沿墙长度方向的开口区间（米），用于门洞
+		holes: Array = [], builder_in: Geom.Builder = null) -> void:
 	var total := a.distance_to(b)
 	if total < 0.01:
 		return
 	var fwd := (b - a).normalized()
-	var yaw := atan2(fwd.x, fwd.z)
-	# 套件里墙模块是按 4 米一段、1 米厚的方块；只支持横平竖直的墙
 	var axis_x := absf(fwd.x) > absf(fwd.z)
-	var mod := 4.0
-	var n_seg := maxi(1, int(round(total / mod)))
-	var seg_len := total / float(n_seg)
-	var used_kit := false
-	var kit_name := ""
-	if h >= 3.5:
-		kit_name = "kit_wall_4x4"
-	elif h >= 2.5:
-		kit_name = "kit_wall_2x3"
-	else:
-		kit_name = "kit_wall_2x2"
-	# 注意：**不能只看 ModelsDB.has()** 就认定"用上了套件"。
-	# 在编辑器导入完成之前，glb 加载不出来（`No loader found for .glb`），
-	# 这时 _kit() 会返回 null —— 如果按 has() 判断就跳过了回退几何，
-	# 结果是墙**完全空的**（截图里大片黑色虚空就是这么来的）。
-	# 所以这里改成按**实际摆放成功**来决定。
-	var kit_ok := ModelsDB.has(kit_name) and absf(fwd.y) < 0.01
+
 	# 先算出所有"实体段"（挖掉门洞后的区间）
 	var segs: Array = []
 	if holes.is_empty():
@@ -1482,9 +1480,11 @@ func _hotel_wall(a: Vector3, b: Vector3, h: float, _dir := "", thick := 0.22,
 					nxt.append([t1, c1])
 			cuts = nxt
 		segs = cuts
-	# 逐段落地
-	var fb := Geom.Builder.new()
-	fb.mat = _wall_mat()
+
+	# 逐段落地加入 Builder（避免为每道墙 new 一个 MeshInstance3D）
+	var fb: Geom.Builder = builder_in if builder_in != null else Geom.Builder.new()
+	if builder_in == null:
+		fb.mat = _wall_mat()
 	for sg in segs:
 		var t0 := float(sg[0])
 		var t1 := float(sg[1])
@@ -1492,33 +1492,15 @@ func _hotel_wall(a: Vector3, b: Vector3, h: float, _dir := "", thick := 0.22,
 		if L < 0.05:
 			continue
 		var mid := a + fwd * ((t0 + t1) * 0.5)
-		var placed_kit := false
-		if kit_ok:
-			# 套件模块是 4m 一段；按需要的长度缩放
-			var nmod := maxi(1, int(round(L / 4.0)))
-			var step := L / float(nmod)
-			var all_ok := true
-			for k in range(nmod):
-				var p := a + fwd * (t0 + (float(k) + 0.5) * step)
-				var nd := _kit(kit_name, Vector3(p.x, 0.0, p.z), yaw)
-				if nd == null:
-					all_ok = false
-					break
-				if not is_equal_approx(step, 4.0):
-					nd.scale = Vector3(step / 4.0, 1.0, 1.0)
-			placed_kit = all_ok
-		if placed_kit:
-			used_kit = true
+		var half := thick * 0.5
+		if axis_x:
+			fb.box(Vector3(mid.x - L * 0.5, 0, mid.z - half),
+				Vector3(mid.x + L * 0.5, h, mid.z + half))
 		else:
-			# 回退：用 box 拼（套件没导入时走这里）
-			var half := thick * 0.5
-			if axis_x:
-				fb.box(Vector3(mid.x - L * 0.5, 0, mid.z - half),
-					Vector3(mid.x + L * 0.5, h, mid.z + half))
-			else:
-				fb.box(Vector3(mid.x - half, 0, mid.z - L * 0.5),
-					Vector3(mid.x + half, h, mid.z + L * 0.5))
-	if not fb.is_empty():
+			fb.box(Vector3(mid.x - half, 0, mid.z - L * 0.5),
+				Vector3(mid.x + half, h, mid.z + L * 0.5))
+
+	if builder_in == null and not fb.is_empty():
 		_commit_boxes(fb)
 
 ## 宾馆用的墙面材质（走 L5 的 plaster 灰泥）
@@ -1527,74 +1509,93 @@ func _wall_mat() -> Material:
 
 ## 一间客房的家具：床 + 床头柜 + 壁灯 + 挂画。
 ## side 是房间相对走廊的方位（+1 在走廊 z+ 侧，-1 在 z- 侧）。
-func _hotel_room_furniture(center: Vector3, side: float, num: int) -> void:
-	# 床：贴靠远离走廊的那面墙
+func _hotel_room_furniture(center: Vector3, side: float, num: int, bed_b: Geom.Builder = null, ns_b: Geom.Builder = null) -> void:
 	var bed_pos := center + Vector3(0, 0, side * (HOTEL_ROOM_D * 0.5 - 1.2))
-	var placed := false
-	for bn in ["blend_bed", "bed_frame", "blend_day_bed"]:
-		if ModelsDB.has(bn):
-			var nd := _spawn_model(bn, bed_pos)
-			if nd != null:
-				nd.rotate_y(PI * 0.5 if side > 0.0 else -PI * 0.5)
-				placed = true
-			break
-	if not placed:
-		var bb := Geom.Builder.new()
-		bb.mat = Geom.plain_material("hotelbed", Color(0.72, 0.70, 0.64), 0.9)
-		bb.box(bed_pos - Vector3(0.9, 0, 0), bed_pos + Vector3(0.9, 0.5, 2.0 * side))
-		_commit_boxes(bb)
-	# 床头柜
 	var ns_pos := bed_pos + Vector3(1.35, 0, side * 0.2)
-	var ns_ok := false
-	for nn in ["blend_nightstand", "nightstand", "blend_desk"]:
-		if ModelsDB.has(nn):
-			if _spawn_model(nn, ns_pos) != null:
-				ns_ok = true
-			break
-	if not ns_ok:
-		var nb := Geom.Builder.new()
-		nb.mat = Geom.plain_material("hotelns", Color(0.42, 0.30, 0.20), 0.85)
+	var is_hero := (num % 36 == 1)
+
+	if is_hero:
+		var placed := false
+		for bn in ["blend_bed", "bed_frame", "blend_day_bed"]:
+			if ModelsDB.has(bn):
+				var nd := _spawn_model(bn, bed_pos)
+				if nd != null:
+					nd.rotate_y(PI * 0.5 if side > 0.0 else -PI * 0.5)
+					placed = true
+				break
+		if not placed:
+			var bb := Geom.Builder.new()
+			bb.mat = Geom.plain_material("hotelbed", Color(0.72, 0.70, 0.64), 0.9)
+			bb.box(bed_pos - Vector3(0.9, 0, 0), bed_pos + Vector3(0.9, 0.5, 2.0 * side))
+			_commit_boxes(bb)
+
+		for nn in ["blend_nightstand", "nightstand", "blend_desk"]:
+			if ModelsDB.has(nn):
+				if _spawn_model(nn, ns_pos) != null:
+					break
+
+		var l := OmniLight3D.new()
+		l.position = center + Vector3(0, 1.9, side * (HOTEL_ROOM_D * 0.5 - 0.25))
+		l.light_color = Color(1.0, 0.82, 0.58)
+		l.light_energy = 0.55
+		l.omni_range = 4.2
+		l.shadow_enabled = false
+		add_child(l)
+
+		var art := center + Vector3(-HOTEL_ROOM_W * 0.5 + 0.16, 1.6, side * (HOTEL_ROOM_D * 0.5 - 2.4))
+		for an in ["blend_frame", "blend_frame2"]:
+			if ModelsDB.has(an):
+				var ad := _spawn_model(an, art, false)
+				if ad != null:
+					ad.rotate_y(PI * 0.5)
+				break
+	else:
+		var bb: Geom.Builder = bed_b if bed_b != null else Geom.Builder.new()
+		if bed_b == null:
+			bb.mat = Geom.plain_material("hotelbed", Color(0.72, 0.70, 0.64), 0.9)
+		bb.box(bed_pos - Vector3(0.9, 0, 0), bed_pos + Vector3(0.9, 0.5, 2.0 * side))
+		if bed_b == null:
+			_commit_boxes(bb)
+
+		var nb: Geom.Builder = ns_b if ns_b != null else Geom.Builder.new()
+		if ns_b == null:
+			nb.mat = Geom.plain_material("hotelns", Color(0.42, 0.30, 0.20), 0.85)
 		nb.box(ns_pos - Vector3(0.25, 0, 0.25), ns_pos + Vector3(0.25, 0.55, 0.25))
-		_commit_boxes(nb)
-	# 壁灯：暖色、低照度（原著是昏暗的）
-	var l := OmniLight3D.new()
-	l.position = center + Vector3(0, 1.9, side * (HOTEL_ROOM_D * 0.5 - 0.25))
-	l.light_color = Color(1.0, 0.82, 0.58)
-	l.light_energy = 0.55
-	l.omni_range = 4.2
-	l.shadow_enabled = false
-	add_child(l)
-	# 挂画（原著：会盯着人的画像）
-	var art := center + Vector3(-HOTEL_ROOM_W * 0.5 + 0.16, 1.6, side * (HOTEL_ROOM_D * 0.5 - 2.4))
-	for an in ["blend_frame", "blend_frame2"]:
-		if ModelsDB.has(an):
-			var ad := _spawn_model(an, art, false)
-			if ad != null:
-				ad.rotate_y(PI * 0.5)
-			break
+		if ns_b == null:
+			_commit_boxes(nb)
 
 ## 客房门：门框 + 门板 + 房号牌
-func _hotel_room_door(pos: Vector3, side: float, num: int) -> void:
+func _hotel_room_door(pos: Vector3, side: float, num: int, frame_b: Geom.Builder = null, door_b: Geom.Builder = null) -> void:
 	var h := HOTEL_DOOR_H
 	var w := HOTEL_DOOR_W
 	var z := pos.z
-	var fb := Geom.Builder.new()
-	fb.mat = Geom.plain_material("hoteldoorframe", Color(0.30, 0.22, 0.15), 0.85)
+	var fb: Geom.Builder = frame_b if frame_b != null else Geom.Builder.new()
+	if frame_b == null:
+		fb.mat = Geom.plain_material("hoteldoorframe", Color(0.30, 0.22, 0.15), 0.85)
 	fb.box(Vector3(pos.x - w * 0.5 - 0.09, 0, z - 0.13), Vector3(pos.x - w * 0.5, h, z + 0.13))
 	fb.box(Vector3(pos.x + w * 0.5, 0, z - 0.13), Vector3(pos.x + w * 0.5 + 0.09, h, z + 0.13))
 	fb.box(Vector3(pos.x - w * 0.5 - 0.09, h, z - 0.13), Vector3(pos.x + w * 0.5 + 0.09, h + 0.18, z + 0.13))
-	_commit_boxes(fb)
-	# 门板：用 exit_door 的 wood 样式，但目标留空（客房不是切出点）
-	var d = Props.exit_door("wood", "", rng)
-	if d != null:
-		d.position = Vector3(pos.x, 0, z + float(side) * 0.02)
-		add_child(d)
-	# 房号牌
-	var floor_no := 1 + (num / 40)
-	var room_no := 100 * floor_no + (num % 40) + 1
-	var lab := Props.make_label3d(str(room_no), 30, Color(0.92, 0.86, 0.66))
-	lab.position = Vector3(pos.x, h + 0.34, z)
-	add_child(lab)
+	if frame_b == null:
+		_commit_boxes(fb)
+
+	var is_hero_room := (num % 36 == 1)
+	if is_hero_room:
+		var d = Props.exit_door("wood", "", rng)
+		if d != null:
+			d.position = Vector3(pos.x, 0, z + float(side) * 0.02)
+			add_child(d)
+		var floor_no := 1 + (num / 40)
+		var room_no := 100 * floor_no + (num % 40) + 1
+		var lab := Props.make_label3d(str(room_no), 30, Color(0.92, 0.86, 0.66))
+		lab.position = Vector3(pos.x, h + 0.34, z)
+		add_child(lab)
+	else:
+		var db: Geom.Builder = door_b if door_b != null else Geom.Builder.new()
+		if door_b == null:
+			db.mat = Geom.plain_material("hoteldoor_leaf", Color(0.38, 0.26, 0.18), 0.75)
+		db.box(Vector3(pos.x - w * 0.48, 0.02, z - 0.04), Vector3(pos.x + w * 0.48, h - 0.02, z + 0.04))
+		if door_b == null:
+			_commit_boxes(db)
 
 ## 大堂：出生点附近的开阔区，前台 + 沙发 + 挂牌
 func _hotel_lobby(origin: Vector3) -> void:
@@ -1643,16 +1644,8 @@ func _hotel_boiler_room(origin: Vector3) -> void:
 	l.omni_range = 6.0
 	add_child(l)
 
-## 走廊吊灯：优先用套件里的吊灯模型，再补一盏实际光源
+## 走廊吊灯：创建实际光源，实体灯具由 DetailBuilder 批处理统一构建
 func _hotel_light(pos: Vector3, energy := 1.3) -> void:
-	var kit_used := false
-	for kn in ["kit_light_square", "kit_light_rect", "kit_light_circle"]:
-		if ModelsDB.has(kn):
-			if _kit(kn, pos, rng.randf() * TAU) != null:
-				kit_used = true
-			break
-	if not kit_used and ModelsDB.has("fluorescent"):
-		_spawn_model("fluorescent", pos, false)
 	var l := _make_light(pos, true)
 	if l != null:
 		l.light_color = Color(1.0, 0.86, 0.66)
@@ -1705,9 +1698,25 @@ func _gen_hotel() -> void:
 	_commit_boxes(wb)
 
 	# ---------- 客房：主廊两侧成排 ----------
-	# 每间 4 米开间，进深 5 米，门洞朝走廊。
-	# 做法：在走廊两侧各铺一条"房间带"，带内每隔 4 米立一道隔墙，
-	#       面向走廊的那面墙按门洞开洞。
+	# 批量合并客房的墙体、门框、门板、床与床头柜，严格满足性能红线
+	var hotel_wall_b := Geom.Builder.new()
+	hotel_wall_b.mat = _wall_mat()
+
+	var frame_b := Geom.Builder.new()
+	frame_b.mat = Geom.plain_material("hoteldoorframe", Color(0.30, 0.22, 0.15), 0.85)
+
+	var door_b := Geom.Builder.new()
+	door_b.mat = Geom.plain_material("hoteldoor_leaf", Color(0.38, 0.26, 0.18), 0.75)
+
+	var bed_b := Geom.Builder.new()
+	bed_b.mat = Geom.plain_material("hotelbed", Color(0.72, 0.70, 0.64), 0.9)
+
+	var ns_b := Geom.Builder.new()
+	ns_b.mat = Geom.plain_material("hotelns", Color(0.42, 0.30, 0.20), 0.85)
+
+	var room_carpet_b := Geom.Builder.new()
+	room_carpet_b.mat = Geom.pbr("carpet_room", Color(0.26, 0.24, 0.20), rng.randi())
+
 	var room_count := 0
 	for ri in range(corr_z.size()):
 		var cz: float = corr_z[ri]
@@ -1720,9 +1729,7 @@ func _gen_hotel() -> void:
 			if z_near < 1.0 or z_near > th - 1.0:
 				continue
 			# 客房地板（比走廊浅一点，视觉上分区）
-			var rb := Geom.Builder.new()
-			rb.mat = Geom.pbr("carpet_room", Color(0.26, 0.24, 0.20), rng.randi())
-			_commit_boxes(rb)
+			room_carpet_b.box(Vector3(0.5, 0.008, minf(z_near, z_far)), Vector3(tw - 0.5, 0.02, maxf(z_near, z_far)))
 			# 沿 x 方向切分房间
 			var x := 0.5
 			while x + HOTEL_ROOM_W <= tw - 0.5:
@@ -1732,23 +1739,30 @@ func _gen_hotel() -> void:
 				# 隔墙：房间之间（垂直于走廊）
 				var za := Vector3(x0, 0, minf(z_near, z_far))
 				var zb := Vector3(x0, 0, maxf(z_near, z_far))
-				_hotel_wall(za, zb, wall_h)
+				_hotel_wall(za, zb, wall_h, "", 0.22, [], hotel_wall_b)
 				# 朝向走廊的那面墙（带门洞）
 				var wx0 := Vector3(x0, 0, z_near)
 				var wx1 := Vector3(x1, 0, z_near)
 				var dw := HOTEL_DOOR_W
 				var dm := (HOTEL_ROOM_W - dw) * 0.5
 				_hotel_wall(wx0, wx1, wall_h, "x", 0.22,
-					[{"t0": dm, "t1": dm + dw}])
+					[{"t0": dm, "t1": dm + dw}], hotel_wall_b)
 				# 门框 + 房号
 				var dcenter := Vector3((x0 + x1) * 0.5, 0, z_near)
-				_hotel_room_door(dcenter, float(side), room_count)
+				_hotel_room_door(dcenter, float(side), room_count, frame_b, door_b)
 				# 房内家具
 				_hotel_room_furniture(Vector3((x0 + x1) * 0.5, 0, (z_near + z_far) * 0.5),
-					float(side), room_count)
+					float(side), room_count, bed_b, ns_b)
 				x += HOTEL_ROOM_W
 			# 房间带的外墙（远离走廊那侧）
-			_hotel_wall(Vector3(0, 0, z_far), Vector3(tw, 0, z_far), wall_h)
+			_hotel_wall(Vector3(0, 0, z_far), Vector3(tw, 0, z_far), wall_h, "", 0.22, [], hotel_wall_b)
+
+	_commit_boxes(hotel_wall_b)
+	_commit_boxes(frame_b)
+	_commit_boxes(door_b)
+	_commit_boxes(bed_b)
+	_commit_boxes(ns_b)
+	_commit_boxes(room_carpet_b)
 
 	# ---------- 大堂：出生点附近的开阔区 ----------
 	# 把第一条主廊的一端留空当大堂
@@ -2232,20 +2246,22 @@ func _gen_parking() -> void:
 	# 地面刷色分区（例如 "blue" / "green" / "yellow"）
 	var gar_zone := str(def.get("gar_zone", ""))
 	if gar_zone != "":
-		var zone_col := Color(0.2, 0.42, 0.75, 0.85)
+		var zone_col := Color(0.30, 0.38, 0.50)
 		if gar_zone == "green":
-			zone_col = Color(0.2, 0.55, 0.32, 0.85)
+			zone_col = Color(0.26, 0.44, 0.32)
 		elif gar_zone == "yellow":
-			zone_col = Color(0.82, 0.70, 0.18, 0.85)
+			zone_col = Color(0.58, 0.52, 0.28)
 		elif gar_zone == "blue":
-			zone_col = Color(0.2, 0.42, 0.75, 0.85)
+			zone_col = Color(0.30, 0.38, 0.50)
 		else:
-			zone_col = Color.from_string(gar_zone, Color(0.3, 0.5, 0.7))
+			zone_col = Color.from_string(gar_zone, Color(0.30, 0.38, 0.50))
 
 		var zone_b := Geom.Builder.new()
 		var zone_mat := StandardMaterial3D.new()
 		zone_mat.albedo_color = zone_col
-		zone_mat.roughness = 0.85
+		zone_mat.roughness = 0.92
+		zone_mat.specular_mode = BaseMaterial3D.SPECULAR_SCHLICK_GGX
+		zone_mat.metallic = 0.0
 		zone_b.mat = zone_mat
 		var zone_k := 0
 		for i in range(2, W - 2, col_step):
@@ -2259,29 +2275,27 @@ func _gen_parking() -> void:
 			var zmi: MeshInstance3D = zone_b.build(zone_mat)
 			add_child(zmi)
 
-	# 车位填充：按 gar_cars 系数摆放车辆
+	# 车位填充：彻底移除玩具低模车，改用写实 user_car 与防尘罩车，数量控制在4~5辆内保证 Draw Call
 	var gar_cars := float(def.get("gar_cars", 0.35))
 	var car_slots: Array = []
 	for i in range(2, W - 2, col_step):
 		for j in range(2, H - 2, col_step):
 			car_slots.append(_cell(i, j) + Vector3(cell * 0.8, 0, cell * 0.8))
 	car_slots.shuffle()
-	var n_cars := int(car_slots.size() * gar_cars)
+	var n_cars := mini(int(car_slots.size() * gar_cars), 3)
 	for k in range(mini(n_cars, car_slots.size())):
 		var pos: Vector3 = car_slots[k]
-		var names := ["car_sedan", "car_van", "car_taxi", "car_suv", "car_truck", "car_delivery"]
-		var picked := ""
-		for _try in range(6):
-			var nm: String = names[rng.randi() % names.size()]
-			if ModelsDB.has(nm):
-				picked = nm
-				break
-		if picked != "":
-			var node := _spawn_model(picked, pos)
+		if k == 0 and ModelsDB.has("user_car"):
+			var node := _spawn_model("user_car", pos)
 			if node:
 				node.rotation.y = (PI * 0.5 if rng.randf() < 0.5 else 0.0)
 				continue
-		# 兜底：程序化方块车
+		elif k == 1 and ModelsDB.has("covered_car"):
+			var cnode := _spawn_model("covered_car", pos)
+			if cnode:
+				cnode.rotation.y = (PI * 0.5 if rng.randf() < 0.5 else 0.0)
+				continue
+		# 兜底：写实防尘罩车
 		var car := Props.container("car", ["cloth", "alcohol", "glowstick", "ration", "lighter"])
 		car.position = pos
 		car.rotation.y = PI * 0.5 if rng.randf() < 0.5 else 0.0
@@ -2366,10 +2380,24 @@ func _garage_extras() -> void:
 		var low_lamp := _make_light(Vector3(rx, ramp_drop + wall_h - 0.4, plat_z0 + 8.0), true)
 		low_lamp.light_energy *= 1.4
 
-	# 缴费亭（用现成的售货机当岗亭意象）
-	var booth := Props.vending(Color(0.35, 0.38, 0.42))
-	booth.position = Vector3(tw * 0.5 + 4.0, 0, th * 0.5)
-	add_child(booth)
+	# 车库配电立柱与配电箱（彻底移除原先纯浅蓝色的售货机占位方块）
+	var col_pos := Vector3(tw * 0.5 + 4.0, 0, th * 0.5)
+	var pbox_holder := Node3D.new()
+	pbox_holder.position = col_pos
+	var col_mi := Props.box_mesh(Vector3(0.7, wall_h, 0.7), Geom.plain_material("gar_pbox_col", Color(0.48, 0.48, 0.47), 0.9), Vector3(0, wall_h * 0.5, 0))
+	pbox_holder.add_child(col_mi)
+	var col_body := Geom.box_body(Vector3(0.7, wall_h, 0.7))
+	col_body.position = Vector3(0, wall_h * 0.5, 0)
+	col_mi.add_child(col_body)
+	if ModelsDB.has("utility_box"):
+		var ub := _spawn_model("utility_box", col_pos + Vector3(0, 1.4, 0.38), false)
+		if ub:
+			ub.rotation.y = 0.0
+	elif ModelsDB.has("power_box"):
+		var pb := _spawn_model("power_box", col_pos + Vector3(0, 1.4, 0.38), false)
+		if pb:
+			pb.rotation.y = 0.0
+	add_child(pbox_holder)
 
 	# 顶上的管道（停车场都有）
 	_pipes()

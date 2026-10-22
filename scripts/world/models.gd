@@ -239,6 +239,10 @@ const CATALOG := {
 	"user_wretch": "imported/user/user_wretch",
 	"user_dog": "imported/user/user_dog",
 	"user_bone_thief": "imported/user/user_bone_thief",
+	"user_car": "imported/user/user_car",
+	"user_office": "imported/user/user_office",
+	"user_parking": "imported/user/user_parking",
+	"user_crt": "imported/user/user_crt",
 }
 
 static var _scenes := {}

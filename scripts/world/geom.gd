@@ -85,8 +85,9 @@ static func surface(kind: String, base: Color, seed := 1, size := 512) -> Dictio
 		"carpet": _pat_carpet(h, seed)
 		"ceiling", "ceiling_mineral": _pat_ceiling_mineral(h, base, seed)
 		"ceiling_office": _pat_ceiling_office(h, base, seed)
+		"plaster": _pat_plaster(h, base, seed)
 		"tile": _pat_tile(h, seed)
-		"concrete": _pat_concrete(h, seed)
+		"concrete", "concrete_floor": _pat_concrete(h, seed)
 		"asphalt": _pat_asphalt(h, seed)
 		"wood": _pat_wood(h, seed)
 		"brick": _pat_brick(h, seed)
@@ -155,8 +156,9 @@ static func kind_rough_base(kind: String) -> float:
 		"ceiling", "ceiling_mineral": return 0.92
 		"ceiling_office": return 0.88
 		"tile": return 0.35
-		"concrete": return 0.85
+		"concrete", "concrete_floor": return 0.92
 		"asphalt": return 0.88
+		"plaster": return 0.88
 		"wood": return 0.6
 		"brick": return 0.9
 		_: return 0.9
@@ -209,52 +211,82 @@ static func _pat_wallpaper(h: Dictionary, seed: int) -> void:
 		_blob(img, size, rng.randf() * size, rng.randf() * size,
 			rng.randf_range(16.0, 70.0), rng.randf_range(-0.30, 0.06))
 
-## 办公短绒地毯：细密绒毛 + 踩踏磨损 + 污渍
+## 办公短绒地毯：细密绒毛 + 方块接缝 + 踩踏磨损 + 适度污渍
 static func _pat_carpet(h: Dictionary, seed: int) -> void:
 	var img: Image = h["img"]
 	var size: int = h["size"]
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed
-	# 绒毛：逐像素高频抖动，形成毛糙感（normal 会把它变成细节）
+	# 50cm 方块地毯拼缝阴影（办公楼典型 50x50cm 方块地毯）
+	var tile_px := size / 4
 	for y in range(size):
+		var dy_edge := mini(y % tile_px, tile_px - (y % tile_px))
 		for x in range(size):
+			var dx_edge := mini(x % tile_px, tile_px - (x % tile_px))
+			var d_edge := mini(dx_edge, dy_edge)
 			var v := _get_h(img, x, y)
-			_set_h(img, x, y, clampf(v + rng.randf_range(-0.16, 0.16), 0.0, 1.0))
-	# 踩踏路径：两条交叉的亮带（走廊中间被踩亮）
+			if d_edge <= 1:
+				v = clampf(v - 0.08, 0.0, 1.0)
+			# 绒毛高频颗粒
+			v = clampf(v + rng.randf_range(-0.08, 0.08), 0.0, 1.0)
+			_set_h(img, x, y, v)
+	# 走道踩踏亮道
 	for y in range(size):
 		for x in range(size):
 			var u := float(x) / float(size)
 			var w := float(y) / float(size)
-			var wear := exp(-pow((u - 0.5) * 5.0, 2.0)) * 0.16
-			wear += exp(-pow((w - 0.42) * 6.0, 2.0)) * 0.12
+			var wear := exp(-pow((u - 0.5) * 5.0, 2.0)) * 0.12
+			wear += exp(-pow((w - 0.42) * 6.0, 2.0)) * 0.08
 			_set_h(img, x, y, clampf(_get_h(img, x, y) + wear, 0.0, 1.0))
-	# 污渍与褪色
-	for k in range(30):
+	# 极少量轻微磨损斑驳，不压成死黑
+	for k in range(12):
 		_blob(img, size, rng.randf() * size, rng.randf() * size,
-			rng.randf_range(20.0, 110.0), rng.randf_range(-0.26, 0.08))
+			rng.randf_range(16.0, 60.0), rng.randf_range(-0.10, 0.06))
 
-## 矿棉板吊顶（Level 0 等）：1.2x0.6 米板块，白色/浅黄，板块间细黑缝，偶尔 1~2 块污渍
+## 矿棉板吊顶（Level 0 等）：1.2x0.6 米板块，白色/浅黄，板块间细黑缝，按坐标与种子只有 1~2 块带不规则水渍
 static func _pat_ceiling_mineral(h: Dictionary, base: Color, seed: int) -> void:
 	var size: int = h["size"]
 	var height_img: Image = h["img"]
 	var alb := Image.create(size, size, false, Image.FORMAT_RGB8)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed
+	var noise := FastNoiseLite.new()
+	noise.seed = seed + 771
+	noise.frequency = 0.06
 
 	# 2.4 米贴图内铺 2 列 x 4 行板块（每块 1.2m x 0.6m -> 256 x 128 像素）
 	var seam_w := 2
-	var stain_count := 1 if rng.randf() < 0.5 else 2
-	var stained_panels: Array = []
+	# 每张贴图只有 1~2 块带污渍（70% 概率只有 1 块，30% 概率 2 块）
+	var stain_count := 1 if rng.randf() < 0.7 else 2
+	var stain_info: Array = []
+	var chosen_slots: Array = []
 	for k in range(stain_count):
-		stained_panels.append([rng.randi() % 2, rng.randi() % 4])
+		var scol := rng.randi() % 2
+		var srow := rng.randi() % 4
+		var slot_key := scol * 10 + srow
+		if slot_key in chosen_slots:
+			continue
+		chosen_slots.append(slot_key)
+		stain_info.append({
+			"col": scol,
+			"row": srow,
+			"cx": float(scol * 256) + rng.randf_range(64.0, 192.0),
+			"cy": float(srow * 128) + rng.randf_range(36.0, 92.0),
+			"rx": rng.randf_range(28.0, 52.0),
+			"ry": rng.randf_range(20.0, 42.0),
+			"rot": rng.randf_range(0.0, PI),
+			"intensity": rng.randf_range(0.5, 0.85)
+		})
 
 	for y in range(size):
 		var row := y / 128
 		var dy_seam := mini(y % 128, 128 - (y % 128))
+		var fy := float(y)
 		for x in range(size):
 			var col := x / 256
 			var dx_seam := mini(x % 256, 256 - (x % 256))
 			var d_seam := mini(dx_seam, dy_seam)
+			var fx := float(x)
 
 			if d_seam <= seam_w:
 				# 板块间细黑缝：凹槽压暗
@@ -268,27 +300,34 @@ static func _pat_ceiling_mineral(h: Dictionary, base: Color, seed: int) -> void:
 				var c := Color(base.r * tone, base.g * tone, base.b * tone)
 
 				# 矿棉微细麻点与细微起伏
-				var micro := rng.randf_range(-0.02, 0.02)
+				var micro := rng.randf_range(-0.015, 0.015)
 				var cur_h := 0.86 + micro
 
-				# 声学小针孔（细密凹孔）
-				if rng.randf() < 0.016:
-					var pit := rng.randf_range(0.15, 0.28)
+				# 声学小针孔（细密微孔）
+				if rng.randf() < 0.014:
+					var pit := rng.randf_range(0.12, 0.22)
 					c = c.darkened(pit)
 					cur_h -= pit
 
-				# 污渍渲染：水渍环 + 中心变黄
-				for sp in stained_panels:
-					if sp[0] == col and sp[1] == row:
-						var cx := float(col * 256 + 128 + (seed % 30 - 15))
-						var cy := float(row * 128 + 64 + ((seed * 3) % 20 - 10))
-						var dist := Vector2(x - cx, (y - cy) * 1.5).length()
-						if dist < 42.0:
-							var ring := exp(-pow(dist - 32.0, 2.0) / 28.0) * 0.45
-							var body := exp(-pow(dist / 38.0, 2.0)) * 0.28
-							c = c.lerp(Color(0.58, 0.46, 0.24), body)
-							c = c.lerp(Color(0.36, 0.26, 0.12), ring)
-							cur_h -= (body * 0.08 + ring * 0.14)
+				# 污渍渲染：非圆环、带边缘噪点与非对称形状的不规则水渍
+				for st in stain_info:
+					if st["col"] == col and st["row"] == row:
+						var dx := fx - float(st["cx"])
+						var dy := fy - float(st["cy"])
+						var cos_r := cos(float(st["rot"]))
+						var sin_r := sin(float(st["rot"]))
+						var nx_r := (dx * cos_r - dy * sin_r) / float(st["rx"])
+						var ny_r := (dx * sin_r + dy * cos_r) / float(st["ry"])
+						var base_d := sqrt(nx_r * nx_r + ny_r * ny_r)
+						# 噪声畸变水渍边界（自然水迹是波浪曲折的，不是完美椭圆）
+						var n_warp := noise.get_noise_2d(fx * 0.1, fy * 0.1) * 0.35
+						var d_dist := base_d + n_warp
+						if d_dist < 1.05:
+							var edge_ring := exp(-pow((d_dist - 0.88) * 8.0, 2.0)) * 0.40 * float(st["intensity"])
+							var body_core := exp(-pow(d_dist * 1.8, 2.0)) * 0.28 * float(st["intensity"])
+							c = c.lerp(Color(0.58, 0.46, 0.24), body_core)
+							c = c.lerp(Color(0.36, 0.26, 0.12), edge_ring)
+							cur_h -= (body_core * 0.06 + edge_ring * 0.12)
 
 				alb.set_pixel(x, y, Color(clampf(c.r, 0.0, 1.0), clampf(c.g, 0.0, 1.0), clampf(c.b, 0.0, 1.0)))
 				height_img.set_pixel(x, y, Color(clampf(cur_h, 0.0, 1.0), clampf(cur_h, 0.0, 1.0), clampf(cur_h, 0.0, 1.0)))
@@ -337,6 +376,35 @@ static func _pat_ceiling_office(h: Dictionary, base: Color, seed: int) -> void:
 				alb.set_pixel(x, y, c)
 				height_img.set_pixel(x, y, Color(0.88 + micro, 0.88 + micro, 0.88 + micro))
 
+	h["albedo"] = alb
+	h["height"] = height_img
+
+## 米白石膏板/涂料墙（Level 4 等）：平整微细颗粒，亚光漫反射，没有花纹与条纹
+static func _pat_plaster(h: Dictionary, base: Color, seed: int) -> void:
+	var size: int = h["size"]
+	var height_img: Image = h["img"]
+	var alb := Image.create(size, size, false, Image.FORMAT_RGB8)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed
+	var pn := FastNoiseLite.new()
+	pn.seed = seed
+	pn.frequency = 0.05
+	var fn := FastNoiseLite.new()
+	fn.seed = seed + 413
+	fn.frequency = 0.22
+
+	for y in range(size):
+		var fy := float(y)
+		for x in range(size):
+			var fx := float(x)
+			# 微细砂眼滚涂质感 (微起伏 0.02)
+			var n1 := pn.get_noise_2d(fx, fy) * 0.02
+			var n2 := fn.get_noise_2d(fx, fy) * 0.012
+			var cur_h := 0.88 + n1 + n2
+			var tone := 0.99 + (n1 + n2) * 0.6
+			var c := Color(base.r * tone, base.g * tone, base.b * tone)
+			alb.set_pixel(x, y, Color(clampf(c.r, 0.0, 1.0), clampf(c.g, 0.0, 1.0), clampf(c.b, 0.0, 1.0)))
+			height_img.set_pixel(x, y, Color(clampf(cur_h, 0.0, 1.0), clampf(cur_h, 0.0, 1.0), clampf(cur_h, 0.0, 1.0)))
 	h["albedo"] = alb
 	h["height"] = height_img
 
@@ -491,8 +559,8 @@ static func out_albedo(h: Dictionary, base: Color) -> void:
 	for y in range(size):
 		for x in range(size):
 			var v := src.get_pixel(x, y).r
-			# 高度当亮度：凹的地方脏一点、暗一点
-			var shade := 0.72 + 0.42 * v
+			# 高度当亮度：保证基础反照率充足，不开灯也能看清地毯/混凝土材质纹理
+			var shade := 0.82 + 0.32 * v
 			var c := Color(base.r * shade, base.g * shade, base.b * shade)
 			# 一点彩色噪声，避免纯灰的死板
 			var j: float = (fposmod(sin(float(x) * 12.9898 + float(y) * 78.233) * 43758.5453, 1.0) - 0.5) * 0.035
@@ -524,8 +592,9 @@ static func out_rough(h: Dictionary, base_rough: float) -> void:
 	for y in range(size):
 		for x in range(size):
 			var v := src.get_pixel(x, y).r
-			# 亮的地方磨光一点，暗的地方更粗糙
-			var rg := clampf(base_rough + (0.5 - v) * 0.30, 0.05, 1.0)
+			# 亮的地方磨光一点，暗的地方更粗糙；车库/混凝土地面底线保持高粗糙度（>=0.86）
+			var min_r := 0.86 if base_rough >= 0.88 else 0.05
+			var rg := clampf(base_rough + (0.5 - v) * 0.15, min_r, 1.0)
 			out.set_pixel(x, y, Color(rg, rg, rg))
 	h["rgh"] = out
 
@@ -621,7 +690,7 @@ static func pbr(kind: String, base: Color, seed := 1, uv := 0.0) -> ShaderMateri
 	var meters := kind_uv_meters(kind)
 	# 吊顶故意**只用程序化**：矿棉板的 T 型龙骨格用程序化生成才准，
 	# 而 Poly Haven 的 ceiling_interior 是"起皮涂料"，看着像粗糙石面，不像办公楼吊顶。
-	var real := "" if kind in ["ceiling", "ceiling_mineral", "ceiling_office"] else _real_files(kind, "albedo")
+	var real := "" if kind in ["ceiling", "ceiling_mineral", "ceiling_office", "plaster"] else _real_files(kind, "albedo")
 	if real != "":
 		albedo_tex = load(real)
 		var rn := _real_files(kind, "normal")
@@ -642,6 +711,14 @@ static func pbr(kind: String, base: Color, seed := 1, uv := 0.0) -> ShaderMateri
 	m.set_shader_parameter("tint", Vector3(tint.r, tint.g, tint.b))
 	m.set_shader_parameter("normal_strength", 1.0)
 	m.set_shader_parameter("rough_scale", 1.0)
+	var spec := 0.22
+	if kind in ["concrete", "concrete_floor", "asphalt"]:
+		spec = 0.16
+	elif kind in ["plaster", "carpet"]:
+		spec = 0.14
+	elif kind == "tile":
+		spec = 0.45
+	m.set_shader_parameter("specular", spec)
 	m.set_meta("uv_meters", meters)
 	_mat_cache[key] = m
 	return m
@@ -836,3 +913,12 @@ static func box_body(size: Vector3, layer := LAYER_WORLD) -> StaticBody3D:
 	cs.shape = b
 	body.add_child(cs)
 	return body
+
+# =====================================================================================
+# 场景细节构件生成（委托给 detail_builder.gd）
+# =====================================================================================
+
+const DetailBuilder := preload("res://scripts/world/detail_builder.gd")
+
+static func build_all_details(level: Node3D, def: Dictionary, rng: RandomNumberGenerator) -> Dictionary:
+	return DetailBuilder.build_all_details(level, def, rng)
