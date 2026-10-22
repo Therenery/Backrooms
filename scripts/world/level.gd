@@ -36,6 +36,8 @@ var _tar_pits: Array = []     # L8 焦油坑（Hands of Tar）
 var _in_tar_notified := false
 var _l6_halluc_timer := 0.0   # L6 听觉幻觉计时
 var _l6_halluc_interval := 75.0
+var _l5_halluc_timer := 0.0   # L5 酒店幻觉计时
+var _l5_halluc_interval := 35.0
 var spawn_cell := Vector3.ZERO
 var player_spawn := Vector3.ZERO
 var main_axis := Vector3.RIGHT
@@ -1473,39 +1475,27 @@ func _hotel_deco(corr_z: Array = [], tw := 0.0, th := 0.0) -> void:
 		# 画芯用暗调（深褐）：走廊本身很亮，浅色画芯会被曝光拉成一片白板
 		canvases.append(Geom.plain_material("paint5_%d" % k,
 			Color(0.20, 0.15, 0.12) * (0.55 + float(k) * 0.30), 0.95))
-	# 先把所有可挂位置收集起来，再均匀抽 20 个 ——
-	# 否则第一个循环就把名额用完，20 幅全挤在同一面墙上。
-	var slots: Array = []                 # [x, z_face, inward]
+
+	# 确保长廊两侧墙每隔约 6m 有一幅挂画（y=1.6，0.7×0.5）
+	var count := 0
 	for cz: float in corr_z:
 		for side: float in [-1.0, 1.0]:
 			var z_near: float = cz + side * half
 			var z_far: float = z_near + side * HOTEL_ROOM_D
-			# 这条客房带不存在（超出地图）时那面墙也没建，别把画挂在空气里
 			if z_far < 1.0 or z_far > th - 1.0 or z_near < 1.0 or z_near > th - 1.0:
 				continue
 			var inward := Vector3(0, 0, -side)          # 由墙面指向走廊内侧
 			var face := cz + side * half - side * wall_half
-			var x := 0.5
-			while x + HOTEL_ROOM_W <= tw - 0.5:
-				var px: float = x + 0.75                # 隔墙在 x，门洞在 x+1.5..x+2.5，取两者之间的墙心
-				# 锅炉房占了东北角，那里没有客房前墙
+			var px := 4.0
+			while px < tw - 4.0:
+				# 锅炉房占了东北角，避开那里
 				if not (px > tw - 10.0 and cz > th - 10.0):
-					slots.append([px, face, inward])
-				x += HOTEL_ROOM_W
-	if slots.is_empty():
-		return
-	var stride := maxi(1, slots.size() / 20)
-	var count := 0
-	for i in range(0, slots.size(), stride):
-		if count >= 20:
-			break
-		var s: Array = slots[i]
-		var at := Vector3(s[0], 1.62, s[1])
-		var inward: Vector3 = s[2]
-		add_child(Props.box_mesh(Vector3(0.80, 0.60, 0.05), frame_mat, at + inward * 0.025))
-		add_child(Props.box_mesh(Vector3(0.68, 0.48, 0.03),
-			canvases[count % canvases.size()], at + inward * 0.062))
-		count += 1
+					var at := Vector3(px, 1.60, face)
+					add_child(Props.box_mesh(Vector3(0.70, 0.50, 0.05), frame_mat, at + inward * 0.025))
+					add_child(Props.box_mesh(Vector3(0.58, 0.38, 0.03),
+						canvases[count % canvases.size()], at + inward * 0.062))
+					count += 1
+				px += 6.0
 
 func _decorate_garage() -> void:
 	pass
@@ -7315,6 +7305,7 @@ func _process(delta: float) -> void:
 	_tick_water_state()
 	_tick_tar_pits(delta)
 	_tick_lightsout(delta)
+	_tick_hotel_halluc(delta)
 	_tick_travel(delta)
 	_tick_dnight(delta)
 	_tick_horde(delta)
@@ -7582,6 +7573,47 @@ func _tick_lightsout(delta: float) -> void:
 				var m_idx: int = rng.randi() % msgs.size()
 				var text: String = msgs[m_idx] if Settings.language == "zh" else msg_en[m_idx]
 				Game.msg(text, Color(0.7, 0.75, 0.85, 0.8))
+
+func _tick_hotel_halluc(delta: float) -> void:
+	if str(def.get("id", "")) != "L5":
+		return
+	_l5_halluc_timer += delta
+	if _l5_halluc_timer >= _l5_halluc_interval:
+		_l5_halluc_timer = 0.0
+		_l5_halluc_interval = rng.randf_range(25.0, 70.0)
+		var p = get_tree().get_first_node_in_group("player")
+		if p != null:
+			Game.add_stat("sanity", -2.5)
+			get_tree().call_group("ui", "flash", Color(0.92, 0.92, 0.95, 0.32), 0.45)
+			var cam = p.get("cam")
+			if cam != null:
+				var tw := create_tween()
+				var tilt := rng.randf_range(-0.035, 0.035)
+				tw.tween_property(cam, "rotation:z", tilt, 0.12)
+				tw.tween_property(cam, "rotation:z", 0.0, 0.25)
+			var halluc_keys: Array[String] = [
+				"halluc_whisper", "halluc_touch", "halluc_stare",
+				"halluc_gramophone", "halluc_laughter", "halluc_footsteps",
+				"halluc_behind", "halluc_eye", "halluc_elevator"
+			]
+			var hk: String = halluc_keys[rng.randi() % halluc_keys.size()]
+			Game.msg(L.t(hk), Color(0.88, 0.80, 0.70, 0.92))
+			var audio_cues := [
+				"res://assets/audio/amb/low_1.ogg",
+				"res://assets/audio/amb/low_2.ogg",
+				"res://assets/audio/world/creak_1.ogg",
+				"res://assets/audio/glitch/glitch_1.ogg"
+			]
+			var snd_path: String = audio_cues[rng.randi() % audio_cues.size()]
+			if ResourceLoader.exists(snd_path):
+				var stream = load(snd_path)
+				var ap := AudioStreamPlayer.new()
+				ap.stream = stream
+				ap.volume_db = -12.0
+				ap.bus = &"SFX"
+				add_child(ap)
+				ap.play()
+				ap.finished.connect(func(): ap.queue_free())
 
 func _tick_travel(delta: float) -> void:
 	if travel_done or not def.has("travel"):

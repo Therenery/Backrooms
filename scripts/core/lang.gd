@@ -297,6 +297,12 @@ const STRINGS := {
 	"halluc_whisper": ["你听见有人叫你的名字", "You hear someone call your name"],
 	"halluc_touch": ["有什么拍了拍你的肩膀", "Something taps your shoulder"],
 	"halluc_stare": ["画里的人像在看你", "The figure in the painting is watching"],
+	"halluc_gramophone": ["走廊深处飘来极其微弱的爵士乐声…", "Faint echoes of distant jazz drift down the hall…"],
+	"halluc_laughter": ["隔壁空房间里传出一阵轻蔑的冷笑…", "A muffled sneer echoes from the vacant room next door…"],
+	"halluc_footsteps": ["走廊的地毯上传来急促又悄无声息的脚步声…", "Hushed, hurried footsteps pad across the crimson carpet…"],
+	"halluc_behind": ["别回头。它就贴在你后颈上吸气。", "Don't turn around. It's breathing right against your neck."],
+	"halluc_eye": ["走廊壁纸的裂缝里有一只眼睛眨了一下…", "An eye blinks from behind a slit in the vintage wallpaper…"],
+	"halluc_elevator": ["你听到了电梯齿轮疯狂摩擦的尖啸声…", "Screeching elevator cables scrape against distant hollow shafts…"],
 
 	# 交易
 	"trade_title": ["交易", "Trade"],

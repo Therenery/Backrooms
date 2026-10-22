@@ -145,13 +145,16 @@ const ENTITY_DEFS := {
 	"human": {"name": ["人类", "Human"], "hp": 30, "dmg": 0, "speed": 1.5, "aggro": 0,
 		"attack_r": 0, "behavior": "wanderer", "humanoid": true, "scale": 1.0, "wiki": "entity-1", "num": "1",
 		"hostile": false},
+	"mangled": {"name": ["残缺者", "The Mangled"], "hp": 120, "dmg": 28, "speed": 3.2, "aggro": 24,
+		"attack_r": 2.2, "behavior": "chase", "scale": 2.2, "wiki": "entity-63", "num": "63",
+		"hostile": true, "sanity_aura": 10.0, "sanity_dps": 3.0},
 }
 
 var trade_key := ""
 
 static func get_def(kind2: String) -> Dictionary:
-	# 兼容旧存档/旧调用：流浪者商人现在就是人类，不再单开种类
-	var k := "human" if kind2 == "npc_wanderer" else kind2
+	# 兼容旧存档/旧调用：流浪者商人现在就是人类，不再单开种类；hound 映射至 dog (猎犬)
+	var k := "human" if kind2 == "npc_wanderer" else ("dog" if kind2 == "hound" else kind2)
 	return ENTITY_DEFS.get(k, {})
 
 static func e_name(kind2: String) -> String:
@@ -168,11 +171,12 @@ static func all_kinds() -> Array:
 	return out
 
 func setup(kind2: String, level_def: Dictionary) -> void:
-	kind = kind2
+	var k := "human" if kind2 == "npc_wanderer" else ("dog" if kind2 == "hound" else kind2)
+	kind = k
 	# 复制一份：def 是共享常量，改它会影响同类的所有实例
-	def = get_def(kind2).duplicate(true)
+	def = get_def(k).duplicate(true)
 	# 死亡飞蛾：只有雌蛾会攻击（晓艾尔杜/弹字典读者和官方描述一致）
-	if kind2 == "deathmoth":
+	if k == "deathmoth":
 		moth_female = randf() < 0.5
 	hp = float(def.get("hp", 20))
 	trade_key = str(def.get("trades", ""))
@@ -202,7 +206,9 @@ func setup(kind2: String, level_def: Dictionary) -> void:
 				# 记录视觉来源，方便自检/排查（别靠网格数猜）
 				set_meta("visual_source", "user:" + un)
 	if not used_user_model:
-		if kind == "lightguide":
+		if kind == "mangled":
+			_build_mangled()
+		elif kind == "lightguide":
 			_build_lightguide()
 		elif kind == "burster":
 			_build_burster()
@@ -789,6 +795,79 @@ func _build_luckycrane() -> void:
 	wr_mesh.position = Vector3(-0.18, 0, 0)
 	_crane_wing_r.add_child(wr_mesh)
 	body_root.add_child(_crane_wing_r)
+
+func _build_mangled() -> void:
+	# Entity 63: The Mangled (残缺者) - 庞大、扭曲、类似蜘蛛长肢的人形怪物
+	var skin_m := Geom.plain_material("mangled_skin", Color(0.26, 0.23, 0.25), 0.88)
+	var eye_m := StandardMaterial3D.new()
+	eye_m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	eye_m.albedo_color = Color(0.95, 0.20, 0.20)
+
+	# 1. 扭曲中央躯干 (Torso)
+	var torso := MeshInstance3D.new()
+	var tb := BoxMesh.new()
+	tb.size = Vector3(0.65, 1.3, 0.55)
+	torso.mesh = tb
+	torso.material_override = skin_m
+	torso.position = Vector3(0, 1.8, 0)
+	body_root.add_child(torso)
+
+	# 2. 诡异人首 (Humanoid Head)
+	var head := MeshInstance3D.new()
+	var hs := SphereMesh.new()
+	hs.radius = 0.24
+	hs.height = 0.48
+	head.mesh = hs
+	head.material_override = skin_m
+	head.position = Vector3(0, 2.7, 0.1)
+	body_root.add_child(head)
+
+	# 凹陷血红双目
+	var eye_l := MeshInstance3D.new()
+	var em := BoxMesh.new()
+	em.size = Vector3(0.06, 0.06, 0.04)
+	eye_l.mesh = em
+	eye_l.material_override = eye_m
+	eye_l.position = Vector3(-0.11, 2.75, 0.32)
+	body_root.add_child(eye_l)
+
+	var eye_r := MeshInstance3D.new()
+	eye_r.mesh = em
+	eye_r.material_override = eye_m
+	eye_r.position = Vector3(0.11, 2.75, 0.32)
+	body_root.add_child(eye_r)
+
+	# 3. 六根弯折蛛形长肢 (Spider-like Limbs)
+	for i in range(6):
+		var side := -1.0 if (i % 2 == 0) else 1.0
+		var row := int(i / 2)
+		var z_off := -0.25 + float(row) * 0.25
+		var hip_pos := Vector3(side * 0.35, 1.6 + float(row) * 0.2, z_off)
+
+		var leg_root := Node3D.new()
+		leg_root.name = "Limb_%d" % i
+		leg_root.position = hip_pos
+		body_root.add_child(leg_root)
+
+		# 大腿向上外侧伸展
+		var thigh := MeshInstance3D.new()
+		var tm := BoxMesh.new()
+		tm.size = Vector3(0.11, 1.4, 0.11)
+		thigh.mesh = tm
+		thigh.material_override = skin_m
+		thigh.position = Vector3(side * 0.55, 0.6, 0)
+		thigh.rotation.z = -side * 0.65
+		leg_root.add_child(thigh)
+
+		# 小腿向下触地
+		var shin := MeshInstance3D.new()
+		var sm := BoxMesh.new()
+		sm.size = Vector3(0.08, 2.0, 0.08)
+		shin.mesh = sm
+		shin.material_override = skin_m
+		shin.position = Vector3(side * 1.1, -0.6, 0)
+		shin.rotation.z = side * 0.25
+		leg_root.add_child(shin)
 
 ## 递归查找 AnimationPlayer
 func _find_anim_player(n: Node) -> AnimationPlayer:
