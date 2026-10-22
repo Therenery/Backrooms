@@ -1,6 +1,6 @@
 extends Node
 ## 物品数据库。后室特有物品带 Wikidot 编号（num 非空），
-## 界面会在说明栏盖上“后室物品”标志；现实物品 num 为空。
+## display_name() 会把编号前缀到名字上作为唯一标记；现实物品 num 为空。
 
 # kind: drink 饮品 / food 食物 / throw 投掷 / tool 工具 / device 设备
 #       material 材料 / key 钥匙 / misc 杂物
@@ -304,16 +304,6 @@ func desc_of(id: String) -> String:
 func is_backrooms(id: String) -> bool:
 	var d: Dictionary = ITEMS.get(id, {})
 	return str(d.get("num", "")) != "" or d.get("is_backrooms", false)
-
-func badge_text(id: String) -> String:
-	# 后室物品说明栏上的小标志
-	var d: Dictionary = ITEMS.get(id, {})
-	if d.has("custom_badge"):
-		var b: Array = d["custom_badge"]
-		return b[0] if L.current == "zh" else b[1]
-	if is_backrooms(id):
-		return L.t("obj_badge")
-	return ""
 
 func stack_of(id: String) -> int:
 	return ITEMS.get(id, {}).get("stack", 16)

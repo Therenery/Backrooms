@@ -271,9 +271,6 @@ func _style_slot(b: Button, slot: Dictionary) -> void:
 		var id: String = slot["id"]
 		txt = Items.name_of(id) + ("\n×" + str(slot["n"]) if slot["n"] > 1 else "")
 		tt = Items.display_name(id)
-		var badge := Items.badge_text(id)
-		if badge != "":
-			tt = "[" + badge + "] " + tt
 		var d2 := Items.desc_of(id)
 		if d2 != "":
 			tt += "\n" + d2
