@@ -4291,8 +4291,8 @@ func _gen_mall() -> void:
 	var th := H * cell
 	_init_grid_open()
 
-	var mat_mall_tile := _pbr("dirty_tiles", 1.5, Color(0.85, 0.83, 0.78))
-	var mat_mall_wall := _pbr("beige_wall_001", 2.0, Color(0.86, 0.84, 0.80))
+	var mat_mall_tile := _pbr("dirty_tiles", 1.5, Color(0.68, 0.66, 0.62))
+	var mat_mall_wall := _pbr("beige_wall_001", 2.0, Color(0.70, 0.68, 0.64))
 	var mat_store_front := _pbr("concrete_slab_wall_02", 2.0, Color(0.45, 0.45, 0.46))
 	var mat_glass := StandardMaterial3D.new()
 	mat_glass.albedo_color = Color(0.7, 0.85, 0.95, 0.35)
@@ -4301,10 +4301,9 @@ func _gen_mall() -> void:
 	mat_glass.metallic = 0.4
 	var mat_brass_trim := Geom.plain_material("mall_brass", Color(0.78, 0.65, 0.32), 0.3, 0.8)
 	var mat_atrium_skylight := StandardMaterial3D.new()
-	mat_atrium_skylight.albedo_color = Color(0.92, 0.95, 1.0)
-	mat_atrium_skylight.emission_enabled = true
-	mat_atrium_skylight.emission = Color(0.88, 0.92, 0.98)
-	mat_atrium_skylight.emission_energy_multiplier = 1.6
+	mat_atrium_skylight.albedo_color = Color(0.35, 0.40, 0.45)
+	mat_atrium_skylight.emission_enabled = false
+	mat_atrium_skylight.roughness = 0.3
 
 	# 全局地面 (z: 0..160, x: 0..64)
 	var b_floor := Geom.Builder.new(); b_floor.mat = mat_mall_tile
@@ -4320,8 +4319,8 @@ func _gen_mall() -> void:
 	_commit_boxes(b_outer)
 
 	# 天花板
-	var b_ceil_shop := Geom.Builder.new(); b_ceil_shop.mat = _pbr("ceiling_interior", 2.0, Color(0.88, 0.88, 0.85))
-	var b_ceil_corr := Geom.Builder.new(); b_ceil_corr.mat = _pbr("ceiling_interior", 2.0, Color(0.90, 0.90, 0.88))
+	var b_ceil_shop := Geom.Builder.new(); b_ceil_shop.mat = _pbr("ceiling_interior", 2.0, Color(0.65, 0.65, 0.62))
+	var b_ceil_corr := Geom.Builder.new(); b_ceil_corr.mat = _pbr("ceiling_interior", 2.0, Color(0.65, 0.65, 0.62))
 	var b_ceil_atrium := Geom.Builder.new(); b_ceil_atrium.mat = mat_atrium_skylight
 	var b_walls := Geom.Builder.new(); b_walls.mat = mat_mall_wall
 	var b_fronts := Geom.Builder.new(); b_fronts.mat = mat_store_front
@@ -4469,14 +4468,21 @@ func _gen_mall() -> void:
 	if not bases.is_empty():
 		base_rooms.append({"base": bases[0], "cell": Vector3(20.0, 0.0, 120.0)})
 
-	# 走廊主照明
+	# 走廊主照明与商铺下照灯
 	for lz in range(4, int(th) - 4, 8):
 		var is_atrium := ((lz >= 50 and lz <= 76) or (lz >= 110 and lz <= 136))
 		var lh := 8.2 if is_atrium else 4.6
 		var l := _make_light(Vector3(32.0, lh, float(lz)), false)
 		if is_atrium:
-			l.omni_range = 18.0
-			l.light_energy *= 1.4
+			l.omni_range = 16.0
+			l.light_energy *= 1.1
+		else:
+			l.omni_range = 12.0
+			if (lz % 24 == 4):
+				var sl_l := _make_light(Vector3(14.0, 3.8, float(lz)), false)
+				sl_l.omni_range = 9.0
+				var sl_r := _make_light(Vector3(50.0, 3.8, float(lz)), false)
+				sl_r.omni_range = 9.0
 
 	# 行走点
 	for pz in range(2, int(th) - 2, 3):
@@ -4742,7 +4748,7 @@ func _gen_electric() -> void:
 
 	for i in range(tunnel_coords.size()):
 		var tx: float = tunnel_coords[i]
-		var ch: float = 1.6 if (i % 2 == 0) else 2.4
+		var ch: float = 2.4 if (i % 2 == 0) else 2.8
 		b_t_ceil.box(Vector3(tx - corr_half_w, ch, 8.0), Vector3(tx + corr_half_w, ch + 0.3, 76.0))
 
 		for cable_idx in range(4):
@@ -4755,7 +4761,7 @@ func _gen_electric() -> void:
 
 	for j in range(tunnel_coords.size()):
 		var tz: float = tunnel_coords[j]
-		var ch2: float = 1.8 if (j % 2 == 1) else 2.2
+		var ch2: float = 2.4 if (j % 2 == 1) else 2.8
 		b_t_ceil.box(Vector3(8.0, ch2, tz - corr_half_w), Vector3(76.0, ch2 + 0.3, tz + corr_half_w))
 
 		for cable_idx in range(3):
@@ -4785,6 +4791,10 @@ func _gen_electric() -> void:
 	var b_gen_ceil := Geom.Builder.new(); b_gen_ceil.mat = mat_tunnel_ceil
 	var b_gen_mach := Geom.Builder.new(); b_gen_mach.mat = Geom.plain_material("machinery_dark", Color(0.2, 0.22, 0.25), 0.4, 0.7)
 
+	b_gen_hall.box(Vector3(gx0, 0, gz0 - 0.4), Vector3(gx1, gh, gz0))
+	b_gen_hall.box(Vector3(gx0, 0, gz1), Vector3(gx1, gh, gz1 + 0.4))
+	b_gen_hall.box(Vector3(gx0 - 0.4, 0, gz0), Vector3(gx0, gh, gz1))
+	b_gen_hall.box(Vector3(gx1, 0, gz0), Vector3(gx1 + 0.4, gh, gz1))
 	b_gen_ceil.box(Vector3(gx0, gh, gz0), Vector3(gx1, gh + 0.5, gz1))
 
 	b_gen_mach.box(Vector3(88.0, 0, 56.0), Vector3(100.0, 3.5, 60.0))
@@ -4795,6 +4805,17 @@ func _gen_electric() -> void:
 
 	b_gen_mach.box(Vector3(gx0, 4.2, gz0), Vector3(gx0 + 2.0, 4.4, gz1))
 	b_gen_mach.box(Vector3(gx1 - 2.0, 4.2, gz0), Vector3(gx1, 4.4, gz1))
+
+	var mat_panel_screen := StandardMaterial3D.new()
+	mat_panel_screen.albedo_color = Color(0.9, 0.95, 1.0)
+	mat_panel_screen.emission_enabled = true
+	mat_panel_screen.emission = Color(0.9, 0.95, 1.0)
+	mat_panel_screen.emission_energy_multiplier = 3.2
+	var b_mach_screen := Geom.Builder.new(); b_mach_screen.mat = mat_panel_screen
+	for mx in [89.0, 93.0, 97.0]:
+		b_mach_screen.box(Vector3(mx, 1.4, 55.9), Vector3(mx + 1.2, 2.1, 56.0))
+		b_mach_screen.box(Vector3(mx, 1.4, 69.0), Vector3(mx + 1.2, 2.1, 69.1))
+	_commit_boxes(b_mach_screen)
 
 	_commit_boxes(b_gen_hall)
 	_commit_boxes(b_gen_ceil)
@@ -4852,23 +4873,34 @@ func _gen_electric() -> void:
 	# 5. 灯光布设
 	for tx in tunnel_coords:
 		for tz in tunnel_coords:
-			var lamp := _make_light(Vector3(tx, 2.1, tz), false)
+			var lamp := _make_light(Vector3(tx, 2.2, tz), false)
 			lamp.light_color = def.get("light_col", Color(0.88, 0.90, 0.95))
 			lamp.light_energy = float(def.get("light_e", 3.2))
 			lamp.omni_range = 10.0
 	for i in range(tunnel_coords.size() - 1):
 		for tz in tunnel_coords:
 			var mid_x: float = (tunnel_coords[i] + tunnel_coords[i+1]) * 0.5
-			var lamp := _make_light(Vector3(mid_x, 2.1, tz), false)
+			var lamp := _make_light(Vector3(mid_x, 2.2, tz), false)
+			lamp.light_energy = float(def.get("light_e", 3.0)) * 0.9
+			lamp.omni_range = 9.0
+	for j in range(tunnel_coords.size() - 1):
+		for tx in tunnel_coords:
+			var mid_z: float = (tunnel_coords[j] + tunnel_coords[j+1]) * 0.5
+			var lamp := _make_light(Vector3(tx, 2.2, mid_z), false)
 			lamp.light_energy = float(def.get("light_e", 3.0)) * 0.9
 			lamp.omni_range = 9.0
 
-	var l_h1 := _make_light(Vector3(94.0, 6.5, 58.0), false)
+	var l_h1 := _make_light(Vector3(94.0, 4.5, 58.0), false)
 	l_h1.omni_range = 18.0
-	l_h1.light_energy = float(def.get("light_e", 3.5)) * 1.3
-	var l_h2 := _make_light(Vector3(94.0, 6.5, 67.0), false)
+	l_h1.light_energy = float(def.get("light_e", 4.0)) * 1.3
+	var l_h2 := _make_light(Vector3(94.0, 4.5, 67.0), false)
 	l_h2.omni_range = 18.0
-	l_h2.light_energy = float(def.get("light_e", 3.5)) * 1.3
+	l_h2.light_energy = float(def.get("light_e", 4.0)) * 1.3
+	for hx in [86.0, 94.0, 102.0]:
+		for hz in [52.0, 73.0]:
+			var wl := _make_light(Vector3(hx, 3.2, hz), false)
+			wl.omni_range = 14.0
+			wl.light_energy = float(def.get("light_e", 4.0))
 
 	# 6. 行走点生成
 	for i in range(tunnel_coords.size()):
