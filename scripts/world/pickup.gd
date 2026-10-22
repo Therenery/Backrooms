@@ -1,21 +1,24 @@
 extends Area3D
-## 掉落物：世界里可捡的物品实体；走近自动吸入（参考 Minecraft）。
+## 掉落物：世界里可捡的物品实体；走近自动吸入。
 ##
 ## 重构说明：原来这是 pickups.gd 里的内部类 `Pickup`，节点全由代码 new 出来。
-## 抽成独立脚本后，**碰撞体、自转挂点这些固定结构**（见
+## 抽成独立脚本后，**碰撞体、静置挂点这些固定结构**（见
 ## scenes/pickups/pickup.tscn 与其中的 PickupScene）可以在编辑器里编辑。
 ##
 ## 为什么**外观不烘进场景**：物品网格的形状（flat/bottle/can/... 8 种）
 ## 和颜色都由 `Items.get_def(item_id)` 决定，属于**数据驱动的每实例外观**，
 ## 烘一个场景装不下。所以这里保留 `configure()` 按物品定义配形状。
+##
+## 物品不再自转、不再上下浮动，而是正常放在地面或桌面上，像被人随手搁下的。
 
 var item_id := ""
 var count := 1
 var meta := {}
-var t := 0.0
-var spin: Node3D
+var visual: Node3D
 var magnet_r := 1.7
 var armed := false
+## 物品静置时中心离自身原点的高度，由形状决定，用于把标签/光源抬到合适位置。
+var rest_y := 0.07
 
 func _ready() -> void:
 	collision_layer = 0
@@ -28,14 +31,13 @@ func _ready() -> void:
 ## 也可以在编辑器里手动调（item_id 设好之后）。
 func configure() -> void:
 	# 清掉上一次配的内容，允许重复调用
-	if spin != null and is_instance_valid(spin):
-		for c in spin.get_children():
+	if visual != null and is_instance_valid(visual):
+		for c in visual.get_children():
 			c.free()
-	if spin == null or not is_instance_valid(spin):
-		spin = Node3D.new()
-		spin.name = "Spin"
-		add_child(spin)
-	spin.position.y = 0.35
+	if visual == null or not is_instance_valid(visual):
+		visual = Node3D.new()
+		visual.name = "Spin"
+		add_child(visual)
 
 	var d := Items.get_def(item_id)
 	var col: Color = d.get("color", Color(0.8, 0.8, 0.8))
@@ -47,34 +49,46 @@ func configure() -> void:
 			var m := BoxMesh.new()
 			m.size = Vector3(0.22, 0.015, 0.3)
 			mi.mesh = m
+			rest_y = 0.01
 		"bottle":
 			var m := CylinderMesh.new()
 			m.top_radius = 0.06; m.bottom_radius = 0.07; m.height = 0.3
 			mi.mesh = m
+			rest_y = 0.15
 		"can":
 			var m := CylinderMesh.new()
 			m.top_radius = 0.08; m.bottom_radius = 0.08; m.height = 0.12
 			mi.mesh = m
+			rest_y = 0.06
 		"key":
 			var m := BoxMesh.new()
 			m.size = Vector3(0.04, 0.22, 0.02)
 			mi.mesh = m
+			rest_y = 0.02
+			# 平躺：绕 Z 轴倒下
+			mi.rotation.z = PI * 0.5
 		"device":
 			var m := BoxMesh.new()
 			m.size = Vector3(0.18, 0.28, 0.02)
 			mi.mesh = m
+			rest_y = 0.01
+			# 屏幕朝上：绕 X 轴翻过来
+			mi.rotation.x = PI * 0.5
 		"coin":
 			var m := CylinderMesh.new()
 			m.top_radius = 0.09; m.bottom_radius = 0.09; m.height = 0.02
 			mi.mesh = m
+			rest_y = 0.01
 		"tool":
 			var m := BoxMesh.new()
 			m.size = Vector3(0.07, 0.24, 0.05)
 			mi.mesh = m
+			rest_y = 0.12
 		_:
 			var m := BoxMesh.new()
 			m.size = Vector3(0.2, 0.14, 0.2)
 			mi.mesh = m
+			rest_y = 0.07
 	var mat := StandardMaterial3D.new()
 	mat.albedo_color = col
 	if Items.is_backrooms(item_id):
@@ -82,14 +96,19 @@ func configure() -> void:
 		mat.emission = col
 		mat.emission_energy_multiplier = 0.35
 	mi.material_override = mat
-	spin.add_child(mi)
+	visual.add_child(mi)
+
+	# 随便给个水平朝向，看着像随手放的
+	visual.rotation.y = randf() * TAU
+	visual.position.y = rest_y
 
 	var l := Props.make_label3d(
 		Items.display_name(item_id) + (" ×" + str(count) if count > 1 else ""),
 		20, Color(1, 1, 1, 0.85))
 	l.name = "NameLabel"
-	l.position.y = 0.55
-	spin.add_child(l)
+	# 名字标签抬到物品上方一点，别悬在半空
+	l.position.y = rest_y + 0.25
+	visual.add_child(l)
 
 	# 发光掉落物（扔出去的打火机/荧光棒）：照亮点，笑魇会被它引走
 	if meta.get("lit", false):
@@ -98,8 +117,9 @@ func configure() -> void:
 		glow.light_color = Color(1.0, 0.85, 0.6)
 		glow.light_energy = 1.1
 		glow.omni_range = 5.5
-		glow.position = Vector3(0, 0.45, 0)
-		spin.add_child(glow)
+		# 光源跟着物品高度走，不要浮在原来 0.45 的老位置
+		glow.position = Vector3(0, rest_y + 0.3, 0)
+		visual.add_child(glow)
 		if not is_in_group("light_drops"):
 			add_to_group("light_drops")
 
@@ -112,8 +132,8 @@ func build() -> void:
 		s.radius = 0.55
 		cs.shape = s
 		add_child(cs)
-	if spin == null or not is_instance_valid(spin):
-		spin = get_node_or_null("Spin") as Node3D
+	if visual == null or not is_instance_valid(visual):
+		visual = get_node_or_null("Spin") as Node3D
 	if not body_entered.is_connected(_on_body):
 		body_entered.connect(_on_body)
 	configure()
@@ -126,12 +146,25 @@ func build() -> void:
 func _arm_later() -> void:
 	await get_tree().create_timer(0.6).timeout
 	armed = true
+	# 等进树之后往下探一下表面，把物品放到地面/桌面上
+	_snap_to_surface()
+
+## 往下打一条射线，命中就把物品放到那个高度；打不到就原地不动。
+func _snap_to_surface() -> void:
+	if not is_inside_tree():
+		return
+	var from := global_position + Vector3(0, 0.5, 0)
+	var to := global_position + Vector3(0, -2.0, 0)
+	var q := PhysicsRayQueryParameters3D.create(from, to, Geom.LAYER_WORLD, [get_rid()])
+	var ss := get_world_3d().direct_space_state
+	if ss == null:
+		return
+	var hit := ss.intersect_ray(q)
+	if hit.is_empty():
+		return
+	global_position.y = hit.position.y
 
 func _process(delta: float) -> void:
-	t += delta
-	if spin != null and is_instance_valid(spin):
-		spin.rotation.y += delta * 1.6
-		spin.position.y = 0.35 + sin(t * 2.2) * 0.06
 	# 磁吸
 	if not armed:
 		return
