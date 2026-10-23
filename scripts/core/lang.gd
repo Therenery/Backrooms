@@ -74,6 +74,8 @@ const STRINGS := {
 	"mp_players": ["在线玩家", "Players Online"],
 	"mp_host_note": ["你就是主机；其他人直连你的 IP:端口。人数上限 1024。", "You are the host; others direct-connect to your IP:port. Cap: 1024."],
 	"mp_kicked": ["你已被移出房间", "You were kicked"],
+	"mp_reconnecting": ["连接中断，正在重连 (%d/%d)…", "Connection lost, reconnecting (%d/%d)…"],
+	"mp_reconnect_failed": ["重连失败，已返回菜单", "Reconnect failed"],
 	"mp_host_left": ["主机已离开", "Host left"],
 
 	# 暂停

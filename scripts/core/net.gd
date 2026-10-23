@@ -18,6 +18,13 @@ var remote_avatars := {}  # id -> Node3D
 var entity_net := {}      # net_id -> entity Node（客户端镜像）
 var next_entity_id := 1
 var _hb_t := 0.0
+var hb_sent := 0
+var hb_recv := 0
+var last_addr := ""
+var last_port := 25565
+var _reconnect_tries := 0
+var _reconnecting := false
+var _sweep_t := 0.0
 
 func _ready() -> void:
 	multiplayer.peer_connected.connect(_on_peer_connected)
@@ -41,6 +48,8 @@ func host_game(port: int, my_nm: String) -> bool:
 func join_game(addr: String, port: int, my_nm: String) -> bool:
 	var p := ENetMultiplayerPeer.new()
 	var err := p.create_client(addr, port)
+	last_addr = addr
+	last_port = port
 	if err != OK:
 		return false
 	multiplayer.multiplayer_peer = p
@@ -68,7 +77,12 @@ func _process(delta: float) -> void:
 	if _hb_t < 1.0:
 		return
 	_hb_t = 0.0
+	hb_sent += 1
 	if is_server:
+		_sweep_t += delta
+		if _sweep_t >= 2.0:
+			_sweep_t = 0.0
+			_sweep_peers()
 		if multiplayer.get_peers().size() > 0:
 			rpc("_hb")
 	else:
@@ -76,12 +90,27 @@ func _process(delta: float) -> void:
 
 @rpc("any_peer", "unreliable")
 func _hb() -> void:
+	hb_recv += 1
 	if is_server:
-		rpc_id(multiplayer.get_remote_sender_id(), "_hb_ack")
+		var sid := multiplayer.get_remote_sender_id()
+		if peers.has(sid):
+			peers[sid]["hb_t"] = Time.get_ticks_msec()
+		rpc_id(sid, "_hb_ack")
 
 @rpc("authority", "unreliable")
 func _hb_ack() -> void:
-	pass
+	hb_recv += 1
+
+## 服务端清扫：超过 8 秒没收到心跳的 peer 主动断开，避免服务端一直挂着已掉线的客户端
+func _sweep_peers() -> void:
+	var now := Time.get_ticks_msec()
+	for id in peers.keys():
+		var t0 := int(peers[id].get("hb_t", now))
+		if now - t0 > 8000:
+			peers.erase(id)
+			if multiplayer.multiplayer_peer != null:
+				multiplayer.multiplayer_peer.disconnect_peer(id)
+			peer_list_changed.emit()
 
 func my_id() -> int:
 	return multiplayer.get_unique_id() if connected else 1
@@ -96,6 +125,8 @@ func peer_names() -> Array:
 
 func _on_connected_to_server() -> void:
 	connected = true
+	_reconnect_tries = 0
+	_reconnecting = false
 	var _hp = multiplayer.multiplayer_peer.get_peer(1)
 	if _hp != null:
 		_hp.set_timeout(64, 5000, 60000)
@@ -108,7 +139,24 @@ func _on_connect_failed() -> void:
 func _on_server_disconnected() -> void:
 	connected = false
 	close_game()
+	# 客户端掉线先尝试自动重连，避免长连接被 ENet 误判超时后直接踢回菜单
+	if not is_server and last_addr != "" and _reconnect_tries < 3:
+		_reconnect_tries += 1
+		_reconnecting = true
+		Game.msg(L.tf("mp_reconnecting", [_reconnect_tries, 3]), Color(1, 0.8, 0.4))
+		get_tree().create_timer(1.0).timeout.connect(_do_reconnect)
+		return
+	_reconnecting = false
 	Game.msg(L.t("mp_host_left"), Color(1, 0.6, 0.6))
+
+## 自动重连：复用上次的地址与端口
+func _do_reconnect() -> void:
+	if last_addr == "":
+		_reconnecting = false
+		return
+	if not join_game(last_addr, last_port, my_name):
+		_reconnecting = false
+		Game.msg(L.t("mp_reconnect_failed"), Color(1, 0.6, 0.6))
 
 func _on_peer_connected(id: int) -> void:
 	pass  # 等客户端 _hello
@@ -128,7 +176,7 @@ func _hello(pname: String, lang: String) -> void:
 	if not is_server:
 		return
 	var id := multiplayer.get_remote_sender_id()
-	peers[id] = {"name": pname, "level": "", "pos": Vector3.ZERO, "yaw": 0.0, "lang": lang}
+	peers[id] = {"name": pname, "level": "", "pos": Vector3.ZERO, "yaw": 0.0, "lang": lang, "hb_t": Time.get_ticks_msec()}
 	peer_list_changed.emit()
 	# 回发世界信息
 	rpc_id(id, "_world_info", Game.world_seed, Game.level_id, Game.difficulty, Game.game_mode, Game.world_name)
