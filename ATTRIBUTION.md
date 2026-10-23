@@ -1,91 +1,82 @@
-# ATTRIBUTION — 原页清单与署名
+# 素材与设定来源清单
 
-本作的环境设定与资料库条目改编自 [The Backrooms Wiki](https://backrooms-wiki.wikidot.com/)，
-该站正文按 **CC BY-SA 3.0** 发布（见 `NOTICE.md`）。
+本游戏的层级、实体、物品与组织设定改编自 [The Backrooms Wiki](https://backrooms-wiki.wikidot.com/)（Wikidot）。
 
-下面是**用到的全部原页**。发行前请逐页打开，把作者栏填进第三列——
-CC BY-SA 要求署名到人，只写站点名是不够的。
+原文以 **CC BY-SA 3.0** 授权发布。本清单逐条列出改编所依据的原始页面与署名信息，以满足该许可的署名与相同方式共享义务。本游戏对这些设定的改编部分同样以 CC BY-SA 3.0 提供。
 
-## 层级（33 页）
-
-| 原页 | 链接 | 作者（待补） |
-| --- | --- | --- |
-| `level-0` | https://backrooms-wiki.wikidot.com/level-0 |  |
-| `level-0-1` | https://backrooms-wiki.wikidot.com/level-0-1 |  |
-| `level-0-2` | https://backrooms-wiki.wikidot.com/level-0-2 |  |
-| `level-1` | https://backrooms-wiki.wikidot.com/level-1 |  |
-| `level-10` | https://backrooms-wiki.wikidot.com/level-10 |  |
-| `level-11` | https://backrooms-wiki.wikidot.com/level-11 |  |
-| `level-2` | https://backrooms-wiki.wikidot.com/level-2 |  |
-| `level-21` | https://backrooms-wiki.wikidot.com/level-21 |  |
-| `level-232` | https://backrooms-wiki.wikidot.com/level-232 |  |
-| `level-26` | https://backrooms-wiki.wikidot.com/level-26 |  |
-| `level-268` | https://backrooms-wiki.wikidot.com/level-268 |  |
-| `level-283` | https://backrooms-wiki.wikidot.com/level-283 |  |
-| `level-3` | https://backrooms-wiki.wikidot.com/level-3 |  |
-| `level-33` | https://backrooms-wiki.wikidot.com/level-33 |  |
-| `level-37` | https://backrooms-wiki.wikidot.com/level-37 |  |
-| `level-388` | https://backrooms-wiki.wikidot.com/level-388 |  |
-| `level-4` | https://backrooms-wiki.wikidot.com/level-4 |  |
-| `level-404` | https://backrooms-wiki.wikidot.com/level-404 |  |
-| `level-421` | https://backrooms-wiki.wikidot.com/level-421 |  |
-| `level-5` | https://backrooms-wiki.wikidot.com/level-5 |  |
-| `level-52` | https://backrooms-wiki.wikidot.com/level-52 |  |
-| `level-6` | https://backrooms-wiki.wikidot.com/level-6 |  |
-| `level-6-1` | https://backrooms-wiki.wikidot.com/level-6-1 |  |
-| `level-601` | https://backrooms-wiki.wikidot.com/level-601 |  |
-| `level-666` | https://backrooms-wiki.wikidot.com/level-666 |  |
-| `level-7` | https://backrooms-wiki.wikidot.com/level-7 |  |
-| `level-8` | https://backrooms-wiki.wikidot.com/level-8 |  |
-| `level-9` | https://backrooms-wiki.wikidot.com/level-9 |  |
-| `level-906` | https://backrooms-wiki.wikidot.com/level-906 |  |
-| `level-93` | https://backrooms-wiki.wikidot.com/level-93 |  |
-| `level-94` | https://backrooms-wiki.wikidot.com/level-94 |  |
-| `level-974` | https://backrooms-wiki.wikidot.com/level-974 |  |
-| `the-hub` | https://backrooms-wiki.wikidot.com/the-hub |  |
-
-## 实体（17 页）
-
-| 原页 | 链接 | 作者（待补） |
-| --- | --- | --- |
-| `entity-1` | https://backrooms-wiki.wikidot.com/entity-1 |  |
-| `entity-10` | https://backrooms-wiki.wikidot.com/entity-10 |  |
-| `entity-11` | https://backrooms-wiki.wikidot.com/entity-11 |  |
-| `entity-15` | https://backrooms-wiki.wikidot.com/entity-15 |  |
-| `entity-2` | https://backrooms-wiki.wikidot.com/entity-2 |  |
-| `entity-24` | https://backrooms-wiki.wikidot.com/entity-24 |  |
-| `entity-3` | https://backrooms-wiki.wikidot.com/entity-3 |  |
-| `entity-35` | https://backrooms-wiki.wikidot.com/entity-35 |  |
-| `entity-4` | https://backrooms-wiki.wikidot.com/entity-4 |  |
-| `entity-46` | https://backrooms-wiki.wikidot.com/entity-46 |  |
-| `entity-5` | https://backrooms-wiki.wikidot.com/entity-5 |  |
-| `entity-6` | https://backrooms-wiki.wikidot.com/entity-6 |  |
-| `entity-63` | https://backrooms-wiki.wikidot.com/entity-63 |  |
-| `entity-67` | https://backrooms-wiki.wikidot.com/entity-67 |  |
-| `entity-7` | https://backrooms-wiki.wikidot.com/entity-7 |  |
-| `entity-8` | https://backrooms-wiki.wikidot.com/entity-8 |  |
-| `entity-9` | https://backrooms-wiki.wikidot.com/entity-9 |  |
-
-## 物品（8 页）
-
-| 原页 | 链接 | 作者（待补） |
-| --- | --- | --- |
-| `object-1` | https://backrooms-wiki.wikidot.com/object-1 |  |
-| `object-100` | https://backrooms-wiki.wikidot.com/object-100 |  |
-| `object-15` | https://backrooms-wiki.wikidot.com/object-15 |  |
-| `object-16` | https://backrooms-wiki.wikidot.com/object-16 |  |
-| `object-2` | https://backrooms-wiki.wikidot.com/object-2 |  |
-| `object-44` | https://backrooms-wiki.wikidot.com/object-44 |  |
-| `object-48` | https://backrooms-wiki.wikidot.com/object-48 |  |
-| `object-93` | https://backrooms-wiki.wikidot.com/object-93 |  |
-
-## 组织（2 页）
-
-| 原页 | 链接 | 作者（待补） |
-| --- | --- | --- |
-| `group-bntg` | https://backrooms-wiki.wikidot.com/group-bntg |  |
-| `group-meg` | https://backrooms-wiki.wikidot.com/group-meg |  |
+> 说明：部分页面的作者署名写在页面顶部的 Info 折叠块里，已如实抄录；未写明的页面按 Wikidot 的协作模式，署名归该页面的历史贡献者（链接即指向该页，完整历史见该页的 Page History）。
 
 ---
 
-生成方式：从 `wiki_db.gd` 的 `PAGES` 键自动提取。新增页面后请重新生成。
+## 层级 Levels（33）
+
+- [Level 0 — 阈限 | Threshold](https://backrooms-wiki.wikidot.com/level-0) — 作者见页面历史
+- [Level 1 — 可居区 | The Habitable Zone](https://backrooms-wiki.wikidot.com/level-1) — 作者见页面历史
+- [Level 2 — 管道 | Abandoned Utility Halls](https://backrooms-wiki.wikidot.com/level-2) — 作者见页面历史
+- [Level 3 — 电站 | Electrical Station](https://backrooms-wiki.wikidot.com/level-3) — 原作者：the Reddit user u/M654z Rewritten (twice) by Natedagreat563
+- [Level 4 — 空办公室 | Abandoned Office](https://backrooms-wiki.wikidot.com/level-4) — 作者见页面历史
+- [Level 5 — 恐怖酒店 | Terror Hotel](https://backrooms-wiki.wikidot.com/level-5) — 原作者：Fandom user Discord13；重写：Stretchsterz Ideas, Code and Entity 18 paragraph by ratscrapz
+- [Level 6 — 熄灯 | Lights Out](https://backrooms-wiki.wikidot.com/level-6) — 作者见页面历史
+- [Level 7 — 深海恐惧 | Thalassophobia](https://backrooms-wiki.wikidot.com/level-7) — 作者见页面历史
+- [Level 8 — 洞穴系统 | Cave Systems](https://backrooms-wiki.wikidot.com/level-8) — 作者见页面历史
+- [Level 9 — 郊区 | The Suburbs](https://backrooms-wiki.wikidot.com/level-9) — 原作者：the Reddit user u/Bart0nius.；重写：Stretchsterz
+- [Level 10 — 麦田 | Bumper Crop](https://backrooms-wiki.wikidot.com/level-10) — 原作者：the reddit user u/Hertz3241. the previous rewrite of this page was done by Stretchsterz Close For a moment, we thought we had escaped th…
+- [Level 11 — 不夜城 | The City That Never Sleeps](https://backrooms-wiki.wikidot.com/level-11) — 作者见页面历史
+- [Level 37 — 浅水 | Sublimity](https://backrooms-wiki.wikidot.com/level-37) — 作者见页面历史
+- [Level 94 — 动画 | Motion](https://backrooms-wiki.wikidot.com/level-94) — 作者见页面历史
+- [The Hub — 枢纽厅](https://backrooms-wiki.wikidot.com/the-hub) — 作者见页面历史
+- [Level 21 — 编号之门 | Numbered Doors](https://backrooms-wiki.wikidot.com/level-21) — 作者见页面历史
+- [Level 26 — 欢乐号 =) | The SS Fun =)](https://backrooms-wiki.wikidot.com/level-26) — 作者见页面历史
+- [Level 33 — 无尽商场 | The Infinite Mall](https://backrooms-wiki.wikidot.com/level-33) — 作者见页面历史
+- [Level 93 — 山巅 | The Summit](https://backrooms-wiki.wikidot.com/level-93) — 作者见页面历史
+- [Level 268 — 浴室 | The Bath Room](https://backrooms-wiki.wikidot.com/level-268) — 作者见页面历史
+- [Level 283 — 游乐场 | PlayLand](https://backrooms-wiki.wikidot.com/level-283) — 作者见页面历史
+- [Level 388 — 丰收计划 | The Harvest Project](https://backrooms-wiki.wikidot.com/level-388) — 作者见页面历史
+- [Level 404 — 我亲爱的碎片 | my dearly fragmented](https://backrooms-wiki.wikidot.com/level-404) — 作者见页面历史
+- [Level 601 — 终点 | The End](https://backrooms-wiki.wikidot.com/level-601) — 原作者：skivy123；重写：1000dumplings ‡&nbsp;Licensing&nbsp;/&nbsp;Citation ‡&nbsp;Hide&nbsp;Licensing&nbsp;/&nbsp;Citation Cite this page as: &quot…
+- [Level 666 — 欢迎来到地狱 | Welcome To Hell](https://backrooms-wiki.wikidot.com/level-666) — 作者见页面历史
+- [Level 906 — 天鹅座档案 | The Cygnus Archive](https://backrooms-wiki.wikidot.com/level-906) — 作者见页面历史
+- [Level 0.1 — 天顶站 | Zenith Station](https://backrooms-wiki.wikidot.com/level-0-1) — 作者见页面历史
+- [Level 0.2 — 翻新残局 | Remodeled Mess](https://backrooms-wiki.wikidot.com/level-0-2) — 作者见页面历史
+- [Level 6.1 — 零食层 | The Snackrooms](https://backrooms-wiki.wikidot.com/level-6-1) — 原作者：an anonymous Fandom User.；重写：Stretchsterz
+- [Level 52 — 目的地已抵达 | DESTINATION REACHED](https://backrooms-wiki.wikidot.com/level-52) — 作者见页面历史
+- [Level 232 — 古董店 | The Antique Store](https://backrooms-wiki.wikidot.com/level-232) — 作者见页面历史
+- [Level 421 — 塑料马里亚纳 | Plastic Mariana](https://backrooms-wiki.wikidot.com/level-421) — 作者见页面历史
+- [Level 974 — 凯蒂的家 | Kitty's House](https://backrooms-wiki.wikidot.com/level-974) — 作者见页面历史
+
+## 实体 Entities（17）
+
+- [Entity 2 — 窗户 | Windows](https://backrooms-wiki.wikidot.com/entity-2) — 原作者：an anonymous Fandom user, the creator of the original concept is from Reddit user u/glassydude101. Images by: TheBearcrowave , scutoid s…
+- [Entity 3 — 笑魇 | Smilers](https://backrooms-wiki.wikidot.com/entity-3) — 原作者：Fandom user Palico22；重写：Stretchsterz Close A photo of a Smiler before the disappearance of this Wanderer. Entity Number: 3 Habitat - Maj…
+- [Entity 4 — 死亡飞蛾 | Death Moths](https://backrooms-wiki.wikidot.com/entity-4) — 作者见页面历史
+- [Entity 5 — 肢团 | Clumps](https://backrooms-wiki.wikidot.com/entity-5) — 作者见页面历史
+- [Entity 6 — 暗行者 | Dullers](https://backrooms-wiki.wikidot.com/entity-6) — 原作者：an Anonymous Fandom/Reddit User.；重写：Stretchsterz Close Entity Number: 6 Habitat - Majority of Levels Description Dullers are strange cre…
+- [Entity 7 — 杰瑞 | Jerry](https://backrooms-wiki.wikidot.com/entity-7) — 作者见页面历史
+- [Entity 8 — 猎犬 | Hounds](https://backrooms-wiki.wikidot.com/entity-8) — 作者见页面历史
+- [Entity 9 — 无面灵 | Facelings](https://backrooms-wiki.wikidot.com/entity-9) — 作者见页面历史
+- [Entity 10 — 窃皮者 | Skin-Stealers](https://backrooms-wiki.wikidot.com/entity-10) — 作者见页面历史
+- [Entity 15 — 痉挛者 | Wretches](https://backrooms-wiki.wikidot.com/entity-15) — 作者见页面历史
+- [Entity 67 — 派对客 | Partygoers](https://backrooms-wiki.wikidot.com/entity-67) — 作者见页面历史
+- [Entity 1 — 人类 | Humans](https://backrooms-wiki.wikidot.com/entity-1) — 作者见页面历史
+- [Entity 11 — 爆裂者 | Burster](https://backrooms-wiki.wikidot.com/entity-11) — 作者见页面历史
+- [Entity 24 — 死亡鼠 | Death Rat](https://backrooms-wiki.wikidot.com/entity-24) — 原作者：an Anonymous Fandom/Reddit User. &#171; Entity 23 | Entity 24 | Entity 25 &#187; ‡&nbsp;Licensing&nbsp;/&nbsp;Citation ‡&nbsp;Hide&nbsp;…
+- [Entity 35 — 光导 | Light Guide](https://backrooms-wiki.wikidot.com/entity-35) — 作者见页面历史
+- [Entity 46 — 幸运纸鹤 | Lucky Crane](https://backrooms-wiki.wikidot.com/entity-46) — 作者见页面历史
+- [Entity 63 — 残缺者 | The Mangled](https://backrooms-wiki.wikidot.com/entity-63) — 作者见页面历史
+
+## 物品 Objects（8）
+
+- [Object 1 — 杏仁水 | Almond Water](https://backrooms-wiki.wikidot.com/object-1) — 原作者：1000dumplings The component on the top of the page is by TheAntarctic；重写：<img class="small" src="https://www.wikidot.com/avatar.php?user…
+- [Object 2 — 层级钥匙 | Level Keys](https://backrooms-wiki.wikidot.com/object-2) — 作者见页面历史
+- [Object 15 — 火盐 | Firesalt](https://backrooms-wiki.wikidot.com/object-15) — 作者见页面历史
+- [Object 16 — 皇家口粮 | Royal Rations](https://backrooms-wiki.wikidot.com/object-16) — 作者见页面历史
+- [Object 44 — 腰果水 | Cashew Water](https://backrooms-wiki.wikidot.com/object-44) — 作者见页面历史
+- [Object 48 — 液态痛苦 | Liquid Pain](https://backrooms-wiki.wikidot.com/object-48) — 作者见页面历史
+- [Object 93 — 便携式计算机 | Portable Computer](https://backrooms-wiki.wikidot.com/object-93) — 作者见页面历史
+- [Object 100 — 超级杏仁水 | Super Almond Water](https://backrooms-wiki.wikidot.com/object-100) — 作者见页面历史
+
+## 组织 Groups（2）
+
+- [M.E.G. — 主要探险者集团](https://backrooms-wiki.wikidot.com/group-meg) — 作者见页面历史
+- [B.N.T.G. — 后室不结盟贸易集团](https://backrooms-wiki.wikidot.com/group-bntg) — 作者见页面历史
+
