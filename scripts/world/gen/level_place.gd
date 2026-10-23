@@ -408,9 +408,13 @@ static func _place_bases(lv) -> void:
 static func _place_props_special(lv) -> void:
 	var id = str(lv.def.get("id", ""))
 	_place_furniture(lv, id)
+	lv._pm("ps/furniture")
 	_place_extinguishers(lv, id)
+	lv._pm("ps/ext")
 	_place_manholes_and_sewers(lv, id)
+	lv._pm("ps/sewer")
 	_place_level_special(lv, str(lv.def.get("special", "")), id)
+	lv._pm("ps/special")
 	if id == "L94":
 		lv.is_night = false
 		lv.day_timer = 0.0

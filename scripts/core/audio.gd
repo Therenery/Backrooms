@@ -27,13 +27,53 @@ var _amb_in_target_amp := 0.0
 var _amb_out_start_amp := 0.0
 var _current_amb_key := ""
 
+## 导出包里的音频清单（由 tools/gen_audio_manifest.gd 生成）。
+## 导出后的 PCK 里 DirAccess 能进目录、但列不出 .ogg，正式包里 _samples 会是空的，
+## 一个音效都放不出来。所以正式包必须走这份显式清单，不能再依赖运行时目录扫描。
+const Manifest := preload("res://scripts/core/audio_manifest.gd")
+
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
-	_scan_and_load_samples("res://assets/audio")
+	if not _load_from_manifest():
+		_scan_and_load_samples("res://assets/audio")
+	print("[Audio] 音频素材预加载完成，共 ", _samples.size(), " 个索引键")
 	_init_pools()
 	_init_ambience_players()
 
-## 递归加载 assets/audio 目录下所有 ogg，环境底噪设 loop=true
+func _load_from_manifest() -> bool:
+	for rel in Manifest.FILES:
+		var key := str(rel)
+		var stream := load("res://assets/audio/" + key + ".ogg") as AudioStream
+		if stream == null:
+			continue
+		_register(key, stream)
+	return not _samples.is_empty()
+
+## 把一个音频流登记进索引，并按目录前缀分好组
+func _register(rel: String, stream: AudioStream) -> void:
+	var base := rel.get_file()
+	# 环境底噪设 loop=true
+	if rel.begins_with("amb/") and stream is AudioStreamOggVorbis:
+		(stream as AudioStreamOggVorbis).loop = true
+	_samples[rel] = stream
+	_samples[base] = stream
+	_samples["res://assets/audio/" + rel + ".ogg"] = stream
+	if rel.begins_with("footstep/"):
+		var surf: String = base.split("_")[0]
+		if not _footsteps.has(surf):
+			_footsteps[surf] = []
+		_footsteps[surf].append(stream)
+	elif rel.begins_with("door/"):
+		_add_group("door/" + base.split("_")[0], stream)
+	elif rel.begins_with("entity/") or rel.begins_with("glitch/") or rel.begins_with("world/") or rel.begins_with("amb/"):
+		_add_group(base.split("_")[0], stream)
+
+func _add_group(grp: String, stream: AudioStream) -> void:
+	if not _random_groups.has(grp):
+		_random_groups[grp] = []
+	_random_groups[grp].append(stream)
+
+## 编辑器里的兜底：没有清单时直接扫目录
 func _scan_and_load_samples(dir_path: String) -> void:
 	var d := DirAccess.open(dir_path)
 	if d == null:
@@ -49,57 +89,9 @@ func _scan_and_load_samples(dir_path: String) -> void:
 			var full_path := dir_path.path_join(file_name)
 			var stream := load(full_path) as AudioStream
 			if stream != null:
-				var rel := full_path.trim_prefix("res://assets/audio/").trim_suffix(".ogg")
-				var base := file_name.trim_suffix(".ogg")
-				
-				# 环境底噪设 loop=true
-				if rel.begins_with("amb/") and stream is AudioStreamOggVorbis:
-					(stream as AudioStreamOggVorbis).loop = true
-				
-				_samples[rel] = stream
-				_samples[base] = stream
-				_samples[full_path] = stream
-				
-				# 分类分组，方便随机抽取
-				if rel.begins_with("footstep/"):
-					var parts := base.split("_")
-					var surf := parts[0]
-					if not _footsteps.has(surf):
-						_footsteps[surf] = []
-					_footsteps[surf].append(stream)
-				elif rel.begins_with("door/"):
-					var parts := base.split("_")
-					var grp: String = "door/" + parts[0]
-					if not _random_groups.has(grp):
-						_random_groups[grp] = []
-					_random_groups[grp].append(stream)
-				elif rel.begins_with("entity/"):
-					var parts := base.split("_")
-					var grp: String = parts[0]
-					if not _random_groups.has(grp):
-						_random_groups[grp] = []
-					_random_groups[grp].append(stream)
-				elif rel.begins_with("glitch/"):
-					var parts := base.split("_")
-					var grp: String = parts[0]
-					if not _random_groups.has(grp):
-						_random_groups[grp] = []
-					_random_groups[grp].append(stream)
-				elif rel.begins_with("world/"):
-					var parts := base.split("_")
-					var grp: String = parts[0]
-					if not _random_groups.has(grp):
-						_random_groups[grp] = []
-					_random_groups[grp].append(stream)
-				elif rel.begins_with("amb/"):
-					var parts := base.split("_")
-					var grp: String = parts[0]
-					if not _random_groups.has(grp):
-						_random_groups[grp] = []
-					_random_groups[grp].append(stream)
+				_register(full_path.trim_prefix("res://assets/audio/").trim_suffix(".ogg"), stream)
 		file_name = d.get_next()
 	d.list_dir_end()
-	print("[Audio] 音频素材预加载完成，共 ", _samples.size(), " 个索引键")
 
 ## 初始化 24 个 3D 播放器 + 8 个 2D 播放器
 func _init_pools() -> void:

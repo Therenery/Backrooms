@@ -1177,17 +1177,42 @@ static func escalator_step(w: float, steps: int) -> Node3D:
 		n.add_child(m)
 	return n
 
+## 书架的共享材质。
+##
+## 原来每个书架都 make_material("bookshelf", ..., seed = 5 + i)，seed 不同 ->
+## 材质缓存键不同 -> 每块书架都重新生成一整套 512² 程序化贴图。
+## L601 一次摆 3 排、每排 5 个书架 + 15 条书脊，实测在 _place_level_special
+## 里吃掉 2.0 秒（占整层生成时间的一半）。
+## 改成固定一套木色 + 6 种书脊色，材质缓存能直接复用。
+static var _shelf_wood_mat: Material
+static var _book_mats: Array = []
+
+static func _shelf_wood() -> Material:
+	if _shelf_wood_mat == null:
+		_shelf_wood_mat = Geom.make_material("bookshelf", Color(0.42, 0.3, 0.2), "wood", 5)
+	return _shelf_wood_mat
+
+static func _book_mat(i: int) -> Material:
+	if _book_mats.is_empty():
+		var cols := [
+			Color(0.62, 0.28, 0.22), Color(0.30, 0.36, 0.52), Color(0.55, 0.50, 0.30),
+			Color(0.38, 0.24, 0.18), Color(0.26, 0.34, 0.28), Color(0.58, 0.42, 0.50),
+		]
+		for k in range(cols.size()):
+			_book_mats.append(Geom.plain_material("book_%d" % k, cols[k], 0.9))
+	return _book_mats[i % _book_mats.size()]
+
 static func shelf_row(n: int) -> Node3D:
 	var root := Node3D.new()
+	var wood := _shelf_wood()
 	for i in range(n):
-		var s := Props.box_mesh(Vector3(0.5, 2.6, 3.2),
-			Geom.make_material("bookshelf", Color(0.42, 0.3, 0.2), "wood", 5 + i),
+		var s := Props.box_mesh(Vector3(0.5, 2.6, 3.2), wood,
 			Vector3(float(i) * 0.7, 1.3, 0))
 		root.add_child(s)
 		# 排书的彩条
 		for row in range(3):
 			var books := Props.box_mesh(Vector3(0.44, 0.25, randf_range(1.4, 2.8)),
-				Geom.plain_material("book%d_%d" % [i, row], Color(randf_range(0.5,0.8), randf_range(0.3,0.6), randf_range(0.2,0.4)), 0.9),
+				_book_mat(i * 3 + row),
 				Vector3(float(i) * 0.7, 0.75 + row * 0.8, -0.1))
 			root.add_child(books)
 	return root
