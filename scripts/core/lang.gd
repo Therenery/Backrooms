@@ -16,6 +16,7 @@ const STRINGS := {
 	"menu_settings": ["设置", "Settings"],
 	"menu_credits": ["鸣谢", "Credits"],
 	"menu_quit": ["退出游戏", "Quit"],
+	"loading_level": ["正在进入 %s…", "Entering %s…"],
 	# 鸣谢页
 	"credits_title": ["鸣谢与素材许可", "Credits & Licenses"],
 	"credits_note": ["本页列出所有需要署名的 CC-BY 素材。CC BY 3.0 要求保留作者与许可信息，商业发行时必须可见。", "Every CC-BY asset used is listed here. CC BY 3.0 requires keeping author and license notices visible in commercial builds."],

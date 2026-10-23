@@ -28,6 +28,7 @@ var travel_lbl: Label
 var press_lbl: Label
 var level_def := {}
 var debug_lbl: Label
+var loading_lbl: Label
 
 ## 按"屏幕相对位置"摆放一个控件。
 ##
@@ -419,6 +420,21 @@ func _build() -> void:
 	fade.modulate.a = 0
 	add_child(fade)
 
+	# 层级生成提示。生成是同步的，最重的层要 3 秒以上，主线程整个卡住，
+	# 黑屏上什么都不显示的话玩家会以为程序死了。这里只放一行静止的文字。
+	loading_lbl = Label.new()
+	loading_lbl.name = "Loading"
+	loading_lbl.set_anchors_preset(Control.PRESET_FULL_RECT)
+	loading_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	loading_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	loading_lbl.add_theme_font_size_override("font_size", 26)
+	loading_lbl.add_theme_color_override("font_color", Color(0.80, 0.83, 0.86, 1.0))
+	loading_lbl.add_theme_color_override("font_outline_color", Color(0, 0, 0, 1))
+	loading_lbl.add_theme_constant_override("outline_size", 6)
+	loading_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	loading_lbl.visible = false
+	add_child(loading_lbl)
+
 func refresh_bars() -> void:
 	# 四条状态条：图标 + 九宫格填充 + 右侧数值
 	var hp := clampf(Game.hp / 100.0, 0.0, 1.0)
@@ -612,6 +628,18 @@ func flash(col := Color(0.9, 1.0, 0.85, 0.85), dur := 3.5) -> void:
 	var tw := create_tween()
 	dmg_fx.color = col
 	tw.tween_property(dmg_fx, "color:a", 0.0, dur)
+
+## 生成层级期间显示一行提示（画在黑屏之上）。
+func show_loading(text: String) -> void:
+	if loading_lbl == null:
+		return
+	loading_lbl.text = text
+	loading_lbl.visible = true
+
+func hide_loading() -> void:
+	if loading_lbl == null:
+		return
+	loading_lbl.visible = false
 
 func fade_out(cb: Callable, hold := 0.2) -> void:
 	# 切出：黑屏一下（默认无任何音效或粒子）

@@ -222,6 +222,11 @@ func _give_starting_items() -> void:
 		player.give("water_bottle", 1)
 
 func _load_level(id: String) -> void:
+	# 先把"正在进入"画上去，让出两帧确认它真的渲染出来了，再开始同步生成。
+	# 否则生成期间玩家看到的是上一帧的定格画面，像程序卡死。
+	get_tree().call_group("hud", "show_loading", L.t("loading_level") % Levels.title_of(id))
+	await get_tree().process_frame
+	await get_tree().process_frame
 	if level and is_instance_valid(level):
 		level.queue_free()
 		await get_tree().process_frame
@@ -238,6 +243,7 @@ func _load_level(id: String) -> void:
 	# 如果这次切层是 /tp 触发的，落点要修正到玩家指定的坐标
 	if chat_ui != null:
 		chat_ui.apply_pending_tp()
+	get_tree().call_group("hud", "hide_loading")
 
 func request_travel(target: String, method := "noclip") -> void:
 	if travel_lock or target == "":
@@ -253,7 +259,10 @@ func request_travel(target: String, method := "noclip") -> void:
 			break
 	travel_lock = true
 	var cb := func():
-		_load_level(target)
+		# 必须 await：_load_level 内部会先让出帧再同步生成整层，
+		# 不 await 的话 fade_in 会在生成开始前就启动，冻在半透明状态，
+		# 玩家看到的是"淡入到一半卡死"的定格画面。
+		await _load_level(target)
 		if method == "door":
 			Audio.play_at_player("door/close_" + str(randi_range(1, 4)))
 		get_tree().call_group("hud", "fade_in")
