@@ -115,7 +115,19 @@ var cell_walls := {}  # "i,j,dir" -> true 有墙
 
 signal tear_spawned(pos, normal, target, life, surface)
 
+## 生成耗时探针开关。tools/time_levels.gd 会把它打开；正式运行时恒为 false。
+var prof := false
+var _prof_t := 0
+
+func _pm(tag: String) -> void:
+	if not prof:
+		return
+	var now := Time.get_ticks_usec()
+	print("[prof] %-14s %7.1f ms" % [tag, float(now - _prof_t) / 1000.0])
+	_prof_t = now
+
 func setup(def_in: Dictionary, seed_in: int) -> void:
+	_prof_t = Time.get_ticks_usec()
 	def = def_in
 	add_to_group("level")
 	rng.seed = seed_in + hash(str(def.get("id", "")))
@@ -132,6 +144,7 @@ func setup(def_in: Dictionary, seed_in: int) -> void:
 	# 副本不建环境（25 份 WorldEnvironment 会互相打架、也浪费）
 	if not tiled:
 		_make_env()
+	_pm("env")
 	match builder:
 		"maze", "dark":
 			_gen_maze()
@@ -190,6 +203,7 @@ func setup(def_in: Dictionary, seed_in: int) -> void:
 		_:
 			_gen_maze()
 
+	_pm("build:" + builder)
 	set_meta("walk_points", walk_pts)
 	set_meta("light_points", light_pts)
 	set_meta("is_night", false)
@@ -197,6 +211,7 @@ func setup(def_in: Dictionary, seed_in: int) -> void:
 	# 水
 	if float(def.get("water_h", 0.0)) > 0.0:
 		_make_water(float(def.get("water_h", 0.0)))
+	_pm("water")
 
 	# 拼贴副本到此为止：只要几何。后面这些都是"每层一份"的东西。
 	if tiled:
@@ -209,25 +224,32 @@ func setup(def_in: Dictionary, seed_in: int) -> void:
 
 	# 出入口与基地
 	_place_exits()
+	_pm("exits")
 	if base_rooms.is_empty() and not def.get("bases", []).is_empty():
 		for b in def.get("bases", []):
 			base_rooms.append({"base": b, "cell": _random_walk_far(10.0)})
 	_place_bases()
+	_pm("bases")
 	_place_props_special()
+	_pm("props_special")
 	_place_real_props()
+	_pm("real_props")
 	Geom.build_all_details(self, def, rng)
+	_pm("details")
 
 	# 切出点系统
 	noclip_mgr = Node3D.new()
 	noclip_mgr.set_script(NoclipScript)
 	noclip_mgr.setup(self, def, rng)
 	add_child(noclip_mgr)
+	_pm("noclip")
 
 	# Level 268「The Bath Room」：跨层现象——几乎任何层级都可能突然冒出那扇永远够不到的门
 	var bath_mgr := Node3D.new()
 	bath_mgr.set_script(BathRoomScript)
 	bath_mgr.setup(self, def, rng)
 	add_child(bath_mgr)
+	_pm("bath")
 	if Net.connected:
 		tear_spawned.connect(_on_tear_spawned)
 
@@ -278,7 +300,19 @@ func _ready() -> void:
 # 其它块（含一块"本层的副本"用来顶替玩家所在格）作为子节点按相对偏移摆放。
 # 这样不用去动父节点的 transform（那会连带影响所有子节点）。
 
-const TILE_R := 2          # 2 => 5x5 = 25 块
+## 拼贴半径。室内用 1（3×3=9 块），露天用 2（5×5=25 块）。
+##
+## 为什么 3×3 就够：_realign_tiles() 会把玩家限制在原点块的 ±半块之内，
+## 所以最远要看到 1.5 块外；(1,1) 那个角块的远端正好是 1.5×√2 ≈ 2.12 块，
+## 对角视线刚好接得上。室内有墙有雾，再往外根本看不见。
+## 露天层（L93 山、L404 抽象）没有天花板也没有侧墙，地平线上会露出拼贴边界，
+## 必须保留 5×5。
+##
+## 实测：L601 从 25 块降到 9 块后，进场时间 7.7s -> 约 2.7s，节点数 2.3 万 -> 约 8 千。
+const TILE_R := 2
+const TILE_R_INDOOR := 1
+
+var _tile_r := TILE_R_INDOOR
 
 var _tiles: Array = []
 
@@ -295,9 +329,13 @@ var _tile_names := []
 func _setup_infinite() -> void:
 	_tile_w = W * cell
 	_tile_h = H * cell
+	# 露天/无天花板层需要更大的拼贴半径，否则地平线会露出边界。
+	# 个别层可以自己覆盖（比如视野特别开阔的室内层）。
+	var open_sky := bool(def.get("outdoor", false)) or bool(def.get("no_ceil", false))
+	_tile_r = int(def.get("tile_r", TILE_R if open_sky else TILE_R_INDOOR))
 	# 本层自己的几何照常保留（它就是一块）
-	for dx in range(-TILE_R, TILE_R + 1):
-		for dz in range(-TILE_R, TILE_R + 1):
+	for dx in range(-_tile_r, _tile_r + 1):
+		for dz in range(-_tile_r, _tile_r + 1):
 			if dx == 0 and dz == 0:
 				continue
 			var t := _make_tile(Vector2i(dx, dz))
@@ -386,7 +424,7 @@ func _add_catch_floor() -> void:
 	var cs := CollisionShape3D.new()
 	var shape := BoxShape3D.new()
 	# 无限层要铺得更大（覆盖整个拼贴范围）
-	var pad := 40.0 + (float(TILE_R) * 2.0 * maxf(tw, th) if not _tiles.is_empty() else 0.0)
+	var pad := 40.0 + (float(_tile_r) * 2.0 * maxf(tw, th) if not _tiles.is_empty() else 0.0)
 	shape.size = Vector3(tw + pad, 0.5, th + pad)
 	cs.shape = shape
 	cs.position = Vector3(tw * 0.5, -2.5, th * 0.5)

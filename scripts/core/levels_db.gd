@@ -527,7 +527,7 @@ const LEVELS := [
 	# 这套无限浴室仅作为素材保留，hidden=true 无任何入口；真正的 268 由跨层随机事件呈现。
 		"id": "L268", "num": "268", "title_zh": "浴室", "title_en": "The Bath Room",
 		"net": false, "net_ms": 0, "hidden": true,
-		"cls": 2, "builder": "bathroom", "infinite": true, "wiki": "level-268",
+		"cls": 2, "builder": "bathroom", "infinite": true, "tile_r": 2, "wiki": "level-268",
 		"desc_zh": "白瓷砖、粉红的隔断、永远湿漉漉的地板。洗手池里偶尔有皇家口粮。别在隔间前逗留。",
 		"desc_en": "White tiles, pink stall walls, eternally wet floor. Royal Rations sometimes turn up at the sinks. Don't linger by the stalls.",
 		"size": [18, 16], "cell": 3.6, "wall_h": 2.7, "density": 0.42,
@@ -626,7 +626,7 @@ const LEVELS := [
 	{
 		"id": "L283", "num": "283", "title_zh": "腐坏之地", "title_en": "PlayLand",
 		"net": false, "net_ms": 0,
-		"cls": 4, "builder": "playland", "infinite": true, "wiki": "level-283",
+		"cls": 4, "builder": "playland", "infinite": true, "tile_r": 2, "wiki": "level-283",
 		"desc_zh": "空荡的儿童乐园：旋转木马、糖果店、充气城堡。白天还算友好；入夜后,别靠近旋转木马。",
 		"desc_en": "A deserted indoor amusement park: carousels, candy shops, bounce houses. Friendly by day; keep away from the carousel at night.",
 		"size": [22, 20], "cell": 4.4, "wall_h": 3.4, "density": 0.30, "dnight": true,
