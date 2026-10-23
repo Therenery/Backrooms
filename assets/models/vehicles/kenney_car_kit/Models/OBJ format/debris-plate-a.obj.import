@@ -1,0 +1,25 @@
+[remap]
+
+importer="wavefront_obj"
+importer_version=1
+type="Mesh"
+uid="uid://blhpwt8rpevp4"
+path="res://.godot/imported/debris-plate-a.obj-03d9c04f92cc8182f05934ccae7e8e6b.mesh"
+
+[deps]
+
+files=["res://.godot/imported/debris-plate-a.obj-03d9c04f92cc8182f05934ccae7e8e6b.mesh"]
+
+source_file="res://assets/models/vehicles/kenney_car_kit/Models/OBJ format/debris-plate-a.obj"
+dest_files=["res://.godot/imported/debris-plate-a.obj-03d9c04f92cc8182f05934ccae7e8e6b.mesh", "res://.godot/imported/debris-plate-a.obj-03d9c04f92cc8182f05934ccae7e8e6b.mesh"]
+
+[params]
+
+generate_tangents=true
+generate_lods=true
+generate_shadow_mesh=true
+generate_lightmap_uv2=false
+generate_lightmap_uv2_texel_size=0.2
+scale_mesh=Vector3(1, 1, 1)
+offset_mesh=Vector3(0, 0, 0)
+force_disable_mesh_compression=false
