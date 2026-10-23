@@ -13,6 +13,9 @@ var pause_panel: Control
 var death_panel: Control
 var credits_panel: Control
 var mp_status_lbl: Label
+var _lan_box: VBoxContainer = null
+var _lan_addr_edit: LineEdit = null
+var _lan_port_edit: LineEdit = null
 var dim: ColorRect
 var menu_overlay: CanvasLayer
 
@@ -361,17 +364,40 @@ func _show_multiplayer() -> void:
 	var name_edit := _line(L.t("mp_player_name"), Settings.player_name)
 	box.add_child(name_edit)
 
-	box.add_child(_sec(L.t("mp_host")))
+	# 先建好这两个输入框，局域网列表点一下要能把地址填进去；加入顺序决定显示顺序
 	var port_edit := _line(L.t("port"), str(Settings.last_port))
+	var addr_edit := _line(L.t("mp_join_addr"), "127.0.0.1")
+	_lan_port_edit = port_edit
+	_lan_addr_edit = addr_edit
+
+	# ---- 局域网自动发现 ----
+	box.add_child(_sec(L.t("mp_lan_sec")))
+	_lan_box = VBoxContainer.new()
+	_lan_box.add_theme_constant_override("separation", 4)
+	box.add_child(_lan_box)
+	if not Net.lan_found.is_connected(_on_lan_found):
+		Net.lan_found.connect(_on_lan_found)
+	Net.start_lan_scan()
+	_on_lan_found(Net.lan_servers)
+
+	# ---- 开房 ----
+	box.add_child(_sec(L.t("mp_host")))
 	box.add_child(port_edit)
 	box.add_child(_btn(L.t("mp_host"), func():
 		Settings.player_name = name_edit.text
 		Settings.save_cfg()
 		get_tree().call_group("game", "host_multiplayer", int(port_edit.text))))
+	var my_addr := _small("")
+	my_addr.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	my_addr.custom_minimum_size = Vector2(360, 0)
+	my_addr.text = L.t("mp_my_addrs") + "
+" + _fmt_local(int(port_edit.text))
+	box.add_child(my_addr)
 
+	# ---- 直连 ----
 	box.add_child(_sec(L.t("mp_join")))
 	box.add_child(_small(L.t("mp_join_hint")))
-	var addr_edit := _line(L.t("mp_join_addr"), "127.0.0.1")
+	box.add_child(_small(L.t("mp_addr_hint")))
 	box.add_child(addr_edit)
 	box.add_child(_btn(L.t("mp_connect"), func():
 		Settings.player_name = name_edit.text
@@ -380,6 +406,38 @@ func _show_multiplayer() -> void:
 	mp_status_lbl = _small("")
 	box.add_child(mp_status_lbl)
 	box.add_child(_btn(L.t("back"), show_main_menu, 260, "arrow_left"))
+
+func _on_lan_found(list: Array) -> void:
+	if _lan_box == null or not is_instance_valid(_lan_box):
+		return
+	for c in _lan_box.get_children():
+		c.queue_free()
+	if list.is_empty():
+		var e := _small(L.t("mp_lan_empty"))
+		e.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		e.custom_minimum_size = Vector2(360, 0)
+		_lan_box.add_child(e)
+		return
+	for s in list:
+		var host := str(s.get("addr", ""))
+		var prt := int(s.get("port", 0))
+		var label := "%s   %s" % [str(s.get("name", "?")), Net.fmt_addr(host, prt)]
+		var b := _btn(label, func():
+			if _lan_addr_edit != null and is_instance_valid(_lan_addr_edit):
+				_lan_addr_edit.text = Net.fmt_addr(host, prt)
+			if _lan_port_edit != null and is_instance_valid(_lan_port_edit):
+				_lan_port_edit.text = str(prt))
+		_lan_box.add_child(b)
+
+## 本机可以被连到的地址，开房时显示出来让对方照抄
+func _fmt_local(port: int) -> String:
+	var parts := []
+	for a in Net.local_addresses():
+		parts.append(Net.fmt_addr(str(a["addr"]), port))
+	if parts.is_empty():
+		return "-"
+	return "
+".join(parts)
 
 func mp_status(t: String) -> void:
 	if mp_status_lbl and is_instance_valid(mp_status_lbl):

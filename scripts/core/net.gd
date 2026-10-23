@@ -1,6 +1,8 @@
 extends Node
 ## 联机：ENet 直连，参考 Minecraft Java 的直连方式。
 ## 主机即服务器；客户端直连 IP:端口（默认 25565）。人数上限 1024。
+## 地址支持 IPv4、IPv6、域名：1.2.3.4:25565 / [2001:db8::1]:25565 / 裸 2001:db8::1 / example.com:25565
+## 主机默认绑 "::"，在 Windows/Linux 上都是双栈，同一个端口同时接受 IPv4 与 IPv6 客户端。
 ## 模型：世界几何按同一种子在各端确定性生成；实体/掉落/切出点由主机模拟并广播；
 ## 玩家各自模拟自身状态，变换与聊天经 RPC 同步。
 
@@ -9,6 +11,9 @@ signal connect_fail
 signal peer_list_changed
 signal chat_line(from_name, text)
 signal kicked
+signal lan_found(list)   # 局域网发现列表变化
+
+const LanBeacon := preload("res://scripts/core/lan_beacon.gd")
 
 var is_server := false
 var connected := false
@@ -25,6 +30,8 @@ var last_port := 25565
 var _reconnect_tries := 0
 var _reconnecting := false
 var _sweep_t := 0.0
+var _lan = null
+var lan_servers := []   # [{name, addr, port, age}] 局域网里发现的主机
 
 func _ready() -> void:
 	multiplayer.peer_connected.connect(_on_peer_connected)
@@ -32,30 +39,52 @@ func _ready() -> void:
 	multiplayer.connected_to_server.connect(_on_connected_to_server)
 	multiplayer.connection_failed.connect(_on_connect_failed)
 	multiplayer.server_disconnected.connect(_on_server_disconnected)
+	_lan = LanBeacon.new()
+	_lan.name = "LanBeacon"
+	add_child(_lan)
+	_lan.found.connect(_on_lan_found)
 
-func host_game(port: int, my_nm: String) -> bool:
+## bind_ip 默认 "::"（双栈）。要只开 IPv4 就传 "0.0.0.0"，只开 IPv6 传 "::1" 之外的全局地址。
+func host_game(port: int, my_nm: String, bind_ip := "::") -> bool:
 	var p := ENetMultiplayerPeer.new()
+	p.set_bind_ip(bind_ip)
 	var err := p.create_server(port, 1024)
+	if err != OK and bind_ip == "::":
+		# 少数环境不支持 IPv6，退回只监听 IPv4，避免开不了房
+		p = ENetMultiplayerPeer.new()
+		p.set_bind_ip("0.0.0.0")
+		err = p.create_server(port, 1024)
 	if err != OK:
 		return false
 	multiplayer.multiplayer_peer = p
 	is_server = true
 	connected = true
 	my_name = my_nm
+	last_port = port
 	Game.is_multi = true
+	if _lan != null:
+		_lan.announce(port, my_nm)
 	return true
 
+## addr 里可以自带端口（[::1]:25565 / 1.2.3.4:25565），带了就以它为准
 func join_game(addr: String, port: int, my_nm: String) -> bool:
+	var pa := split_addr(addr, port)
+	var host := str(pa["host"])
+	var prt := int(pa["port"])
+	if host == "":
+		host = "127.0.0.1"
 	var p := ENetMultiplayerPeer.new()
-	var err := p.create_client(addr, port)
-	last_addr = addr
-	last_port = port
+	var err := p.create_client(host, prt)
+	last_addr = host
+	last_port = prt
 	if err != OK:
 		return false
 	multiplayer.multiplayer_peer = p
 	is_server = false
 	my_name = my_nm
 	Game.is_multi = true
+	if _lan != null:
+		_lan.stop_announce()
 	return true
 
 func close_game() -> void:
@@ -68,6 +97,75 @@ func close_game() -> void:
 	remote_avatars.clear()
 	entity_net.clear()
 	Game.is_multi = false
+	if _lan != null:
+		_lan.stop_announce()
+
+# ---- 地址工具 ----
+## "1.2.3.4:25565" / "[2001:db8::1]:25565" / "2001:db8::1" / "example.com" -> {host, port}
+static func split_addr(text: String, def_port: int) -> Dictionary:
+	var s := text.strip_edges()
+	if s == "":
+		return {"host": "", "port": def_port}
+	if s.begins_with("["):
+		var e := s.find("]")
+		if e > 0:
+			var h := s.substr(1, e - 1)
+			var rest := s.substr(e + 1).strip_edges()
+			if rest.begins_with(":"):
+				var ps := rest.substr(1).strip_edges()
+				return {"host": h, "port": int(ps) if ps != "" else def_port}
+			return {"host": h, "port": def_port}
+	var colons := s.count(":")
+	if colons == 0:
+		return {"host": s, "port": def_port}
+	if colons == 1:
+		var i := s.find(":")
+		var p2 := s.substr(i + 1).strip_edges()
+		return {"host": s.substr(0, i), "port": int(p2) if p2 != "" else def_port}
+	# 冒号 >= 2 视为裸 IPv6，端口用默认值
+	return {"host": s, "port": def_port}
+
+static func is_ipv6(h: String) -> bool:
+	return h.count(":") >= 2
+
+static func fmt_addr(h: String, port: int) -> String:
+	if is_ipv6(h):
+		return "[" + h + "]:" + str(port)
+	return h + ":" + str(port)
+
+## 本机所有可能被外部连到的地址，供开房时显示给对方
+static func local_addresses() -> Array:
+	var out := []
+	var seen := {}
+	for a in IP.get_local_addresses():
+		if a.begins_with("127.") or a == "::1" or a == "0:0:0:0:0:0:0:1" or a.begins_with("0."):
+			continue
+		if a.begins_with("169.254."):
+			continue
+		if a.begins_with("fe80"):
+			continue   # 链路本地需要 scope id，填进去对方也用不了
+		if seen.has(a):
+			continue
+		seen[a] = true
+		var kind := "ipv6" if is_ipv6(a) else "ipv4"
+		if a.begins_with("100.") or a.begins_with("fd7a:115c:a1e0"):
+			kind = "tailscale"
+		out.append({"addr": a, "kind": kind})
+	out.sort_custom(func(x, y): return x["kind"] < y["kind"])
+	return out
+
+## 打开联机界面时开始扫局域网，离开时关掉
+func start_lan_scan() -> void:
+	if _lan != null:
+		_lan.start_listen()
+
+func stop_lan_scan() -> void:
+	if _lan != null:
+		_lan.stop_listen()
+
+func _on_lan_found(list: Array) -> void:
+	lan_servers = list
+	lan_found.emit(list)
 
 ## 应用层心跳：ENet 长时间无数据包时可能被误判超时，用空 RPC 保活
 func _process(delta: float) -> void:

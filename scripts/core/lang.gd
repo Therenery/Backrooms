@@ -63,7 +63,7 @@ const STRINGS := {
 	"mp_host": ["创建房间（主机）", "Host a World"],
 	"mp_join": ["加入房间（直连）", "Join via Direct Connect"],
 	"mp_join_addr": ["服务器地址", "Server Address"],
-	"mp_join_hint": ["填主机的 IP:端口，例如 192.168.1.5:25565", "Enter host IP:port, e.g. 192.168.1.5:25565"],
+	"mp_join_hint": ["填主机的 IP:端口（IPv4 / IPv6 / 域名都行）", "Enter host IP:port (IPv4 / IPv6 / hostname)"],
 	"mp_player_name": ["玩家名", "Player Name"],
 	"mp_connect": ["连接", "Connect"],
 	"mp_connecting": ["正在连接…", "Connecting…"],
@@ -77,6 +77,10 @@ const STRINGS := {
 	"mp_reconnecting": ["连接中断，正在重连 (%d/%d)…", "Connection lost, reconnecting (%d/%d)…"],
 	"mp_reconnect_failed": ["重连失败，已返回菜单", "Reconnect failed"],
 	"mp_host_left": ["主机已离开", "Host left"],
+	"mp_lan_sec": ["局域网房间（自动发现）", "LAN Worlds (auto-discovered)"],
+	"mp_lan_empty": ["暂时没发现房间。校园网常开 IPv4 AP 隔离，广播过不来时请用 IPv6 地址或直接填地址。", "No worlds found yet. Campus networks often isolate IPv4; use an IPv6 address or type it manually."],
+	"mp_my_addrs": ["你的地址（发给对方）", "Your address (share this)"],
+	"mp_addr_hint": ["支持 IPv4 / IPv6 / 域名，例如 192.168.1.5:25565、[2403:ac00::1]:25565、example.com:25565", "IPv4 / IPv6 / hostname, e.g. 192.168.1.5:25565, [2403:ac00::1]:25565, example.com:25565"],
 
 	# 暂停
 	"pause_title": ["游戏菜单", "Game Menu"],
