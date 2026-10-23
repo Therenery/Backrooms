@@ -27,6 +27,8 @@ var presses := 0               # 冲压币（快捷计数；也允许以物品�
 
 var in_game := false
 var is_multi := false
+var world_mode := "survival"   # 世界的模式（客户端加入时同步这个，不是本机 game_mode）
+var dedicated := false         # 专用服务器模式：本地没有真正的玩家
 var starting_items_given := false   # 初始装备只发一次（重生/读档不重复发）
 
 func diff_scale_dmg() -> float:
@@ -55,6 +57,7 @@ func diff_scale_sanity() -> float:
 
 func is_creative() -> bool: return game_mode == "creative"
 func is_spectator() -> bool: return game_mode == "spectator"
+func is_dedicated() -> bool: return dedicated
 
 func set_mode(m: String) -> void:
 	game_mode = m
@@ -65,6 +68,7 @@ func new_world(seed: int, diff: String, mode: String, wname := "") -> void:
 	world_seed = seed
 	difficulty = diff
 	game_mode = mode
+	world_mode = mode   # 世界设定的模式；专用服务器本地是旁观者，但发给客户端的是这个
 	world_name = wname if wname != "" else str(seed)
 	level_id = "L0"
 	hp = 100.0; hunger = 100.0; sanity = 100.0; stamina = 100.0

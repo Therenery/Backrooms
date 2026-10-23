@@ -41,6 +41,7 @@ VFS="*res://scripts/core/vfs.gd"
 Saves="*res://scripts/core/save_game.gd"
 Game="*res://scripts/core/game.gd"
 McpInteractionServer="*res://autoload/mcp_interaction_server.gd"
+Dedicated="*res://scripts/core/dedicated_server.gd"
 
 [debug]
 

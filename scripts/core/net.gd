@@ -257,9 +257,10 @@ func _do_reconnect() -> void:
 		Game.msg(L.t("mp_reconnect_failed"), Color(1, 0.6, 0.6))
 
 func _on_peer_connected(id: int) -> void:
-	pass  # 等客户端 _hello
+	print("[net] peer_connected ", id, " (server=", is_server, ")")
 
 func _on_peer_disconnected(id: int) -> void:
+	print("[net] peer_disconnected ", id)
 	peers.erase(id)
 	var av = remote_avatars.get(id)
 	if av and is_instance_valid(av):
@@ -277,7 +278,7 @@ func _hello(pname: String, lang: String) -> void:
 	peers[id] = {"name": pname, "level": "", "pos": Vector3.ZERO, "yaw": 0.0, "lang": lang, "hb_t": Time.get_ticks_msec()}
 	peer_list_changed.emit()
 	# 回发世界信息
-	rpc_id(id, "_world_info", Game.world_seed, Game.level_id, Game.difficulty, Game.game_mode, Game.world_name)
+	rpc_id(id, "_world_info", Game.world_seed, Game.level_id, Game.difficulty, Game.world_mode, Game.world_name)
 	_broadcast_chat("[server]", pname + " " + ("加入了游戏" if lang == "zh" else "joined"))
 
 @rpc("authority", "reliable")
