@@ -3419,6 +3419,9 @@ func _gen_fourdors() -> void:
 		{"is_z": false, "start": cx - sq_half - 2.0, "end": 2.0},
 	]
 
+	var tiled := bool(get_meta("is_tile", false))
+	var door_b := Geom.Builder.new()
+	door_b.mat = Geom.plain_material("fourdoor_leaf", Color(0.34, 0.26, 0.18), 0.82)
 	var id_pool := Levels.all_ids(false)
 	id_pool.erase("L21")
 
@@ -3461,6 +3464,12 @@ func _gen_fourdors() -> void:
 				var dpos := right_door_pos if is_right else left_door_pos
 				var dyaw := right_yaw if is_right else left_yaw
 				var door_num := 10 + rng.randi() % 990
+				if tiled:
+					if absf(sin(dyaw)) > 0.5:
+						door_b.box(dpos + Vector3(-0.06, 0, -0.45), dpos + Vector3(0.06, 2.2, 0.45))
+					else:
+						door_b.box(dpos + Vector3(-0.45, 0, -0.06), dpos + Vector3(0.45, 2.2, 0.06))
+					continue
 				if rng.randf() < 0.12 and not id_pool.is_empty():
 					var target_id: String = id_pool[rng.randi() % id_pool.size()]
 					var ex_door := Props.exit_door("metal", Game.resolve_exit_target("L21", {"to": target_id}), rng)
@@ -3484,6 +3493,8 @@ func _gen_fourdors() -> void:
 					num_lbl.position = Vector3(0, 2.35, 0.1)
 					d_stub.add_child(num_lbl)
 
+	if not door_b.is_empty():
+		_commit_boxes(door_b)
 	# 出生点设在中央小广场中心
 	spawn_cell = center
 	player_spawn = center + Vector3(0, 0.2, 0)
