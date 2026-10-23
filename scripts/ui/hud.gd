@@ -565,7 +565,7 @@ func travel_hint(prog: float, cue: String) -> void:
 	var pct := int(prog * 100)
 	var hint := ""
 	match cue:
-		"waves": hint = "🌊 …" if Settings.language == "en" else "🌊 海浪声越来越近了…"
+		"waves": hint = L.t("hud_travel_waves")
 		"signs": hint = "→ " + str(pct) + "%"
 		"road": hint = "👣 " + str(pct) + "%"
 	travel_lbl.text = hint

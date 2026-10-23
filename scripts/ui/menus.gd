@@ -446,8 +446,8 @@ func _build_pause() -> void:
 	# 每栏是"按键 + 说明"的行堆
 	var cols := [
 		[["WASD", "key_move"], ["MOUSE", "key_mouse"], ["SHIFT", "key_sprint"]],
-		[["C", "key_crouch"], ["SPACE", "key_jump"], ["E / 右键", "key_interact"]],
-		[["T", "key_torch"], ["TAB", "key_inventory"], ["1–5 / 滚轮", "key_hotbar"]],
+		[["C", "key_crouch"], ["SPACE", "key_jump"], [L.t("menu_key_interact"), "key_interact"]],
+		[["T", "key_torch"], ["TAB", "key_inventory"], [L.t("menu_key_hotbar"), "key_hotbar"]],
 	]
 	var ci := 0
 	for col in cols:

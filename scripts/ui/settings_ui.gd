@@ -134,7 +134,7 @@ func _rebuild(box: VBoxContainer) -> void:
 	ll.custom_minimum_size = Vector2(200, 0)
 	lang_row.add_child(ll)
 	var lang := OptionButton.new()
-	lang.add_item("中文")
+	lang.add_item(L.t("ui_lang_zh"))
 	lang.add_item("English")
 	lang.selected = 0 if Settings.language == "zh" else 1
 	lang.item_selected.connect(func(i):
@@ -212,7 +212,7 @@ func _rebuild(box: VBoxContainer) -> void:
 		Settings.reset_binds()
 		_rebuild(box))
 	box.add_child(reset)
-	box.add_child(_small("WASD · Shift · Space · Ctrl · E · F · G · Tab · T · Z · Q · V · P · 鼠标左键(使用) 右键(投掷)"))
+	box.add_child(_small(L.t("ui_binds_default_hint")))
 
 	var back := Button.new()
 	back.text = L.t("back")

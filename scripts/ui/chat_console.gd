@@ -22,28 +22,30 @@ extends CanvasLayer
 const MAX_LOG := 400
 
 ## 命令定义：名字 -> {usage, desc, args(补全类型)}
-const CMDS := {
-	"help": {"usage": "/help [命令]", "args": "cmd"},
-	"tp": {"usage": "/tp [目标] <层级> [x y z]", "args": "selector"},
-	"gamemode": {"usage": "/gamemode <survival|creative|spectator>", "args": "mode"},
-	"difficulty": {"usage": "/difficulty <peaceful|easy|normal|hard>", "args": "diff"},
-	"give": {"usage": "/give <物品|all> [数量]", "args": "item"},
-	"level": {"usage": "/level <层级>", "args": "level"},
-	"summon": {"usage": "/summon <实体>", "args": "entity"},
-	"heal": {"usage": "/heal", "args": ""},
-	"feed": {"usage": "/feed", "args": ""},
-	"sanity": {"usage": "/sanity [0-100]", "args": ""},
-	"clear": {"usage": "/clear", "args": ""},
-	"kill": {"usage": "/kill [目标]", "args": "selector"},
-	"pos": {"usage": "/pos", "args": ""},
-	"spawn": {"usage": "/spawn", "args": ""},
-	"seed": {"usage": "/seed", "args": ""},
-	"time": {"usage": "/time <day|night|0-24>", "args": "time"},
-	"levels": {"usage": "/levels", "args": ""},
-	"list": {"usage": "/list", "args": ""},
-	"kick": {"usage": "/kick <玩家>", "args": "player"},
-	"lang": {"usage": "/lang <zh|en>", "args": "lang"},
-}
+var CMDS: Dictionary:
+	get:
+		return {
+			"help": {"usage": L.t("chat_usage_help"), "args": "cmd"},
+			"tp": {"usage": L.t("chat_usage_tp"), "args": "selector"},
+			"gamemode": {"usage": "/gamemode <survival|creative|spectator>", "args": "mode"},
+			"difficulty": {"usage": "/difficulty <peaceful|easy|normal|hard>", "args": "diff"},
+			"give": {"usage": L.t("chat_usage_give"), "args": "item"},
+			"level": {"usage": L.t("chat_usage_level"), "args": "level"},
+			"summon": {"usage": L.t("chat_usage_summon"), "args": "entity"},
+			"heal": {"usage": "/heal", "args": ""},
+			"feed": {"usage": "/feed", "args": ""},
+			"sanity": {"usage": "/sanity [0-100]", "args": ""},
+			"clear": {"usage": "/clear", "args": ""},
+			"kill": {"usage": L.t("chat_usage_kill"), "args": "selector"},
+			"pos": {"usage": "/pos", "args": ""},
+			"spawn": {"usage": "/spawn", "args": ""},
+			"seed": {"usage": "/seed", "args": ""},
+			"time": {"usage": "/time <day|night|0-24>", "args": "time"},
+			"levels": {"usage": "/levels", "args": ""},
+			"list": {"usage": "/list", "args": ""},
+			"kick": {"usage": L.t("chat_usage_kick"), "args": "player"},
+			"lang": {"usage": "/lang <zh|en>", "args": "lang"},
+		}
 
 const SEL_COL := "#8fd0ff"
 const SYS_COL := "#cccccc"
@@ -369,7 +371,7 @@ func _refresh_suggestions() -> void:
 		sug_box.add_child(lbl)
 	if items.size() > shown:
 		var more := Label.new()
-		more.text = "  … 共 %d 项" % items.size()
+		more.text = L.t("chat_more_items") % items.size()
 		more.add_theme_font_size_override("font_size", 11)
 		more.add_theme_color_override("font_color", Color(0.6, 0.6, 0.62))
 		sug_box.add_child(more)
@@ -393,28 +395,28 @@ func _candidates(kind: String, word: String) -> Array:
 		"tp_first":
 			for s in ["@s", "@p", "@a", "@r"]:
 				if w == "" or s.begins_with(w):
-					out.append({"text": s + "  选择器", "value": s})
+					out.append({"text": s + "  " + L.t("chat_sug_selector"), "value": s})
 			# 也可以直接开始打层级
 			for lid in Levels.all_ids():
 				var l := str(lid)
 				if w != "" and l.to_lower().begins_with(w):
 					out.append({"text": l + "  " + Levels.title_of(l), "value": l})
 			if w != "" and "~".begins_with(w):
-				out.append({"text": "~  相对坐标", "value": "~"})
+				out.append({"text": "~  " + L.t("chat_sug_rel_coord"), "value": "~"})
 		"level", "level_or_xyz":
 			for lid in Levels.all_ids():
 				var l2 := str(lid)
 				if w == "" or l2.to_lower().begins_with(w):
 					out.append({"text": l2 + "  " + Levels.title_of(l2), "value": l2})
 			if kind == "level_or_xyz" and (w == "" or "~".begins_with(w)):
-				out.append({"text": "~  相对坐标", "value": "~"})
+				out.append({"text": "~  " + L.t("chat_sug_rel_coord"), "value": "~"})
 		"item":
 			for id in Items.all_ids():
 				var it := str(id)
 				if w == "" or it.to_lower().begins_with(w):
 					out.append({"text": it + "  " + Items.display_name(it), "value": it})
 			if "all".begins_with(w):
-				out.append({"text": "all  全部物品", "value": "all"})
+				out.append({"text": "all  " + L.t("chat_sug_all_items"), "value": "all"})
 		"entity":
 			for k in _entity_kinds():
 				if w == "" or k.to_lower().begins_with(w):
@@ -438,7 +440,7 @@ func _candidates(kind: String, word: String) -> Array:
 		"selector":
 			for s2 in ["@s", "@p", "@a", "@r"]:
 				if w == "" or s2.begins_with(w):
-					out.append({"text": s2 + "  选择器", "value": s2})
+					out.append({"text": s2 + "  " + L.t("chat_sug_selector"), "value": s2})
 			for lid2 in Levels.all_ids():
 				var l3 := str(lid2)
 				if w != "" and l3.to_lower().begins_with(w):
@@ -450,8 +452,8 @@ func _candidates(kind: String, word: String) -> Array:
 					out.append({"text": ns, "value": ns})
 		"xyz":
 			if w == "" or "~".begins_with(w):
-				out.append({"text": "~  相对坐标", "value": "~"})
-			out.append({"text": "~ ~ ~  脚下当前位置", "value": "~ ~ ~"})
+				out.append({"text": "~  " + L.t("chat_sug_rel_coord"), "value": "~"})
+			out.append({"text": "~ ~ ~  " + L.t("chat_sug_cur_pos"), "value": "~ ~ ~"})
 	return out
 
 func _entity_kinds() -> Array:

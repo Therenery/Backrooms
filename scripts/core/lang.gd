@@ -425,6 +425,31 @@ const STRINGS := {
 	"intro_1": ["你不记得自己是怎么摔倒的。", "You don't remember falling."],
 	"intro_2": ["地毯潮得能拧出水，荧光灯在头顶永不停歇地嗡鸣。", "Damp carpet. Fluorescent hum that never ends."],
 	"intro_3": ["这里没有门。只有墙——而墙，偶尔会出错。", "No doors. Just walls — and walls sometimes glitch."],
+
+	# UI 多语言补全
+	"chat_usage_help": ["/help [命令]", "/help [command]"],
+	"chat_usage_tp": ["/tp [目标] <层级> [x y z]", "/tp [target] <level> [x y z]"],
+	"chat_usage_give": ["/give <物品|all> [数量]", "/give <item|all> [amount]"],
+	"chat_usage_level": ["/level <层级>", "/level <level>"],
+	"chat_usage_summon": ["/summon <实体>", "/summon <entity>"],
+	"chat_usage_kill": ["/kill [目标]", "/kill [target]"],
+	"chat_usage_kick": ["/kick <玩家>", "/kick <player>"],
+	"chat_more_items": ["  … 共 %d 项", "  … %d total"],
+	"chat_sug_selector": ["选择器", "selector"],
+	"chat_sug_rel_coord": ["相对坐标", "relative coord"],
+	"chat_sug_all_items": ["全部物品", "all items"],
+	"chat_sug_cur_pos": ["脚下当前位置", "current position"],
+	"ui_pc_no_service": ["无信号", "NO SERVICE"],
+	"ui_pc_dos_help": ["输入 HELP 查看命令。键入 EXIT 关机。", "Type HELP for commands. EXIT to power off."],
+	"ui_pc_cli_help": ["HELP  PAGES  READ <页>  LEVELS  ENTITIES  OBJECTS  GROUPS  OPEN <页>  DIR  VER  CLS  EXIT", "HELP PAGES READ <page> LEVELS ENTITIES OBJECTS GROUPS OPEN <page> DIR VER CLS EXIT"],
+	"ui_pc_bad_cmd": ["未知命令：", "Bad command: "],
+	"ui_pc_bnet_help": ["输入 PAGES 查看页面列表。", "PAGES to list pages."],
+	"ui_pc_about_desc": ["后室通用计算系统。本机资料库来自英文 Backrooms Wiki (Wikidot) 摘要；点击“打开原页面”可在外部浏览器查看原文。", "Backrooms Universal Computing System. Onboard database summarizes the English Wikidot wiki; use 'Open source page' to view originals."],
+	"menu_key_interact": ["E / 右键", "E / RMB"],
+	"menu_key_hotbar": ["1–5 / 滚轮", "1–5 / Wheel"],
+	"hud_travel_waves": ["🌊 海浪声越来越近了…", "🌊 The sound of waves grows closer…"],
+	"ui_lang_zh": ["中文", "Chinese"],
+	"ui_binds_default_hint": ["WASD · Shift · Space · Ctrl · E · F · G · Tab · T · Z · Q · V · P · 鼠标左键(使用) 右键(投掷)", "WASD · Shift · Space · Ctrl · E · F · G · Tab · T · Z · Q · V · P · LMB (Use) RMB (Throw)"],
 }
 
 func t(key: String) -> String:

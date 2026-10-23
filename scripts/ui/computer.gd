@@ -128,7 +128,7 @@ func THEME_BOOT(seq: Array) -> void:
 		"backrom":
 			seq.append_array(["B.u.R.S v2.13 — M.E.G. field issue", "OBJECT 93 // PORTABLE", "LOAD WIKIDB… OK"])
 		"pocket":
-			seq.append_array(["PocketOS 13", "NO SERVICE"] if Settings.language == "en" else ["PocketOS 13", "无信号"])
+			seq.append_array(["PocketOS 13", L.t("ui_pc_no_service")])
 		_:
 			seq.append_array(["boot"])
 
@@ -413,7 +413,7 @@ func _build_cli(scr: ColorRect, t: Dictionary) -> void:
 	cli_log.size -= Vector2(30, 60)
 	cli_log.position = Vector2(15, 10)
 	scr.add_child(cli_log)
-	cli_log.add_text("FreeDOS [Version 1.3]\n" + ("输入 HELP 查看命令。键入 EXIT 关机。" if Settings.language == "zh" else "Type HELP for commands. EXIT to power off.") + "\n\nC:\\>")
+	cli_log.add_text("FreeDOS [Version 1.3]\n" + L.t("ui_pc_dos_help") + "\n\nC:\\>")
 	cli_log.scroll_following = true
 	cli_input = LineEdit.new()
 	cli_input.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
@@ -441,8 +441,7 @@ func _terminal_run(cmd: String) -> String:
 	var c := parts[0].to_lower()
 	match c:
 		"help":
-			return ("HELP  PAGES  READ <页>  LEVELS  ENTITIES  OBJECTS  GROUPS  OPEN <页>  DIR  VER  CLS  EXIT" if Settings.language == "zh"
-				else "HELP PAGES READ <page> LEVELS ENTITIES OBJECTS GROUPS OPEN <page> DIR VER CLS EXIT")
+			return L.t("ui_pc_cli_help")
 		"pages", "dir":
 			var out := []
 			for id in WikiDB.PAGE_ORDER:
@@ -480,7 +479,7 @@ func _terminal_run(cmd: String) -> String:
 		"sudo", "su":
 			return "nice try =)"
 		_:
-			return ("未知命令：" if Settings.language == "zh" else "Bad command: ") + c
+			return L.t("ui_pc_bad_cmd") + c
 
 func _page_text(id: String) -> String:
 	var p := WikiDB.get_page(id)
@@ -1020,7 +1019,7 @@ func _open_terminal_app() -> void:
 	log2.scroll_following = true
 	log2.add_theme_color_override("default_color", Color(0.2, 0.9, 0.3) if t["text"].get_luminance() < 0.3 else t["text"])
 	log2.add_theme_font_size_override("normal_font_size", 12)
-	log2.add_text("B-NET terminal — " + ("输入 PAGES 查看页面列表。" if Settings.language == "zh" else "PAGES to list pages.") + "\n> ")
+	log2.add_text("B-NET terminal — " + L.t("ui_pc_bnet_help") + "\n> ")
 	inner.add_child(log2)
 	var line := LineEdit.new()
 	line.custom_minimum_size.y = 28
@@ -1089,10 +1088,7 @@ func _open_about() -> void:
 	var body := _make_window(L.t("pc_about"), Vector2(420, 260))
 	var inner := _win_inner(body)
 	inner.add_child(_mk_label(t["name"] + " — " + L.t("pc_backrom"), t["text"], 14))
-	inner.add_child(_mk_label(
-		"后室通用计算系统。本机资料库来自英文 Backrooms Wiki (Wikidot) 摘要；点击“打开原页面”可在外部浏览器查看原文。"
-		if Settings.language == "zh" else
-		"Backrooms Universal Computing System. Onboard database summarizes the English Wikidot wiki; use 'Open source page' to view originals.", t["text"], 12))
+	inner.add_child(_mk_label(L.t("ui_pc_about_desc"), t["text"], 12))
 	inner.add_child(_mk_label("M.E.G. Standard Issue / object-13, object-93", Color(0.6, 0.6, 0.6), 10))
 
 func _toggle_phone_light() -> void:
