@@ -10,3 +10,9 @@ addons/ziva_agent/**/windows_x86_64/
 
 # 截图产物
 docs/shots/
+
+# 导出产物：Backrooms.pck 有 1GB，不进仓库
+build/
+# Godot 4.4+ 自动生成的脚本 UID。本工程的 .tscn 都用 path= 引用，
+# 不依赖 UID，重新导入会重建，所以不入库。
+*.uid
