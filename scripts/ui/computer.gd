@@ -42,6 +42,9 @@ var is_cli := false
 var battery_lbl: Label
 var net_lbl: Label
 var handheld_carrier: Label
+## 开机序号。连点两次设备、或者开机动画没放完就关掉再开，
+## 旧的那次协程醒来后看到序号变了就退出，不会叠出两套桌面。
+var _boot_id := 0
 
 func _ready() -> void:
 	add_to_group("ui")
@@ -69,6 +72,7 @@ func open_ui(os2: String, device2: String) -> void:
 	_boot()
 
 func close_all() -> void:
+	_boot_id += 1
 	visible = false
 	for c in get_children():
 		if c != null:
@@ -106,6 +110,8 @@ func _screen_size() -> Vector2:
 	return Vector2(1024, 620)
 
 func _boot() -> void:
+	_boot_id += 1
+	var my_boot := _boot_id
 	for c in get_children():
 		c.queue_free()
 	windows.clear()
@@ -135,7 +141,7 @@ func _boot() -> void:
 		l.modulate = Color(0.7, 0.7, 0.7) if os_name != "backrom" else Color(0.95, 0.72, 0.25)
 		lines.add_child(l)
 	await get_tree().create_timer(0.9).timeout
-	if not visible:
+	if not visible or my_boot != _boot_id:
 		return
 	if boot_overlay and is_instance_valid(boot_overlay):
 		boot_overlay.queue_free()
@@ -202,6 +208,8 @@ func _build_screen() -> void:
 	_fill_screen(screen, Rect2(Vector2.ZERO, size))
 	scr.add_child(screen)
 	screen.set_meta("screen", true)
+	# 窗口拖到边缘时裁掉，别飘到屏幕外的暗色背景上
+	screen.clip_contents = true
 
 	if is_cli:
 		_build_cli(scr, t)
@@ -882,7 +890,16 @@ func _make_window(title: String, size2: Vector2) -> PanelContainer:
 		if ev is InputEventMouseButton and ev.button_index == MOUSE_BUTTON_LEFT and ev.pressed:
 			_raise_window(win)
 		elif ev is InputEventMouseMotion and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
-			win.position += ev.relative)
+			# 拖动时留 80px 在屏幕内，标题栏不会被拖到看不见的地方
+			var area: Vector2 = desktop.size if desktop != null else size2
+			var lo_x := 80.0 - win.size.x
+			var hi_x := area.x - 80.0
+			if hi_x < lo_x:
+				hi_x = lo_x
+			var np: Vector2 = win.position + ev.relative
+			np.x = clampf(np.x, lo_x, hi_x)
+			np.y = clampf(np.y, 0.0, maxf(0.0, area.y - 28.0))
+			win.position = np)
 	barbg.add_child(bt)
 	barbg.add_child(bm)
 	barbg.add_child(bx)
@@ -1006,7 +1023,10 @@ func _open_wiki() -> void:
 					var payload: String = NetState.wiki_payload(id)
 					var bytes := payload.to_utf8_buffer().size()
 					var secs := int(ceil(NetState.transfer_seconds(bytes)))
-					download_btn.tooltip_text = L.tf("pc_download_eta", [_format_size(bytes), secs])
+					if get_node_or_null("/root/VFS") and not VFS.has_space_for(bytes, "/wiki/" + id + ".txt"):
+						download_btn.tooltip_text = L.t("pc_disk_full") + "  " + _disk_line()
+					else:
+						download_btn.tooltip_text = L.tf("pc_download_eta", [_format_size(bytes), secs])
 		else:
 			if is_cached:
 				var local_text := ""
@@ -1045,6 +1065,16 @@ func _open_wiki() -> void:
 	download_btn.pressed.connect(func():
 		var pid: String = str(current["id"])
 		if pid == "":
+			return
+		# 先看放不放得下。等下载跑完再报磁盘满，玩家白等一趟。
+		var need := 0
+		if get_node_or_null("/root/NetState"):
+			need = NetState.wiki_payload(pid).to_utf8_buffer().size()
+		if need > 0 and get_node_or_null("/root/VFS") and not VFS.has_space_for(need, "/wiki/" + pid + ".txt"):
+			progress_bar.visible = false
+			download_btn.text = "✖ " + L.t("pc_disk_full")
+			download_btn.disabled = false
+			download_btn.tooltip_text = _disk_line()
 			return
 		download_btn.disabled = true
 		download_btn.text = "⏳ 0%"
