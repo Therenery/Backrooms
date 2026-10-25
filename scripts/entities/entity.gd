@@ -96,16 +96,29 @@ const ENTITY_DEFS := {
 	"partygoer": {"name": ["派对客", "Partygoer"], "hp": 35, "dmg": 6, "speed": 1.1, "aggro": 20,
 		"attack_r": 1.8, "behavior": "chase", "party": true, "scale": 1.05, "wiki": "entity-67", "num": "67",
 		"hostile": true, "infect": 12.0, "almond_kill": true},
-	# 派对之主（Party Host）——依据 backrooms-wiki.wikidot.com/entity-67。
-	# 该页没有独立的 Party Host 条目，只写到派对客的首领叫 Partygoer Zero
-	# （Deacon Duncan），"acts as a leader figure for these entities"。
-	# 这里把"带头的那只"做成独立实体：比普通派对客高一头、戴金色纸冠，
-	# 会领着附近的派对客走，把玩家往通往欢乐号（Level 26，The SS Fun =)）
-	# 的出口引。数值仍是人类量级，只比普通派对客高一档：它靠一群跟班和
-	# 引路，不靠单挑。
-	"party_host": {"name": ["派对之主", "Party Host"], "hp": 60, "dmg": 8, "speed": 1.3, "aggro": 26,
-		"attack_r": 2.0, "behavior": "party_host", "party": true, "humanoid": true, "scale": 1.15,
-		"wiki": "entity-67", "num": "67", "hostile": true, "infect": 14.0, "almond_kill": true},
+	# 派对之主（Entity 167 / The Party Hosts）——依据
+	# https://backrooms-wiki.wikidot.com/entity-167（作者 Stretchsterz，CC BY-SA 3.0）。
+	#
+	# 原文：巨大、贪食的畸形体，看起来由蛋糕和糖霜做成，正中央一只巨大的人形眼睛。
+	# 完全不能移动，总是黏在墙面或天花板上；身体厚可达 2 米，通常和附着的整块
+	# 表面一样大。它不能主动攻击，只有猎物进入范围才进食：眼睛张开，露出嘴与
+	# 多颗形似生日蜡烛的牙齿，伸出长长的、彩色缎带状附肢把人缠住，慢慢拖进口腔。
+	# 原文说至今没有任何流浪者从它嘴里逃出来。
+	#
+	# 它是 Entity 67 派对客的首领，派对客靠疑似心灵感应听它指令，像蜂群；
+	# 派对客抓到无法转化的人会拿去喂它。
+	#
+	# 栖息层：Level Fun、Level 199、Level 188、Level 20（Level 20 已绝迹）。
+	# 本工程只做了 L26（The SS Fun =)），199 / 188 / 20 三层都没有，Level Fun
+	# 也没有独立层级，所以只在 L26 生成，每局最多一只。
+	#
+	# 血量按"能被打死"给：原文提到 M.E.G. 打了三十多分钟才杀死一只。游戏里
+	# 单人斧头约 55 伤害/秒，1800 血约半分钟，一队人更快；不学窗户、骨盗那种
+	# 无敌写法。它不能动，玩家死在贪心上，不在数值上。
+	"party_host": {"name": ["派对之主", "The Party Host"], "hp": 1800, "dmg": 0, "speed": 0.0, "aggro": 0,
+		"attack_r": 3.0, "behavior": "party_host", "party": true, "scale": 1.0,
+		"wiki": "entity-167", "num": "167", "hostile": true, "static_form": true, "flying": true,
+		"feed_time": 2.5},
 	"animation": {"name": ["动画生物", "Animation"], "hp": 30, "dmg": 12, "speed": 3.0, "aggro": 22,
 		"attack_r": 1.6, "behavior": "chase", "toon": true, "scale": 1.2, "wiki": "level-94",
 		"hostile": true, "night_only": true},
@@ -222,7 +235,9 @@ func setup(kind2: String, level_def: Dictionary) -> void:
 				# 记录视觉来源，方便自检/排查（别靠网格数猜）
 				set_meta("visual_source", "user:" + un)
 	if not used_user_model:
-		if kind == "mangled":
+		if kind == "party_host":
+			_build_party_host()
+		elif kind == "mangled":
 			_build_mangled()
 		elif kind == "lightguide":
 			_build_lightguide()
@@ -252,10 +267,6 @@ func setup(kind2: String, level_def: Dictionary) -> void:
 	# 一直停在 2.70 米"。相乘则能让模型缩放和 def 体型叠加。
 	var s := float(def.get("scale", 1.0))
 	body_root.scale = body_root.scale * Vector3(s, s, s)
-	# 派对之主：给复用的派对客模型加一顶金色纸冠，站在人群里一眼能认出来。
-	# 挂在 self 上，body_root 的归一缩放就吃不到它。
-	if kind == "party_host":
-		_build_host_crown(s)
 	# 模型挂到 body_root 之后，递归查找 AnimationPlayer 并初始化动画
 	anim_player = _find_anim_player(body_root)
 	if anim_player != null:
@@ -265,16 +276,24 @@ func setup(kind2: String, level_def: Dictionary) -> void:
 		_update_anim()
 	# 碰撞
 	var cs := CollisionShape3D.new()
-	var cap := CapsuleShape3D.new()
-	if kind == "luckycrane":
-		cap.radius = 0.25
-		cap.height = 0.5
-		cs.position = Vector3(0, 0.25, 0)
+	if kind == "party_host":
+		# 贴墙的团块：用一颗球就够了，球体不怕天花板翻转。
+		# 半径必须小于贴附间距 0.78，否则球会插进墙里，物理引擎把整只往外推，
+		# 表现就是明明贴在墙上却浮空 0.2 米。
+		var hs := SphereShape3D.new()
+		hs.radius = 0.72
+		cs.shape = hs
 	else:
-		cap.radius = 0.35 * s
-		cap.height = 1.5 * s
-		cs.position = Vector3(0, 0.85 * s, 0)
-	cs.shape = cap
+		var cap := CapsuleShape3D.new()
+		if kind == "luckycrane":
+			cap.radius = 0.25
+			cap.height = 0.5
+			cs.position = Vector3(0, 0.25, 0)
+		else:
+			cap.radius = 0.35 * s
+			cap.height = 1.5 * s
+			cs.position = Vector3(0, 0.85 * s, 0)
+		cs.shape = cap
 	add_child(cs)
 	# 昼夜：仅夜间
 	if def.get("night_only", false) and level_def.get("dnight", false):
@@ -290,7 +309,10 @@ func set_trader(key: String) -> void:
 	def["trader"] = true
 
 func _ready() -> void:
-	pass
+	# 派对之主：进树之后才做射线，生成时关卡几何已经在了。
+	# 它不会移动，贴到哪面墙就一辈子待在哪面墙。
+	if kind == "party_host":
+		_snap_to_surface()
 
 func _build_root() -> void:
 	body_root = Node3D.new()
@@ -358,8 +380,6 @@ func _build_ghost() -> void:
 ## 这些是"就是这个实体本人"的模型。
 const USER_MODEL := {
 	"partygoer": "user_partygoer",
-	# 派对之主没有专用模型，复用派对客的，靠体型和金色纸冠区分
-	"party_host": "user_partygoer",
 	"smiler": "user_smiley",
 	"skinstealer": "user_skinstealer",
 	"faceling": "user_faceling",
@@ -513,20 +533,216 @@ func _build_humanoid() -> void:
 		bal.position = Vector3(0.45, 1.9, 0)
 		body_root.add_child(bal)
 
-## 派对之主的金色纸冠。复用派对客模型时唯一能一眼区分首领的部件。
-func _build_host_crown(s: float) -> void:
-	var crown := MeshInstance3D.new()
-	crown.name = "HostCrown"
-	var ring := TorusMesh.new()
-	ring.inner_radius = 0.13
-	ring.outer_radius = 0.19
-	ring.rings = 16
-	ring.ring_segments = 8
-	crown.mesh = ring
-	crown.material_override = Geom.plain_material("host_crown", Color(0.95, 0.78, 0.25), 0.45, 0.45)
-	# 模型归一后约 2.0 米，再乘 def 体型；冠放在头顶稍上一点
-	crown.position = Vector3(0, 2.06 * s, 0)
-	add_child(crown)
+## 派对之主（Entity 167）：蛋糕与糖霜堆成的团块，正中一只人形眼睛。
+## 原文说它完全不能移动，所以整只都是摆件；会动的只有眼皮、嘴和缎带。
+## 坐标以团块中心为原点，贴墙时由 _snap_to_surface 摆到表面外 0.78 米。
+func _build_party_host() -> void:
+	var cake := Geom.plain_material("host_cake", Color(0.72, 0.53, 0.36), 0.95)
+	var cake_dark := Geom.plain_material("host_cake_dark", Color(0.52, 0.36, 0.24), 0.95)
+	var frosting := Geom.plain_material("host_frosting", Color(0.95, 0.86, 0.90), 0.7)
+	var cream := Geom.plain_material("host_cream", Color(0.99, 0.95, 0.83), 0.8)
+	var mouth_m := StandardMaterial3D.new()
+	mouth_m.albedo_color = Color(0.09, 0.03, 0.04)
+	mouth_m.roughness = 0.9
+	var tooth_m := Geom.plain_material("host_tooth", Color(0.98, 0.96, 0.86), 0.45, 0.15)
+	var sclera := Geom.plain_material("host_sclera", Color(0.95, 0.93, 0.86), 0.35, 0.08)
+	var iris := Geom.plain_material("host_iris", Color(0.24, 0.16, 0.10), 0.3)
+
+	# 主体：压扁的球，宽约 2.5 米、厚约 1.5 米
+	var core := MeshInstance3D.new()
+	var core_mesh := SphereMesh.new()
+	core_mesh.radius = 1.0
+	core_mesh.height = 2.0
+	core.mesh = core_mesh
+	core.material_override = cake
+	core.scale = Vector3(1.25, 1.0, 0.75)
+	body_root.add_child(core)
+
+	# 蛋糕块与糖霜团：把轮廓打乱，别是一颗光滑的球
+	var lumps: Array = [
+		[Vector3(-0.72, 0.55, 0.12), Vector3(0.55, 0.45, 0.5), cake_dark],
+		[Vector3(0.78, 0.40, 0.05), Vector3(0.60, 0.50, 0.55), cake],
+		[Vector3(-0.35, -0.62, 0.18), Vector3(0.75, 0.40, 0.55), cake_dark],
+		[Vector3(0.45, -0.55, 0.10), Vector3(0.60, 0.42, 0.50), cake],
+		[Vector3(0.0, 0.88, 0.0), Vector3(0.95, 0.35, 0.65), frosting],
+		[Vector3(-0.55, 0.15, 0.50), Vector3(0.42, 0.55, 0.30), cream],
+		[Vector3(0.62, 0.05, 0.42), Vector3(0.36, 0.62, 0.28), cream],
+	]
+	for l in lumps:
+		var mi := MeshInstance3D.new()
+		var sm := SphereMesh.new()
+		sm.radius = 1.0
+		sm.height = 2.0
+		mi.mesh = sm
+		mi.material_override = l[2]
+		mi.position = l[0]
+		mi.scale = l[1]
+		body_root.add_child(mi)
+
+	# 糖霜滴落
+	for i in range(7):
+		var drip := MeshInstance3D.new()
+		var dm := SphereMesh.new()
+		dm.radius = 0.14
+		dm.height = 0.28
+		drip.mesh = dm
+		drip.material_override = frosting if i % 2 == 0 else cream
+		var a := TAU * float(i) / 7.0
+		drip.position = Vector3(cos(a) * 0.95, 0.55 + sin(a * 2.0) * 0.12, 0.35 + sin(a) * 0.25)
+		drip.scale = Vector3(1.0, 1.4, 1.0)
+		body_root.add_child(drip)
+
+	# 眼睛：深色眼眶 + 眼白 + 虹膜，平时被糖霜眼皮盖住
+	var socket := MeshInstance3D.new()
+	var tor := TorusMesh.new()
+	tor.inner_radius = 0.34
+	tor.outer_radius = 0.46
+	tor.rings = 24
+	tor.ring_segments = 10
+	socket.mesh = tor
+	socket.material_override = cake_dark
+	socket.position = Vector3(0, 0.18, 0.70)
+	body_root.add_child(socket)
+
+	var eye := MeshInstance3D.new()
+	var es := SphereMesh.new()
+	es.radius = 0.34
+	es.height = 0.68
+	eye.mesh = es
+	eye.material_override = sclera
+	eye.position = Vector3(0, 0.18, 0.72)
+	eye.scale = Vector3(1.0, 1.05, 0.55)
+	body_root.add_child(eye)
+
+	var pupil := MeshInstance3D.new()
+	var ps := SphereMesh.new()
+	ps.radius = 0.15
+	ps.height = 0.30
+	pupil.mesh = ps
+	pupil.material_override = iris
+	pupil.position = Vector3(0, 0.16, 0.90)
+	pupil.scale = Vector3(1.0, 1.0, 0.4)
+	body_root.add_child(pupil)
+
+	_host_lid = Node3D.new()
+	_host_lid.position = Vector3(0, 0.18, 0.76)
+	body_root.add_child(_host_lid)
+	var lid := MeshInstance3D.new()
+	var ls := SphereMesh.new()
+	ls.radius = 0.42
+	ls.height = 0.84
+	lid.mesh = ls
+	lid.material_override = frosting
+	lid.scale = Vector3(1.0, 1.0, 0.26)
+	_host_lid.add_child(lid)
+
+	# 嘴：眼睛下面一道横裂。张开时露出多颗细长的牙，形状像生日蜡烛。
+	_host_mouth = Node3D.new()
+	_host_mouth.position = Vector3(0, -0.36, 0.72)
+	body_root.add_child(_host_mouth)
+	var lip := MeshInstance3D.new()
+	var mq := SphereMesh.new()
+	mq.radius = 0.5
+	mq.height = 1.0
+	lip.mesh = mq
+	lip.material_override = mouth_m
+	lip.scale = Vector3(0.62, 0.30, 0.12)
+	_host_mouth.add_child(lip)
+	for i in range(9):
+		var t := MeshInstance3D.new()
+		var cyl := CylinderMesh.new()
+		cyl.top_radius = 0.012
+		cyl.bottom_radius = 0.055
+		cyl.height = 0.26
+		t.mesh = cyl
+		t.material_override = tooth_m
+		var u := (float(i) / 8.0) * 2.0 - 1.0
+		t.position = Vector3(u * 0.42, 0.02 - absf(u) * 0.03, 0.07)
+		t.rotation.z = -u * 0.5
+		_host_mouth.add_child(t)
+
+	# 缎带附肢：六条彩色细带，平时藏起来，进食时伸向猎物
+	var ribbon_cols := [Color(0.95, 0.45, 0.62), Color(0.45, 0.78, 0.95), Color(0.98, 0.82, 0.38),
+		Color(0.62, 0.90, 0.55), Color(0.80, 0.55, 0.95), Color(0.98, 0.62, 0.35)]
+	_host_ribbons.clear()
+	for i in range(ribbon_cols.size()):
+		var r := Node3D.new()
+		r.name = "Ribbon%d" % i
+		body_root.add_child(r)
+		var seg := MeshInstance3D.new()
+		var bm := BoxMesh.new()
+		bm.size = Vector3(0.11, 1.0, 0.03)
+		seg.mesh = bm
+		seg.position = Vector3(0, 0.5, 0)
+		seg.material_override = Geom.plain_material("host_ribbon%d" % i, ribbon_cols[i], 0.45, 0.25)
+		r.add_child(seg)
+		r.visible = false
+		_host_ribbons.append(r)
+
+	_apply_host_visuals()
+
+## 把团块贴到最近的墙或天花板。位置定死，之后不再移动。
+## 生成点通常在开阔地，射线找的是它旁边最近的表面。
+func _snap_to_surface() -> void:
+	var space := get_world_3d().direct_space_state
+	if space == null:
+		return
+	var base := global_position + Vector3(0, 1.1, 0)
+	var wall_n := Vector3.ZERO
+	var wall_p := Vector3.ZERO
+	var wall_d := 9.0
+	var fallback_n := Vector3.ZERO
+	var fallback_p := Vector3.ZERO
+	var fallback_d := 9.0
+	for i in range(12):
+		var a := TAU * float(i) / 12.0
+		var dir := Vector3(cos(a), 0.0, sin(a))
+		var q := PhysicsRayQueryParameters3D.create(base, base + dir * 9.0, Geom.LAYER_WORLD, [get_rid()])
+		var h := space.intersect_ray(q)
+		if h.is_empty():
+			continue
+		var d: float = base.distance_to(h["position"])
+		var n := (h["normal"] as Vector3).normalized()
+		if d < fallback_d:
+			fallback_d = d
+			fallback_n = n
+			fallback_p = h["position"]
+		# 贴得太近说明落点就在墙里或墙角，换个方向。少于 0.9 米会把团块
+		# 整个埋进墙，玩家从外面看不见它。
+		if d < 0.9:
+			continue
+		if d < wall_d:
+			wall_d = d
+			wall_n = n
+			wall_p = h["position"]
+	if wall_n == Vector3.ZERO and fallback_n != Vector3.ZERO:
+		wall_n = fallback_n
+		wall_p = fallback_p
+
+	var up_q := PhysicsRayQueryParameters3D.create(base, base + Vector3(0, 3.0, 0), Geom.LAYER_WORLD, [get_rid()])
+	var up_hit := space.intersect_ray(up_q)
+	# 墙和顶都够得着时按坐标奇偶挑，免得每只都趴在墙上
+	var prefer_ceiling := int(absf(global_position.x) + absf(global_position.z)) % 2 == 1
+	if prefer_ceiling and not up_hit.is_empty():
+		var cd: float = base.distance_to(up_hit["position"])
+		if cd < 3.0:
+			_host_on_ceiling = true
+			global_position = (up_hit["position"] as Vector3) + Vector3.DOWN * 0.78
+			_host_face = Vector3(sin(rotation.y), 0.0, cos(rotation.y))
+			# 绕 X 转 90°，让正面（+Z）朝下
+			body_root.rotation.x = PI * 0.5
+			return
+
+	if wall_n != Vector3.ZERO:
+		_host_on_ceiling = false
+		global_position = wall_p + wall_n * 0.78
+		# 命中法线朝房间内侧（射线从房间里打出去），正面就朝它
+		_host_face = wall_n
+		rotation.y = atan2(_host_face.x, _host_face.z)
+	else:
+		# 九米内没有墙，只能悬在原地，至少别陷进地板
+		global_position += Vector3(0, 0.9, 0)
+		_host_face = Vector3(sin(rotation.y), 0.0, cos(rotation.y))
 
 func _build_bird() -> void:
 	var bm2 := Geom.plain_material("jerry", Color(0.22, 0.35, 0.52), 0.9)
@@ -1139,7 +1355,10 @@ func _physics_process(delta: float) -> void:
 			else:
 				_wander(delta, speed * 0.6)
 		"chase":
-			if p and hostile and _dist(p) < float(def.get("aggro", 18)):
+			# 派对客先看首领：有首领在附近就围着它转，不自己乱跑
+			if kind == "partygoer" and _obey_party_host(delta, speed):
+				pass
+			elif p and hostile and _dist(p) < float(def.get("aggro", 18)):
 				_chase_player(p, speed)
 				_try_attack(p)
 			else:
@@ -1245,76 +1464,204 @@ func _physics_process(delta: float) -> void:
 	move_and_slide()
 	_update_anim()
 
-## 派对之主：带一群派对客，把玩家往欢乐号的方向引。
-## 依据 entity-67：派对客集体行动、靠眼神短程传心，首领走在队伍前面。
-func _tick_party_host(delta: float, p: Node3D, speed: float, hostile: bool) -> void:
-	_host_beckon_cd = maxf(0.0, _host_beckon_cd - delta)
-	# 带队：附近的派对客把游荡目标改成我脚边。正在追人的不受影响，
-	# 它们该冲还是冲，这里只负责让闲逛的那几只跟上来。
+## 派对之主（Entity 167）：不动的蛋糕团块。原文说它无法主动攻击，
+## 只有猎物自己走进范围才会被吃。所以这里没有任何移动或寻路代码。
+func _tick_party_host(delta: float, p: Node3D, _speed: float, hostile: bool) -> void:
+	_stand_still()
+	velocity.y = 0.0
+	_host_fed_cd = maxf(0.0, _host_fed_cd - delta)
+	_host_beat_cd = maxf(0.0, _host_beat_cd - delta)
+	_swarm_tick(delta)
+
+	# 已经缠住人：剩下的只有拖和吞，距离再远也不松手
+	if _host_state == "drag":
+		_tick_host_drag(delta)
+		_host_eye = 1.0
+		_apply_host_visuals()
+		return
+
+	var target_eye := 0.0
+	if hostile and p != null:
+		var d := _dist(p)
+		if _host_state == "idle" and d < 8.0 and _host_side_ok(p):
+			_host_state = "alert"
+			_play_entity_growl(-2.0, 0.6)
+			Game.msg(L.t("party_host_eye"), Color(0.95, 0.6, 0.7))
+		elif _host_state == "alert" and (d > 10.0 or not _host_side_ok(p)):
+			_host_state = "idle"
+		if _host_state == "alert":
+			target_eye = 1.0
+			if d < 3.0 and _host_side_ok(p):
+				_start_drag(p)
+				_host_eye = 1.0
+				_apply_host_visuals()
+				return
+	if _host_state == "fed" and _host_fed_cd <= 0.0:
+		_host_state = "idle"
+	_host_eye = move_toward(_host_eye, target_eye, delta * 2.0)
+	_apply_host_visuals()
+
+## 猎物是否在它正面。原文写的是"进入范围"，没写必须正对，
+## 但眼睛长在正面，背后贴脸不该被吃。天花板上的只要求人在下方。
+func _host_side_ok(p: Node3D) -> bool:
+	if p == null:
+		return false
+	var to := p.global_position - global_position
+	if _host_on_ceiling:
+		return to.y < 0.6
+	to.y = 0.0
+	if to.length() < 0.01:
+		return true
+	return to.normalized().dot(_host_face) > 0.15
+
+func _start_drag(p: Node3D) -> void:
+	_host_state = "drag"
+	_host_drag_t = 0.0
+	_host_victim = p
+	_host_beat_cd = 0.0
+	p.set_meta("dragged_by", "party_host")
+	_play_entity_growl(2.0, 0.55)
+	Game.msg(L.t("party_host_drag"), Color(0.95, 0.55, 0.65))
+
+## 拖入过程：2.5 秒，不给挣脱。玩家看得见自己被一点点拽向那张嘴。
+func _tick_host_drag(delta: float) -> void:
+	var v := _host_victim
+	if v == null or not is_instance_valid(v) or bool(v.get("dead")):
+		_end_drag(false)
+		return
+	_host_drag_t += delta
+	var mouth := _host_mouth_world()
+	var to := mouth - v.global_position
+	if to.length() > 0.01:
+		v.global_position += to.normalized() * minf(to.length(), 1.7 * delta)
+	if v is CharacterBody3D:
+		(v as CharacterBody3D).velocity = Vector3.ZERO
+	if _host_beat_cd <= 0.0:
+		_host_beat_cd = 0.7
+		Audio.play_world("entity/growl_2", global_position, -3.0, 0.62)
+		Game.msg(L.t("party_host_struggle"), Color(0.95, 0.45, 0.5))
+	if _host_drag_t >= float(def.get("feed_time", 2.5)):
+		_end_drag(true)
+
+func _end_drag(kill: bool) -> void:
+	var v := _host_victim
+	_host_victim = null
+	_host_drag_t = 0.0
+	for r in _host_ribbons:
+		if r != null:
+			r.visible = false
+	if kill:
+		_host_state = "fed"
+		_host_fed_cd = 10.0
+		_play_entity_growl(0.0, 0.5)
+		Game.msg(L.t("party_host_devour"), Color(0.85, 0.15, 0.2))
+		if v != null and is_instance_valid(v):
+			if v.has_meta("dragged_by"):
+				v.remove_meta("dragged_by")
+			v.hurt(9999.0, "派对之主")
+	else:
+		_host_state = "idle"
+		if v != null and is_instance_valid(v) and v.has_meta("dragged_by"):
+			v.remove_meta("dragged_by")
+
+## 眼皮、嘴、缎带都靠一个 0~1 的开合量驱动。
+func _apply_host_visuals() -> void:
+	if _host_lid != null:
+		_host_lid.position.y = lerpf(0.18, 0.82, _host_eye)
+		_host_lid.scale = Vector3(1.0, lerpf(1.0, 0.32, _host_eye), 1.0)
+	if _host_mouth != null:
+		_host_mouth.scale = Vector3(1.0, lerpf(0.06, 1.0, _host_eye), 1.0)
+	var out := _host_state == "drag"
+	for r in _host_ribbons:
+		if r != null:
+			r.visible = out
+	if out and _host_victim != null and is_instance_valid(_host_victim):
+		_update_ribbons()
+
+## 缎带伸向猎物。每根都从嘴边出发，用一根被拉长的方条表示，
+## 加一点随时间摆动的偏移，看起来像几条带子同时缠上去。
+func _update_ribbons() -> void:
+	var target := body_root.to_local(_host_victim.global_position + Vector3(0, 1.0, 0))
+	for i in range(_host_ribbons.size()):
+		var r := _host_ribbons[i]
+		if r == null:
+			continue
+		var a := float(i) * 1.05
+		var origin := Vector3(sin(a) * 0.18, -0.34 + cos(a) * 0.08, 0.82)
+		var wob := Vector3(sin(life * 7.0 + a) * 0.28, cos(life * 5.0 + a) * 0.22, 0.0)
+		var dir := target + wob - origin
+		var ln := maxf(0.05, dir.length())
+		dir = dir / ln
+		var up := Vector3.UP
+		if absf(dir.dot(up)) > 0.95:
+			up = Vector3.RIGHT
+		var x := up.cross(dir).normalized()
+		var z := x.cross(dir).normalized()
+		r.transform = Transform3D(Basis(x, dir, z), origin)
+		r.scale = Vector3(1.0, ln, 1.0)
+
+func _host_mouth_world() -> Vector3:
+	if body_root == null:
+		return global_position
+	return body_root.to_global(Vector3(0, -0.36, 0.95))
+
+## 蜂群：20 米内的派对客围着它巡逻；它进食时，附近的派对客停手看着。
+## 原文说派对客靠疑似心灵感应听它指挥，这里用 meta 传两个值就够了。
+func _swarm_tick(delta: float) -> void:
+	_host_swarm_cd = maxf(0.0, _host_swarm_cd - delta)
+	if _host_swarm_cd > 0.0:
+		return
+	_host_swarm_cd = 0.25
+	var watch := _host_state == "drag"
 	for e in get_tree().get_nodes_in_group("entities"):
-		if e == self or not is_instance_valid(e) or str(e.get("kind")) != "partygoer":
+		if e == self or not is_instance_valid(e):
+			continue
+		if str(e.get("kind")) != "partygoer":
 			continue
 		var en := e as Node3D
-		if en == null or global_position.distance_to(en.global_position) > 16.0:
+		if en == null:
 			continue
-		if en.global_position.distance_to(global_position) > 4.5:
-			e.set("wander_to", global_position + Vector3(randf_range(-1.6, 1.6), 0, randf_range(-1.6, 1.6)))
-			e.set("wander_wait", 0.0)
-	if p == null:
-		_wander(delta, speed * 0.4)
-		return
-	var d := _dist(p)
-	if not hostile or d > float(def.get("aggro", 26)):
-		_wander(delta, speed * 0.4)
-		return
-	# 被追上就先动手，动完继续带路
-	if d < float(def.get("attack_r", 2.0)):
-		_stand_still()
-		_try_attack(p)
-		return
-	_host_goal_cd -= delta
-	if _host_goal == Vector3.INF or _host_goal_cd <= 0.0:
-		_host_goal_cd = 4.0
-		_host_goal = _host_exit_goal()
-	if _host_goal == Vector3.INF:
-		_wander(delta, speed * 0.5)
-	else:
-		var dir := _host_goal - global_position
-		dir.y = 0
-		if dir.length() > 1.4:
-			dir = dir.normalized()
-			# 玩家落在后面就放慢等一等，别把人甩丢
-			var lead := speed * (0.5 if d > 11.0 else 1.0)
-			velocity.x = dir.x * lead
-			velocity.z = dir.z * lead
-			rotation.y = lerp_angle(rotation.y, atan2(dir.x, dir.z), 0.08)
-		else:
-			_stand_still()
-	if d < 9.0 and _host_beckon_cd <= 0.0:
-		_host_beckon_cd = 16.0
-		Game.msg(L.t("party_host_beckon"), Color(0.95, 0.82, 0.35))
+		if global_position.distance_to(en.global_position) <= 20.0:
+			e.set_meta("host_anchor", global_position)
+			e.set_meta("host_watch", watch)
+		elif e.has_meta("host_anchor"):
+			e.remove_meta("host_anchor")
+			e.remove_meta("host_watch")
 
-## 引路目标：优先本层通往 L26（欢乐号）的出口门，没有就退到最近的出口门。
-## 已经在 L26 上时不再"引向欢乐号"，让它留在原地招呼客人。
-func _host_exit_goal() -> Vector3:
-	if Game.level_id == "L26":
-		return Vector3.INF
-	var best := Vector3.INF
-	var bd := 1e9
-	var near := Vector3.INF
-	var nd2 := 1e9
-	for n in get_tree().get_nodes_in_group("exit_doors"):
-		if not (n is Node3D):
+func _release_swarm() -> void:
+	for e in get_tree().get_nodes_in_group("entities"):
+		if not is_instance_valid(e) or not e.has_meta("host_anchor"):
 			continue
-		var nd := n as Node3D
-		var dd := global_position.distance_to(nd.global_position)
-		if str(nd.get("target")) == "L26" and dd < bd:
-			bd = dd
-			best = nd.global_position
-		if dd < nd2:
-			nd2 = dd
-			near = nd.global_position
-	return best if best != Vector3.INF else near
+		var en := e as Node3D
+		if en != null and global_position.distance_to(en.global_position) <= 25.0:
+			e.remove_meta("host_anchor")
+			e.remove_meta("host_watch")
+
+## 派对客版的跟随逻辑。返回 true 表示这一帧已经被首领占用，不再追人。
+## 被玩家贴身打、或被激怒时交还给原来的追击分支。
+func _obey_party_host(_delta: float, speed: float) -> bool:
+	if not has_meta("host_anchor"):
+		return false
+	var anchor: Vector3 = get_meta("host_anchor")
+	if bool(get_meta("host_watch", false)):
+		_stand_still()
+		rotation.y = lerp_angle(rotation.y, atan2(anchor.x - global_position.x, anchor.z - global_position.z), 0.08)
+		return true
+	var pl := _nearest_player()
+	if pl != null and (_dist(pl) < 2.2 or provoked):
+		return false
+	var phase := float(get_index()) * 1.7
+	var orbit := anchor + Vector3(cos(life * 0.45 + phase), 0.0, sin(life * 0.45 + phase)) * 2.8
+	var dir := orbit - global_position
+	dir.y = 0.0
+	if dir.length() > 0.5:
+		dir = dir.normalized()
+		velocity.x = dir.x * speed * 0.55
+		velocity.z = dir.z * speed * 0.55
+		rotation.y = lerp_angle(rotation.y, atan2(dir.x, dir.z), 0.06)
+	else:
+		_stand_still()
+	return true
 
 func _tick_lightguide(delta: float, p: Node3D, speed: float) -> void:
 	# 颜色变幻循环 (青色与暖白)
@@ -1733,10 +2080,20 @@ var _dark_target := Vector3.INF
 ## 骨盗：一次只能锁定一个目标（去骨）。锁定后只对这个人生效，
 ## 其他人哪怕对视也没事。
 var _bone_target: Node3D = null
-## 派对之主的引路目标与喊话冷却
-var _host_goal := Vector3.INF
-var _host_goal_cd := 0.0
-var _host_beckon_cd := 0.0
+## 派对之主（Entity 167）：贴在墙或顶上的静态实体。
+## 状态：idle 闭眼 / alert 睁眼 / drag 拖人 / fed 吞完休息
+var _host_on_ceiling := false
+var _host_face := Vector3.FORWARD
+var _host_state := "idle"
+var _host_eye := 0.0
+var _host_drag_t := 0.0
+var _host_victim: Node3D = null
+var _host_fed_cd := 0.0
+var _host_beat_cd := 0.0
+var _host_swarm_cd := 0.0
+var _host_lid: Node3D = null
+var _host_mouth: Node3D = null
+var _host_ribbons: Array[Node3D] = []
 ## 引诱提示冷却，避免每帧刷屏
 var _lure_msg_cd := 0.0
 var _growl_cd := 0.0
@@ -1819,7 +2176,7 @@ func _fly_to_light(delta: float, speed: float) -> void:
 func _path_clear(dir: Vector3) -> bool:
 	var space := get_world_3d().direct_space_state
 	var q := PhysicsRayQueryParameters3D.create(global_position + Vector3(0, 0.8, 0),
-		global_position + Vector3(0, 0.8, 0) + dir * 1.2, Geom.LAYER_WORLD, [self])
+		global_position + Vector3(0, 0.8, 0) + dir * 1.2, Geom.LAYER_WORLD, [get_rid()])
 	return space.intersect_ray(q).is_empty()
 
 # ---- 受击 ----
@@ -1867,6 +2224,11 @@ func splash_almond() -> void:
 func die() -> void:
 	if kind == "burster":
 		_trigger_burst(float(def.get("dmg", 9)) * 0.5, true)
+	if kind == "party_host":
+		# 首领死了：松口、收起缎带、周围的派对客不再围着它转
+		_end_drag(false)
+		_release_swarm()
+		Game.msg(L.t("party_host_dead"), Color(0.9, 0.82, 0.7))
 	_play_entity_growl(0.0, 0.75)
 	dead = true
 	visible = false
@@ -1875,6 +2237,10 @@ func die() -> void:
 	queue_free()
 
 func _repel(dist: float) -> void:
+	# 钉死在原地的实体（窗户、骨盗、派对之主）不吃击退，否则会被杏仁水
+	# 泼到墙外面去。
+	if def.get("static_form", false):
+		return
 	var p := _nearest_player()
 	if p == null:
 		return

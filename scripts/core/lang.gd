@@ -169,7 +169,12 @@ const STRINGS := {
 	"interact_shelf": ["查看货架", "Check the shelf"],
 	"interact_bed": ["休息（恢复并记录重生点）", "Rest (heal & set spawn)"],
 	"interact_talk": ["交谈", "Talk"],
-	"party_host_beckon": ["「派对之主」跟我们来，欢乐号上还有空位。=)", "\"Party Host\" Come along. The SS Fun still has room. =)"],
+	# 派对之主（Entity 167）
+	"party_host_eye": ["蛋糕团块正中央的眼睛睁开了，里面是一张嘴。", "The eye at the centre of the cake mass opens. There is a mouth inside it."],
+	"party_host_drag": ["彩色缎带从它嘴里伸出来，缠住你的手臂。", "Coloured ribbons slide out of its mouth and coil around your arm."],
+	"party_host_struggle": ["缎带越收越紧，你被一点点拖向那张嘴。", "The ribbons tighten and drag you inch by inch toward the mouth."],
+	"party_host_devour": ["它把你拖进了嘴里。", "It pulls you into its mouth."],
+	"party_host_dead": ["派对之主塌成一摊糖霜，缎带掉在地上。", "The Party Host collapses into a heap of frosting; its ribbons drop to the floor."],
 	# 无面灵指路（Entity 9）
 	"faceling_point_door": ["它抬手朝%s指了指：%s 米外有一扇出口门。", "It points %s — an exit door %s m away."],
 	"faceling_point_tear": ["它抬手朝%s指了指：%s 米外有一道切出口。", "It points %s — a noclip tear %s m away."],

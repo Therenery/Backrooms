@@ -469,34 +469,73 @@ static func _tick_entities(lv) -> void:
 	var clean = []
 	for e in lv.entities:
 		if is_instance_valid(e) and not e.dead:
-			# 离玩家太远就回收
-			if e.global_position.distance_to(p.global_position) > 90.0 and not e.def.get("trader", false):
+			# 离玩家太远就回收。派对之主是钉在原地的摆件，走远也不回收，
+			# 免得玩家绕回来时它凭空消失。
+			if e.global_position.distance_to(p.global_position) > 90.0 \
+					and not e.def.get("trader", false) and str(e.get("kind")) != "party_host":
 				e.queue_free()
 			else:
 				alive += 1
 				clean.append(e)
 	lv.entities = clean
-	if alive >= cap:
-		return
+	# 数量满了就不再刷普通实体，但派对之主每局那一只仍然要放出来
+	var cap_hit: bool = alive >= cap
 	for ed in lv.def.get("entities", []):
+		var kind2 := str(ed.get("kind", ""))
+		if cap_hit and kind2 != "party_host":
+			continue
 		var ch = float(ed.get("chance", 0.0)) * Game.diff_scale_spawn()
+		# 派对之主每局 0~1 只：进层时先掷一次，掷中才刷，刷过就记下来
+		if kind2 == "party_host":
+			if lv.get_meta("party_host_done", false):
+				continue
+			if not lv.has_meta("party_host_roll"):
+				lv.set_meta("party_host_roll", lv.rng.randf() < 0.5)
+			if not bool(lv.get_meta("party_host_roll")):
+				lv.set_meta("party_host_done", true)
+				continue
+			ch = 1.0
 		if lv.rng.randf() > ch:
 			continue
 		# 检查玩家视线：必须在玩家看不到的地方生成
-		var pos = lv._random_spawn_out_of_sight(p)
+		var pos = _party_host_spawn(lv, p) if kind2 == "party_host" else lv._random_spawn_out_of_sight(p)
 		if pos == Vector3.INF:
 			continue
 		var e2: CharacterBody3D = EntityScene.new()
-		e2.setup(str(ed.get("kind", "")), lv.def)
+		e2.setup(kind2, lv.def)
 		e2.position = pos
 		lv.add_child(e2)
-		if str(ed.get("kind", "")) == "thing7":
+		if kind2 == "thing7":
 			e2.position.y = -0.8
+		if kind2 == "party_host":
+			lv.set_meta("party_host_done", true)
 		if Net.connected:
 			e2.set_meta("net_id", Net.entity_net_id(e2))
 		lv.entities.append(e2)
-		lv._net_spawn_rpc(e2, str(ed.get("kind", "")))
+		lv._net_spawn_rpc(e2, kind2)
 		break
+
+## 派对之主的落点：宴会厅或走廊尽头这类开阔处。
+## 不用射线量净空，改成数六米内的漫步点——大厅点数密，客舱只有两个点。
+static func _party_host_spawn(lv, p: Node3D) -> Vector3:
+	var best := Vector3.INF
+	var best_score := -1.0
+	for i in range(24):
+		var pos: Vector3 = lv.walk_pts[lv.rng.randi() % lv.walk_pts.size()]
+		var d: float = pos.distance_to(p.global_position)
+		if d < 14.0 or d > 48.0:
+			continue
+		var to: Vector3 = (pos - p.get_camera_pos()).normalized()
+		if p.get_camera_forward().dot(to) >= 0.6:
+			continue
+		var score := 0
+		for q in lv.walk_pts:
+			if pos.distance_to(q) < 6.0:
+				score += 1
+		if float(score) > best_score:
+			best_score = float(score)
+			best = pos
+	return best
 
 static func _tick_loot(lv) -> void:
 	var p = lv.get_tree().get_first_node_in_group("player")
