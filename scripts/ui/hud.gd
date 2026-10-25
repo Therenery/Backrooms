@@ -34,12 +34,27 @@ var sub_lbl: Label
 var fade: ColorRect
 var sanity_fx: ColorRect
 var dmg_fx: ColorRect
+## 受击闪红与切层白闪分开：共用一个节点时两条 tween 会互相抢 color:a，
+## 结果受击闪一下就被白闪的补间覆盖掉（或者反过来）。
+var flash_fx: ColorRect
 var grain: TextureRect
 var travel_lbl: Label
 var press_lbl: Label
 var level_def := {}
 var debug_lbl: Label
 var loading_lbl: Label
+
+# ---- 目标行（常驻的一行小字，告诉玩家这一层该干什么）----
+var goal_lbl: Label
+var _goal_base := ""          # 本层的基础目标文案
+var _goal_near := false       # 当前是否处于"切出点就在附近"的提示态
+var _goal_tick := 0.0
+const GOAL_NEAR_M := 8.0      # 进入这个距离就换提示
+const GOAL_FAR_M := 9.5       # 退出这个距离才恢复，留一点迟滞免得来回跳
+
+# ---- 拾取提示（屏幕下方，可叠几行，2 秒淡出）----
+var pickup_box: VBoxContainer
+var _pickup_lines := 0
 
 ## 按"屏幕相对位置"摆放一个控件。
 ##
@@ -183,6 +198,9 @@ func _ready() -> void:
 		_build()
 	# 身体反馈叠层：血量/体力/饥饿的画面表达（没有任何数值条）
 	_build_body_fx()
+	_build_goal()
+	_build_pickup_toasts()
+	_ensure_flash_fx()
 	Game.stat_changed.connect(refresh_status)
 	Game.message.connect(push_msg)
 	Game.level_entered.connect(show_level_title)
@@ -509,6 +527,102 @@ func _build_body_fx() -> void:
 		move_child(sta_vig, at + 1)
 		move_child(hunger_fx, at + 2)
 
+## 目标行：左上角一行小字，说明这一层该往哪走。
+##
+## 只做一件事——让玩家知道该干什么。所以字号小、透明度低、不带图标，
+## 不和准星、快捷栏、层级标题卡抢注意力；靠近切出点时它自己换一句话。
+func _build_goal() -> void:
+	if goal_lbl != null and is_instance_valid(goal_lbl):
+		return
+	goal_lbl = get_node_or_null("GoalLbl") as Label
+	if goal_lbl == null:
+		goal_lbl = Label.new()
+		goal_lbl.name = "GoalLbl"
+		add_child(goal_lbl)
+	goal_lbl.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
+	goal_lbl.offset_left = 18.0
+	goal_lbl.offset_top = 14.0
+	goal_lbl.offset_right = 18.0 + 620.0
+	goal_lbl.offset_bottom = 14.0 + 20.0
+	goal_lbl.add_theme_font_size_override("font_size", 13)
+	goal_lbl.add_theme_color_override("font_color", Color(0.88, 0.85, 0.76, 0.55))
+	goal_lbl.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.75))
+	goal_lbl.add_theme_constant_override("outline_size", 4)
+	goal_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	goal_lbl.text = ""
+	# 调试信息原来也在 (10,10)，目标行占了这块，往下让开
+	if debug_lbl != null:
+		debug_lbl.position = Vector2(10, 40)
+
+## 拾取提示容器：底部正中、快捷栏上方。新的一行接在下面，最多留 4 行。
+func _build_pickup_toasts() -> void:
+	if pickup_box != null and is_instance_valid(pickup_box):
+		return
+	pickup_box = VBoxContainer.new()
+	pickup_box.name = "PickupBox"
+	pickup_box.alignment = BoxContainer.ALIGNMENT_END
+	pickup_box.add_theme_constant_override("separation", 2)
+	pickup_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_place_center(pickup_box, 0.5, 1.0, 0.0, -116.0, "PickupHolder")
+
+## 白闪层：切出时闪一下，独立于受击闪红。
+func _ensure_flash_fx() -> void:
+	if flash_fx != null and is_instance_valid(flash_fx):
+		return
+	flash_fx = ColorRect.new()
+	flash_fx.name = "FlashFx"
+	flash_fx.color = Color(1, 1, 1, 0)
+	flash_fx.set_anchors_preset(Control.PRESET_FULL_RECT)
+	flash_fx.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(flash_fx)
+	# 压在黑屏过渡和加载提示之下，别挡住切层时的黑幕
+	if fade != null and is_instance_valid(fade):
+		move_child(flash_fx, fade.get_index())
+
+## 拾取一行提示。可叠加：连捡三样东西就出现三行，各自淡出。
+func pickup_toast(item_name: String, n: int) -> void:
+	if pickup_box == null or item_name == "":
+		return
+	var l := Label.new()
+	l.text = "＋ " + L.tf("toast_pickup", [item_name, n])
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	l.add_theme_font_size_override("font_size", 13)
+	l.add_theme_color_override("font_color", Color(0.93, 0.90, 0.80, 0.92))
+	l.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
+	l.add_theme_constant_override("outline_size", 4)
+	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	l.modulate.a = 0.0
+	pickup_box.add_child(l)
+	_pickup_lines += 1
+	if _pickup_lines > 4:
+		var first := pickup_box.get_child(0)
+		if first != null:
+			first.queue_free()
+		_pickup_lines -= 1
+	var tw := create_tween()
+	tw.tween_property(l, "modulate:a", 1.0, 0.10)
+	tw.tween_interval(1.45)
+	tw.tween_property(l, "modulate:a", 0.0, 0.55)
+	tw.tween_callback(func():
+		if is_instance_valid(l):
+			l.queue_free()
+			_pickup_lines = maxi(0, _pickup_lines - 1))
+
+## 换层后重新取一遍目标文案。首进某层时先亮一点，几秒后落到常驻的暗度。
+func set_goal_for_level(id: String) -> void:
+	_goal_base = L.t("goal_" + id)
+	if _goal_base == "goal_" + id:
+		# L.t 查不到 key 会原样返回 key，说明这一层没写专属目标
+		_goal_base = L.t("goal_default")
+	_goal_near = false
+	if goal_lbl == null:
+		return
+	goal_lbl.text = _goal_base
+	goal_lbl.modulate.a = 1.0
+	var tw := create_tween()
+	tw.tween_interval(5.0)
+	tw.tween_property(goal_lbl, "modulate:a", 0.62, 2.5)
+
 ## 每帧把血量/体力/饥饿翻译成画面变化。
 ## 这里刻意不给任何数字：玩家只能「感觉到」状态变差。
 func _update_body_fx(delta: float) -> void:
@@ -658,11 +772,27 @@ func push_msg(text2: String, col := Color(1, 1, 1)) -> void:
 			l.queue_free()
 			_msg_count -= 1)
 
+## 新手提示：整个游戏只出现一次，用 user:// 下的标记文件记住。
+## 放在进游戏后第一条消息的位置（中心略下），三行短句讲完最基本的操作。
+const TUTO_PATH := "user://tutorial_seen.flag"
+func show_tutorial_hint() -> void:
+	if FileAccess.file_exists(TUTO_PATH):
+		return
+	var f := FileAccess.open(TUTO_PATH, FileAccess.WRITE)
+	if f != null:
+		f.store_string("seen")
+	push_msg(L.t("tuto_move"), Color(0.93, 0.88, 0.72, 0.95))
+	push_msg(L.t("tuto_bag"), Color(0.93, 0.88, 0.72, 0.95))
+	push_msg(L.t("tuto_tear"), Color(0.93, 0.88, 0.72, 0.95))
+
 func show_level_title(id: String) -> void:
 	level_def = Levels.get_def(id)
 	title_lbl.text = Levels.title_of(id)
 	sub_lbl.text = Levels.class_of(id)
 	grain.visible = level_def.get("toon", false)
+	# 换层时把上一层的行进百分比清掉。原来它一直挂着，切层后还能看到旧数字。
+	clear_travel_hint()
+	set_goal_for_level(id)
 	var tw := create_tween()
 	tw.tween_property(title_lbl, "modulate:a", 1.0, 0.7)
 	tw.parallel().tween_property(sub_lbl, "modulate:a", 1.0, 0.7)
@@ -671,6 +801,8 @@ func show_level_title(id: String) -> void:
 	tw.parallel().tween_property(sub_lbl, "modulate:a", 0.0, 1.4)
 
 func travel_hint(prog: float, cue: String) -> void:
+	if travel_lbl == null:
+		return
 	var pct := int(prog * 100)
 	var hint := ""
 	match cue:
@@ -679,11 +811,42 @@ func travel_hint(prog: float, cue: String) -> void:
 		"road": hint = "👣 " + str(pct) + "%"
 	travel_lbl.text = hint
 
+func clear_travel_hint() -> void:
+	if travel_lbl != null:
+		travel_lbl.text = ""
+
+## 每 0.25 秒看一次最近的切出点：8 米内把目标行换成"就在附近"。
+## 用 8 / 9.5 两个距离做迟滞，站在边界上时文案不会来回闪。
+func _tick_goal_hint(delta: float) -> void:
+	if goal_lbl == null or _goal_base == "":
+		return
+	_goal_tick -= delta
+	if _goal_tick > 0.0:
+		return
+	_goal_tick = 0.25
+	var p = get_tree().get_first_node_in_group("player")
+	var lvl = get_tree().get_first_node_in_group("level")
+	if p == null or lvl == null or not lvl.has_method("nearest_tear"):
+		return
+	var t = lvl.nearest_tear(p.global_position)
+	var d := 1e9
+	if t != null and is_instance_valid(t):
+		d = p.global_position.distance_to(t.global_position)
+	if not _goal_near and d <= GOAL_NEAR_M:
+		_goal_near = true
+		goal_lbl.text = L.t("goal_near_tear")
+		goal_lbl.modulate.a = 1.0
+	elif _goal_near and d > GOAL_FAR_M:
+		_goal_near = false
+		goal_lbl.text = _goal_base
+		goal_lbl.modulate.a = 0.62
+
 var _t := 0.0
 func _process(delta: float) -> void:
 	_t += delta
 	refresh_status()
 	_update_body_fx(delta)
+	_tick_goal_hint(delta)
 	# 理智视觉
 	var s := Game.sanity / 100.0
 	var target := clampf((0.55 - s) * 0.9, 0.0, 0.45)
@@ -712,16 +875,19 @@ func _unhandled_input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 
 func damage_flash() -> void:
+	if dmg_fx == null:
+		return
 	var tw := create_tween()
 	dmg_fx.color = Color(0.8, 0.05, 0.05, 0.32)
 	tw.tween_property(dmg_fx, "color:a", 0.0, 0.6)
 
+## 白闪：切出点/切层时用。走自己的节点，不会和受击闪红互相覆盖。
 func flash(col := Color(0.9, 1.0, 0.85, 0.85), dur := 3.5) -> void:
-	if dmg_fx == null:
+	if flash_fx == null:
 		return
 	var tw := create_tween()
-	dmg_fx.color = col
-	tw.tween_property(dmg_fx, "color:a", 0.0, dur)
+	flash_fx.color = col
+	tw.tween_property(flash_fx, "color:a", 0.0, dur)
 
 ## 生成层级期间显示一行提示（画在黑屏之上）。
 func show_loading(text: String) -> void:

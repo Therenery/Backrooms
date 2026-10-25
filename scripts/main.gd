@@ -129,6 +129,8 @@ func _enter_game(level_id: String) -> void:
 	_apply_mode_to_player()
 	# 进入游戏就必须接管鼠标，否则转不了头（原来只在点鼠标时才捕获）
 	capture_mouse()
+	# 首次游玩的操作提示（内部自带 user:// 标记，只出现一次）
+	get_tree().call_group("hud", "show_tutorial_hint")
 
 ## 接管鼠标：隐藏光标并锁定到窗口中心，用于第一人称视角。
 func capture_mouse() -> void:
@@ -162,6 +164,7 @@ func _on_net_ok() -> void:
 	_load_level(Game.level_id)
 	Game.in_game = true
 	capture_mouse()
+	get_tree().call_group("hud", "show_tutorial_hint")
 
 func _on_kicked() -> void:
 	quit_to_menu(false)

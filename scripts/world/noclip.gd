@@ -14,6 +14,7 @@ class Tear:
 	var life: float
 	var seed: float
 	var next: Node3D = null
+	var snd_cd := 0.0     # 下一次发定位音的倒计时
 
 var _tears: Array[Tear] = []
 var _uid := 1
@@ -225,7 +226,7 @@ func setup(level: Node3D, def: Dictionary, rng: RandomNumberGenerator) -> void:
 	_def = def
 	_rng = rng
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
 	if _player == null:
 		_player = get_tree().get_first_node_in_group("player")
 		if _player == null:
@@ -238,6 +239,44 @@ func _process(_delta: float) -> void:
 			(m as ShaderMaterial).set_shader_parameter("cam_pos", campos)
 			(m as ShaderMaterial).set_shader_parameter("cam_dir", camdir)
 			(m as ShaderMaterial).set_shader_parameter("cam_speed", speed)
+		_tick_tear_sense(t, delta, campos, camdir, speed)
+
+## 切出点的"可感知性"：一层几乎看不见的自发光 + 一个 3D 定位音。
+##
+## 自发光必须极弱。切出点的外观是"两块贴图打架的坏点"，靠明灭闪烁被认出来；
+## 这里加的亮度只是让它在全黑的走廊尽头不至于完全隐形，亮度和观察者正对程度、
+## 移动速度同步变化，和 shader 里的闪烁节奏是同一条曲线。
+##
+## 声音只负责"方向感"：15 米内可闻，越近间隔越短。素材不在时 Audio 返回 null，
+## 这里什么都不做，不报错。
+func _tick_tear_sense(t: Tear, delta: float, campos: Vector3, camdir: Vector3, speed: float) -> void:
+	if t.node == null or not is_instance_valid(t.node):
+		return
+	var to: Vector3 = t.node.global_position - campos
+	var dist := to.length()
+	if dist > 16.0:
+		return
+	var facing := 0.0
+	if dist > 0.05:
+		facing = clampf(camdir.dot(to / dist), 0.0, 1.0)
+	var strength := 1.0
+	var first: ShaderMaterial = t.mats[0] if not t.mats.is_empty() else null
+	if first != null:
+		strength = float(first.get_shader_parameter("strength"))
+	# 观察者正对时最亮，侧对几乎不亮；走动时亮一点，站着不动更暗
+	var pulse := 0.5 + 0.5 * sin(Time.get_ticks_msec() / 1000.0 * (2.4 + 4.0 * facing + speed * 0.5) + t.seed)
+	var glow := (0.030 + 0.055 * facing + 0.020 * clampf(speed / 5.0, 0.0, 1.0)) * pulse * strength
+	for m in t.mats:
+		(m as ShaderMaterial).set_shader_parameter("emission", glow)
+	# 定位音：越近越密
+	if dist > 15.0:
+		return
+	t.snd_cd -= delta
+	if t.snd_cd > 0.0:
+		return
+	t.snd_cd = lerpf(0.65, 2.6, clampf((dist - 2.0) / 13.0, 0.0, 1.0)) * randf_range(0.85, 1.15)
+	Audio.play_world("glitch/phase_" + str(randi_range(1, 5)), t.node.global_position,
+		lerpf(-12.0, -26.0, clampf(dist / 15.0, 0.0, 1.0)), randf_range(0.88, 1.06))
 
 func active_count() -> int:
 	return _tears.size()

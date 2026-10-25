@@ -515,6 +515,20 @@ const STRINGS := {
 
 	# 拾取提示（屏幕下方一行，2 秒淡出）
 	"toast_pickup": ["拾取 %s ×%d", "Picked up %s ×%d"],
+
+	# 新手提示：整个游戏只出现一次（user://tutorial_seen.flag 做标记）
+	"tuto_move": ["Shift 冲刺，Ctrl 蹲行。体力见底会喘，跑不动也躲不掉。", "Shift to sprint, Ctrl to crouch. Burn your stamina and you'll be too winded to run."],
+	"tuto_bag": ["Tab 开背包，1–9 或滚轮切换手持物，左键使用。", "Tab opens your bag, 1–9 or the wheel picks an item, left click uses it."],
+	"tuto_tear": ["出口是一块明灭闪烁的暗色墙斑，走到它跟前就切层。左上角的目标行会一直告诉你去哪。", "Exits are dark, flickering patches on walls — walk into one to leave. The goal line up top always tells you where to go."],
+
+	# 死亡画面统计
+	"death_stat_time": ["本次存活：%s", "Survived this run: %s"],
+	"death_stat_levels": ["到过 %d 层：%s", "Visited %d levels: %s"],
+	"death_stat_items": ["收集物品：%d 件", "Items collected: %d"],
+	"death_stat_deaths": ["累计死亡：%d 次", "Total deaths: %d"],
+
+	# 设置
+	"set_sanity_fx": ["低理智屏幕特效", "Low-sanity screen effects"],
 	"ui_lang_zh": ["中文", "Chinese"],
 	"ui_binds_default_hint": ["WASD · Shift · Space · Ctrl · E · F · G · Tab · T · Z · Q · V · P · 鼠标左键(使用) 右键(投掷)", "WASD · Shift · Space · Ctrl · E · F · G · Tab · T · Z · Q · V · P · LMB (Use) RMB (Throw)"],
 }
