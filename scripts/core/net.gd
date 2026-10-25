@@ -1,6 +1,6 @@
 extends Node
 ## 联机：ENet 直连，参考 Minecraft Java 的直连方式。
-## 主机即服务器；客户端直连 IP:端口（默认 25565）。人数上限 1024。
+## 主机即服务器；客户端直连 IP:端口（默认 25565）。人数上限默认 64，可用项目设置 net/max_players 改。
 ## 地址支持 IPv4、IPv6、域名：1.2.3.4:25565 / [2001:db8::1]:25565 / 裸 2001:db8::1 / example.com:25565
 ## 主机默认绑 "::"，在 Windows/Linux 上都是双栈，同一个端口同时接受 IPv4 与 IPv6 客户端。
 ## 模型：世界几何按同一种子在各端确定性生成；实体/掉落/切出点由主机模拟并广播；
@@ -41,8 +41,13 @@ const PEER_DEAD_MS := 8000
 const MAX_NAME_LEN := 24          # 名字最多 24 个字，聊天框和头顶标签都放得下
 const HELLO_MIN_GAP_MS := 5000    # 同一个 peer 两次 hello 至少隔 5 秒
 const TF_MAX_SPEED := 48.0        # 位置更新允许的最大速度，米/秒（冲刺约 7，留足余量）
-const TF_FIRST_STEP := 4.0        # 第一次上报或刚换层时允许的自由位移
 const LOOT_REACH := 5.0           # 捡东西时，服务端认可的最大距离（米）
+const SAVE_TTL_MS := 600000       # 断线存档保留 10 分钟，超时不再认
+
+## 人数上限。默认 64，可在项目设置里加 net/max_players 覆盖。
+## 原来写死 1024，ENet 会照单全收，满员后既没有提示也没有拒绝。
+const DEFAULT_MAX_PLAYERS := 64
+const MAX_RECONNECT := 3          # 连不上时最多重试 3 次，间隔 1/2/4 秒
 
 var is_server := false
 var connected := false
@@ -58,10 +63,14 @@ var last_addr := ""
 var last_port := 25565
 var _reconnect_tries := 0
 var _reconnecting := false
+var _retry_pending := false
+var _no_reconnect := false
+var _session := 0          # 每次 close_game 自增，用来作废还没落地的重试定时器
 var _next_hb_ms := 0
 var _next_sweep_ms := 0
 var _last_hello := {}    # peer id -> 上次 hello 的毫秒时间
 var _level_ids := {}     # 关卡白名单缓存
+var _saved := {}         # 服务端：名字 -> 掉线时的位置与层号
 var _lan = null
 var lan_servers := []   # [{name, addr, port, age}] 局域网里发现的主机
 
@@ -76,16 +85,22 @@ func _ready() -> void:
 	add_child(_lan)
 	_lan.found.connect(_on_lan_found)
 
+## 当前允许的最大人数
+func max_players() -> int:
+	var v := int(ProjectSettings.get_setting("net/max_players", DEFAULT_MAX_PLAYERS))
+	return clampi(v, 1, 4096)
+
 ## bind_ip 默认 "::"（双栈）。要只开 IPv4 就传 "0.0.0.0"，只开 IPv6 传 "::1" 之外的全局地址。
 func host_game(port: int, my_nm: String, bind_ip := "::") -> bool:
+	var cap := max_players()
 	var p := ENetMultiplayerPeer.new()
 	p.set_bind_ip(bind_ip)
-	var err := p.create_server(port, 1024)
+	var err := p.create_server(port, cap)
 	if err != OK and bind_ip == "::":
 		# 少数环境不支持 IPv6，退回只监听 IPv4，避免开不了房
 		p = ENetMultiplayerPeer.new()
 		p.set_bind_ip("0.0.0.0")
-		err = p.create_server(port, 1024)
+		err = p.create_server(port, cap)
 	if err != OK:
 		return false
 	multiplayer.multiplayer_peer = p
@@ -93,6 +108,8 @@ func host_game(port: int, my_nm: String, bind_ip := "::") -> bool:
 	connected = true
 	my_name = my_nm
 	last_port = port
+	_no_reconnect = false
+	_reconnect_tries = 0
 	Game.is_multi = true
 	_next_hb_ms = Time.get_ticks_msec() + HB_INTERVAL_MS
 	_next_sweep_ms = Time.get_ticks_msec() + SWEEP_INTERVAL_MS
@@ -101,7 +118,12 @@ func host_game(port: int, my_nm: String, bind_ip := "::") -> bool:
 	return true
 
 ## addr 里可以自带端口（[::1]:25565 / 1.2.3.4:25565），带了就以它为准
-func join_game(addr: String, port: int, my_nm: String) -> bool:
+## is_retry 为 true 表示这次是自动重连，别把重试计数清零。
+func join_game(addr: String, port: int, my_nm: String, is_retry := false) -> bool:
+	if not is_retry:
+		_reconnect_tries = 0
+		_reconnecting = false
+		_no_reconnect = false
 	var pa := split_addr(addr, port)
 	var host := str(pa["host"])
 	var prt := int(pa["port"])
@@ -127,6 +149,9 @@ func close_game() -> void:
 	multiplayer.multiplayer_peer = null
 	is_server = false
 	connected = false
+	_reconnecting = false
+	_retry_pending = false
+	_session += 1
 	peers.clear()
 	remote_avatars.clear()
 	entity_net.clear()
@@ -258,10 +283,13 @@ func _sweep_peers() -> void:
 		var t0 := int(peers[id].get("hb_t", now))
 		if now - t0 > PEER_DEAD_MS:
 			print("[net] 心跳超时，断开 peer ", id, "，最后心跳在 ", now - t0, "ms 前")
+			_save_peer_state(id)
 			peers.erase(id)
+			_last_hello.erase(id)
 			if multiplayer.multiplayer_peer != null:
 				multiplayer.multiplayer_peer.disconnect_peer(id)
 			peer_list_changed.emit()
+			_broadcast_roster()
 
 func my_id() -> int:
 	return multiplayer.get_unique_id() if connected else 1
@@ -276,44 +304,114 @@ func peer_names() -> Array:
 
 func _on_connected_to_server() -> void:
 	connected = true
+	var resuming := _reconnecting
 	_reconnect_tries = 0
 	_reconnecting = false
 	_next_hb_ms = Time.get_ticks_msec() + HB_INTERVAL_MS
 	_next_sweep_ms = Time.get_ticks_msec() + SWEEP_INTERVAL_MS
 	_apply_enet_timeout(1)
-	rpc_id(1, "_hello", my_name, Settings.language)
+	if resuming:
+		# 重连先把上一次的镜像节点清干净，否则旧头像会和主机重新下发的撞在一起
+		_clear_remote_nodes()
+	rpc_id(1, "_hello", my_name, Settings.language, resuming)
+
+## 清掉所有远端镜像节点。只清字典不 queue_free 会留下孤儿节点，
+## 旧代码在 close_game 和重连时都只清了字典。
+func _clear_remote_nodes() -> void:
+	for id in remote_avatars.keys():
+		var av = remote_avatars[id]
+		if is_instance_valid(av):
+			av.queue_free()
+	remote_avatars.clear()
+	for k in entity_net.keys():
+		var n = entity_net[k]
+		if is_instance_valid(n):
+			n.queue_free()
+	entity_net.clear()
 
 func _on_connect_failed() -> void:
 	connected = false
-	connect_fail.emit()
+	# 第一次连不上也重试，别把玩家直接丢回菜单
+	_schedule_retry()
 
 func _on_server_disconnected() -> void:
 	connected = false
+	var was_server := is_server
 	close_game()
-	# 客户端掉线先尝试自动重连，避免长连接被 ENet 误判超时后直接踢回菜单
-	if not is_server and last_addr != "" and _reconnect_tries < 3:
-		_reconnect_tries += 1
-		_reconnecting = true
-		Game.msg(L.tf("mp_reconnecting", [_reconnect_tries, 3]), Color(1, 0.8, 0.4))
-		get_tree().create_timer(1.0).timeout.connect(_do_reconnect)
+	if was_server:
+		_reconnecting = false
+		Game.msg(L.t("mp_host_left"), Color(1, 0.6, 0.6))
 		return
-	_reconnecting = false
-	Game.msg(L.t("mp_host_left"), Color(1, 0.6, 0.6))
+	if _no_reconnect:
+		# 被踢或被服务器拒绝时已经给过提示，这里不再重连
+		_reconnecting = false
+		return
+	_schedule_retry()
+
+## 连接失败或掉线后的重试：1 秒、2 秒、4 秒各一次，三次都失败才报错。
+func _schedule_retry() -> void:
+	if _retry_pending or _no_reconnect:
+		return
+	if last_addr == "" or _reconnect_tries >= MAX_RECONNECT:
+		_reconnecting = false
+		connect_fail.emit()
+		return
+	_reconnect_tries += 1
+	_retry_pending = true
+	_reconnecting = true
+	var delay := pow(2.0, float(_reconnect_tries - 1))
+	var gen := _session
+	Game.msg(L.tf("mp_reconnecting", [_reconnect_tries, MAX_RECONNECT]), Color(1, 0.8, 0.4))
+	await get_tree().create_timer(delay).timeout
+	_retry_pending = false
+	if gen != _session:
+		# 等待期间玩家已经退出联机，这次重试作废
+		_reconnecting = false
+		return
+	_do_reconnect()
 
 ## 自动重连：复用上次的地址与端口
 func _do_reconnect() -> void:
-	if last_addr == "":
+	if _no_reconnect or last_addr == "":
 		_reconnecting = false
 		return
-	if not join_game(last_addr, last_port, my_name):
+	if multiplayer.multiplayer_peer != null:
+		multiplayer.multiplayer_peer.close()
+		multiplayer.multiplayer_peer = null
+	if not join_game(last_addr, last_port, my_name, true):
 		_reconnecting = false
 		Game.msg(L.t("mp_reconnect_failed"), Color(1, 0.6, 0.6))
+		connect_fail.emit()
+
+## 服务器满员时给客户端一条明确原因，然后关掉连接，不让它反复重试。
+@rpc("authority", "reliable")
+func _reject(reason: String) -> void:
+	if is_server:
+		return
+	if multiplayer.get_remote_sender_id() != 1:
+		return
+	_no_reconnect = true
+	var txt := reason
+	if reason == "server_full":
+		txt = "服务器已满，请稍后再试" if L.current == "zh" else "Server is full, try again later"
+	Game.msg(txt, Color(1, 0.6, 0.6))
+	connect_fail.emit()
+	close_game()
 
 func _on_peer_connected(id: int) -> void:
 	print("[net] peer_connected ", id, " (server=", is_server, ")")
-	if is_server:
-		# 新 peer 的超时窗口必须和客户端一致，否则宽的一边会先判死
-		_apply_enet_timeout(id)
+	if not is_server:
+		return
+	# 新 peer 的超时窗口必须和客户端一致，否则宽的一边会先判死
+	_apply_enet_timeout(id)
+	var cap := max_players()
+	if multiplayer.get_peers().size() > cap:
+		print("[net] 人数已满（上限 ", cap, "），拒绝 peer ", id)
+		rpc_id(id, "_reject", "server_full")
+		# 等一小会儿让拒绝消息发出去，再断开
+		await get_tree().create_timer(0.5).timeout
+		if multiplayer.multiplayer_peer != null:
+			multiplayer.multiplayer_peer.disconnect_peer(id)
 
 ## 给指定 peer 设 ENet 超时；连接还没建立或 peer 已消失时直接跳过。
 func _apply_enet_timeout(id: int) -> void:
@@ -326,6 +424,8 @@ func _apply_enet_timeout(id: int) -> void:
 
 func _on_peer_disconnected(id: int) -> void:
 	print("[net] peer_disconnected ", id)
+	if is_server:
+		_save_peer_state(id)
 	peers.erase(id)
 	_last_hello.erase(id)
 	var av = remote_avatars.get(id)
@@ -333,11 +433,13 @@ func _on_peer_disconnected(id: int) -> void:
 		av.queue_free()
 	remote_avatars.erase(id)
 	peer_list_changed.emit()
+	if is_server:
+		_broadcast_roster()
 
 # ---- RPC ----
 
 @rpc("any_peer", "reliable")
-func _hello(pname: String, lang: String) -> void:
+func _hello(pname: String, lang: String, resuming: bool) -> void:
 	if not is_server:
 		return
 	var id := multiplayer.get_remote_sender_id()
@@ -348,15 +450,40 @@ func _hello(pname: String, lang: String) -> void:
 	# 把 hb_t 刷成当前时间，服务端的心跳清扫就永远踢不掉它。
 	if peers.has(id) and now - int(_last_hello.get(id, 0)) < HELLO_MIN_GAP_MS:
 		return
+	# 满员校验放在这里再挡一次：peer_connected 到 hello 之间可能挤进来好几个
+	if not peers.has(id) and peers.size() >= max_players():
+		print("[net] 人数已满（上限 ", max_players(), "），拒绝 peer ", id, " 的 hello")
+		rpc_id(id, "_reject", "server_full")
+		return
 	_last_hello[id] = now
 	var nm := _clean_name(pname)
 	# 语言只认中文和英文，其他一律按英文处理
 	var lg := "zh" if lang.begins_with("zh") else "en"
-	peers[id] = {"name": nm, "level": "", "pos": Vector3.ZERO, "yaw": 0.0,
-		"lang": lg, "hb_t": now, "ping": 0, "tf_seen": false, "tf_t": now}
+	# 断线重连：按名字把上次的坐标和层号还给对方。名字重名时会拿到别人的存档，
+	# 这是直连模式的固有限制（没有账号系统），这里只保证不越权、不报错。
+	var prev := _take_saved(nm) if resuming else {}
+	# 存档里的层号不合法（例如玩家还没发过位置就掉线）就整条丢掉，
+	# 否则会把客户端送回原点
+	if not prev.is_empty() and not _valid_level(str(prev.get("level", ""))):
+		prev = {}
+	var has_pos := not prev.is_empty()
+	var lv := str(prev.get("level", Game.level_id))
+	if not _valid_level(lv):
+		lv = Game.level_id
+	var p0: Vector3 = prev.get("pos", Vector3.ZERO)
+	if not _vec_ok(p0):
+		p0 = Vector3.ZERO
+		has_pos = false
+	var y0 := float(prev.get("yaw", 0.0))
+	peers[id] = {"name": nm, "level": lv, "pos": p0, "yaw": y0,
+		"lang": lg, "hb_t": now, "ping": 0, "tf_seen": has_pos, "tf_t": now}
 	peer_list_changed.emit()
-	# 回发世界信息
-	rpc_id(id, "_world_info", Game.world_seed, Game.level_id, Game.difficulty, Game.world_mode, Game.world_name)
+	# 回发世界信息。层号用这个玩家自己的层（新玩家就是主机当前层），
+	# 客户端收到后按它重建世界，不再用本地残留的层号。
+	rpc_id(id, "_world_info", Game.world_seed, lv, Game.difficulty, Game.world_mode,
+		Game.world_name, {"pos": p0, "yaw": y0, "has_pos": has_pos})
+	_send_roster(id)
+	_broadcast_roster()
 	_broadcast_chat("[server]", nm + " " + ("加入了游戏" if lg == "zh" else "joined"))
 
 ## 名字清理：去掉首尾空白和控制字符，截到 24 字，空名字给个兜底。
@@ -387,13 +514,154 @@ func _vec_ok(v: Vector3) -> bool:
 	return is_finite(v.x) and is_finite(v.y) and is_finite(v.z)
 
 @rpc("authority", "reliable")
-func _world_info(seed: int, lvl: String, diff: String, mode: String, wname: String) -> void:
-	Game.world_seed = seed
-	Game.difficulty = diff
-	Game.game_mode = mode
-	Game.world_name = wname
-	Game.new_world(seed, diff, mode, wname)
+func _world_info(seed: int, lvl: String, diff: String, mode: String, wname: String, extra: Dictionary) -> void:
+	if multiplayer.get_remote_sender_id() != 1:
+		return
+	# 同一个世界重连时不再调 new_world：它会把 hp、饥饿、理智和 VFS 全刷回初始值，
+	# 玩家只是掉了个线，回来发现自己被洗档了。
+	var same_world := Game.in_game and Game.world_seed == seed
+	if same_world:
+		Game.difficulty = diff
+		Game.game_mode = mode
+		Game.world_mode = mode
+		Game.world_name = wname
+	else:
+		Game.new_world(seed, diff, mode, wname)
+	# 层号以主机为准。旧代码收下 lvl 就丢了，客户端总用本地层号重开，
+	# 重连后位置、层号、数值全对不上。
+	Game.level_id = lvl if _valid_level(lvl) else "L0"
 	connect_ok.emit()
+	if bool(extra.get("has_pos", false)):
+		var p = extra.get("pos", Vector3.ZERO)
+		if p is Vector3 and _vec_ok(p):
+			_restore_player_pos(p, float(extra.get("yaw", 0.0)))
+	if same_world:
+		# 重连后向主机要一次权威状态，位置和层号以主机记录为准
+		rpc_id(1, "_resync")
+
+## 重连后把玩家放回断线前的坐标。main._load_level 是协程，会先画两帧加载界面
+## 再生成关卡，生成完才把玩家挪到出生点。所以这里盯着 level 节点：
+## 节点一换（新层生成好了）就重新开始计时，稳定 0.4 秒后收手，
+## 保证最后一次写入发生在出生点赋值之后。
+func _restore_player_pos(pos: Vector3, yaw: float) -> void:
+	var main := get_tree().current_scene
+	if main == null or not main.has_method("_enter_game"):
+		return
+	var want := Game.level_id
+	var last_lv = null
+	var settle_until := Time.get_ticks_msec() + 400
+	for _i in range(3600):
+		await get_tree().process_frame
+		if main == null or not is_instance_valid(main):
+			return
+		var lv = main.get("level")
+		var pl = main.get("player")
+		if lv != last_lv:
+			last_lv = lv
+			settle_until = Time.get_ticks_msec() + 400
+		if lv == null or not is_instance_valid(lv):
+			continue
+		if pl == null or not is_instance_valid(pl):
+			continue
+		if Game.level_id != want:
+			continue
+		pl.global_position = pos
+		pl.velocity = Vector3.ZERO
+		if "yaw" in pl:
+			pl.yaw = yaw
+		if Time.get_ticks_msec() >= settle_until:
+			print("[net] 已恢复位置 ", pos, " @ ", want)
+			return
+
+## 客户端向主机要一份自己的权威状态。重连后调一次，位置和层号以主机记录为准。
+@rpc("any_peer", "reliable")
+func _resync() -> void:
+	if not is_server:
+		return
+	var sid := multiplayer.get_remote_sender_id()
+	if sid == 0 or not peers.has(sid):
+		return
+	var p: Dictionary = peers[sid]
+	rpc_id(sid, "_resync_state", str(p.get("level", Game.level_id)), p.get("pos", Vector3.ZERO),
+		float(p.get("yaw", 0.0)), bool(p.get("tf_seen", false)))
+
+@rpc("authority", "reliable")
+func _resync_state(lvl: String, pos: Vector3, yaw: float, has_pos: bool) -> void:
+	if is_server:
+		return
+	if multiplayer.get_remote_sender_id() != 1:
+		return
+	if not _vec_ok(pos) or not _valid_level(lvl):
+		return
+	if Game.level_id != lvl:
+		# 主机认为我在另一层，整层重新载入
+		Game.level_id = lvl
+		var main := get_tree().current_scene
+		if main != null and main.has_method("_enter_game"):
+			main.call("_enter_game", lvl)
+	if has_pos:
+		_restore_player_pos(pos, yaw)
+
+# ---- 玩家名单 ----
+
+## 主机维护名单，客户端据此知道有谁、叫什么。旧版本客户端从来没收到过名单，
+## peers 一直是空的，头像名字只能显示成「玩家3」。
+func _send_roster(to_id: int) -> void:
+	var info := {}
+	for id in peers.keys():
+		if int(id) == to_id:
+			continue
+		info[int(id)] = {"name": peers[id].get("name", ""), "level": peers[id].get("level", ""),
+			"pos": peers[id].get("pos", Vector3.ZERO), "yaw": float(peers[id].get("yaw", 0.0))}
+	rpc_id(to_id, "_roster", info)
+
+func _broadcast_roster() -> void:
+	for id in peers.keys():
+		_send_roster(int(id))
+
+@rpc("authority", "reliable")
+func _roster(info: Dictionary) -> void:
+	if is_server:
+		return
+	if multiplayer.get_remote_sender_id() != 1:
+		return
+	# 主机发来的是「除我之外的人」，客户端不保留自己的条目，
+	# 否则 main._refresh_avatars 会给自己也造一个替身。
+	peers = info.duplicate(true)
+	peer_list_changed.emit()
+
+# ---- 断线存档 ----
+
+## 记下这个 peer 掉线时的位置和层号，等它重连时还回去。
+func _save_peer_state(id: int) -> void:
+	var p = peers.get(id)
+	if p == null:
+		return
+	var nm := str(p.get("name", ""))
+	if nm == "":
+		return
+	_saved[nm] = {"pos": p.get("pos", Vector3.ZERO), "yaw": float(p.get("yaw", 0.0)),
+		"level": str(p.get("level", Game.level_id)), "t": Time.get_ticks_msec()}
+	# 只留最近 64 条，长跑服不至于越攒越多
+	if _saved.size() > 64:
+		var oldest := ""
+		var oldest_t := 0x7FFFFFFF
+		for k in _saved.keys():
+			if int(_saved[k]["t"]) < oldest_t:
+				oldest_t = int(_saved[k]["t"])
+				oldest = str(k)
+		if oldest != "":
+			_saved.erase(oldest)
+
+func _take_saved(nm: String) -> Dictionary:
+	var v = _saved.get(nm)
+	if v == null:
+		return {}
+	if Time.get_ticks_msec() - int(v["t"]) > SAVE_TTL_MS:
+		_saved.erase(nm)
+		return {}
+	_saved.erase(nm)
+	return v
 
 @rpc("any_peer", "unreliable")
 func _tf(pos: Vector3, yaw: float, pitch: float, lvl: String, sneak: bool) -> void:
@@ -480,6 +748,8 @@ func _chat_client(sender: String, text: String) -> void:
 
 @rpc("authority", "reliable")
 func _kick_client() -> void:
+	# 被踢的人不该自动重连回来
+	_no_reconnect = true
 	kicked.emit()
 	close_game()
 
