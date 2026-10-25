@@ -8,9 +8,60 @@ var root: Dictionary = {
 	"children": {}
 }
 
+## 每台设备的磁盘容量（字节）。同一份虚拟磁盘挂在不同机器上，容量按机型算。
+const DEVICE_QUOTA := {
+	"phone": 8 * 1024 * 1024,
+	"tablet": 16 * 1024 * 1024,
+	"laptop": 32 * 1024 * 1024,
+	"desktop": 64 * 1024 * 1024,
+	"obj93": 4 * 1024 * 1024,
+}
+const DEFAULT_QUOTA := 64 * 1024 * 1024
+
+var quota_bytes := DEFAULT_QUOTA
+var active_device := "desktop"
+
 func _ready() -> void:
 	if root.get("children", {}).is_empty():
 		reset_to_initial()
+
+## 切换到某台设备：容量按机型重算。已经写进去的文件不跟着变。
+func set_device(dev: String) -> void:
+	active_device = dev
+	quota_bytes = int(DEVICE_QUOTA.get(dev, DEFAULT_QUOTA))
+
+## 文本按 UTF-8 实际字节算。中文一个字三字节，用字符数当容量会少算。
+func _text_bytes(s: String) -> int:
+	return s.to_utf8_buffer().size()
+
+func _node_bytes(node: Dictionary) -> int:
+	if node.get("type") == "file":
+		return _text_bytes(str(node.get("content", "")))
+	var total := 0
+	var children: Dictionary = node.get("children", {})
+	for k in children.keys():
+		total += _node_bytes(children[k])
+	return total
+
+## 已用空间（字节）
+func used_bytes() -> int:
+	return _node_bytes(root)
+
+## 剩余空间（字节），不会小于 0
+func free_bytes() -> int:
+	return maxi(0, quota_bytes - used_bytes())
+
+## 再写 incoming 字节会不会撑爆。覆盖同名文件时只看增量。
+func has_space_for(incoming: int, path := "") -> bool:
+	var old_size := 0
+	if path != "":
+		var old_node := _get_node(normalize_path(path))
+		if not old_node.is_empty() and old_node.get("type") == "file":
+			old_size = _text_bytes(str(old_node.get("content", "")))
+	var delta := incoming - old_size
+	if delta <= 0:
+		return true
+	return used_bytes() + delta <= quota_bytes
 
 ## 路径规格化：去除多余斜杠、首部补 /、尾部去 /、解析相对路径
 func normalize_path(path: String) -> String:
@@ -66,7 +117,7 @@ func fs_list(path: String) -> Array[Dictionary]:
 		var is_directory: bool = child.get("type") == "dir"
 		var sz: int = 0
 		if not is_directory:
-			sz = str(child.get("content", "")).length()
+			sz = _text_bytes(str(child.get("content", "")))
 		out.append({
 			"name": str(k),
 			"dir": is_directory,
@@ -87,10 +138,13 @@ func fs_read(path: String) -> String:
 		return ""
 	return str(node.get("content", ""))
 
-## 写文件：写入字符串数据，父目录自动创建；成功返回 true，失败返回 false
+## 写文件：写入字符串数据，父目录自动创建；成功返回 true，失败返回 false。
+## 磁盘写满时拒绝写入，已有文件不会被截断。
 func fs_write(path: String, data: String) -> bool:
 	var norm := normalize_path(path)
 	if norm == "/":
+		return false
+	if not has_space_for(_text_bytes(data), norm):
 		return false
 	var sp := _split_parent(norm)
 	var parent_path: String = sp[0]
@@ -195,9 +249,9 @@ func net_latency() -> float:
 		return ns.net_latency()
 	return 0.0
 
-func fetch_wiki(page: String) -> String:
+func fetch_wiki(page: String, progress: Callable = Callable()) -> String:
 	var ns = get_node_or_null("/root/NetState")
 	if ns and ns.has_method("fetch_wiki"):
-		return await ns.fetch_wiki(page)
+		return await ns.fetch_wiki(page, progress)
 	return ""
 
