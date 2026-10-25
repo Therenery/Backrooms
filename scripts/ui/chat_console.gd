@@ -586,6 +586,14 @@ func _sel_label(sel: String) -> String:
 
 # ---------------------------------------------------------------- 命令
 
+## 权限分级：联机时，改世界状态或发物品的命令只允许主机执行。
+## 单机（Net.connected 为 false）照常可用，不弹提示。
+func _need_host() -> bool:
+	if Net.connected and not Net.is_server:
+		err(L.t("cmd_no_perm"))
+		return false
+	return true
+
 func exec_command(cmd: String) -> void:
 	var parts := cmd.strip_edges().split(" ", false)
 	if parts.is_empty():
@@ -620,18 +628,26 @@ func exec_command(cmd: String) -> void:
 		"summon":
 			_cmd_summon(args)
 		"heal":
+			if not _need_host():
+				return
 			Game.hp = 100.0
 			Game.stat_changed.emit()
 			ok(L.t("cmd_set"))
 		"feed":
+			if not _need_host():
+				return
 			Game.hunger = 100.0
 			Game.stat_changed.emit()
 			ok(L.t("cmd_set"))
 		"sanity":
+			if not _need_host():
+				return
 			Game.sanity = 100.0 if args.is_empty() else clampf(float(args[0]), 0.0, 100.0)
 			Game.stat_changed.emit()
 			ok(L.t("cmd_set"))
 		"clear":
+			if not _need_host():
+				return
 			var p = _me()
 			if p:
 				for i in range(p.inv.size()):
@@ -639,6 +655,8 @@ func exec_command(cmd: String) -> void:
 				p.inv_updated()
 			ok(L.t("cmd_clear_ok"))
 		"kill":
+			if not _need_host():
+				return
 			var sel := str(args[0]) if not args.is_empty() else "@s"
 			var tg := _resolve(sel)
 			if tg.is_empty():
@@ -658,9 +676,13 @@ func exec_command(cmd: String) -> void:
 			if args.is_empty():
 				ok("seed: " + str(Game.world_seed))
 			else:
+				if not _need_host():
+					return
 				Game.world_seed = int(args[0])
 				ok(L.tf("cmd_seed_set", [Game.world_seed]))
 		"time":
+			if not _need_host():
+				return
 			if args.is_empty():
 				_usage(str(CMDS["time"]["usage"]))
 				return
@@ -726,8 +748,7 @@ func _cmd_gamemode(args: Array) -> void:
 	if not map.has(m):
 		_usage(str(CMDS["gamemode"]["usage"]))
 		return
-	if Net.connected and not Net.is_server:
-		err(L.t("cmd_no_perm"))
+	if not _need_host():
 		return
 	Game.game_mode = map[m]
 	Game.mode_changed.emit()
@@ -746,13 +767,14 @@ func _cmd_difficulty(args: Array) -> void:
 	if not map.has(d):
 		_usage(str(CMDS["difficulty"]["usage"]))
 		return
-	if Net.connected and not Net.is_server:
-		err(L.t("cmd_no_perm"))
+	if not _need_host():
 		return
 	Game.difficulty = map[d]
 	ok(L.t("cmd_set") + ": " + L.t("diff_" + str(map[d])))
 
 func _cmd_give(args: Array) -> void:
+	if not _need_host():
+		return
 	if args.is_empty():
 		_usage(str(CMDS["give"]["usage"]))
 		return
@@ -768,6 +790,8 @@ func _cmd_give(args: Array) -> void:
 	_give(id, int(args[1]) if args.size() > 1 else 1)
 
 func _cmd_level(args: Array) -> void:
+	if not _need_host():
+		return
 	if args.is_empty():
 		_usage(str(CMDS["level"]["usage"]))
 		return
@@ -803,6 +827,8 @@ func _norm_level(raw: String) -> String:
 
 ## /tp [目标] <层级> [x y z]  或  /tp [目标] x y z
 func _cmd_tp(args: Array) -> void:
+	if not _need_host():
+		return
 	if args.is_empty():
 		_usage(L.t("cmd_tp_usage"))
 		return
@@ -919,6 +945,8 @@ func _cmd_pos() -> void:
 	warn(L.tf("cmd_pos", ["%.1f %.1f %.1f" % [pos.x, pos.y, pos.z], "%.0f" % yaw, Game.level_id]))
 
 func _cmd_summon(args: Array) -> void:
+	if not _need_host():
+		return
 	var kinds := _entity_kinds()
 	if args.is_empty():
 		_usage(L.tf("cmd_summon_usage", [", ".join(kinds)]))
