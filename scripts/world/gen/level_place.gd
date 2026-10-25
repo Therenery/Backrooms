@@ -280,22 +280,27 @@ static func _scatter_initial_loot(lv) -> void:
 
 ## 在离出生点足够远的可走点上撒 n 份补给。
 ## min_dist 用来避免一出生脚边就堆一堆（默认 8 米外）。
+## 同一次调用里的物资按小堆码放（每堆最多 3 件、半径 0.6 米内）——
+## 现实里补给是被人码放在一起的，撒成一大片反而假。
 
 static func _scatter_random(lv, n: int, min_dist := 8.0, force_id := "") -> void:
 	if lv.walk_pts.is_empty():
 		return
 	var loot: Dictionary = lv.def.get("loot", {})
-	for _i in range(n):
+	var left := n
+	while left > 0:
+		var cnt := mini(3, left)
+		left -= cnt
 		var tries = 0
-		var pos: Vector3 = Vector3.INF
+		var anchor: Vector3 = Vector3.INF
 		while tries < 24:
 			tries += 1
 			var c: Vector3 = lv.walk_pts[lv.rng.randi() % lv.walk_pts.size()]
 			if c.distance_to(lv.player_spawn) < min_dist:
 				continue
-			pos = c
+			anchor = c
 			break
-		if pos == Vector3.INF:
+		if anchor == Vector3.INF:
 			continue
 		var id = force_id
 		if id == "":
@@ -306,7 +311,10 @@ static func _scatter_random(lv, n: int, min_dist := 8.0, force_id := "") -> void
 		if id == "level_key":
 			var pool = Levels.all_ids(false)
 			meta = {"level": pool[lv.rng.randi() % pool.size()]}
-		spawn_pickup(lv, id, 1, pos, meta)
+		for _k in range(cnt):
+			var off := Vector3(lv.rng.randf_range(-0.55, 0.55), 0.05,
+				lv.rng.randf_range(-0.55, 0.55))
+			spawn_pickup(lv, id, 1, anchor + off, meta.duplicate())
 
 ## 按 def 的 loot 权重表抽一个物品 id
 
@@ -410,6 +418,13 @@ static func _place_bases(lv) -> void:
 			var v = Props.vending()
 			v.position = c + Vector3(2.6, 0, 0)
 			lv.add_child(v)
+		# 基地自带物资（def.base_loot）：散在营地家具之间，落到地面/台面上
+		var bloot: Dictionary = lv.def.get("base_loot", {})
+		for bid in bloot.keys():
+			var bn := int(bloot[bid])
+			for _k in range(bn):
+				var boff := Vector3(lv.rng.randf_range(-1.8, 1.8), 0.05, lv.rng.randf_range(-1.8, 1.8))
+				spawn_pickup(lv, str(bid), 1, c + boff, {})
 		# NPC
 		var npc: CharacterBody3D = EntityScene.new()
 		# 不是单独的商人种类：普通人类里的一部分会做买卖

@@ -368,6 +368,11 @@ const LEVELS := [
 		"sanity_drain": 0.35, "tear_max": 0, "tear_disabled": true,
 		"anim": {"freq": 66.0, "wave": 0, "gain": 0.012, "noise": 0.03},
 		"entities": [],
+		# Wikidot level-10：谷仓/棚屋里的资源是木材与钉子；M.E.G. 只在谷仓
+		# 短暂停留（没有专属前哨）。木料/钉子散在田里的建筑点位；
+		# 谷仓营地（base_loot）放 M.E.G. 常备补给：杏仁水、口粮、绷带。
+		"initial_loot": {"wood": 4, "nails": 3, "almond": 2, "ration": 1, "bandage": 1},
+		"base_loot": {"almond": 2, "ration": 2, "bandage": 1, "wood": 1, "nails": 1},
 		"loot": {},
 		"bases": [{"group": "meg", "name_key": "base_granary", "kind": "rest",
 			"greeting": "greeting_meg", "trades": "meg"}],

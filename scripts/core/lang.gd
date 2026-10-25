@@ -461,7 +461,7 @@ const STRINGS := {
 	"base_bntg_nts": ["B.N.T.G. 新时报广场", "B.N.T.G. New Times Square"],
 	"base_meg_beta": ["M.E.G. 贝塔前哨", "M.E.G. Outpost Beta"],
 	"base_office_market": ["办公市场", "The Office Market"],
-	"base_granary": ["谷仓庇护所", "The Granary Shelter"],
+	"base_granary": ["M.E.G. 谷仓临时营地", "M.E.G. Barn Camp"],
 	"base_meg_gamma": ["M.E.G. 伽马前哨", "M.E.G. Outpost Gamma"],
 	"greeting_trader": ["看看货吧，冲压币或以物易物都行。", "Take a look. Presses or barter."],
 	"greeting_meg": ["新手？先喝口水，资料随便查。", "New? Drink first, then read whatever you need."],
