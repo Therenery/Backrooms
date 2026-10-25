@@ -191,14 +191,16 @@ const ENTITY_DEFS := {
 	"squippy": {"name": ["木偶斯奎皮", "Squippy"], "hp": 9999, "dmg": 0, "speed": 1.0, "aggro": 0,
 		"attack_r": 0, "behavior": "passive", "humanoid": true, "scale": 0.55, "wiki": "level-906",
 		"hostile": false},
-	# 骨盗（Entity 121）——巨大、土豆形、凹凸不平的病态黄色皮肤。
-	# Wiki 原文：免疫所有人造武器，只有核武器能杀。原先靠 9999 血模拟，
-	# 高伤武器（爆炸、伤害加成）还是能把它打死；现在加 invulnerable，
-	# 与窗户走同一条路径。完全静止，不追人；靠模仿声音引诱猎物；
-	# 杀招是"对视去骨"，秒杀。一次只能锁定一个人，所以没被锁定的那个
-	# 看它眼睛是安全的。
+	# 骨盗（Entity 121）——依据 wiki_db.gd entity-121 正文：
+	#   巨大、土豆形、疙瘩状病黄皮肤；人造武器几乎免疫（核武器除外，游戏里
+	#   没有核武器，所以无敌）。完全静止，不追人；靠模仿人声与实体声把猎物
+	#   引到面前。骨窃之力一次只能锁定一个人：锁定后 8 秒内与它对视
+	#   （视线夹角 30° 内、20 米内）骨头被无声抽光，直接死亡；
+	#   不对视则全程被减速 40%（骨头被抽走一部分）。窗口结束即骨窃得手，
+	#   进入 120 秒消化期：完全不动、不攻击、不锁定（原文：闭口消化，
+	#   约一周失去骨窃能力；游戏按 120 秒折算）。
 	"bone_thief": {"name": ["骨盗", "Bone Thief"], "hp": 9999, "dmg": 999, "speed": 0.0, "aggro": 0,
-		"attack_r": 12.0, "behavior": "bonethief", "ghost": true, "scale": 2.2, "wiki": "entity-121", "num": "121",
+		"attack_r": 20.0, "behavior": "bonethief", "ghost": true, "scale": 2.2, "wiki": "entity-121", "num": "121",
 		"hostile": true, "static_form": true, "invulnerable": true},
 	# 5 个新 Wikidot 实体
 	"lightguide": {"name": ["光导", "Light Guide"], "hp": 999, "dmg": 0, "speed": 1.6, "aggro": 0,
@@ -1496,38 +1498,55 @@ func _physics_process(delta: float) -> void:
 			if p and hostile and _dist(p) < float(def.get("attack_r", 3.5)):
 				_try_attack(p)
 		"bonethief":
-			# 骨盗：完全静止的捕食者，不追人。
-			# 杀招是"对视去骨"——玩家在 12 米内并且视线朝向它时触发秒杀。
-			# 一次只能锁定一个人：锁定后只对那一个人判定，别人看它没事。
-			# 背对它、绕到它背后就安全。
+			# 骨盗（Entity 121）：完全静止的捕食者，不追人。
+			# 消化期（120 秒）：完全不动、不攻击、不锁定——原文写它进食完毕
+			# 后闭口消化，约一周内失去骨窃能力，游戏按 120 秒折算。
+			# 骨窃：一次只锁最近的一个人；锁定后 8 秒内与它对视（夹角 30° 内、
+			# 20 米内）直接死亡，不对视则全程被减速 40%。窗口结束即得手，
+			# 进入消化期。没被锁定的人看它眼睛安然无恙。
 			_stand_still()
-			if not p:
+			if _bt_digest > 0.0:
+				_bt_digest -= delta
 				_bone_target = null
+			elif p == null or bool(p.get("dead")):
+				_bone_target = null
+				_bt_lock_t = 0.0
 			else:
-				var bd := _dist(p)
 				# 25 米内显示引诱提示（占位音效用文字代替）
-				if bd < 25.0 and _lure_msg_cd <= 0.0:
+				if _dist(p) < 25.0 and _lure_msg_cd <= 0.0:
 					_lure_msg_cd = 8.0
 					var lure := "黑暗中传来一个熟悉的声音，在叫你的名字……" if L.current == "zh" else "A familiar voice calls your name from the dark..."
 					Game.msg(lure, Color(0.8, 0.75, 0.5))
-				# 还没锁定目标：找第一个看着自己眼睛的人
-				if _bone_target == null:
-					if hostile and bd < float(def.get("attack_r", 12.0)):
-						if p.is_looking_at(global_position, 0.6):
-							_bone_target = p
-				# 已锁定：只对锁定的人生效
-				if _bone_target != null and is_instance_valid(_bone_target) and not _bone_target.get_meta("spectator", false):
-					var td := _dist(_bone_target)
-					if td < float(def.get("attack_r", 12.0)):
-						if _bone_target.is_looking_at(global_position, 0.6) and attack_cd <= 0.0:
-							attack_cd = 2.0
-							_bone_target.hurt(float(def.get("dmg", 999)) * Game.diff_scale_dmg(),
-									def.get("name", ["", ""])[0])
-					else:
-						# 锁定目标背过了/绕到背后了，释放锁定
-						_bone_target = null
-				elif _bone_target != null and not is_instance_valid(_bone_target):
+				_bt_mimic_tick(delta)
+				# 还没锁定：锁最近的一名玩家（一次只能锁一个人）
+				if _bone_target == null or not is_instance_valid(_bone_target) or bool(_bone_target.get("dead")):
 					_bone_target = null
+					_bt_lock_t = 0.0
+					if hostile and _dist(p) < float(def.get("attack_r", 20.0)) and not p.get_meta("spectator", false):
+						_bone_target = p
+						_bt_lock_t = 0.0
+						Game.msg(L.t("bonethief_locked"), Color(0.85, 0.8, 0.55))
+				if _bone_target != null and is_instance_valid(_bone_target):
+					var td := _dist(_bone_target)
+					# 对视：视线夹角 30° 内（cos30° ≈ 0.866）、20 米内
+					var staring: bool = td < 20.0 and _bone_target.is_looking_at(global_position + Vector3(0, 1.4, 0), 0.866)
+					if staring and attack_cd <= 0.0:
+						attack_cd = 2.0
+						# 对视去骨：无声无息，骨头抽光，尸体完好
+						_bone_target.hurt(9999.0, def.get("name", ["", ""])[0])
+						_bone_target = null
+						_bt_lock_t = 0.0
+						_bt_digest = 120.0
+						Game.msg(L.t("bonethief_digest"), Color(0.7, 0.65, 0.45))
+					elif not staring:
+						# 不对视：骨头被抽走一部分，全程减速 40%
+						_bt_lock_t += delta
+						_clamp_player_speed(_bone_target, 0.6)
+						if _bt_lock_t >= 8.0:
+							_bone_target = null
+							_bt_lock_t = 0.0
+							_bt_digest = 120.0
+							Game.msg(L.t("bonethief_digest"), Color(0.7, 0.65, 0.45))
 
 	# static_form：骨盗、窗户这类钉在原地的实体。行为分支本来就站着不动，
 	# 这里再兜一层，防止其他分支或外力把它们推开。只清水平速度，重力照常，
@@ -2275,9 +2294,55 @@ func _nearest_lit_drop(range_d: float):
 
 var _dark_target := Vector3.INF
 
+## 把玩家的水平速度夹到当前档速（走/跑/蹲）的 mult 倍。
+## 档速常量从玩家脚本常量表里读，取不到用兜底值（与 player.gd 一致）。
+## 杰瑞信徒（-10%）与骨盗减速（-40%）共用。
+func _clamp_player_speed(p: Node3D, mult: float) -> void:
+	if p == null or not is_instance_valid(p) or not p is CharacterBody3D:
+		return
+	var consts: Dictionary = {}
+	var scr: Script = p.get_script()
+	if scr != null:
+		consts = scr.get_script_constant_map()
+	var crouched: bool = bool(p.get("crouched"))
+	var want_run: bool = Input.is_action_pressed("sprint") and Game.stamina > 1.0 and not crouched
+	var base := float(consts.get("WALK_SPEED", 3.4))
+	if crouched:
+		base = float(consts.get("CROUCH_SPEED", 1.7))
+	elif want_run:
+		base = float(consts.get("RUN_SPEED", 5.6))
+	var cap := base * mult
+	var v2 := Vector2(p.velocity.x, p.velocity.z)
+	if v2.length() > cap:
+		v2 = v2.normalized() * cap
+		p.velocity.x = v2.x
+		p.velocity.z = v2.y
+
 ## 骨盗：一次只能锁定一个目标（去骨）。锁定后只对这个人生效，
 ## 其他人哪怕对视也没事。
 var _bone_target: Node3D = null
+## 骨盗锁定窗口已过秒数（8 秒窗口）
+var _bt_lock_t := 0.0
+## 骨盗消化期剩余秒数（120 秒，期间完全不动、不锁定）
+var _bt_digest := 0.0
+## 骨盗下一次模仿发声的倒计时（20~40 秒）
+var _bt_mimic_cd := 0.0
+
+## 骨盗的模仿：每 20~40 秒在它周围 8 米内随机位置播放一次
+## 玩家脚步声或实体低吼——原文写它靠模仿人声与实体声把猎物引到面前，
+## 听见熟悉的声音先掂量一下。
+func _bt_mimic_tick(delta: float) -> void:
+	_bt_mimic_cd -= delta
+	if _bt_mimic_cd > 0.0:
+		return
+	_bt_mimic_cd = randf_range(20.0, 40.0)
+	var pos := global_position + Vector3(randf_range(-8.0, 8.0), 0.0, randf_range(-8.0, 8.0))
+	if randf() < 0.5:
+		var surfaces: Array = ["carpet", "concrete", "grass", "snow", "wood"]
+		var surf: String = surfaces[randi() % surfaces.size()]
+		Audio.play_world("footstep/%s_%d" % [surf, randi() % 5], pos, -2.0, 1.0)
+	else:
+		Audio.play_world("entity/growl_1", pos, -2.0, 0.9)
 ## 派对之主（Entity 167）：贴在墙或顶上的静态实体。
 ## 状态：idle 闭眼 / alert 睁眼 / drag 拖人 / fed 吞完休息
 var _host_on_ceiling := false
@@ -2636,26 +2701,8 @@ func _tick_believer(delta: float) -> void:
 	if drop > 0.0 and drop < 2.0:
 		Game.add_stat("sanity", drop)
 	_believer_last_sanity = Game.sanity
-	# 移动 -10%：夹水平速度。走/跑/蹲三档常量从玩家脚本里取，
-	# 取不到时用兜底值（与 player.gd 保持一致）。
-	if p is CharacterBody3D:
-		var consts: Dictionary = {}
-		var scr: Script = p.get_script()
-		if scr != null:
-			consts = scr.get_script_constant_map()
-		var crouched: bool = bool(p.get("crouched"))
-		var want_run: bool = Input.is_action_pressed("sprint") and Game.stamina > 1.0 and not crouched
-		var base := float(consts.get("WALK_SPEED", 3.4))
-		if crouched:
-			base = float(consts.get("CROUCH_SPEED", 1.7))
-		elif want_run:
-			base = float(consts.get("RUN_SPEED", 5.6))
-		var cap := base * 0.9
-		var v2 := Vector2(p.velocity.x, p.velocity.z)
-		if v2.length() > cap:
-			v2 = v2.normalized() * cap
-			p.velocity.x = v2.x
-			p.velocity.z = v2.y
+	# 移动 -10%：夹水平速度（走/跑/蹲三档常量从玩家脚本里取）
+	_clamp_player_speed(p, 0.9)
 
 func _end_believer(penalty: bool) -> void:
 	_believer = null

@@ -183,6 +183,9 @@ const STRINGS := {
 	"partygoer_down": ["派对客倒下了。原文写得明白：尸体必须彻底火化，否则它会再站起来。", "The Partygoer falls. The wiki is clear: cremate the body fully, or it will rise again."],
 	"partygoer_regen": ["没人火化的尸体重新站了起来——这一次它只死一次。", "The unburned corpse gets back up — this time it can only die once."],
 	"partygoer_cremated": ["尸体在火里蜷缩、爆裂，烧成了灰。它不会再起来了。", "The corpse curls and bursts in the flames, burned to ash. It will not rise again."],
+	# 骨盗（Entity 121）
+	"bonethief_locked": ["有什么东西盯上你了。骨头开始发麻……八秒内别看它的眼睛。", "Something has marked you. Your bones start to ache... don't meet its eyes for eight seconds."],
+	"bonethief_digest": ["骨窃得手。骨盗闭上嘴，皮肤转暗，开始消化——一次只能锁一个人，下次还得等。", "The bone-thieving is done. The Bone Thief closes its mouth, skin dulling, and starts to digest."],
 	# 无面灵指路（Entity 9）
 	"faceling_point_door": ["它抬手朝%s指了指：%s 米外有一扇出口门。", "It points %s — an exit door %s m away."],
 	"faceling_point_tear": ["它抬手朝%s指了指：%s 米外有一道切出口。", "It points %s — a noclip tear %s m away."],
