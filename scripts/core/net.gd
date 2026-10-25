@@ -15,6 +15,20 @@ signal lan_found(list)   # 局域网发现列表变化
 
 const LanBeacon := preload("res://scripts/core/lan_beacon.gd")
 
+## ENet 超时三件套：重传上限 64 次、最小等待 5 秒、最大等待 60 秒。
+##
+## 为什么两端必须用同一组值：ENet 判定一个 peer 掉线，看的是「发出去的可靠命令
+## 多久没等到确认」。两端窗口不一样时，窄的那一端会先判死并断开，宽的那一端还
+## 认为连接正常。旧代码只给客户端设了 64/5000/60000，服务端一直吃默认的
+## 32/5000/30000，结果就是客户端固定几分钟后掉线，服务端 peers 仍是 1。
+##
+## 为什么要在 peer 连上之后设：set_timeout 作用于单个 ENetPacketPeer，peer 对象
+## 在连接建立时才存在。服务端在 _on_peer_connected 里拿到新 peer，客户端在
+## _on_connected_to_server 里拿到 id=1 的 host peer。
+const ENET_TIMEOUT_LIMIT := 64
+const ENET_TIMEOUT_MIN := 5000
+const ENET_TIMEOUT_MAX := 60000
+
 var is_server := false
 var connected := false
 var peers := {}   # id -> {"name":..., "level":..., "pos":Vector3, "yaw":float}
@@ -225,9 +239,7 @@ func _on_connected_to_server() -> void:
 	connected = true
 	_reconnect_tries = 0
 	_reconnecting = false
-	var _hp = multiplayer.multiplayer_peer.get_peer(1)
-	if _hp != null:
-		_hp.set_timeout(64, 5000, 60000)
+	_apply_enet_timeout(1)
 	rpc_id(1, "_hello", my_name, Settings.language)
 
 func _on_connect_failed() -> void:
@@ -258,6 +270,18 @@ func _do_reconnect() -> void:
 
 func _on_peer_connected(id: int) -> void:
 	print("[net] peer_connected ", id, " (server=", is_server, ")")
+	if is_server:
+		# 新 peer 的超时窗口必须和客户端一致，否则宽的一边会先判死
+		_apply_enet_timeout(id)
+
+## 给指定 peer 设 ENet 超时；连接还没建立或 peer 已消失时直接跳过。
+func _apply_enet_timeout(id: int) -> void:
+	if multiplayer.multiplayer_peer == null:
+		return
+	var ep = multiplayer.multiplayer_peer.get_peer(id)
+	if ep == null:
+		return
+	ep.set_timeout(ENET_TIMEOUT_LIMIT, ENET_TIMEOUT_MIN, ENET_TIMEOUT_MAX)
 
 func _on_peer_disconnected(id: int) -> void:
 	print("[net] peer_disconnected ", id)
