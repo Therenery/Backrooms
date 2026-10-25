@@ -31,9 +31,9 @@ const LOOK := {
 	"L3": {"exp": 0.90, "tint": Color(0.98, 1.00, 1.03), "ssao": 1.40, "vol": 0.010,
 		"ssr": true, "grain": 0.020, "vig": 0.16},
 	"L4": {"exp": 0.90, "tint": Color(0.99, 1.00, 1.02), "ssao": 1.35, "vol": 0.008},
-	# L5 暖酒红：旅馆地毯与壁灯
+	# L5 暖酒红：旅馆地毯与壁灯。SSIL 关闭（昏暗层收益低，1080p 实测省 ~2ms）
 	"L5": {"exp": 0.84, "contrast": 1.05, "sat": 0.88, "tint": Color(1.03, 1.00, 0.96),
-		"fog_tint": Color(0.72, 0.55, 0.48), "ssao": 1.45, "vol": 0.008,
+		"fog_tint": Color(0.72, 0.55, 0.48), "ssao": 1.45, "vol": 0.008, "ssil": false,
 		"lift": 0.010, "grain": 0.022, "vig": 0.18},
 	"L6": {"exp": 0.74, "tint": Color(0.99, 0.99, 1.00), "vol": 0.014, "ssao": 1.55,
 		"grain": 0.026, "vig": 0.22},
@@ -133,7 +133,8 @@ static func make_env(lv: Node3D) -> void:
 	env.ambient_light_energy = maxf(amb_base, amb_floor) * amb_mult
 
 	# ---- 画面基调：层表 > builder 表 > 雾色推断 ----
-	var look: Dictionary = BUILDER_LOOK.get(builder, {})
+	# 注意 duplicate()：const 字典是只读的，直接 get 出来写键会崩（L5 实测踩坑）。
+	var look: Dictionary = BUILDER_LOOK.get(builder, {}).duplicate()
 	for k in LOOK.get(lid, {}):
 		look[k] = LOOK[lid][k]
 	var grade_tint: Color = look.get("tint", _fog_tint(fogc))
@@ -150,7 +151,9 @@ static func make_env(lv: Node3D) -> void:
 	env.ssao_detail = 0.5
 
 	# 屏幕空间间接光：只在有足够底光的室内层开。暗层开了也只是噪声。
-	env.ssil_enabled = bool(def.get("ssil", not outdoor and env.ambient_light_energy >= 0.30))
+	# LOOK2：层表可用 "ssil" 显式关掉（L5 旅馆实测：SSIL 占 ~2ms，
+	# 暗色壁纸的间接光反弹本来就弱，关掉换回 60fps 红线余量）。
+	env.ssil_enabled = bool(def.get("ssil", look.get("ssil", not outdoor and env.ambient_light_energy >= 0.30)))
 	env.ssil_radius = 1.2
 	env.ssil_intensity = 0.55
 	env.ssil_normal_rejection = 1.0
