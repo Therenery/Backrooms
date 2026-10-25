@@ -23,6 +23,8 @@ var menu_overlay: CanvasLayer
 func _ready() -> void:
 	add_to_group("ui")
 	layer = 100
+	var __t := Time.get_ticks_usec()
+	var __prof := OS.get_environment("SLIM_BOOT_PROFILE") == "1"
 	# PausePanel 是固定骨架（bg + 标题 + 4 个按钮），所以做成了场景（可视化编辑）；
 	# 主菜单/死亡界面是每次重建的数据驱动界面，保持代码生成。
 	# 用 PausePanel 当探针判断场景是否烘焙过。
@@ -34,9 +36,11 @@ func _ready() -> void:
 	# 所以必须无条件建出来（_build_main 是幂等的：已存在就不重建）。
 	# 之前漏了这步，导致 show_main_menu() 拿到 null 直接崩。
 	_build_main()
+	if __prof: print("[BOOT] menus build_main %.0fms" % ((Time.get_ticks_usec() - __t) / 1000.0)); __t = Time.get_ticks_usec()
 	_build_death()
 	_build_credits()
 	Audio.hook_buttons(self)
+	if __prof: print("[BOOT] menus build_death+credits %.0fms" % ((Time.get_ticks_usec() - __t) / 1000.0)); __t = Time.get_ticks_usec()
 	# 低理智特效开关延迟一拍再挂：main._make_ui 里 menus 比 sanity_fx
 	# 先创建，_ready 当下组里还查不到它
 	_add_sanity_fx_toggle.call_deferred()
@@ -45,7 +49,9 @@ func _ready() -> void:
 		if overlay_script != null:
 			menu_overlay = overlay_script.new()
 			add_child(menu_overlay)
+	if __prof: print("[BOOT] menus overlay %.0fms" % ((Time.get_ticks_usec() - __t) / 1000.0)); __t = Time.get_ticks_usec()
 	show_main_menu()
+	if __prof: print("[BOOT] menus show_main_menu %.0fms" % ((Time.get_ticks_usec() - __t) / 1000.0))
 
 ## 引用 scenes/ui/menus.tscn 里已有的固定节点
 func _bind_scene() -> void:
@@ -188,6 +194,18 @@ func _build_main() -> void:
 		sub_panel.visible = false
 		root.add_child(sub_panel)
 
+## 主菜单 3D 走廊背景（延后一帧构建，见 show_main_menu 里的说明）
+func _make_backdrop() -> void:
+	if backdrop != null and is_instance_valid(backdrop):
+		return
+	if main_panel == null or not is_instance_valid(main_panel):
+		return
+	backdrop = load("res://scripts/ui/menu_backdrop.gd").new()
+	backdrop.name = "CorridorBackdrop"
+	main_panel.add_child(backdrop)
+	# 已在界面上的话，把当前可见性同步给它（show_main_menu 建完面板后才补的）
+	backdrop.set_active(main_panel.visible)
+
 func show_main_menu() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	if menu_overlay != null and is_instance_valid(menu_overlay):
@@ -197,9 +215,10 @@ func show_main_menu() -> void:
 	# ---------- 背景：一条真的一定点透视走廊（3D，跑在 SubViewport 里）----------
 	# 鼠标一动相机就横移/俯仰：近处墙面位移大、远处几乎不动，纵深感来自透视本身；
 	# 灯是真的 OmniLight，所以"光和影跟着动"也是真的，不是叠了一层动画。
-	backdrop = load("res://scripts/ui/menu_backdrop.gd").new()
-	backdrop.name = "CorridorBackdrop"
-	main_panel.add_child(backdrop)
+	# 冷启动优化：延后一帧再建。菜单文字先画出来，走廊在下一帧补上——
+	# 肉眼是"先见菜单再亮背景"，可操作性提前了一帧的构建时间（~几十 ms）。
+	if backdrop == null or not is_instance_valid(backdrop):
+		_make_backdrop.call_deferred()
 
 	var ml := clampf(float(get_viewport().get_visible_rect().size.x) * 0.058, 40.0, 130.0)
 	# 宽度不能写死。1028x738 这种窄窗口下（ml≈59.6）：
