@@ -399,6 +399,13 @@ static func _place_bases(lv) -> void:
 		pc.position = c + Vector3(-1.5, 0, -1.5)
 		pc.rotation.y = PI
 		lv.add_child(pc)
+		# L11 城市据点多摆一台 Haiku 机器。全项目只有这里会刷出 haiku 主题，
+		# 否则 THEMES 里那套主题玩家永远看不到。
+		if str(b.get("group", "")) == "city":
+			var haiku_pc = Props.computer("haiku")
+			haiku_pc.position = c + Vector3(1.5, 0, 1.5)
+			haiku_pc.rotation.y = PI
+			lv.add_child(haiku_pc)
 		if str(b.get("group", "")) == "meg":
 			var v = Props.vending()
 			v.position = c + Vector3(2.6, 0, 0)
@@ -450,7 +457,7 @@ static func _place_level_special(lv, sp: String, id: String) -> void:
 				row.position = lv._random_walk_far(8.0)
 				row.rotation.y = float(lv.rng.randi() % 4) * PI / 2.0
 				lv.add_child(row)
-			var term = Props.computer("terminal")
+			var term = Props.computer("freedos")
 			term.position = lv._random_walk_far(10.0)
 			lv.add_child(term)
 		"l33":

@@ -1544,7 +1544,7 @@ func _process(delta: float) -> void:
 			elif ModelsDB.has("user_crt"):
 				lv._spawn_model("user_crt", tp + Vector3(0, 0.78, 0), false, yaw)
 			else:
-				var comp = Props.computer("terminal")
+				var comp = Props.computer("freedos")
 				comp.position = tp + Vector3(0, 0.78, 0)
 				comp.rotation.y = yaw
 				lv.add_child(comp)
