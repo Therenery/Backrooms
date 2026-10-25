@@ -253,7 +253,7 @@ func setup(kind2: String, level_def: Dictionary) -> void:
 	var s := float(def.get("scale", 1.0))
 	body_root.scale = body_root.scale * Vector3(s, s, s)
 	# 派对之主：给复用的派对客模型加一顶金色纸冠，站在人群里一眼能认出来。
-	# 挂在 self 上而不是 body_root 上，免得吃到模型自己的归一缩放。
+	# 挂在 self 上，body_root 的归一缩放就吃不到它。
 	if kind == "party_host":
 		_build_host_crown(s)
 	# 模型挂到 body_root 之后，递归查找 AnimationPlayer 并初始化动画
