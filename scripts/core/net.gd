@@ -29,6 +29,14 @@ const ENET_TIMEOUT_LIMIT := 64
 const ENET_TIMEOUT_MIN := 5000
 const ENET_TIMEOUT_MAX := 60000
 
+## 心跳与清扫的周期。两者都用 Time.get_ticks_msec() 的绝对截止点排队，
+## 和帧率解耦：旧写法把 _sweep_t 嵌在 _hb_t 的 1 秒门里，每 1 秒只累加
+## 一帧的 delta，实际清扫周期变成 2.0/delta（60fps 下约 120 秒），帧率一变
+## 周期就跟着变。服务端最长要等 8 秒收不到心跳才踢人，清扫周期必须稳定在 2 秒。
+const HB_INTERVAL_MS := 1000
+const SWEEP_INTERVAL_MS := 2000
+const PEER_DEAD_MS := 8000
+
 var is_server := false
 var connected := false
 var peers := {}   # id -> {"name":..., "level":..., "pos":Vector3, "yaw":float}
@@ -36,14 +44,15 @@ var my_name := ""
 var remote_avatars := {}  # id -> Node3D
 var entity_net := {}      # net_id -> entity Node（客户端镜像）
 var next_entity_id := 1
-var _hb_t := 0.0
 var hb_sent := 0
 var hb_recv := 0
+var ping_ms := 0        # 客户端到主机的往返延迟；服务端每个 peer 各存一份
 var last_addr := ""
 var last_port := 25565
 var _reconnect_tries := 0
 var _reconnecting := false
-var _sweep_t := 0.0
+var _next_hb_ms := 0
+var _next_sweep_ms := 0
 var _lan = null
 var lan_servers := []   # [{name, addr, port, age}] 局域网里发现的主机
 
@@ -76,6 +85,8 @@ func host_game(port: int, my_nm: String, bind_ip := "::") -> bool:
 	my_name = my_nm
 	last_port = port
 	Game.is_multi = true
+	_next_hb_ms = Time.get_ticks_msec() + HB_INTERVAL_MS
+	_next_sweep_ms = Time.get_ticks_msec() + SWEEP_INTERVAL_MS
 	if _lan != null:
 		_lan.announce(port, my_nm)
 	return true
@@ -181,44 +192,63 @@ func _on_lan_found(list: Array) -> void:
 	lan_servers = list
 	lan_found.emit(list)
 
-## 应用层心跳：ENet 长时间无数据包时可能被误判超时，用空 RPC 保活
-func _process(delta: float) -> void:
+## 应用层心跳：ENet 长时间没有可靠命令时，用空 RPC 确认链路还通。
+## 心跳本身走 unreliable，不参与 ENet 的超时判定，它的用途是让服务端知道
+## 客户端还活着（服务端据此踢掉真掉线的人）以及量延迟。
+func _process(_delta: float) -> void:
 	if not connected or multiplayer.multiplayer_peer == null:
 		return
-	_hb_t += delta
-	if _hb_t < 1.0:
-		return
-	_hb_t = 0.0
+	var now := Time.get_ticks_msec()
+	# 绝对截止点：下一拍从「现在」重新算，卡顿后不会补发一串，也不会把周期拉长
+	if now >= _next_hb_ms:
+		_next_hb_ms = now + HB_INTERVAL_MS
+		_send_hb(now)
+	if is_server and now >= _next_sweep_ms:
+		_next_sweep_ms = now + SWEEP_INTERVAL_MS
+		_sweep_peers()
+
+func _send_hb(now: int) -> void:
 	hb_sent += 1
 	if is_server:
-		_sweep_t += delta
-		if _sweep_t >= 2.0:
-			_sweep_t = 0.0
-			_sweep_peers()
 		if multiplayer.get_peers().size() > 0:
-			rpc("_hb")
+			rpc("_hb", now)
 	else:
-		rpc_id(1, "_hb")
+		rpc_id(1, "_hb", now)
 
 @rpc("any_peer", "unreliable")
-func _hb() -> void:
+func _hb(t: int) -> void:
 	hb_recv += 1
+	var sid := multiplayer.get_remote_sender_id()
 	if is_server:
-		var sid := multiplayer.get_remote_sender_id()
 		if peers.has(sid):
 			peers[sid]["hb_t"] = Time.get_ticks_msec()
-		rpc_id(sid, "_hb_ack")
+		if sid != 0:
+			rpc_id(sid, "_hb_ack", t)
+	elif sid == 1:
+		# 主机每秒也会 ping 客户端，收到就原样回一条，服务端据此算延迟
+		rpc_id(1, "_hb_ack", t)
 
-@rpc("authority", "unreliable")
-func _hb_ack() -> void:
+## 心跳回执。两个方向都用它：客户端发的心跳由主机回，主机发的心跳由客户端回，
+## 所以这里必须是 any_peer，再按发送者判断来源。
+@rpc("any_peer", "unreliable")
+func _hb_ack(t: int) -> void:
 	hb_recv += 1
+	var sid := multiplayer.get_remote_sender_id()
+	if t <= 0:
+		return
+	if is_server:
+		if sid != 0 and peers.has(sid):
+			peers[sid]["ping"] = Time.get_ticks_msec() - t
+	elif sid == 1:
+		ping_ms = Time.get_ticks_msec() - t
 
 ## 服务端清扫：超过 8 秒没收到心跳的 peer 主动断开，避免服务端一直挂着已掉线的客户端
 func _sweep_peers() -> void:
 	var now := Time.get_ticks_msec()
 	for id in peers.keys():
 		var t0 := int(peers[id].get("hb_t", now))
-		if now - t0 > 8000:
+		if now - t0 > PEER_DEAD_MS:
+			print("[net] 心跳超时，断开 peer ", id, "，最后心跳在 ", now - t0, "ms 前")
 			peers.erase(id)
 			if multiplayer.multiplayer_peer != null:
 				multiplayer.multiplayer_peer.disconnect_peer(id)
@@ -239,6 +269,8 @@ func _on_connected_to_server() -> void:
 	connected = true
 	_reconnect_tries = 0
 	_reconnecting = false
+	_next_hb_ms = Time.get_ticks_msec() + HB_INTERVAL_MS
+	_next_sweep_ms = Time.get_ticks_msec() + SWEEP_INTERVAL_MS
 	_apply_enet_timeout(1)
 	rpc_id(1, "_hello", my_name, Settings.language)
 
