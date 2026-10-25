@@ -2453,7 +2453,8 @@ func _tick_believer(delta: float) -> void:
 	if _believer == null:
 		return
 	var p := _believer
-	if not is_instance_valid(p) or bool(p.get("dead")) or Game.is_creative() or Game.is_spectator():
+	var dead_v = p.get("dead")
+	if not is_instance_valid(p) or (dead_v != null and bool(dead_v)) or Game.is_creative() or Game.is_spectator():
 		_end_believer(false)
 		return
 	_believer_left -= delta
@@ -2466,15 +2467,20 @@ func _tick_believer(delta: float) -> void:
 	if drop > 0.0 and drop < 2.0:
 		Game.add_stat("sanity", drop)
 	_believer_last_sanity = Game.sanity
-	# 移动 -10%：夹水平速度。走/跑/蹲三档常量取自玩家脚本。
+	# 移动 -10%：夹水平速度。走/跑/蹲三档常量从玩家脚本里取，
+	# 取不到时用兜底值（与 player.gd 保持一致）。
 	if p is CharacterBody3D:
+		var consts: Dictionary = {}
+		var scr: Script = p.get_script()
+		if scr != null:
+			consts = scr.get_script_constant_map()
 		var crouched: bool = bool(p.get("crouched"))
 		var want_run: bool = Input.is_action_pressed("sprint") and Game.stamina > 1.0 and not crouched
-		var base := float(p.WALK_SPEED)
+		var base := float(consts.get("WALK_SPEED", 3.4))
 		if crouched:
-			base = float(p.CROUCH_SPEED)
+			base = float(consts.get("CROUCH_SPEED", 1.7))
 		elif want_run:
-			base = float(p.RUN_SPEED)
+			base = float(consts.get("RUN_SPEED", 5.6))
 		var cap := base * 0.9
 		var v2 := Vector2(p.velocity.x, p.velocity.z)
 		if v2.length() > cap:
