@@ -28,6 +28,18 @@ var autosave_t := 0.0
 var travel_lock := false
 var remote_root: Node3D
 
+# ---- 死亡代价（可配置开关，默认开）----
+# 重生时从背包随机掉落一件到死亡地点。想关掉（比如做 peaceful 测试）
+# 把这个值改成 false 即可；不进设置页是因为它属于"设计取舍"，
+# 普通玩家不该随手关。
+var respawn_drop_item := true
+
+# ---- 本次运行的统计（死亡画面用）----
+var run_time := 0.0          # 本次存活秒数
+var run_levels := {}         # 到过的层 id -> true
+var run_collected := 0       # 收集物品件数
+var death_count := 0         # 累计死亡次数（跨会话，存 user://run_stats.cfg）
+
 # 低鸣
 var hum_player: AudioStreamPlayer
 var hum_gen: AudioStreamGenerator
@@ -38,6 +50,7 @@ var hum_cfg := {"freq": 108.0, "wave": 1, "gain": 0.03, "noise": 0.012}
 func _ready() -> void:
 	add_to_group("game")
 	randomize()
+	_load_death_stats()
 	_make_ui()
 	_make_audio()
 	remote_root = Node3D.new()
@@ -53,6 +66,23 @@ func _ready() -> void:
 	Net.kicked.connect(_on_kicked)
 	Net.peer_list_changed.connect(_refresh_avatars)
 	_on_setting_changed("volume")
+
+# ---- 累计死亡次数：独立小文件，跟存档解耦（换存档也记得死过几回）----
+const RUN_STATS_PATH := "user://run_stats.cfg"
+
+func _load_death_stats() -> void:
+	var c := ConfigFile.new()
+	if c.load(RUN_STATS_PATH) == OK:
+		death_count = int(c.get_value("stats", "deaths", 0))
+
+func _save_death_stats() -> void:
+	var c := ConfigFile.new()
+	c.set_value("stats", "deaths", death_count)
+	c.save(RUN_STATS_PATH)
+
+## 玩家每捡到一件东西，player.give 会回调这里记账。
+func on_item_gave(n: int) -> void:
+	run_collected += n
 
 func _make_ui() -> void:
 	# 优先实例化**预制场景**（可在编辑器里可视化编辑）；
@@ -131,6 +161,14 @@ func _enter_game(level_id: String) -> void:
 	capture_mouse()
 	# 首次游玩的操作提示（内部自带 user:// 标记，只出现一次）
 	get_tree().call_group("hud", "show_tutorial_hint")
+	# 开一局新的"本次运行"：时长、层数、收集数都从头记
+	run_time = 0.0
+	run_levels = {Game.level_id: true}
+	run_collected = 0
+	# 初始装备是 _spawn_player 里发的，那时 announce 还没开，不会误计。
+	# 从这里开始玩家捡东西才计入统计和拾取提示。
+	if player != null:
+		player.announce_pickups = true
 
 ## 接管鼠标：隐藏光标并锁定到窗口中心，用于第一人称视角。
 func capture_mouse() -> void:
@@ -165,6 +203,11 @@ func _on_net_ok() -> void:
 	Game.in_game = true
 	capture_mouse()
 	get_tree().call_group("hud", "show_tutorial_hint")
+	run_time = 0.0
+	run_levels = {Game.level_id: true}
+	run_collected = 0
+	if player != null:
+		player.announce_pickups = true
 
 func _on_kicked() -> void:
 	quit_to_menu(false)
@@ -294,31 +337,76 @@ func request_travel(target: String, method := "noclip") -> void:
 func _on_level_entered(_id: String) -> void:
 	if player:
 		Game.entry_pos = player.global_position
+	run_levels[Game.level_id] = true
 	# 进新层自动存档（单人）
 	if not Net.connected:
 		Saves.save_game(player)
 
 func _on_died(cause: String) -> void:
 	get_tree().call_group("hud", "fade_in")
+	death_count += 1
+	_save_death_stats()
 	var cause_txt := "..."
 	match cause:
 		"starve": cause_txt = L.t("death_cause_starve")
 		"pain": cause_txt = L.t("death_cause_pain")
 		"sanity": cause_txt = L.t("death_cause_sanity")
 		_: cause_txt = L.tf("death_cause_entity", [cause]) if cause != "entity" and cause != "" else ""
-	menus.show_death(cause_txt)
+	# 死亡画面的统计行：时长、层数、层名、收集、累计死亡
+	var stats := {
+		"time": _fmt_run_time(run_time),
+		"level_n": run_levels.size(),
+		"level_names": " → ".join(run_levels.keys()),
+		"items": run_collected,
+		"deaths": death_count,
+	}
+	menus.show_death(cause_txt, stats)
+
+## 秒数 -> "12:34"。
+func _fmt_run_time(sec: float) -> String:
+	var s := int(sec)
+	return "%d:%02d" % [s / 60, s % 60]
 
 
 func respawn() -> void:
 	menus.hide_all()
 	if Game.is_spectator() or Game.is_creative():
 		player.dead = false
+	# 死亡代价：理智 -25，外加从背包随机掉一件到死亡地点（可开关）。
+	# 有床原地复活，没床回本层入口。不再重新生成整层——
+	# 旧行为会重撒 initial_loot，死一次比找水还划算，纯负反馈。
+	var drop_pos: Vector3 = player.global_position
 	if Game.spawn_point != Vector3.INF:
 		player.respawn(Game.spawn_point)
-	else:
-		_load_level(Game.level_id)
+	elif level and is_instance_valid(level):
 		player.respawn(level.get_spawn())
+	else:
+		player.respawn(Game.entry_pos)
+	if not Game.is_creative() and not Game.is_spectator():
+		Game.add_stat("sanity", -25.0)
+		if respawn_drop_item:
+			_drop_random_item(drop_pos)
+	paused = false
 	menus.show_pause(false)
+
+## 从背包随机挑一个非空槽，整槽掉在指定位置。
+## 掉"整槽"比掉"1 个"更直观：玩家记得自己带了 3 瓶杏仁水，
+## 死一次丢 3 瓶，下次会主动把它们分开放。
+func _drop_random_item(pos: Vector3) -> void:
+	if player == null or level == null or not is_instance_valid(level):
+		return
+	var occupied: Array[int] = []
+	for i in range(player.inv.size()):
+		if not player.inv[i].is_empty():
+			occupied.append(i)
+	if occupied.is_empty():
+		return
+	var idx: int = occupied[randi() % occupied.size()]
+	var out: Dictionary = player.take_at(idx, int(player.inv[idx].get("n", 1)) if idx < player.inv.size() else 1)
+	if out.is_empty():
+		return
+	level.spawn_pickup(str(out["id"]), int(out["n"]), pos + Vector3(randf_range(-0.4, 0.4), 0.4, randf_range(-0.4, 0.4)), out.get("meta", {}))
+	Game.msg(L.t("msg_respawn_drop") + " " + Items.display_name(str(out["id"])), Color(1, 0.75, 0.55))
 
 func quit_to_menu(save: bool) -> void:
 	if save and player and not Net.connected:
@@ -429,6 +517,9 @@ func _process(delta: float) -> void:
 	# _tick_hum(delta)
 	if not Game.in_game or player == null:
 		return
+	# 本次存活时长：暂停和死亡时都不走表
+	if not player.dead and not get_tree().paused:
+		run_time += delta
 	# 互动提示
 	if not paused and not chat_ui.is_chat_open():
 		var info: Dictionary = player.interact_info()

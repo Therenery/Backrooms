@@ -526,6 +526,7 @@ const STRINGS := {
 	"death_stat_levels": ["到过 %d 层：%s", "Visited %d levels: %s"],
 	"death_stat_items": ["收集物品：%d 件", "Items collected: %d"],
 	"death_stat_deaths": ["累计死亡：%d 次", "Total deaths: %d"],
+	"msg_respawn_drop": ["你从包里翻出了一件东西，落在了死的地方：", "Something fell out of your pack where you died:"],
 
 	# 设置
 	"set_sanity_fx": ["低理智屏幕特效", "Low-sanity screen effects"],

@@ -752,7 +752,7 @@ func _build_death() -> void:
 	death_panel.add_child(box)
 	death_panel.set_meta("box", box)
 
-func show_death(cause: String) -> void:
+func show_death(cause: String, stats := {}) -> void:
 	Audio.play_ui("error")
 	var box: VBoxContainer = death_panel.get_meta("box")
 	for c in box.get_children():
@@ -763,6 +763,24 @@ func show_death(cause: String) -> void:
 	box.add_child(t)
 	if cause != "":
 		box.add_child(_title(cause, 14))
+	# 统计区：让死亡有点"账单"的感觉——这次跑了多久、走了哪些层、
+	# 捡了多少东西，以及你到底死了几回（累计，跨会话记在 user://）。
+	if not stats.is_empty():
+		box.add_child(_spacer(6))
+		var line := Label.new()
+		var lines: Array[String] = []
+		lines.append(L.tf("death_stat_time", [str(stats.get("time", "0:00"))]))
+		var lv_n := int(stats.get("level_n", 0))
+		var names := str(stats.get("level_names", ""))
+		lines.append(L.tf("death_stat_levels", [lv_n, names]))
+		lines.append(L.tf("death_stat_items", [int(stats.get("items", 0))]))
+		lines.append(L.tf("death_stat_deaths", [int(stats.get("deaths", 0))]))
+		line.text = "\n".join(lines)
+		line.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		line.add_theme_font_size_override("font_size", 13)
+		line.add_theme_color_override("font_color", Color(0.78, 0.72, 0.62))
+		box.add_child(line)
+	box.add_child(_spacer(6))
 	box.add_child(_btn(L.t("respawn"), func():
 		death_panel.visible = false
 		get_tree().call_group("game", "respawn")))

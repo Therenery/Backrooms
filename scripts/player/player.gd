@@ -50,6 +50,10 @@ var hand_light_node: OmniLight3D
 
 var ui_locked := false       # 打开界面时锁视角
 
+## 拾取播报开关：初始装备发放时是 false（开局刷一排"拾取 xx"很吵），
+## 进游戏后由 main 打开，之后每次 give 都会给 HUD 发拾取提示并计入统计。
+var announce_pickups := false
+
 func _ready() -> void:
 	add_to_group("player")
 	# 场景里没有搭好的子节点 -> 回退到代码生成。
@@ -154,6 +158,15 @@ func current_slot() -> Dictionary:
 	return inv[INV_MAIN + hot]
 
 func give(id: String, n := 1, meta := {}) -> int:
+	var left := _give_impl(id, n, meta)
+	var got := n - left
+	if got > 0 and announce_pickups:
+		# 拾取提示（HUD 底部一行）+ 运行统计记账
+		get_tree().call_group("hud", "pickup_toast", Items.display_name(id), got)
+		get_tree().call_group("game", "on_item_gave", got)
+	return left
+
+func _give_impl(id: String, n := 1, meta := {}) -> int:
 	# 返回放不进去的数量
 	var stack := Items.stack_of(id)
 	# 1) 先和已有的同类堆叠（全背包范围）
@@ -575,13 +588,21 @@ func _head_bob(delta: float) -> void:
 func _tick_stats(delta: float) -> void:
 	if Game.is_creative() or Game.is_spectator():
 		return
-	# 饥饿
-	Game.add_stat("hunger", -delta * 0.22)
+	# 饥饿。原值 -0.22/s：100 点约 7.5 分钟见底，新手在 L0 迷路两圈
+	# 就开始掉血，节奏太狠。放宽到 -0.12/s（约 14 分钟见底），
+	# 杏仁水从"救命稻草"变回"探索补给"。
+	Game.add_stat("hunger", -delta * 0.12)
 	if Game.hunger <= 0.0:
 		Game.add_stat("hp", -delta * 1.2)
 		if Game.hp <= 0.0:
 			die("starve")
 			return
+	# 被动回血。可玩性取舍，非 Wiki 设定：全项目原本只有物品能回血，
+	# 资源零再生，玩家没有任何办法回到稳定态。现在吃饱（饥饿>60）、
+	# 神志清明（理智>40）时每秒回 0.4，上限仍是 100。
+	# 条件卡住"带伤硬闯"的玩法：想回血就得先停下吃东西、找亮处待着。
+	if Game.hunger > 60.0 and Game.sanity > 40.0 and Game.hp < 100.0:
+		Game.add_stat("hp", 0.4 * delta)
 	# 理智恢复/流失由 level 控制 drain；这里处理感染与增益
 	if Game.buff_time > 0.0:
 		Game.buff_time -= delta
