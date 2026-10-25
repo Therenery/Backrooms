@@ -2,8 +2,9 @@
 
 本项目的代码与程序化生成内容为原创。下面列出**外部素材**及其许可。
 
-**当前状态：工程还没有引入任何外部素材文件**——所有贴图与几何都是程序化生成的。
-下面这张表是"如果你按 README 的说明下载了素材，就需要如实登记"的清单。
+**当前状态：工程已引入外部素材**（Poly Haven / Kenney / poly.pizza / OpenGameArt 的贴图与模型，
+以及用户提供的 Sketchfab 模型）。清单在本文末尾的"已引入的素材"。
+下面的速查表用来判断一个素材能不能进仓库。
 
 ## 记录规则
 
@@ -70,21 +71,51 @@
 
 ### 3D 模型
 
+CATALOG 共 187 条，全部为下列来源（2026-10-26 核对）：
+
 | 用途 | 数量 | 来源 | 许可 |
 | --- | --- | --- | --- |
-| 家具（货架/课桌椅/沙发/文件柜…） | 11 | [Poly Haven models](https://polyhaven.com/models) | CC0 1.0 |
-| 道具（垃圾桶/纸箱/警示牌/灭火器/配电箱…） | 16 | Poly Haven | CC0 1.0 |
-| 工业构件（风管/管道/卷帘门/荧光灯…） | 8 | Poly Haven | CC0 1.0 |
+| 家具（货架/课桌椅/沙发/文件柜/餐桌/书柜…） | 19 | [Poly Haven models](https://polyhaven.com/models) | CC0 1.0 |
+| 道具（垃圾桶/纸箱/警示牌/灭火器/配电箱/马桶/洗手台…） | 51 | Poly Haven 40 + poly.pizza 11 | 见下两节 |
+| 工业构件（风管/管道/卷帘门/荧光灯/空调外机…） | 8 | Poly Haven | CC0 1.0 |
 | 植物（盆栽/花箱） | 5 | Poly Haven | CC0 1.0 |
+| 手工器具（扳手/锤/钳/螺丝刀/梯子/斧…） | 11 | Poly Haven | CC0 1.0 |
+| 室内陈设（挂画/挂钟/床架/壁灯/台灯…） | 12 | Poly Haven | CC0 1.0 |
+| 车辆零件（防尘罩车/轮胎/轮毂） | 3 | Poly Haven | CC0 1.0 |
 | 车辆与路障（轿车/SUV/货车/救护/警车/锥桶…） | 11 | [Kenney Car Kit](https://kenney.nl/assets/car-kit) | CC0 1.0 |
+| 后室建筑模块（墙/角/T 形/地/顶/踢脚/楼梯/灯） | 26 | [Backrooms Builder Kit](https://opengameart.org/content/backrooms-builder-kit) | CC0 1.0 |
 
-具体清单在 `tools/fetch_models.gd` 的 `PH_MODELS` / `KENNEY` 里。
-**特地问到的那只垃圾桶**是 Poly Haven 的 `metal_trash_can`
-（https://polyhaven.com/a/metal_trash_can ，CC0 1.0，1K PBR 贴图）。
-它对口的正是"廉价办公楼/机构"题材——Poly Haven 还有一批同类道具：
-`fire_hydrant`、`korean_fire_extinguisher_01`、`WetFloorSign_01`、
-`cardboard_box_01`、`power_box_01`、`utility_box_01`、`security_camera_01`，
-本工程都已接入。
+### 需要署名的模型（CC-BY 3.0，poly.pizza）
+
+这 11 个模型**必须署名**，随游戏分发时请保留本节：
+
+| 逻辑名 | 素材 | 作者 | 许可 | 来源 |
+| --- | --- | --- | --- | --- |
+| prop_office_chair | Office Chair | CMHT Oculus | CC-BY 3.0 | https://poly.pizza/m/dCEsSsJJ1Md |
+| prop_printer | Printer | Poly by Google | CC-BY 3.0 | https://poly.pizza/m/7NKDv75jVeg |
+| prop_water_cooler | Water Cooler | J-Toastie | CC-BY 3.0 | https://poly.pizza/m/zWi9p5FSxD |
+| prop_whiteboard | Whiteboard | jeremy | CC-BY 3.0 | https://poly.pizza/m/cYQOKE7Wd7D |
+| prop_coat_rack | Coat Rack | jeremy | CC-BY 3.0 | https://poly.pizza/m/7TegTC5DiEH |
+| prop_floor_lamp | Floor Lamp | Zsky | CC-BY 3.0 | https://poly.pizza/m/LtyiCbMRhC |
+| prop_traffic_cone | Traffic Cone | J-Toastie | CC-BY 3.0 | https://poly.pizza/m/WoXpAJT0oD |
+| prop_pallet | Wooden Pallet | Jarlan Perez | CC-BY 3.0 | https://poly.pizza/m/6n7prn8XGYU |
+| prop_door_pp | Door | Poly by Google | CC-BY 3.0 | https://poly.pizza/m/dRvd7q2nO-6 |
+| prop_vent | Vent Register | J-Toastie | CC-BY 3.0 | https://poly.pizza/m/GD2xyqUesu |
+| prop_toilet | Toilet | Poly by Google | CC-BY 3.0 | https://poly.pizza/m/1Xudt9ErVxm |
+
+`prop_sink`（`pp_bathroom_sink`，作者 CreativeTrio）在 poly.pizza 上标注为 CC0，
+登记在这里只是备查：https://poly.pizza/m/7yXd2z5Kvp
+
+### 用户提供的模型（许可待核实）
+
+`assets/models/imported/user/` 下的这些文件来自用户，随工程一起提供，来源多为 Sketchfab：
+
+`user_car`、`user_crt`、`user_office`、`user_parking`、`user_hotelhall`、`user_house94`、
+`user_map`、`user_neon`、`user_player`、`user_partygoer`、`user_smiley`、`user_skinstealer`。
+
+其中四个角色模型（faceling / wretch / dog / bone_thief）来自 Quaternius，
+按其 QAL 许可**不可再分发**，正式发行前需要替换或单独取得授权。
+其余模型没有附带作者与许可信息，**发行前必须逐件核实**，不要默认它们是 CC0。
 
 ### 用 Blender 本地转换的模型（`assets/models/imported/`）
 
@@ -102,6 +133,9 @@
 （[Car Kit 直链](https://kenney.nl/media/pages/assets/car-kit/1a312ec241-1775131960/kenney_car-kit.zip)）
 后解压到 `assets/models/vehicles/kenney_car_kit/`。
 
-**以上全部是 CC0 1.0：可商用、免署名、允许再分发。
-本工程不包含任何需要署名或禁止再分发的素材。**
+上面这批 Poly Haven 的 .blend 转换件全部是 CC0 1.0：可商用、免署名、允许再分发。
+
+**但工程里并非全部免署名**：`prop_*` 里的 11 个 poly.pizza 模型是 CC-BY 3.0，
+必须保留上一节的作者表；`imported/user/` 下的模型许可待核实，
+其中 Quaternius 的四个角色模型不可再分发。
 
