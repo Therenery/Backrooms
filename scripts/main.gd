@@ -21,6 +21,7 @@ var chat_ui
 var computer_ui
 var trade_ui
 var writer_ui
+var sanity_fx
 
 var craft_grids := {"small": [{}, {}, {}, {}], "table": [{}, {}, {}, {}, {}, {}, {}, {}, {}]}
 var paused := false
@@ -124,6 +125,10 @@ func _make_ui() -> void:
 	# 后处理层：单独的 CanvasLayer(0)，压在 3D 之上、HUD(1) 之下
 	post_fx = (load("res://scripts/ui/post_fx.gd") as GDScript).new()
 	add_child(post_fx)
+
+	# 低理智后处理：层 1，压在 post_fx 之上、HUD(10) 与菜单(100) 之下
+	sanity_fx = (load("res://scripts/ui/sanity_fx.gd") as GDScript).new()
+	add_child(sanity_fx)
 
 func _make_audio() -> void:
 	Settings.apply_audio_buses()
@@ -338,6 +343,11 @@ func request_travel(target: String, method := "noclip") -> void:
 		Audio.play_at_player("glitch/phase_" + str(randi_range(1, 5)), -20.0)
 		get_tree().call_group("hud", "fade_out", cb, 0.25)
 	else:
+		if method == "noclip":
+			# 走进切出点要有身体反馈：一声 glitch + 一下极短白闪，
+			# 跟着黑屏。之前这里什么都没有，玩家经常不知道自己是怎么切层的。
+			Audio.play_at_player("glitch/glitch_" + str(randi_range(1, 4)), -8.0)
+			get_tree().call_group("hud", "flash", Color(0.95, 1.0, 0.95, 0.9), 0.1)
 		get_tree().call_group("hud", "fade_out", cb, 0.18 if method == "noclip" else 0.25)
 
 func _on_level_entered(_id: String) -> void:

@@ -356,6 +356,25 @@ func _process(delta: float) -> void:
 			net_timer = 1.0 / 15.0
 			Net.rpc("_tf", global_position, yaw, pitch, Game.level_id, crouched)
 
+	_tick_body_audio(delta)
+
+## 身体声音：心跳（hp<35）与喘息（stamina<15）。
+## 节拍随状态变：血越少心跳越密越沉，喘息固定节奏直到体力回上来。
+## 素材不在时 Audio 内部直接返回，不报错（素材由另一个 agent 按
+## heart/beat_N、breath/in_N、breath/out_N 清单补）。
+func _tick_body_audio(delta: float) -> void:
+	if dead or Game.is_creative() or Game.is_spectator():
+		return
+	_heart_cd -= delta
+	if Game.hp < 35.0 and _heart_cd <= 0.0:
+		# 35 血时 1.1 秒一跳，濒死压到 0.42 秒一跳
+		_heart_cd = lerpf(0.42, 1.1, clampf(Game.hp / 35.0, 0.0, 1.0))
+		Audio.heartbeat(Game.hp)
+	_breath_cd -= delta
+	if Game.stamina < 15.0 and _breath_cd <= 0.0:
+		_breath_cd = 1.35
+		Audio.breath(Game.stamina)
+
 func _no_flash_here() -> bool:
 	return Levels.get_def(Game.level_id).get("no_flash", false)
 
@@ -475,6 +494,8 @@ func _fly_move(delta: float) -> void:
 
 var _bob_t := 0.0
 var _footstep_timer := 0.0
+var _heart_cd := 0.0    # 下一次心跳
+var _breath_cd := 0.0   # 下一次喘息
 
 func _tick_footstep(delta: float) -> void:
 	if flying or Game.is_spectator() or not is_on_floor():
@@ -703,6 +724,8 @@ func _use(s: Dictionary) -> void:
 	var kind := str(d.get("kind", ""))
 	match kind:
 		"drink":
+			# 咕咚声先于提示文字：耳朵先确认"喝下去了"
+			Audio.play_at_player("player/drink")
 			var use: Dictionary = d.get("use", {})
 			if id == "cashew":
 				Game.msg(L.t("drank_cashew"), Color(1, 0.7, 0.4))
@@ -715,6 +738,7 @@ func _use(s: Dictionary) -> void:
 			take_at(INV_MAIN + hot, 1)
 		"food":
 			var use2: Dictionary = d.get("use", {})
+			Audio.play_at_player("player/eat")
 			Game.msg(L.t("ate_royal") if id == "royal" else (L.t("bandaged") if id == "bandage" else L.t("ate_food")), Color(0.9, 1.0, 0.85))
 			_apply_use(use2)
 			take_at(INV_MAIN + hot, 1)
@@ -778,6 +802,7 @@ func _melee_swing(dmg: float, r: float) -> void:
 	if punch_cd > 0.0:
 		return
 	punch_cd = 0.55
+	Audio.play_at_player("player/punch_1" if randf() < 0.5 else "player/punch_2", -4.0)
 	var e = _entity_in_front(r, 0.6)
 	if e:
 		e.hurt(dmg, self)
@@ -913,6 +938,8 @@ func _punch() -> void:
 	if punch_cd > 0.0:
 		return
 	punch_cd = 0.38
+	# 挥拳的两声轮着放：punch_1 空挥偏"嗖"，punch_2 偏"闷"
+	Audio.play_at_player("player/punch_1" if randf() < 0.5 else "player/punch_2", -4.0)
 	var e = _entity_in_front(2.1, 0.55)
 	if e:
 		e.hurt(4.0 + (1.5 if Game.buff_time > 0.0 else 0.0), self)
@@ -930,6 +957,7 @@ func _throw(s: Dictionary) -> void:
 		Game.msg(L.t("lighter_need"), Color(1, 0.7, 0.5))
 		return
 	take_at(INV_MAIN + hot, 1)
+	Audio.play_at_player("player/throw")
 	# 投掷物：简单抛物线 -> 命中点在准星方向 6m 处
 	get_tree().call_group("level", "throw_projectile", self, id, th, cam.global_position, -cam.global_transform.basis.z)
 

@@ -37,6 +37,9 @@ func _ready() -> void:
 	_build_death()
 	_build_credits()
 	Audio.hook_buttons(self)
+	# 低理智特效开关延迟一拍再挂：main._make_ui 里 menus 比 sanity_fx
+	# 先创建，_ready 当下组里还查不到它
+	_add_sanity_fx_toggle.call_deferred()
 	if menu_overlay == null or not is_instance_valid(menu_overlay):
 		var overlay_script := load("res://scripts/ui/menu_overlay.gd")
 		if overlay_script != null:
@@ -638,6 +641,25 @@ func _build_pause() -> void:
 	box.add_child(seed_lbl)
 	_add_pause_close()
 
+## 低理智特效开关，挂在暂停面板底部（按钮排之下）。
+## 延迟调用：创建时 sanity_fx 可能还没进树。设置页文件是另一个 agent
+## 在改的，这里借用暂停菜单的空位；持久化由 sanity_fx 自己管（user://fx.cfg）。
+func _add_sanity_fx_toggle() -> void:
+	var fx := get_tree().get_first_node_in_group("sanity_fx")
+	if fx == null or pause_panel == null:
+		return
+	var box := pause_panel.get_node_or_null("Box") as VBoxContainer
+	if box == null or box.get_node_or_null("SanityFxToggle") != null:
+		return
+	var cb := CheckBox.new()
+	cb.name = "SanityFxToggle"
+	cb.text = L.t("set_sanity_fx")
+	cb.button_pressed = bool(fx.get("enabled"))
+	cb.toggled.connect(func(on: bool):
+		if fx != null and is_instance_valid(fx):
+			fx.call("set_enabled", on))
+	box.add_child(cb)
+
 func _refresh_pause_texts() -> void:
 	if pause_panel == null:
 		return
@@ -682,6 +704,9 @@ func _refresh_pause_texts() -> void:
 	var seed_lbl := box.get_node_or_null("SeedLbl") as Label
 	if seed_lbl != null:
 		seed_lbl.text = MenuStyle._spaced(("SEED  ·  " + L.t("pause_seed_random")).to_upper())
+	var sft := box.get_node_or_null("SanityFxToggle") as CheckBox
+	if sft != null:
+		sft.text = L.t("set_sanity_fx")
 
 func show_pause(v: bool) -> void:
 	if pause_panel:

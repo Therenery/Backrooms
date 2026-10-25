@@ -199,6 +199,44 @@ func footstep(surface: String) -> void:
 	p.pitch_scale = pitch
 	p.play()
 
+## ------------------------------------------------------------------ 身体声音
+
+## 心跳：hp 低时由 player 驱动。key 约定 heart/beat_1、heart/beat_2，
+## 素材由另一个 agent 按清单补；现在没素材就静默返回，不报错。
+## 血量越低：音量越大、音调越沉（0.78 倍速时像闷鼓）。
+func heartbeat(hp: float) -> void:
+	var s := get_sample("heart/beat_1" if randf() < 0.6 else "heart/beat_2")
+	if s == null:
+		return
+	var t := clampf(hp / 35.0, 0.0, 1.0)   # 1=刚过警戒线，0=快死了
+	var p := _alloc_2d()
+	p.bus = &"SFX"
+	p.stream = s
+	p.volume_db = lerpf(-2.0, -8.0, t)
+	p.pitch_scale = lerpf(0.78, 1.0, t)
+	p.play()
+
+## 喘息：体力见底时由 player 驱动。key 约定 breath/in_1、breath/out_1。
+func breath(stamina: float) -> void:
+	var s := get_sample("breath/in_1" if randf() < 0.5 else "breath/out_1")
+	if s == null:
+		return
+	var t := clampf(stamina / 15.0, 0.0, 1.0)
+	var p := _alloc_2d()
+	p.bus = &"SFX"
+	p.stream = s
+	p.volume_db = lerpf(-3.0, -9.0, t)
+	p.pitch_scale = lerpf(0.85, 1.05, t)
+	p.play()
+
+## 兼容旧调用。level_indoor 等生成模块用 has_method("play_sfx") 探测后调用，
+## 这个方法以前根本不存在，调用被静默吞掉。有坐标走 3D 定位，没有就贴身放。
+func play_sfx(sname: String, pos = null, vol_db := 0.0) -> void:
+	if pos != null and pos is Vector3:
+		play_world(sname, pos, vol_db)
+	else:
+		play_at_player(sname, vol_db)
+
 ## 按层级切环境底噪，带 1.5 秒交叉淡入淡出
 func ambience(def: Dictionary) -> void:
 	var amb_type: String = str(def.get("amb", "hum")).to_lower().strip_edges()
@@ -300,12 +338,18 @@ func get_bus_db(bus: String) -> float:
 
 ## ------------------------------------------------------------------ UI 统一挂载
 
-## 给单个按钮挂上悬停与点击音效
+## 给单个按钮挂上悬停与点击音效。
+## 键盘/手柄导航也要有声：focus_entered 在方向键移动焦点时触发，
+## 只连 mouse_entered 的话，纯键盘玩家全程静音。
 func hook_button(btn: BaseButton) -> void:
 	if btn == null or btn.has_meta("audio_hooked"):
 		return
 	btn.set_meta("audio_hooked", true)
 	btn.mouse_entered.connect(func():
+		if not btn.disabled:
+			play_ui("hover")
+	)
+	btn.focus_entered.connect(func():
 		if not btn.disabled:
 			play_ui("hover")
 	)
