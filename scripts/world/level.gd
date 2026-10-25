@@ -87,6 +87,14 @@ var _scatter_pending := false
 
 var _catch_floor_added := false
 
+## 玩家能走到的水平范围（Rect2 的 x/y 对应世界 x/z）。
+##
+## 默认就是地图矩形 [0,W*cell] x [0,H*cell]。露天层的地面常常铺得比地图大
+## （L10 麦田的地面铺到地图外半张图），如果还按地图矩形去夹人、去围隐形墙，
+## 玩家就会在看得见的田里撞上一堵空气墙。生成器把自己的真实地面范围写进这里，
+## 夹取和边界墙都跟着它走，墙就落在"看得见的地面到此为止"的地方。
+var walk_bounds := Rect2()
+
 var base_rooms: Array = []
 
 var noclip_mgr
@@ -207,6 +215,9 @@ func setup(def_in: Dictionary, seed_in: int) -> void:
 			_gen_maze()
 
 	_pm("build:" + builder)
+	# 生成器没写 walk_bounds 就按地图矩形算
+	if walk_bounds.size.x <= 0.0 or walk_bounds.size.y <= 0.0:
+		walk_bounds = Rect2(0.0, 0.0, float(W) * cell, float(H) * cell)
 	set_meta("walk_points", walk_pts)
 	set_meta("light_points", light_pts)
 	set_meta("is_night", false)
@@ -425,18 +436,20 @@ func _add_catch_floor() -> void:
 	if _catch_floor_added:
 		return
 	_catch_floor_added = true
-	var tw := W * cell
-	var th := H * cell
+	var r := walk_bounds
 	var body := StaticBody3D.new()
 	body.collision_layer = Geom.LAYER_WORLD
 	body.collision_mask = 0
 	var cs := CollisionShape3D.new()
 	var shape := BoxShape3D.new()
 	# 无限层要铺得更大（覆盖整个拼贴范围）
-	var pad := 40.0 + (float(_tile_r) * 2.0 * maxf(tw, th) if not _tiles.is_empty() else 0.0)
-	shape.size = Vector3(tw + pad, 0.5, th + pad)
+	var pad := 40.0 + (float(_tile_r) * 2.0 * maxf(r.size.x, r.size.y) if not _tiles.is_empty() else 0.0)
+	shape.size = Vector3(r.size.x + pad, 0.5, r.size.y + pad)
 	cs.shape = shape
-	cs.position = Vector3(tw * 0.5, -2.5, th * 0.5)
+	# 放在 -11 米：低于所有设计出来的地下结构（L6/L268 的楼梯下到 -4），
+	# 又高于 fall_limit_y(-12)。以前放在 -2.5，楼梯井被这块隐形地板从中间截断，
+	# 玩家走到一半就走不下去了。
+	cs.position = Vector3(r.position.x + r.size.x * 0.5, -11.0, r.position.y + r.size.y * 0.5)
 	body.add_child(cs)
 	add_child(body)
 
@@ -445,16 +458,19 @@ func _add_catch_floor() -> void:
 ## 会一路坠进虚空；兜底地板只保证"不会无限下落"，这一圈墙保证"根本出不去"。
 
 func _add_boundary_walls() -> void:
-	var tw := W * cell
-	var th := H * cell
-	var margin := 8.0       # 墙离地图边缘的距离（兜底地板够宽，接得住）
+	# 墙放在 walk_bounds 的边上，也就是"看得见的地面到此为止"的那条线。
+	# 以前固定写 8 米内缩，麦田的地面铺到地图外半张图，玩家就会在田中央
+	# 撞上一堵看不见的墙 —— 这就是玩家报的空气墙。
+	var r := walk_bounds
 	var wall_hh := 40.0     # 足够高：走不上去，也翻不出去
 	var thick := 0.6
+	var cx := r.position.x + r.size.x * 0.5
+	var cz := r.position.y + r.size.y * 0.5
 	var specs := [
-		[Vector3(-margin, wall_hh * 0.5, th * 0.5), Vector3(thick, wall_hh, th + margin * 2.0)],
-		[Vector3(tw + margin, wall_hh * 0.5, th * 0.5), Vector3(thick, wall_hh, th + margin * 2.0)],
-		[Vector3(tw * 0.5, wall_hh * 0.5, -margin), Vector3(tw + margin * 2.0, wall_hh, thick)],
-		[Vector3(tw * 0.5, wall_hh * 0.5, th + margin), Vector3(tw + margin * 2.0, wall_hh, thick)],
+		[Vector3(r.position.x, wall_hh * 0.5, cz), Vector3(thick, wall_hh, r.size.y + thick * 2.0)],
+		[Vector3(r.end.x, wall_hh * 0.5, cz), Vector3(thick, wall_hh, r.size.y + thick * 2.0)],
+		[Vector3(cx, wall_hh * 0.5, r.position.y), Vector3(r.size.x + thick * 2.0, wall_hh, thick)],
+		[Vector3(cx, wall_hh * 0.5, r.end.y), Vector3(r.size.x + thick * 2.0, wall_hh, thick)],
 	]
 	for s in specs:
 		var body := Geom.box_body(s[1])
@@ -1216,6 +1232,7 @@ func _server_racks() -> void:
 		rack.rotation.y = rng.randi() % 4 * PI / 2.0
 		add_child(rack)
 		var body := Geom.box_body(Vector3(0.85, 2.0, 0.65))
+		# 网格自己抬到了 y=1（中心），碰撞体跟着抬 1 米，正好把整只机柜包住
 		body.position = Vector3(0, 1.0, 0)
 		rack.add_child(body)
 		if rng.randf() < 0.4:
@@ -1291,12 +1308,11 @@ func _shell(ceil_kind := "", ceil_h_add := 0.5) -> Dictionary:
 ## 所以除了外墙，还需要一个硬夹取。
 
 func clamp_to_bounds(p: Vector3, margin := 0.6) -> Vector3:
-	var tw := W * cell
-	var th := H * cell
+	var r := walk_bounds
 	return Vector3(
-		clampf(p.x, margin, tw - margin),
+		clampf(p.x, r.position.x + margin, r.end.x - margin),
 		p.y,
-		clampf(p.z, margin, th - margin))
+		clampf(p.z, r.position.y + margin, r.end.y - margin))
 
 ## 关卡的世界包围盒（用于判断"是否掉出去了"）
 

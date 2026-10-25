@@ -2126,7 +2126,9 @@ static func _garage_extras(lv) -> void:
 	var col_mi = Props.box_mesh(Vector3(0.7, lv.wall_h, 0.7), Geom.plain_material("gar_pbox_col", Color(0.48, 0.48, 0.47), 0.9), Vector3(0, lv.wall_h * 0.5, 0))
 	pbox_holder.add_child(col_mi)
 	var col_body = Geom.box_body(Vector3(0.7, lv.wall_h, 0.7))
-	col_body.position = Vector3(0, lv.wall_h * 0.5, 0)
+	# col_mi 自己已经在 y = wall_h*0.5 上了，碰撞体作为它的子节点不能再抬一次，
+	# 否则碰撞盒会跑到立柱头顶上方半根柱子的高度，那里什么都没有，却挡人。
+	col_body.position = Vector3.ZERO
 	col_mi.add_child(col_body)
 	if ModelsDB.has("utility_box"):
 		var ub = lv._spawn_model("utility_box", col_pos + Vector3(0, 1.4, 0.38), false)
@@ -2160,8 +2162,10 @@ static func _decorate_fun(lv) -> void:
 		tab.position = c2
 		lv.add_child(tab)
 		var body = Geom.box_body(Vector3(1.6, 0.8, 0.9))
-		body.position = Vector3(0, 0.4, 0)
-		tab.add_child(body)
+		# 桌面板已经抬到 y=0.375，碰撞体挂在桌面板下面会再抬 0.375，
+		# 结果碰撞盒浮在桌面上方 —— 所以直接挂到层级下，按桌面高度摆。
+		body.position = c2 + Vector3(0, 0.4, 0)
+		lv.add_child(body)
 		var cake = Props.box_mesh(Vector3(0.4, 0.25, 0.4), Geom.plain_material("cake", Color(0.78, 0.74, 0.68), 0.95), Vector3(0, 0.9, 0))
 		tab.add_child(cake)
 
@@ -3197,8 +3201,9 @@ static func _gen_cruise(lv) -> void:
 		tab.position = cs
 		lv.add_child(tab)
 		var body = Geom.box_body(Vector3(1.8, 0.8, 1.0))
-		body.position = Vector3(0, 0.4, 0)
-		tab.add_child(body)
+		# 同上：挂到层级下，别再叠加桌面板那 0.375 的抬升
+		body.position = cs + Vector3(0, 0.4, 0)
+		lv.add_child(body)
 		var cake = Props.box_mesh(Vector3(0.45, 0.28, 0.45), Geom.plain_material("cake", Color(0.85, 0.78, 0.68), 0.9), Vector3(0, 0.9, 0))
 		tab.add_child(cake)
 

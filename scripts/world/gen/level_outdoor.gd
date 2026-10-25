@@ -549,6 +549,9 @@ static func _gen_city(lv) -> void:
 	# 地面：中央沥青车道 (y = 0.0，按真实尺寸 2m 平铺)
 	var fb = lv._b("floor")
 	fb.box(Vector3(-2, -0.6, -2), Vector3(tw + 2, 0, th + 2), 4 | 8)
+	# 地面比地图矩形四周各多铺 2 米，可行走范围跟着地面走，
+	# 免得隐形边界墙停在还看得见路面的地方
+	lv.walk_bounds = Rect2(-2.0, -2.0, tw + 4.0, th + 4.0)
 	var fmi = fb.build(fb.mat)
 	lv.add_child(fmi)
 	fmi.add_child(Geom.add_collision(fmi))
@@ -2402,6 +2405,9 @@ static func _gen_field(lv) -> void:
 	gb.base_col = Color(0.5, 0.45, 0.28)
 	gb.mat = Geom.make_material("field10", Color(0.5, 0.45, 0.28), "noise", 6, 1.0, 3.0)
 	gb.box(Vector3(-tw * 0.5, -0.6, -tw * 0.5), Vector3(tw * 1.5, 0, total_h + tw * 0.5), 4 | 8)
+	# 地面铺到地图外半张图，可行走范围就得按地面算。
+	# 否则夹取和隐形边界墙会停在 [0,tw] 的地图矩形上，玩家在还看得见麦子的地方就撞墙。
+	lv.walk_bounds = Rect2(-tw * 0.5, -tw * 0.5, tw * 2.0, total_h + tw)
 	var ground_mi: MeshInstance3D = gb.build(gb.mat)
 	lv.add_child(ground_mi)
 	ground_mi.add_child(Geom.add_collision(ground_mi))

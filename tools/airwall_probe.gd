@@ -18,21 +18,26 @@ extends SceneTree
 ## 原点块没问题，副本就不会有问题（诊断时把 tile_r 设成 0，省掉重复生成）。
 
 const LAYER_WORLD := 1
+# prop_batch.gd 给批量道具的碰撞体设的掩码（玩家 2 | 实体 4）。
+# 这里写死数字，不引 Geom：--script 模式下解析 Geom 这个 class_name 会在
+# autoload 注册之前把 props.gd 整条依赖链拉起来编译，报 "Identifier not found: L"。
+const MASK_PROP_BATCH := 6
 const TOL := 0.25          # 网格覆盖容差（米）
 const NEAR := 0.6          # 采样点周围多远算"有东西看得见"
 const STEP := 0.5          # 采样网格间距
 const HEIGHTS := [0.2, 0.9, 1.7]
-const BUCKET := 8.0        # 网格 AABB 的粗分桶边长
+const BUCKET := 4.0        # 网格 AABB 的粗分桶边长
 const MAX_LINES := 40      # 每层最多打印多少条
 
 var _ids: Array = []
 var _only := PackedStringArray()
+var _plant := false        # 自检：在出生点前埋一个隐形盒子，确认探针能抓到
 var _i := 0
 var _state := 0
 var _wait := 0
 var _lv: Node3D = null
 var _t0 := 0
-var _sum := {"a": 0, "a_bad": 0, "b": 0, "b_bad": 0, "clusters": 0}
+var _sum := {"a": 0, "a_bad": 0, "b": 0, "b_bad": 0, "clusters": 0, "mis": 0, "bound": 0}
 var _table: Array = []
 var _bad_mesh := 0
 
@@ -72,12 +77,15 @@ func _boot() -> bool:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--only="):
 			_only = a.substr(7).split(",")
+		elif a == "--plant":
+			_plant = true
 	for id in db.all_ids(true, true):
 		if _only.is_empty() or _only.has(str(id)):
 			_ids.append(str(id))
 	print("==== 空气墙诊断 ====")
 	print("待查层级 %d 个：%s" % [_ids.size(), ", ".join(_ids)])
-	print("判据：A=碰撞体无网格覆盖(容差%.2fm)  B=可行走点被挡且%.1fm内无竖直网格" % [TOL, NEAR])
+	print("判据：A=碰撞体没有可见网格盖住(体素覆盖率<85%%，容差%.2fm)" % TOL)
+	print("      B=可行走高度被挡、且挡住它的东西没有可见网格（聚成簇）")
 	return true
 
 func _spawn_level(id: String) -> void:
@@ -86,11 +94,24 @@ func _spawn_level(id: String) -> void:
 	# 拼贴副本不参与诊断，省掉几十次重复生成
 	def["tile_r"] = 0
 	_t0 = Time.get_ticks_msec()
+	_bad_mesh = 0
 	_lv = Node3D.new()
 	_lv.set_script(load("res://scripts/world/level.gd"))
 	# 必须先 setup 再进树：进树就会触发 _ready，_ready 里要读 def 决定
 	# 要不要拼贴、撒补给。顺序反了就是拿空 def 生成一遍，跟游戏里不是同一个场景。
 	_lv.setup(def, 20240928)
+	if _plant:
+		var b := StaticBody3D.new()
+		b.collision_layer = LAYER_WORLD
+		b.collision_mask = 0
+		var cs := CollisionShape3D.new()
+		var bx := BoxShape3D.new()
+		bx.size = Vector3(1.2, 2.0, 1.2)
+		cs.shape = bx
+		cs.position = Vector3(0, 1.0, 0)
+		b.add_child(cs)
+		b.position = _lv.get_spawn() + Vector3(1.2, 0, 0)
+		_lv.add_child(b)
 	print("  [spawn] setup 完成，进树")
 	root.add_child(_lv)
 	print("  [spawn] 进树完成")
@@ -100,10 +121,11 @@ func _collect() -> Dictionary:
 	var meshes: Array = []     # AABB
 	var vert: Array = []       # 该网格算不算"竖直遮挡物"
 	var buckets: Dictionary = {}
-	_walk(_lv, Transform3D(), meshes, vert, buckets)
-	return {"m": meshes, "v": vert, "b": buckets}
+	var big: Array = []        # 比一个桶还大的网格（整层地面/整面墙），线性扫
+	_walk(_lv, Transform3D(), meshes, vert, buckets, big)
+	return {"m": meshes, "v": vert, "b": buckets, "big": big}
 
-func _walk(n: Node, _xf: Transform3D, meshes: Array, vert: Array, buckets: Dictionary) -> void:
+func _walk(n: Node, _xf: Transform3D, meshes: Array, vert: Array, buckets: Dictionary, big: Array) -> void:
 	if n != _lv and str(n.name).begins_with("Tile_"):
 		return
 	if n is MultiMeshInstance3D:
@@ -113,15 +135,15 @@ func _walk(n: Node, _xf: Transform3D, meshes: Array, vert: Array, buckets: Dicti
 			var la := m.get_aabb()
 			for k in range(mmi.multimesh.instance_count):
 				var xf: Transform3D = mmi.global_transform * mmi.multimesh.get_instance_transform(k)
-				_add_mesh(xf * la, meshes, vert, buckets)
+				_add_mesh(xf * la, meshes, vert, buckets, big)
 	elif n is MeshInstance3D:
 		var mi := n as MeshInstance3D
 		if mi.mesh != null and mi.is_visible_in_tree():
-			_add_mesh(mi.global_transform * mi.get_aabb(), meshes, vert, buckets)
+			_add_mesh(mi.global_transform * mi.get_aabb(), meshes, vert, buckets, big)
 	for c in n.get_children():
-		_walk(c, _xf, meshes, vert, buckets)
+		_walk(c, _xf, meshes, vert, buckets, big)
 
-func _add_mesh(a: AABB, meshes: Array, vert: Array, buckets: Dictionary) -> void:
+func _add_mesh(a: AABB, meshes: Array, vert: Array, buckets: Dictionary, big: Array) -> void:
 	# 防御：个别网格（空网格、蒙皮网格）会给出 NaN/INF 的 AABB，
 	# 拿它去算分桶范围会得到天文数字的循环次数，直接把进程撑爆。
 	if not _finite(a):
@@ -138,6 +160,11 @@ func _add_mesh(a: AABB, meshes: Array, vert: Array, buckets: Dictionary) -> void
 	var idx := meshes.size()
 	meshes.append(a)
 	vert.append(not slab)
+	# 跨度超过一个桶的网格不进桶：整层地面、整面合并墙这类，
+	# 塞进桶里会写几十万个桶，内存直接爆掉。它们数量很少，查询时线性扫就行。
+	if a.size.x > BUCKET or a.size.y > BUCKET or a.size.z > BUCKET:
+		big.append(idx)
+		return
 	var mn := Vector3i(floori(a.position.x / BUCKET), floori(a.position.y / BUCKET), floori(a.position.z / BUCKET))
 	var mx := Vector3i(floori(a.end.x / BUCKET), floori(a.end.y / BUCKET), floori(a.end.z / BUCKET))
 	for x in range(mn.x, mx.x + 1):
@@ -147,6 +174,103 @@ func _add_mesh(a: AABB, meshes: Array, vert: Array, buckets: Dictionary) -> void
 				if not buckets.has(key):
 					buckets[key] = []
 				(buckets[key] as Array).append(idx)
+
+## 尺寸差太远的网格不参与比对。
+##
+## 合并后的墙/地/顶是一个网格，它的 AABB 罩住整个关卡。如果允许它来"盖住"
+## 一个 1 米见方的小盒子，那关里所有隐形碰撞体都会被判成"有视觉"，什么都查不出来。
+## 反过来，碰撞体自己就是从合并网格生成的，两者尺寸本来就一致，不会误伤。
+func _comparable(a: AABB, m: AABB) -> bool:
+	return m.size.x <= a.size.x * 4.0 + 1.0 		and m.size.y <= a.size.y * 4.0 + 1.0 		and m.size.z <= a.size.z * 4.0 + 1.0
+
+## 只看俯视投影：这个碰撞体在水平方向上有没有被可见网格盖住。
+##
+## 长桌、书架这类家具的碰撞盒是实心的，中间那层其实是空的（只有桌布和四条腿），
+## 按体积采样必然判成"没盖住"。但玩家看得见桌子，不会觉得那是空气墙。
+## 所以体积覆盖不过的，再退一步看俯视投影：投影盖住了就算家具，只是高度对不齐。
+func _cover_xz(a: AABB, data: Dictionary) -> float:
+	var wide := AABB(a.position - Vector3(0, 4.0, 0), a.size + Vector3(0, 8.0, 0))
+	var cands := _cand(wide, data)
+	var cell := 0.25
+	var nx := maxi(1, ceili(a.size.x / cell))
+	var nz := maxi(1, ceili(a.size.z / cell))
+	while nx * nz > 2500:
+		cell *= 2.0
+		nx = maxi(1, ceili(a.size.x / cell))
+		nz = maxi(1, ceili(a.size.z / cell))
+	var step := Vector3(a.size.x / float(nx), 0.0, a.size.z / float(nz))
+	var hit := 0
+	for ix in range(nx):
+		for iz in range(nz):
+			var qx := a.position.x + (float(ix) + 0.5) * step.x
+			var qz := a.position.z + (float(iz) + 0.5) * step.z
+			for idx in cands:
+				var m: AABB = data["m"][idx]
+				if not _comparable(a, m):
+					continue
+				if qx >= m.position.x - TOL and qx <= m.end.x + TOL 						and qz >= m.position.z - TOL and qz <= m.end.z + TOL:
+					hit += 1
+					break
+	return float(hit) / float(nx * nz)
+
+## 俯视对得上的那些网格，Y 方向合起来占多高。返回 [min, max]。
+## 用来区分两种情况：
+##   家具的实心碰撞盒 —— 俯视对得上，Y 范围也对得上，只是中间是空的（正常）
+##   碰撞盒整体飘在物体上方 —— 俯视对得上，Y 范围差了一大截（错位）
+func _y_span(a: AABB, data: Dictionary) -> Array:
+	var wide := AABB(a.position - Vector3(0, 6.0, 0), a.size + Vector3(0, 12.0, 0))
+	var mn := INF
+	var mx := -INF
+	for idx in _cand(wide, data):
+		var m: AABB = data["m"][idx]
+		if not _comparable(a, m):
+			continue
+		# XZ 有重叠才算
+		if m.position.x > a.end.x + TOL or m.end.x < a.position.x - TOL:
+			continue
+		if m.position.z > a.end.z + TOL or m.end.z < a.position.z - TOL:
+			continue
+		mn = minf(mn, m.position.y)
+		mx = maxf(mx, m.end.y)
+	return [mn, mx]
+
+## 可见地面的 XZ 范围。只统计顶部贴近地面的网格（地板、地面盒），
+## 墙面（end.y 到墙高）和天花板不算。用来判断一堵高墙是站在地图边上，
+## 还是戳进了场地中间。
+func _ground_rect(data: Dictionary) -> Rect2:
+	# 取面积最大的那一块低矮网格当地面。不做并集：远景的山脊、路肩也会
+	# 落在 0 米附近，一并进来会把地面范围撑大，边界墙反而显得"插进场地里"。
+	var r := Rect2()
+	var best := 0.0
+	for m in data["m"]:
+		var a: AABB = m
+		if absf(a.end.y) > 1.0:
+			continue
+		var area := a.size.x * a.size.z
+		if area < 4.0 or area <= best:
+			continue
+		best = area
+		r = Rect2(a.position.x, a.position.z, a.size.x, a.size.z)
+	return r
+
+## 点到这块地面边框的距离。贴着边（tol 以内）说明墙是围在地图外面的。
+func _near_edge(p: Vector3, r: Rect2, tol: float) -> bool:
+	if r.size.x <= 0.0 or r.size.y <= 0.0:
+		return true
+	var d := minf(minf(absf(p.x - r.position.x), absf(p.x - r.end.x)),
+		minf(absf(p.z - r.position.y), absf(p.z - r.end.y)))
+	return d <= tol
+
+## 一堵 40m 高的隐形墙算不算"围在地图边上"。
+## 完全落在地面之外的算边界（玩家根本走不到）；压在地面边缘 2m 以内的算边界；
+## 插进地面内部的算空气墙 —— 玩家在看得见的地上走，会撞到一堵看不见的墙。
+func _wall_ok(a: AABB, ground: Rect2) -> bool:
+	if ground.size.x <= 0.0 or ground.size.y <= 0.0:
+		return true
+	var r := Rect2(a.position.x, a.position.z, a.size.x, a.size.z)
+	if not ground.intersects(r):
+		return true
+	return _near_edge(a.get_center(), ground, 2.0)
 
 func _finite(a: AABB) -> bool:
 	var v := a.position
@@ -158,6 +282,8 @@ func _cand(a: AABB, data: Dictionary) -> Array:
 		return []
 	var buckets: Dictionary = data["b"]
 	var out := {}
+	for idx in data["big"]:
+		out[idx] = true
 	var mn := Vector3i(floori(a.position.x / BUCKET), floori(a.position.y / BUCKET), floori(a.position.z / BUCKET))
 	var mx := Vector3i(floori(a.end.x / BUCKET), floori(a.end.y / BUCKET), floori(a.end.z / BUCKET))
 	for x in range(mn.x, mx.x + 1):
@@ -169,19 +295,48 @@ func _cand(a: AABB, data: Dictionary) -> Array:
 						out[idx] = true
 	return out.keys()
 
-## 这个 AABB 有没有被某个可见网格盖住
+## 这个 AABB 有没有被可见网格盖住。
+##
+## 不能要求"某一个网格把整个盒子包住"：下载来的模型常被拆成好几个表面
+## （书架的框、隔板、背板各一份），单看任何一份都盖不住整个碰撞盒，
+## 合起来却严丝合缝。所以这里按 0.25m 体素采样，看有多大比例的采样点
+## 落在候选网格的 AABB 里。低于 85% 就算"看不见"：剩下的 15% 留给
+## 碰撞盒比模型略大一圈的正常情况，超过就是错位或者明显超尺寸。
 func _covered(a: AABB, data: Dictionary) -> bool:
 	if a.size.x <= 0.0 or a.size.y <= 0.0 or a.size.z <= 0.0:
 		return true
-	var vol := a.get_volume()
-	for idx in _cand(a, data):
-		var m: AABB = data["m"][idx]
-		if m.grow(TOL).encloses(a):
+	var cands := _cand(a, data)
+	if cands.is_empty():
+		return false
+	for idx in cands:
+		if _comparable(a, data["m"][idx]) and (data["m"][idx] as AABB).grow(TOL).encloses(a):
 			return true
-		var it := m.intersection(a)
-		if it.size.x * it.size.y * it.size.z >= vol * 0.85:
-			return true
-	return false
+	# 体素采样。盒子太大就放大体素，别让采样点数失控。
+	var cell := 0.25
+	var nx := maxi(1, ceili(a.size.x / cell))
+	var ny := maxi(1, ceili(a.size.y / cell))
+	var nz := maxi(1, ceili(a.size.z / cell))
+	while nx * ny * nz > 4096:
+		cell *= 2.0
+		nx = maxi(1, ceili(a.size.x / cell))
+		ny = maxi(1, ceili(a.size.y / cell))
+		nz = maxi(1, ceili(a.size.z / cell))
+	var step := Vector3(a.size.x / float(nx), a.size.y / float(ny), a.size.z / float(nz))
+	var hit := 0
+	for ix in range(nx):
+		for iy in range(ny):
+			for iz in range(nz):
+				var q := a.position + Vector3(
+					(float(ix) + 0.5) * step.x,
+					(float(iy) + 0.5) * step.y,
+					(float(iz) + 0.5) * step.z)
+				for idx in cands:
+					if not _comparable(a, data["m"][idx]):
+						continue
+					if (data["m"][idx] as AABB).grow(TOL).has_point(q):
+						hit += 1
+						break
+	return float(hit) / float(nx * ny * nz) >= 0.85
 
 ## 点到最近"竖直遮挡物"的距离；没有就返回 INF
 func _near_vert(p: Vector3, data: Dictionary) -> float:
@@ -220,8 +375,7 @@ func _shape_aabb(cs: CollisionShape3D) -> AABB:
 		local = AABB(Vector3(-s.radius, -h, -s.radius), Vector3(s.radius * 2.0, s.height, s.radius * 2.0))
 	elif s is CylinderShape3D:
 		var h2: float = s.height * 0.5
-		var r2: float = maxf(s.top_radius, s.bottom_radius)
-		local = AABB(Vector3(-r2, -h2, -r2), Vector3(r2 * 2.0, s.height, r2 * 2.0))
+		local = AABB(Vector3(-s.radius, -h2, -s.radius), Vector3(s.radius * 2.0, s.height, s.radius * 2.0))
 	elif s is ConcavePolygonShape3D:
 		var faces: PackedVector3Array = s.get_faces()
 		if faces.is_empty():
@@ -272,6 +426,47 @@ func _desc(n: Node) -> String:
 		guard += 1
 	return "<-".join(parts)
 
+## 调试用：离这个 AABB 最近的 3 个网格，看覆盖判定为什么没过
+func _near_list(a: AABB, data: Dictionary) -> String:
+	var best: Array = []
+	var c0 := a.get_center()
+	for i in range((data["m"] as Array).size()):
+		var m: AABB = data["m"][i]
+		if not _comparable(a, m):
+			continue
+		var p2 := Vector3(
+			clampf(c0.x, m.position.x, m.end.x),
+			clampf(c0.y, m.position.y, m.end.y),
+			clampf(c0.z, m.position.z, m.end.z))
+		best.append([c0.distance_to(p2), m])
+	best.sort_custom(func(x, y): return x[0] < y[0])
+	var out: Array = []
+	for k in range(mini(3, best.size())):
+		out.append("[%.2fm %s]" % [best[k][0], _fmt_aabb(best[k][1])])
+	return " ".join(out)
+
+## PropBatch 造出来的碰撞体：直接挂在层级下、单形状、子树里没有任何网格。
+## 它们的可见外观是 MultiMesh，而 --headless 的假渲染器读不回 MultiMesh 的
+## 实例变换（读出来全是单位矩阵），所以这里只能按"有视觉"处理。
+## 视觉和碰撞在 prop_batch.gd 里是用同一个 xfs 数组生成的，不会只有一边。
+func _is_batch_body(body: Node) -> bool:
+	if body == null or not (body is StaticBody3D):
+		return false
+	if body.get_parent() != _lv:
+		return false
+	if int((body as CollisionObject3D).collision_mask) != MASK_PROP_BATCH:
+		return false
+	if body.get_child_count() != 1 or not (body.get_child(0) is CollisionShape3D):
+		return false
+	var st: Array = [body]
+	while not st.is_empty():
+		var n: Node = st.pop_back()
+		if n is MeshInstance3D:
+			return false
+		for c in n.get_children():
+			st.append(c)
+	return true
+
 func _fmt_aabb(a: AABB) -> String:
 	return "pos=(%.2f,%.2f,%.2f) size=(%.2f,%.2f,%.2f)" % [
 		a.position.x, a.position.y, a.position.z, a.size.x, a.size.y, a.size.z]
@@ -286,7 +481,16 @@ func _probe(id: String) -> void:
 	var lines_b: Array = []
 	var n_a := 0
 	var n_bad_a := 0
+	var n_skip := 0          # 玩家碰不到（地下/天花板以上）的，只计数不细报
+	var n_bound := 0         # 刻意的地图边界墙
+	var n_batch := 0         # PropBatch 批量道具（headless 读不到 MultiMesh 位置）
+	var n_misaligned := 0    # 碰撞盒飘在模型上方，玩家会在半空被挡住
+	var n_taller := 0        # 模型比碰撞盒高（靠背、桌腿），能穿过去，不挡路
+	var n_solid := 0         # 实心碰撞盒（家具常规做法，正常）
+	var lines_m: Array = []
 	var cover_cache := {}
+	var wall_h: float = float(_lv.wall_h)
+	var ground := _ground_rect(data)
 
 	# ---- A. 碰撞体逐个查覆盖
 	var stack: Array = [_lv]
@@ -296,20 +500,71 @@ func _probe(id: String) -> void:
 			var body := n.get_parent()
 			while body != null and not (body is CollisionObject3D):
 				body = body.get_parent()
-			if body != null and int((body as CollisionObject3D).collision_layer) & LAYER_WORLD != 0:
+			# Area3D 是触发区，不挡人，不参与空气墙统计
+			if body != null and not (body is Area3D) and int((body as CollisionObject3D).collision_layer) & LAYER_WORLD != 0:
 				n_a += 1
 				var a := _shape_aabb(n)
 				if not _covered(a, data):
-					n_bad_a += 1
-					lines_a.append("    [A] %s  %s  形状=%s" % [
-						_desc(body), _fmt_aabb(a), n.shape.get_class()])
+					if _is_batch_body(body):
+						n_batch += 1
+					elif a.end.y < 0.1 or a.position.y > wall_h + 0.1:
+						n_skip += 1
+					elif a.size.y >= 10.0 and _wall_ok(a, ground):
+						# 40m 高的隐形墙只有 _add_boundary_walls 会建。贴着可见地面
+						# 边缘的算地图边界，戳进场地中间的仍然记成空气墙。
+						n_bound += 1
+					elif _cover_xz(a, data) >= 0.85:
+						var ys: Array = _y_span(a, data)
+						var gap_up := a.position.y - float(ys[0])   # 碰撞盒底比模型底高多少
+						var gap_dn := float(ys[1]) - a.end.y        # 模型顶比碰撞盒顶高多少
+						if gap_up > 0.35:
+							n_misaligned += 1
+							lines_m.append("    [A-浮空] %s  %s  形状=%s  网格Y=%.2f..%.2f  %s" % [
+								_desc(body), _fmt_aabb(a), n.shape.get_class(),
+								float(ys[0]), float(ys[1]), _near_list(a, data)])
+						elif gap_dn > 0.35:
+							# 模型比碰撞盒高，玩家能贴着走过去，不会撞到看不见的东西
+							n_taller += 1
+						else:
+							n_solid += 1
+					else:
+						n_bad_a += 1
+						lines_a.append("    [A] %s  %s  形状=%s  %s" % [
+							_desc(body), _fmt_aabb(a), n.shape.get_class(), _near_list(a, data)])
 		for c in n.get_children():
 			stack.append(c)
 
 	# ---- B. 可行走高度点查询
-	var tw: float = float(_lv.W) * float(_lv.cell)
-	var th: float = float(_lv.H) * float(_lv.cell)
-	print("  [probe] A 完成，开始 B：%.1f x %.1f m" % [tw, th])
+	#
+	# 只在"有可能被挡住"的地方取点：把每个碰撞体的 AABB 投到 0.5m 网格上，
+	# 取落在盒子里的格点。空地上不可能被挡，没必要一格格扫。
+	# 整层合并出来的墙/地/顶（XZ 投影大于 400 平米）不参与：它们本来就是
+	# 同一份网格生成的碰撞，A 段已经核对过，再按 AABB 铺点等于把整层扫一遍。
+	var grid := {}      # Vector3i -> true
+	var stack2: Array = [_lv]
+	while not stack2.is_empty():
+		var n2: Node = stack2.pop_back()
+		if n2 is CollisionShape3D and (n2 as CollisionShape3D).shape != null:
+			var body2 := n2.get_parent()
+			while body2 != null and not (body2 is CollisionObject3D):
+				body2 = body2.get_parent()
+			if body2 != null and not (body2 is Area3D) and int((body2 as CollisionObject3D).collision_layer) & LAYER_WORLD != 0:
+				var a2 := _shape_aabb(n2)
+				if a2.end.y > 0.0 and a2.position.y < wall_h and a2.size.x * a2.size.z <= 400.0:
+					var gx0 := ceili(a2.position.x / STEP - 0.5)
+					var gx1 := floori(a2.end.x / STEP - 0.5)
+					var gz0 := ceili(a2.position.z / STEP - 0.5)
+					var gz1 := floori(a2.end.z / STEP - 0.5)
+					for gx in range(gx0, gx1 + 1):
+						for gz in range(gz0, gz1 + 1):
+							for hi in range(HEIGHTS.size()):
+								var y := float(HEIGHTS[hi])
+								if y < a2.position.y or y > a2.end.y:
+									continue
+								grid[Vector3i(gx, hi, gz)] = true
+		for c in n2.get_children():
+			stack2.append(c)
+
 	var params := PhysicsShapeQueryParameters3D.new()
 	var sphere := SphereShape3D.new()
 	sphere.radius = 0.18
@@ -320,40 +575,37 @@ func _probe(id: String) -> void:
 	var bad := {}       # Vector3i -> true
 	var info := {}      # Vector3i -> String（遮挡体描述）
 	var n_b := 0
-	var nx := int(floor(tw / STEP))
-	var nz := int(floor(th / STEP))
-	for gx in range(nx):
-		var x := (float(gx) + 0.5) * STEP
-		for gz in range(nz):
-			var z := (float(gz) + 0.5) * STEP
-			for hi in range(HEIGHTS.size()):
-				var p := Vector3(x, float(HEIGHTS[hi]), z)
-				n_b += 1
-				params.transform = Transform3D(Basis(), p)
-				var hits := space.intersect_shape(params, 4)
-				if hits.is_empty():
-					continue
-				var near := _near_vert(p, data)
-				var blocker_desc := ""
-				var uncovered := false
-				for h in hits:
-					var col = h.get("collider")
-					if col == null or not is_instance_valid(col):
-						continue
-					var key2: int = col.get_instance_id()
-					if not cover_cache.has(key2):
-						var ba := _body_aabb(col)
-						cover_cache[key2] = {"ok": _covered(ba, data), "d": _desc(col), "a": ba}
-					var ci: Dictionary = cover_cache[key2]
-					if blocker_desc == "":
-						blocker_desc = "%s %s" % [ci["d"], _fmt_aabb(ci["a"])]
-					if not bool(ci["ok"]):
-						uncovered = true
-				if near > NEAR or uncovered:
-					var gk := Vector3i(gx, hi, gz)
-					bad[gk] = true
-					if not info.has(gk):
-						info[gk] = ("遮挡体无网格覆盖；" if uncovered else "") + "最近竖直网格 %.2fm；%s" % [near, blocker_desc]
+	for gk in grid.keys():
+		var p := Vector3((float(gk.x) + 0.5) * STEP, float(HEIGHTS[gk.y]), (float(gk.z) + 0.5) * STEP)
+		n_b += 1
+		params.transform = Transform3D(Basis(), p)
+		var hits := space.intersect_shape(params, 4)
+		if hits.is_empty():
+			continue
+		var near := _near_vert(p, data)
+		var blocker_desc := ""
+		var uncovered := false
+		for h in hits:
+			var col = h.get("collider")
+			if col == null or not is_instance_valid(col):
+				continue
+			var key2: int = col.get_instance_id()
+			if not cover_cache.has(key2):
+				var ba := _body_aabb(col)
+				var ok2 := _is_batch_body(col) or _covered(ba, data) or _cover_xz(ba, data) >= 0.85
+				# 40 米高的隐形墙，只有贴着可见地面边缘才算刻意的地图边界
+				if ba.size.y >= 10.0 and _wall_ok(ba, ground):
+					ok2 = true
+				cover_cache[key2] = {"ok": ok2, "d": _desc(col), "a": ba}
+			var ci: Dictionary = cover_cache[key2]
+			if blocker_desc == "":
+				blocker_desc = "%s %s" % [ci["d"], _fmt_aabb(ci["a"])]
+			if not bool(ci["ok"]):
+				uncovered = true
+		if uncovered:
+			bad[gk] = true
+			if not info.has(gk):
+				info[gk] = "遮挡体无网格覆盖；最近竖直网格 %.2fm；%s" % [near, blocker_desc]
 	var n_bad_b := bad.size()
 
 	# ---- 聚簇
@@ -373,13 +625,22 @@ func _probe(id: String) -> void:
 			mn.x, mx.x, mn.z, mx.z, str(info.get(sample_key, ""))])
 
 	var ms := Time.get_ticks_msec() - _t0
-	print("---- %s (%s)  %.1fs" % [id, str(_lv.def.get("builder", "?")), float(ms) / 1000.0])
-	print("  A: 世界碰撞体 %d 个，无网格覆盖 %d 个" % [n_a, n_bad_a])
+	print("---- %s (%s)  %.1fs  地面 x[%.1f..%.1f] z[%.1f..%.1f]" % [
+		id, str(_lv.def.get("builder", "?")), float(ms) / 1000.0,
+		ground.position.x, ground.end.x, ground.position.y, ground.end.y])
+	print("  A: 世界碰撞体 %d 个，空气墙 %d 个，浮空错位 %d 个（另有地下/顶上 %d、边界墙 %d、批量道具 %d、实心盒 %d、模型高出 %d）" % [
+		n_a, n_bad_a, n_misaligned, n_skip, n_bound, n_batch, n_solid, n_taller])
 	print("  B: 采样点 %d 个，可疑 %d 个，聚成 %d 簇" % [n_b, n_bad_b, clusters.size()])
 	var shown := 0
 	for l in lines_a:
 		if shown >= MAX_LINES:
 			print("    ... 其余 A 类结果省略 %d 条" % (lines_a.size() - MAX_LINES))
+			break
+		print(l)
+		shown += 1
+	shown = 0
+	for l in lines_m:
+		if shown >= MAX_LINES:
 			break
 		print(l)
 		shown += 1
@@ -396,7 +657,10 @@ func _probe(id: String) -> void:
 	_sum["b"] += n_b
 	_sum["b_bad"] += n_bad_b
 	_sum["clusters"] += clusters.size()
-	_table.append("%-7s A %5d/%-4d  B %6d/%-4d  簇 %d" % [id, n_bad_a, n_a, n_bad_b, n_b, clusters.size()])
+	_sum["mis"] += n_misaligned
+	_sum["bound"] += n_bound
+	_table.append("%-7s 碰撞体 %-5d 空气墙 %-3d 浮空 %-3d 边界 %-2d | 采样 %-7d 可疑 %-4d 簇 %d" % [
+		id, n_a, n_bad_a, n_misaligned, n_bound, n_b, n_bad_b, clusters.size()])
 
 func _cluster(bad: Dictionary) -> Array:
 	var seen := {}
@@ -427,5 +691,5 @@ func _summary() -> void:
 	print("==== 汇总 ====")
 	for l in _table:
 		print("  " + str(l))
-	print("  合计：A 碰撞体 %d 个，无网格覆盖 %d 个；B 采样点 %d 个，可疑 %d 个，%d 簇" % [
-		_sum["a"], _sum["a_bad"], _sum["b"], _sum["b_bad"], _sum["clusters"]])
+	print("  合计：碰撞体 %d 个，空气墙 %d 个，浮空错位 %d 个，边界墙 %d 个；采样 %d 点，可疑 %d 个，%d 簇" % [
+		_sum["a"], _sum["a_bad"], _sum["mis"], _sum["bound"], _sum["b"], _sum["b_bad"], _sum["clusters"]])
