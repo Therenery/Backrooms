@@ -42,32 +42,32 @@ const ACTIONS := {
 }
 
 var binds := {}  # action -> PackedInt32Array(keycodes)
+var _cfg_loaded := false  # 配置文件是否存在且读取成功（区分"故意空绑定"与"配置损坏"）
 
 func _ready() -> void:
 	load_cfg()
 	apply_input_map()
 	apply_audio_buses()
-	# 启动自检：键位是游戏的命脉，配坏了会表现为"WASD 完全没反应"。
-	# 这里保证 binds 绝不为空，并留一条日志方便排查。
-	var missing: Array = []
-	for a in ACTIONS.keys():
-		var arr: PackedInt32Array = binds.get(a, PackedInt32Array())
-		if arr.is_empty():
+	# 启动自检：只有"没有配置文件/读取失败"时才整体回退默认键位。
+	# 单个动作为空是玩家的合法选择（把键挪去别的动作后原动作不剩键），
+	# 这里不能擅自回填，否则 set_bind 的"一键一动作"重启后会被打回原形。
+	if not _cfg_loaded:
+		print("[Settings] 没有可用的 settings.cfg，键位全部用默认值")
+	elif binds.is_empty():
+		print("[Settings] settings.cfg 损坏（binds 全空），使用默认键位")
+		for a in ACTIONS.keys():
 			binds[a] = PackedInt32Array(ACTIONS[a])
-			missing.append(a)
-	if missing.is_empty():
-		print("[Settings] 键位就绪：", binds.size(), " 个动作，", ACTIONS.size(), " 个默认")
-	else:
-		print("[Settings] 以下动作的绑定为空，已回退默认：", missing)
 	if player_name == "":
 		player_name = ("流浪者" if language == "zh" else "Wanderer") + str(randi() % 1000)
 
 func load_cfg() -> void:
+	_cfg_loaded = false
 	var c := ConfigFile.new()
 	if c.load(CFG_PATH) != OK:
 		for a in ACTIONS.keys():
 			binds[a] = PackedInt32Array(ACTIONS[a])
 		return
+	_cfg_loaded = true
 	language = c.get_value("general", "language", "zh")
 	gamma = c.get_value("general", "gamma", 1.0)
 	sensitivity = c.get_value("general", "sensitivity", 1.0)
@@ -83,12 +83,16 @@ func load_cfg() -> void:
 	last_port = c.get_value("general", "last_port", 25565)
 	binds.clear()
 	for a in ACTIONS.keys():
+		# 键存在但为空 = 玩家故意把键全挪走了，保留空；
+		# 键不存在 = 老存档/新动作，补默认值
+		if not c.has_section_key("binds", a):
+			binds[a] = PackedInt32Array(ACTIONS[a])
+			continue
 		var v = c.get_value("binds", a, ACTIONS[a])
 		var arr := PackedInt32Array()
-		for k in v:
-			arr.append(int(k))
-		if arr.is_empty():
-			arr = PackedInt32Array(ACTIONS[a])
+		if v != null:
+			for k in v:
+				arr.append(int(k))
 		binds[a] = arr
 	L.set_language(language)
 
@@ -139,12 +143,11 @@ func set_bind(action: String, keycode: int) -> void:
 func apply_input_map() -> void:
 	# 兜底：如果 binds 是空的（配置损坏 / 加载顺序问题），先用默认值填上，
 	# 否则会把 InputMap 清空，游戏里所有按键都会失效。
+	# 注意：只兜"binds 整体为空"（配置损坏）；单个动作为空是玩家的合法选择
+	# （键被挪去别的动作），回填会让"一键一动作"重启后失效。
 	if binds.is_empty():
 		print("[Settings] binds 为空，使用默认键位")
 		for a in ACTIONS.keys():
-			binds[a] = PackedInt32Array(ACTIONS[a])
-	for a in ACTIONS.keys():
-		if not binds.has(a) or (binds[a] as PackedInt32Array).is_empty():
 			binds[a] = PackedInt32Array(ACTIONS[a])
 	for a in binds.keys():
 		if InputMap.has_action(a):
@@ -163,6 +166,14 @@ func bind_text(action: String) -> String:
 	for kc in arr:
 		parts.append(OS.get_keycode_string(kc))
 	return " / ".join(parts)
+
+## 动作的主键（第一个绑定）。动作被玩家解绑光了就回退到 fallback，
+## 调用方拿到的值保证可用，不会踩空数组。
+func primary_bind(action: String, fallback: int) -> int:
+	var arr: PackedInt32Array = binds.get(action, PackedInt32Array())
+	if arr.is_empty():
+		return fallback
+	return arr[0]
 
 func set_val(key: String, v) -> void:
 	set(key, v)

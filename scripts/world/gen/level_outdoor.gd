@@ -1475,7 +1475,7 @@ static func _city_build_subway(lv, _tw: float, _th: float, b_sidewalk: Geom.Buil
 		b_iron.box(Vector3(x1 - 0.04, y0, z0 - 0.05), Vector3(x1 + 0.06, y0 + arch_h, z0 + 0.05))
 		var sign_mi = Props.box_mesh(Vector3(hw * 2.15, 0.42, 0.14), sign_mat, Vector3(sp_pos.x, y0 + arch_h - 0.15, z0))
 		lv.add_child(sign_mi)
-		var sign_lbl = Props.make_label3d("SUBWAY · 地铁站 → Level 9", 26, Color(0.94, 0.98, 1.0))
+		var sign_lbl = Props.make_label3d("SUBWAY · 地铁站 Subway → Level 9" if Settings.language == "zh" else "SUBWAY · Station → Level 9", 26, Color(0.94, 0.98, 1.0))
 		sign_lbl.position = Vector3(sp_pos.x, y0 + arch_h - 0.15, z0 - 0.09)
 		lv.add_child(sign_lbl)
 

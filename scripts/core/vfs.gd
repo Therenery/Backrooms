@@ -221,9 +221,13 @@ func reset_to_initial() -> void:
 	mkdir("/wiki")
 	mkdir("/logs")
 
-	fs_write("/home/readme.txt", "本机由 M.E.G.（主要探险者集团）配发。\n双击打开文件，进入各层前请在有网区域将重要资料下载至 /wiki/ 目录以备离线查阅。\n离开时请随身带好设备与杏仁水。")
-	fs_write("/home/meg_handbook.txt", "【M.E.G. 流浪者生存手册 - 简明版】\n1. 听到声响别慌，先关手电趴下。大部分实体眼神不好，你乱跑它反而追得来劲。\n2. 杏仁水是命根子。不仅解渴，脑子发昏、看东西重影时赶紧喝两口，能稳住理智。\n3. 墙面明灭闪烁、看着像贴图重叠的地方是切出点。别犹豫，直接撞过去。\n4. 遇到无面灵别主动动手，它们大部分不咬人；遇到身上穿人皮、咧大嘴笑的，掉头就跑。\n5. 记得在 Level 1 或 Level 11 这种有网的地方下载 Wiki 资料库，掉进 Level 0 或 Level 8 这种地方就全靠离线缓存了。\n—— M.E.G. 救援与勘探部")
-	fs_write("/logs/boot.log", "[开机记录]\n系统初始化完成。\n虚拟文件系统挂载于根目录 (/)。\n磁盘状态：正常。")
+	var zh := Settings.language == "zh"
+	fs_write("/home/readme.txt", "本机由 M.E.G.（主要探险者集团）配发。\n双击打开文件，进入各层前请在有网区域将重要资料下载至 /wiki/ 目录以备离线查阅。\n离开时请随身带好设备与杏仁水。" if zh else
+		"Issued by the M.E.G. (Major Explorer Group).\nDouble-click a file to open it. Before entering new levels, download important material from /wiki/ while in a wired zone for offline reading.\nCarry the device and your Almond Water at all times.")
+	fs_write("/home/meg_handbook.txt", "【M.E.G. 流浪者生存手册 - 简明版】\n1. 听到声响别慌，先关手电趴下。大部分实体眼神不好，你乱跑它反而追得来劲。\n2. 杏仁水是命根子。不仅解渴，脑子发昏、看东西重影时赶紧喝两口，能稳住理智。\n3. 墙面明灭闪烁、看着像贴图重叠的地方是切出点。别犹豫，直接撞过去。\n4. 遇到无面灵别主动动手，它们大部分不咬人；遇到身上穿人皮、咧大嘴笑的，掉头就跑。\n5. 记得在 Level 1 或 Level 11 这种有网的地方下载 Wiki 资料库，掉进 Level 0 或 Level 8 这种地方就全靠离线缓存了。\n—— M.E.G. 救援与勘探部" if zh else
+		"【M.E.G. Wanderer's Survival Handbook - Brief Edition】\n1. Hear something? Don't panic: kill your flashlight and get down. Most entities see poorly, and running only excites them.\n2. Almond Water is your lifeline. It quenches thirst, and two quick swigs steady the mind when things start doubling.\n3. Walls that flicker like overlapping textures are no-clipping spots. Don't hesitate — walk straight through.\n4. Don't attack Facelings; most won't hurt you. If it wears human skin and grins wide, run.\n5. Download the Wiki database in wired levels like Level 1 or Level 11 — fall into Level 0 or Level 8 and offline cache is all you'll have.\n— M.E.G. Rescue & Expedition Division")
+	fs_write("/logs/boot.log", "[开机记录]\n系统初始化完成。\n虚拟文件系统挂载于根目录 (/)。\n磁盘状态：正常。" if zh else
+		"[Boot log]\nSystem initialized.\nVirtual filesystem mounted at root (/).\nDisk status: OK.")
 
 ## 存档序列化
 func to_dict() -> Dictionary:

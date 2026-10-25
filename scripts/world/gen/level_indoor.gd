@@ -1282,7 +1282,9 @@ static func _build_l6_stairwell(lv, pos: Vector3) -> void:
 
 static func _on_l7_stairs_entered(lv, body: Node3D) -> void:
 	if body.is_in_group("player"):
-		Game.msg("🌊 顺着楼梯深入黑暗……海浪声淹没了一切。", Color(0.6, 0.8, 1.0))
+		Game.msg("🌊 " + ("顺着楼梯深入黑暗……海浪声淹没了一切。"
+			if Settings.language == "zh"
+			else "Down the stairs into the dark... the waves drown out everything."), Color(0.6, 0.8, 1.0))
 		lv.get_tree().call_group("game", "request_travel", "L7", "stairs")
 
 static func _build_l6_tripwires(lv) -> void:
@@ -1327,11 +1329,15 @@ static func _on_l6_tripwire_entered(lv, body: Node3D) -> void:
 		return
 	if lv.rng.randf() < 0.30:
 		# 30% 概率绊倒跌穿进入 L6.1
-		Game.msg("你被一根电线绊倒了……坠入了某个充满食物香气的地方！", Color(1.0, 0.85, 0.5))
+		Game.msg("你被一根电线绊倒了……坠入了某个充满食物香气的地方！"
+			if Settings.language == "zh"
+			else "You trip over a wire... and fall into a place that smells of food!", Color(1.0, 0.85, 0.5))
 		lv.get_tree().call_group("game", "request_travel", "L61", "noclip")
 	else:
 		# 70% 仅踉跄提示
-		Game.msg("……你在黑暗中被脚下的细电线绊了一下。", Color(0.8, 0.75, 0.7))
+		Game.msg("……你在黑暗中被脚下的细电线绊了一下。"
+			if Settings.language == "zh"
+			else "...You stumble over a thin wire in the dark.", Color(0.8, 0.75, 0.7))
 		if body is CharacterBody3D:
 			body.velocity *= 0.3
 		var a: Node = lv.get_node_or_null("/root/Audio")

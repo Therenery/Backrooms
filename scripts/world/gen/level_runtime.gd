@@ -262,7 +262,9 @@ static func _tick_tar_pits(lv, delta: float) -> void:
 		Game.add_stat("sanity", -4.0 * delta)
 		if not lv._in_tar_notified:
 			lv._in_tar_notified = true
-			Game.msg("⚠️ 陷入致命焦油坑！(Hands of Tar) 温度高达 95°C！", Color(1.0, 0.25, 0.15))
+			Game.msg("⚠️ " + ("陷入致命焦油坑！(Hands of Tar) 温度高达 95°C！"
+				if Settings.language == "zh"
+				else "Stuck in a deadly tar pit! (Hands of Tar) Up to 95°C hot!"), Color(1.0, 0.25, 0.15))
 	else:
 		lv._in_tar_notified = false
 

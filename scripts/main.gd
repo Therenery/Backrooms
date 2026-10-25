@@ -537,7 +537,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			if inventory_ui.is_open() and kc in inv_open_keys:
 				inventory_ui.close()
 			return
-		var chat_key: int = Settings.binds.get("chat", PackedInt32Array([KEY_T]))[0]
+		var chat_key: int = Settings.primary_bind("chat", KEY_T)
 		# 聊天键（默认 T），另外 **/** 也开聊天并预填斜杠 —— 这是通用习惯，
 		# 玩家按 / 就是想打指令，不该毫无反应。
 		if kc == chat_key or kc == KEY_SLASH:
@@ -699,7 +699,7 @@ func _refresh_avatars_visibility() -> void:
 
 func ensure_avatar(id: int):
 	if not Net.remote_avatars.has(id) or not is_instance_valid(Net.remote_avatars.get(id)):
-		var av = load("res://scripts/player/remote_avatar.gd").create(str(Net.peers.get(id, {}).get("name", "玩家%d" % id)))
+		var av = load("res://scripts/player/remote_avatar.gd").create(str(Net.peers.get(id, {}).get("name", ("玩家%d" if Settings.language == "zh" else "Wanderer%d") % id)))
 		remote_root.add_child(av)
 		Net.remote_avatars[id] = av
 	return Net.remote_avatars[id]
