@@ -211,9 +211,11 @@ const PAGES := {
 	"entity-67": {"cat": "entity", "title": "Entity 67 — 派对客 | Partygoers",
 		"body_zh": ["高大的黄色人形，咧着不会动的笑容，永远举着气球。=)",
 			"力量与成年男子相当——赤手空拳能打赢一个；被围殴就是另一回事了。",
+			"它们近视，行动也慢。跑是官方建议的第一条。",
 			"被抓伤咬伤会感染：皮肤下像有纸在翻。皇家口粮能压下去，别拖。"],
 		"body_en": ["Tall yellow figures with frozen smiles and balloons. =)",
 			"As strong as a grown man — winnable bare-handed; swarmed is another story.",
+			"They're nearsighted and slow. Running is the first thing the wiki tells you to do.",
 			"Bites infect: paper stirring under the skin. Royal Rations suppress it. Don't delay."]},
 
 	"object-1": {"cat": "object", "title": "Object 1 — 杏仁水 | Almond Water",

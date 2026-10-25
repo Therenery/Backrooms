@@ -1,7 +1,8 @@
 extends CharacterBody3D
 ## 通用实体：外观 + 行为由 ENTITY_DEFS 驱动。服务器模拟，客户端镜像。
-## 危险程度按 Wikidot 原文：成年派对客战力≈成年男子，挨几下拳头就倒；
-## 无面灵、杰瑞通常完全无害；笑魇被光吸引；暗行者怕杏仁水等。
+## 危险程度按 Wikidot 原文：派对客力量与成年男子相当，赤手空拳能打赢一个，
+## 但被一群围住就难说；它们近视、行动缓慢。无面灵、杰瑞通常完全无害；
+## 笑魇被光吸引；暗行者怕杏仁水等。
 
 var kind := "faceling"
 var def := {}
@@ -87,12 +88,12 @@ const ENTITY_DEFS := {
 	"wretch": {"name": ["痉挛者", "Wretch"], "hp": 35, "dmg": 14, "speed": 3.4, "aggro": 18,
 		"attack_r": 1.7, "behavior": "chase", "humanoid": true, "scale": 1.0, "wiki": "entity-15", "num": "15",
 		"hostile": true, "almond_kill": true},
-	# 派对客（Entity 67）——Wiki 原文：皮肤防火抗切割穿刺，有法拉第笼
-	# 特性，强度超过凯夫拉；胸口甲壳闭合时像石头一样难刺穿；手臂缠住人
-	# 几乎没生还机会；能转化人类；官方建议第一条是"跑"（它们近视且行动
-	# 缓慢）。所以 hp 大幅提高（普通人打不动），dmg 拉高（缠住就是死），
-	# speed 降低（行动缓慢）。没有护甲/抗性字段，靠数值体现。
-	"partygoer": {"name": ["派对客", "Partygoer"], "hp": 200, "dmg": 35, "speed": 1.1, "aggro": 20,
+	# 派对客（Entity 67）——Wiki 原文：力量与成年男子相当，赤手空拳能打赢
+	# 一个；被一群围住是另一回事。它们近视、行动缓慢，官方建议第一条是
+	# "跑"。所以 hp/dmg 取人类量级：玩家 30 血、拳头 4 伤，打倒一只约九拳，
+	# 站着对打会挨四五下。真正麻烦的是抓伤感染（infect）和它们从不单独
+	# 出现。皮肤防火、法拉第笼这些防御在游戏里没有对应字段，不折算成血量。
+	"partygoer": {"name": ["派对客", "Partygoer"], "hp": 35, "dmg": 6, "speed": 1.1, "aggro": 20,
 		"attack_r": 1.8, "behavior": "chase", "party": true, "scale": 1.05, "wiki": "entity-67", "num": "67",
 		"hostile": true, "infect": 12.0, "almond_kill": true},
 	"animation": {"name": ["动画生物", "Animation"], "hp": 30, "dmg": 12, "speed": 3.0, "aggro": 22,
