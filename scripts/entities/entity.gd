@@ -1484,11 +1484,13 @@ func _tick_party_host(delta: float, p: Node3D, _speed: float, hostile: bool) -> 
 	var target_eye := 0.0
 	if hostile and p != null:
 		var d := _dist(p)
-		if _host_state == "idle" and d < 8.0 and _host_side_ok(p):
+		# 原文里睁眼就是进食的第一步，没有"远远盯着你"这回事。
+		# 所以只在进食距离外侧留 0.6 米，让眼睛在抓到人之前张到位。
+		if _host_state == "idle" and d < 3.6 and _host_side_ok(p):
 			_host_state = "alert"
 			_play_entity_growl(-2.0, 0.6)
 			Game.msg(L.t("party_host_eye"), Color(0.95, 0.6, 0.7))
-		elif _host_state == "alert" and (d > 10.0 or not _host_side_ok(p)):
+		elif _host_state == "alert" and (d > 5.0 or not _host_side_ok(p)):
 			_host_state = "idle"
 		if _host_state == "alert":
 			target_eye = 1.0
@@ -1499,7 +1501,7 @@ func _tick_party_host(delta: float, p: Node3D, _speed: float, hostile: bool) -> 
 				return
 	if _host_state == "fed" and _host_fed_cd <= 0.0:
 		_host_state = "idle"
-	_host_eye = move_toward(_host_eye, target_eye, delta * 2.0)
+	_host_eye = move_toward(_host_eye, target_eye, delta * 6.0)
 	_apply_host_visuals()
 
 ## 猎物是否在它正面。原文写的是"进入范围"，没写必须正对，
