@@ -291,6 +291,10 @@ func _load_mods() -> void:
 		if man.is_empty():
 			print("[ComputerAPI] mod「%s」跳过：mod.json 缺失或解析失败" % sub)
 			continue
+		# enabled 缺省为 true；示例模组这类不打算默认启用的写 false
+		if man.has("enabled") and not bool(man.get("enabled")):
+			print("[ComputerAPI] mod「%s」跳过：mod.json 里 enabled 是 false" % sub)
+			continue
 		var impl := str(man.get("implements", ""))
 		if impl != "computer":
 			print("[ComputerAPI] mod「%s」跳过：implements 是「%s」，不是 computer" % [sub, impl])
