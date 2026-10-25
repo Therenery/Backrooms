@@ -344,7 +344,6 @@ const STRINGS := {
 	"death_cause_sanity": ["理智归零，你在这片黄色里消失了", "Your mind gave out somewhere in the yellow"],
 	"death_cause_starve": ["饿死了", "Starved"],
 	"death_cause_pain": ["液态痛苦带走了你", "Liquid Pain took you"],
-	"respawn": ["重生", "Respawn"],
 	"spawn_set": ["重生点已记录", "Spawn point set"],
 	"level_enter": ["Level %s", "Level %s"],
 
@@ -548,6 +547,9 @@ const STRINGS := {
 	"tuto_stage3b": ["暗块就在附近，走进去。", "The patch is close. Walk into it."],
 	"tuto_skip": ["F1 跳过引导", "F1 to skip the tutorial"],
 	"tuto_done": ["会走、会捡、会切层了。剩下的路自己走。", "You can move, loot, and clip between levels. The rest is yours to find."],
+	# 可发现性：捡齐材料时提示可合成
+	"recipe_hint": ["材料够了，可以合成「%s」了（%s）", "You can craft \"%s\" now (%s)"],
+	"recipe_need_table": ["需要合成台", "needs a crafting table"],
 
 	# 死亡画面统计
 	"death_stat_time": ["本次存活：%s", "Survived this run: %s"],
@@ -555,6 +557,10 @@ const STRINGS := {
 	"death_stat_items": ["收集物品：%d 件", "Items collected: %d"],
 	"death_stat_deaths": ["累计死亡：%d 次", "Total deaths: %d"],
 	"msg_respawn_drop": ["你从包里翻出了一件东西，落在了死的地方：", "Something fell out of your pack where you died:"],
+	"death_lost": ["损失：%s（掉在死亡地点，回去可以捡回）", "Lost: %s (dropped where you died — you can go back for it)"],
+	"respawn_spawn": ["回到重生点", "Respawn at your spawn point"],
+	"respawn_entry": ["回到本层入口", "Respawn at the level entrance"],
+	"autosaved": ["已自动存档", "Autosaved"],
 
 	# 设置
 	"set_sanity_fx": ["低理智屏幕特效", "Low-sanity screen effects"],

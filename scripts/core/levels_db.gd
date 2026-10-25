@@ -77,8 +77,9 @@ const LEVELS := [
 		"anim": {"freq": 60.0, "wave": 0, "gain": 0.010, "noise": 0.004},
 		"entities": [{"kind": "lightguide", "chance": 0.004}],
 		"loot": {"almond": 0.09, "ration": 0.03, "cloth": 0.04, "plastic": 0.03, "paper_pen": 0.03, "sticky_note": 0.035, "chalk": 0.03, "marker": 0.015, "notebook_item": 0.008},
-		# 开局先撒一批：Level 0 是新手层，Wiki 里杏仁水也是这里最常见的补给
-		"initial_loot": {"almond": 8, "sticky_note": 2, "chalk": 2, "paper_pen": 2},
+		# 开局先撒一批：Level 0 是新手层，Wiki 里杏仁水也是这里最常见的补给。
+		# 打火机是前期关键道具（点酒精/燃烧瓶），在 L0 保底出一份。
+		"initial_loot": {"almond": 8, "lighter": 1, "sticky_note": 2, "chalk": 2, "paper_pen": 2},
 		"bases": [],
 		"exits": [{"to": "L1", "kind": "noclip", "surface": "wall", "w": 1, "chance": 1.0}, {"to": "L0A", "kind": "noclip", "surface": "wall", "w": 1, "chance": 0.15}, {"to": "L0B", "kind": "door", "style": "wood", "w": 1, "chance": 0.2}, {"to": "L974", "kind": "noclip", "surface": "wall", "w": 1, "chance": 0.05}],
 	},

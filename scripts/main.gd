@@ -37,6 +37,10 @@ var remote_root: Node3D
 # 普通玩家不该随手关。
 var respawn_drop_item := true
 
+## 死亡时预选的掉落物（重生时才真正从背包扣掉、落在死亡地点）。
+## 预选是为了在死亡画面上直接告诉玩家"你掉了什么"。
+var pending_drop: Dictionary = {}
+
 # ---- 本次运行的统计（死亡画面用）----
 var run_time := 0.0          # 本次存活秒数
 var run_levels := {}         # 到过的层 id -> true
@@ -103,8 +107,49 @@ func _save_death_stats() -> void:
 	c.save(RUN_STATS_PATH)
 
 ## 玩家每捡到一件东西，player.give 会回调这里记账。
-func on_item_gave(n: int) -> void:
+func on_item_gave(n: int, item_id := "") -> void:
 	run_collected += n
+	if item_id != "":
+		_maybe_hint_recipes(item_id)
+
+## 可发现性：捡齐了某个配方的全部材料时提示一次（每次运行每种配方只提一次，
+## 只检查与刚捡到的物品相关的配方，避免开局把所有配方一口气倒给玩家）。
+var _hinted_recipes := {}
+
+func _maybe_hint_recipes(just_got: String) -> void:
+	if player == null:
+		return
+	var counts := {}
+	for s in player.inv:
+		if not s.is_empty() and str(s.get("id", "")) != "":
+			var sid: String = s["id"]
+			counts[sid] = int(counts.get(sid, 0)) + int(s.get("n", 0))
+	for r in Recipes.all():
+		var out_id: String = str(r.get("out", ""))
+		if out_id == "" or _hinted_recipes.has(out_id):
+			continue
+		var shapeless: Array = r.get("shapeless", [])
+		if not shapeless.has(just_got):
+			continue
+		var need := {}
+		for id2 in shapeless:
+			need[id2] = int(need.get(id2, 0)) + 1
+		var ok := true
+		for id3 in need.keys():
+			if int(counts.get(id3, 0)) < int(need[id3]):
+				ok = false
+				break
+		if not ok:
+			continue
+		_hinted_recipes[out_id] = true
+		var names: Array[String] = []
+		for id4 in shapeless:
+			names.append(Items.name_of(str(id4)))
+		var txt := L.tf("recipe_hint", [Items.name_of(out_id), " + ".join(names)])
+		if r.get("table", false):
+			txt += "（" + L.t("recipe_need_table") + "）"
+		Audio.play_ui("confirm")
+		Game.msg(txt, Color(0.72, 0.92, 0.68))
 
 func _make_ui() -> void:
 	# 优先实例化**预制场景**（可在编辑器里可视化编辑）；
@@ -202,6 +247,7 @@ func _enter_game(level_id: String) -> void:
 	run_time = 0.0
 	run_levels = {Game.level_id: true}
 	run_collected = 0
+	_hinted_recipes = {}
 	# 初始装备是 _spawn_player 里发的，那时 announce 还没开，不会误计。
 	# 从这里开始玩家捡东西才计入统计和拾取提示。
 	if player != null:
@@ -342,6 +388,8 @@ func _load_level(id: String) -> void:
 	# 切层/读档完成后的自动存档（单人）：此时玩家已在最终落点，存出来的才是有效状态
 	if not Net.connected and Game.in_game:
 		Saves.save_game(player)
+		# 存档要有明确反馈，不然玩家不知道切层时进度有没有保住
+		Game.msg(L.t("autosaved"), Color(0.68, 0.78, 0.66, 0.9))
 	# 如果这次切层是 /tp 触发的，落点要修正到玩家指定的坐标
 	if chat_ui != null:
 		chat_ui.apply_pending_tp()
@@ -404,15 +452,36 @@ func _on_died(cause: String) -> void:
 		"pain": cause_txt = L.t("death_cause_pain")
 		"sanity": cause_txt = L.t("death_cause_sanity")
 		_: cause_txt = L.tf("death_cause_entity", [cause]) if cause != "entity" and cause != "" else ""
-	# 死亡画面的统计行：时长、层数、层名、收集、累计死亡
+	# 死亡代价先算好、先报出来：重生那一刻只是执行
+	var lost_name := ""
+	if not Game.is_creative() and not Game.is_spectator():
+		pending_drop = _pick_drop_item() if respawn_drop_item else {}
+		if not pending_drop.is_empty():
+			lost_name = Items.display_name(str(pending_drop.get("id", "")))
+	# 死亡画面的统计行：时长、层数、层名、收集、累计死亡、本次损失
 	var stats := {
 		"time": _fmt_run_time(run_time),
 		"level_n": run_levels.size(),
 		"level_names": " → ".join(run_levels.keys()),
 		"items": run_collected,
 		"deaths": death_count,
+		"lost": lost_name,
 	}
 	menus.show_death(cause_txt, stats)
+
+## 从背包随机挑一个非空槽，记录要掉的整槽内容（此时还不动背包）。
+func _pick_drop_item() -> Dictionary:
+	if player == null:
+		return {}
+	var occupied: Array[int] = []
+	for i in range(player.inv.size()):
+		if not player.inv[i].is_empty():
+			occupied.append(i)
+	if occupied.is_empty():
+		return {}
+	var idx: int = occupied[randi() % occupied.size()]
+	return {"idx": idx, "id": str(player.inv[idx].get("id", "")),
+		"n": int(player.inv[idx].get("n", 1)), "meta": player.inv[idx].get("meta", {})}
 
 ## 秒数 -> "12:34"。
 func _fmt_run_time(sec: float) -> String:
@@ -420,44 +489,52 @@ func _fmt_run_time(sec: float) -> String:
 	return "%d:%02d" % [s / 60, s % 60]
 
 
-func respawn() -> void:
+func respawn(at_entry := false) -> void:
 	menus.hide_all()
 	if Game.is_spectator() or Game.is_creative():
 		player.dead = false
-	# 死亡代价：理智 -25，外加从背包随机掉一件到死亡地点（可开关）。
-	# 有床原地复活，没床回本层入口。不再重新生成整层——
-	# 旧行为会重撒 initial_loot，死一次比找水还划算，纯负反馈。
+	# 死亡代价：理智 -25，外加死亡时预选的整槽物品掉在死亡地点（可开关）。
+	# 重生点可选：玩家自设过重生点（睡过床）默认回那里；
+	# 死亡画面的「回到本层入口」按钮传 at_entry=true，直接回本层入口。
+	# 不再重新生成整层——旧行为会重撒 initial_loot，
+	# 死一次比找水还划算，纯负反馈。
 	var drop_pos: Vector3 = player.global_position
-	if Game.spawn_point != Vector3.INF:
+	if not at_entry and Game.spawn_point != Vector3.INF:
 		player.respawn(Game.spawn_point)
 	elif level and is_instance_valid(level):
-		player.respawn(level.get_spawn())
+		# 回本层入口要直接用层生成器的入口：level.get_spawn() 会优先返回
+		# 玩家自设的重生点，选"回本层入口"就会被绕回床边。
+		player.respawn(level.player_spawn if at_entry else level.get_spawn())
 	else:
 		player.respawn(Game.entry_pos)
 	if not Game.is_creative() and not Game.is_spectator():
 		Game.add_stat("sanity", -25.0)
-		if respawn_drop_item:
-			_drop_random_item(drop_pos)
+		if respawn_drop_item and not pending_drop.is_empty():
+			_drop_preselected(drop_pos)
+		pending_drop = {}
 	paused = false
 	menus.show_pause(false)
 
-## 从背包随机挑一个非空槽，整槽掉在指定位置。
-## 掉"整槽"比掉"1 个"更直观：玩家记得自己带了 3 瓶杏仁水，
-## 死一次丢 3 瓶，下次会主动把它们分开放。
-func _drop_random_item(pos: Vector3) -> void:
+## 把死亡时预选的整槽物品从背包扣掉、落在指定位置。
+func _drop_preselected(pos: Vector3) -> void:
 	if player == null or level == null or not is_instance_valid(level):
 		return
-	var occupied: Array[int] = []
-	for i in range(player.inv.size()):
-		if not player.inv[i].is_empty():
-			occupied.append(i)
-	if occupied.is_empty():
+	if pending_drop.is_empty() or str(pending_drop.get("id", "")) == "":
 		return
-	var idx: int = occupied[randi() % occupied.size()]
-	var out: Dictionary = player.take_at(idx, int(player.inv[idx].get("n", 1)) if idx < player.inv.size() else 1)
+	var idx: int = int(pending_drop.get("idx", -1))
+	var out: Dictionary = {}
+	# 死亡期间背包不会变，槽位对不上就按物品 id 兜底扣一份
+	if idx >= 0 and idx < player.inv.size() \
+			and str(player.inv[idx].get("id", "")) == str(pending_drop.get("id", "")):
+		out = player.take_at(idx, int(pending_drop.get("n", 1)))
+	if out.is_empty():
+		if player.take_item(str(pending_drop["id"]), 1):
+			out = {"id": pending_drop["id"], "n": 1, "meta": pending_drop.get("meta", {})}
 	if out.is_empty():
 		return
-	level.spawn_pickup(str(out["id"]), int(out["n"]), pos + Vector3(randf_range(-0.4, 0.4), 0.4, randf_range(-0.4, 0.4)), out.get("meta", {}))
+	level.spawn_pickup(str(out["id"]), int(out["n"]),
+		pos + Vector3(randf_range(-0.4, 0.4), 0.4, randf_range(-0.4, 0.4)),
+		out.get("meta", {}))
 	Game.msg(L.t("msg_respawn_drop") + " " + Items.display_name(str(out["id"])), Color(1, 0.75, 0.55))
 
 func quit_to_menu(save: bool) -> void:

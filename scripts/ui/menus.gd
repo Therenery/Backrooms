@@ -805,10 +805,24 @@ func show_death(cause: String, stats := {}) -> void:
 		line.add_theme_font_size_override("font_size", 13)
 		line.add_theme_color_override("font_color", Color(0.78, 0.72, 0.62))
 		box.add_child(line)
+	# 损失提示：死的时候就把"你掉了什么、掉在哪"讲清楚，不留悬念
+	var lost := str(stats.get("lost", ""))
+	if lost != "":
+		var lost_lbl := Label.new()
+		lost_lbl.text = L.tf("death_lost", [lost])
+		lost_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		lost_lbl.add_theme_font_size_override("font_size", 13)
+		lost_lbl.add_theme_color_override("font_color", Color(0.95, 0.62, 0.45))
+		box.add_child(lost_lbl)
 	box.add_child(_spacer(6))
-	box.add_child(_btn(L.t("respawn"), func():
+	# 重生点选择：自设过重生点（睡过床）给两个去向，否则只有"回本层入口"
+	if Game.spawn_point != Vector3.INF:
+		box.add_child(_btn(L.t("respawn_spawn"), func():
+			death_panel.visible = false
+			get_tree().call_group("game", "respawn", false)))
+	box.add_child(_btn(L.t("respawn_entry"), func():
 		death_panel.visible = false
-		get_tree().call_group("game", "respawn")))
+		get_tree().call_group("game", "respawn", true)))
 	box.add_child(_btn(L.t("pause_save_quit"), func(): get_tree().call_group("game", "quit_to_menu", true)))
 	death_panel.visible = true
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
