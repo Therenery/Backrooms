@@ -3,22 +3,21 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://2m2a1qcrnmpa"
-path.s3tc="res://.godot/imported/side_table_01_arm_1k.jpg-71a2f258d5d868f13e4ae5b5ef2d484a.s3tc.ctex"
+path="res://.godot/imported/side_table_01_arm_1k.jpg-71a2f258d5d868f13e4ae5b5ef2d484a.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
-"vram_texture": true
+"vram_texture": false
 }
 
 [deps]
 
 source_file="res://assets/models/furniture/side_table_01/textures/side_table_01_arm_1k.jpg"
-dest_files=["res://.godot/imported/side_table_01_arm_1k.jpg-71a2f258d5d868f13e4ae5b5ef2d484a.s3tc.ctex"]
+dest_files=["res://.godot/imported/side_table_01_arm_1k.jpg-71a2f258d5d868f13e4ae5b5ef2d484a.ctex"]
 
 [params]
 
-compress/mode=2
+compress/mode=1
 compress/high_quality=false
-compress/lossy_quality=0.7
+compress/lossy_quality=0.8
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0
 compress/hdr_compression=1

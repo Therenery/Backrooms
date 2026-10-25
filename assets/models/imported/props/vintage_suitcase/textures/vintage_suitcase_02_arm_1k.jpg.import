@@ -3,22 +3,21 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://6j5ao2enq0ff"
-path.s3tc="res://.godot/imported/vintage_suitcase_02_arm_1k.jpg-792cee0322a9c8ede74f08c42a95a1a2.s3tc.ctex"
+path="res://.godot/imported/vintage_suitcase_02_arm_1k.jpg-792cee0322a9c8ede74f08c42a95a1a2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
-"vram_texture": true
+"vram_texture": false
 }
 
 [deps]
 
 source_file="res://assets/models/imported/props/vintage_suitcase/textures/vintage_suitcase_02_arm_1k.jpg"
-dest_files=["res://.godot/imported/vintage_suitcase_02_arm_1k.jpg-792cee0322a9c8ede74f08c42a95a1a2.s3tc.ctex"]
+dest_files=["res://.godot/imported/vintage_suitcase_02_arm_1k.jpg-792cee0322a9c8ede74f08c42a95a1a2.ctex"]
 
 [params]
 
-compress/mode=2
+compress/mode=1
 compress/high_quality=false
-compress/lossy_quality=0.7
+compress/lossy_quality=0.8
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0
 compress/hdr_compression=1

@@ -3,22 +3,21 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://crsv3uadjfv04"
-path.s3tc="res://.godot/imported/potted_plant_01_pot_diff_1k.jpg-196487a44d7852edc0748f99a8d1abbe.s3tc.ctex"
+path="res://.godot/imported/potted_plant_01_pot_diff_1k.jpg-196487a44d7852edc0748f99a8d1abbe.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
-"vram_texture": true
+"vram_texture": false
 }
 
 [deps]
 
 source_file="res://assets/models/nature/potted_plant_01/textures/potted_plant_01_pot_diff_1k.jpg"
-dest_files=["res://.godot/imported/potted_plant_01_pot_diff_1k.jpg-196487a44d7852edc0748f99a8d1abbe.s3tc.ctex"]
+dest_files=["res://.godot/imported/potted_plant_01_pot_diff_1k.jpg-196487a44d7852edc0748f99a8d1abbe.ctex"]
 
 [params]
 
-compress/mode=2
+compress/mode=1
 compress/high_quality=false
-compress/lossy_quality=0.7
+compress/lossy_quality=0.8
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0
 compress/hdr_compression=1

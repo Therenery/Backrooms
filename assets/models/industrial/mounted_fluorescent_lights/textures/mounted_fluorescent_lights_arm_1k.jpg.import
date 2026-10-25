@@ -3,22 +3,21 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://bs4cfxt8lcfao"
-path.s3tc="res://.godot/imported/mounted_fluorescent_lights_arm_1k.jpg-701b154632dd86fcf222b3794a3a30bc.s3tc.ctex"
+path="res://.godot/imported/mounted_fluorescent_lights_arm_1k.jpg-701b154632dd86fcf222b3794a3a30bc.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
-"vram_texture": true
+"vram_texture": false
 }
 
 [deps]
 
 source_file="res://assets/models/industrial/mounted_fluorescent_lights/textures/mounted_fluorescent_lights_arm_1k.jpg"
-dest_files=["res://.godot/imported/mounted_fluorescent_lights_arm_1k.jpg-701b154632dd86fcf222b3794a3a30bc.s3tc.ctex"]
+dest_files=["res://.godot/imported/mounted_fluorescent_lights_arm_1k.jpg-701b154632dd86fcf222b3794a3a30bc.ctex"]
 
 [params]
 
-compress/mode=2
+compress/mode=1
 compress/high_quality=false
-compress/lossy_quality=0.7
+compress/lossy_quality=0.8
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0
 compress/hdr_compression=1

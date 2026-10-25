@@ -3,22 +3,21 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://bvl10eoio7514"
-path.s3tc="res://.godot/imported/side_table_01_diff_1k.jpg-d36e1cac14aa4bbd1296a7db0826697f.s3tc.ctex"
+path="res://.godot/imported/side_table_01_diff_1k.jpg-d36e1cac14aa4bbd1296a7db0826697f.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
-"vram_texture": true
+"vram_texture": false
 }
 
 [deps]
 
 source_file="res://assets/models/furniture/side_table_01/textures/side_table_01_diff_1k.jpg"
-dest_files=["res://.godot/imported/side_table_01_diff_1k.jpg-d36e1cac14aa4bbd1296a7db0826697f.s3tc.ctex"]
+dest_files=["res://.godot/imported/side_table_01_diff_1k.jpg-d36e1cac14aa4bbd1296a7db0826697f.ctex"]
 
 [params]
 
-compress/mode=2
+compress/mode=1
 compress/high_quality=false
-compress/lossy_quality=0.7
+compress/lossy_quality=0.8
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0
 compress/hdr_compression=1

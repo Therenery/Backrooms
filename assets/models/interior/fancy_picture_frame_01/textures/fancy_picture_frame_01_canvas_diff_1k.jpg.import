@@ -3,22 +3,21 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://drfqcok6al43p"
-path.s3tc="res://.godot/imported/fancy_picture_frame_01_canvas_diff_1k.jpg-06223e70a2718c721f57955ff8263514.s3tc.ctex"
+path="res://.godot/imported/fancy_picture_frame_01_canvas_diff_1k.jpg-06223e70a2718c721f57955ff8263514.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
-"vram_texture": true
+"vram_texture": false
 }
 
 [deps]
 
 source_file="res://assets/models/interior/fancy_picture_frame_01/textures/fancy_picture_frame_01_canvas_diff_1k.jpg"
-dest_files=["res://.godot/imported/fancy_picture_frame_01_canvas_diff_1k.jpg-06223e70a2718c721f57955ff8263514.s3tc.ctex"]
+dest_files=["res://.godot/imported/fancy_picture_frame_01_canvas_diff_1k.jpg-06223e70a2718c721f57955ff8263514.ctex"]
 
 [params]
 
-compress/mode=2
+compress/mode=1
 compress/high_quality=false
-compress/lossy_quality=0.7
+compress/lossy_quality=0.8
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0
 compress/hdr_compression=1

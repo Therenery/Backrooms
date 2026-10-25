@@ -3,22 +3,21 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://bm3k418f2pf"
-path.s3tc="res://.godot/imported/fire_hydrant_aged_nor_gl_1k.jpg-d3bc6e6b83fb6b09224a971cf5719791.s3tc.ctex"
+path="res://.godot/imported/fire_hydrant_aged_nor_gl_1k.jpg-d3bc6e6b83fb6b09224a971cf5719791.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
-"vram_texture": true
+"vram_texture": false
 }
 
 [deps]
 
 source_file="res://assets/models/imported/props/fire_hydrant/textures/fire_hydrant_aged_nor_gl_1k.jpg"
-dest_files=["res://.godot/imported/fire_hydrant_aged_nor_gl_1k.jpg-d3bc6e6b83fb6b09224a971cf5719791.s3tc.ctex"]
+dest_files=["res://.godot/imported/fire_hydrant_aged_nor_gl_1k.jpg-d3bc6e6b83fb6b09224a971cf5719791.ctex"]
 
 [params]
 
-compress/mode=2
+compress/mode=1
 compress/high_quality=false
-compress/lossy_quality=0.7
+compress/lossy_quality=0.8
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0
 compress/hdr_compression=1

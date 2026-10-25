@@ -3,22 +3,21 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://biu1p5b7l81c"
-path.s3tc="res://.godot/imported/adjustable_wrench_nor_gl_1k.jpg-082b757c486dbfb3ba4a30b3b6651e1d.s3tc.ctex"
+path="res://.godot/imported/adjustable_wrench_nor_gl_1k.jpg-082b757c486dbfb3ba4a30b3b6651e1d.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
-"vram_texture": true
+"vram_texture": false
 }
 
 [deps]
 
 source_file="res://assets/models/tools/adjustable_wrench/textures/adjustable_wrench_nor_gl_1k.jpg"
-dest_files=["res://.godot/imported/adjustable_wrench_nor_gl_1k.jpg-082b757c486dbfb3ba4a30b3b6651e1d.s3tc.ctex"]
+dest_files=["res://.godot/imported/adjustable_wrench_nor_gl_1k.jpg-082b757c486dbfb3ba4a30b3b6651e1d.ctex"]
 
 [params]
 
-compress/mode=2
+compress/mode=1
 compress/high_quality=false
-compress/lossy_quality=0.7
+compress/lossy_quality=0.8
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0
 compress/hdr_compression=1

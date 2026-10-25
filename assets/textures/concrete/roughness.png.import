@@ -18,7 +18,7 @@ dest_files=["res://.godot/imported/roughness.png-83787b34eafa4a288bfad0422b7e61e
 
 compress/mode=2
 compress/high_quality=false
-compress/lossy_quality=0.7
+compress/lossy_quality=0.85
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0
 compress/hdr_compression=1
