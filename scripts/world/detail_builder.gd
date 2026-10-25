@@ -746,10 +746,24 @@ static func _build_water_cooler() -> StaticBody3D:
 	var body := StaticBody3D.new()
 	body.collision_layer = Geom.LAYER_WORLD
 	body.collision_mask = Geom.LAYER_PLAYER | Geom.LAYER_ENTITY
-	# 机身底座 (0.4x1.0x0.4m 白色)
+	# 优先用 poly.pizza 的桶装饮水机（实测 0.255x1.106x0.299 米，缩放系数见 models.gd）。
+	# spawn_grounded 会把模型脚底挪到 y=0、水平居中，碰撞体照旧按包围盒建。
+	if ModelsDB.has("prop_water_cooler"):
+		var r: Dictionary = ModelsDB.spawn_grounded("prop_water_cooler")
+		if r.get("node") != null:
+			body.add_child(r["node"])
+			var mbox: AABB = r["aabb"]
+			var mcs := CollisionShape3D.new()
+			var msh := BoxShape3D.new()
+			msh.size = Vector3(maxf(mbox.size.x, 0.2), maxf(mbox.size.y, 0.2), maxf(mbox.size.z, 0.2))
+			mcs.shape = msh
+			mcs.position = Vector3(0, msh.size.y * 0.5, 0)
+			body.add_child(mcs)
+			return body
+
+	# 没有模型时的方块版：机身底座 (0.4x1.0x0.4m 白色) + 蓝色水桶
 	var base_mi := PropsScript.box_mesh(Vector3(0.38, 0.95, 0.38), _get_mat("cooler_body", Color(0.92, 0.92, 0.94), 0.4), Vector3(0, 0.475, 0))
 	body.add_child(base_mi)
-	# 蓝色水桶
 	var bottle_mi := PropsScript.box_mesh(Vector3(0.28, 0.42, 0.28), _get_mat("cooler_water", Color(0.30, 0.65, 0.85), 0.2), Vector3(0, 1.16, 0))
 	body.add_child(bottle_mi)
 	var cs := CollisionShape3D.new()
@@ -762,6 +776,18 @@ static func _build_water_cooler() -> StaticBody3D:
 
 static func _build_whiteboard(normal: Vector3) -> Node3D:
 	var n := Node3D.new()
+	# 优先用 poly.pizza 的白板（实测 9.958x6.731x0.297 米，缩到 1.77x1.20 米）。
+	# 调用方给的点是"板面中心"，模型原点在左下角，这里按包围盒中心把它挪正，
+	# 再按墙面法线转向（模型正面朝 +Z）。
+	if ModelsDB.has("prop_whiteboard"):
+		var r: Dictionary = ModelsDB.spawn("prop_whiteboard")
+		if r.get("node") != null:
+			var m: Node3D = r["node"]
+			var mbox: AABB = r["aabb"]
+			m.position = -mbox.get_center()
+			m.rotation.y = atan2(normal.x, normal.z)
+			n.add_child(m)
+			return n
 	var wb_mat := _get_mat("wb_white", Color(0.96, 0.96, 0.95), 0.25)
 	var frame_mat := _get_mat("wb_frame", Color(0.70, 0.72, 0.75), 0.4, 0.5)
 	# 边框与白板面
@@ -775,6 +801,29 @@ static func _build_sink_counter() -> StaticBody3D:
 	var body := StaticBody3D.new()
 	body.collision_layer = Geom.LAYER_WORLD
 	body.collision_mask = Geom.LAYER_PLAYER | Geom.LAYER_ENTITY
+	# 优先用 poly.pizza 的洗手盆（实测 0.709x0.479x0.447 米）。
+	# 它本身是挂墙盆，底下垫 0.36 米高的立柱当洗手台，盆沿落在 0.84 米，
+	# 正好是站着洗手的高度（和 level_indoor 浴室里 0.55 米挂装的做法不同，
+	# 那边贴墙，这里摆在空地上，必须有立柱才站得住）。
+	if ModelsDB.has("prop_sink"):
+		var r: Dictionary = ModelsDB.spawn_grounded("prop_sink")
+		if r.get("node") != null:
+			var ped_h := 0.36
+			var ped := PropsScript.box_mesh(Vector3(0.52, ped_h, 0.40),
+				_get_mat("sink_white", Color(0.94, 0.94, 0.96), 0.3), Vector3(0, ped_h * 0.5, 0))
+			body.add_child(ped)
+			var basin: Node3D = r["node"]
+			basin.position = Vector3(0, ped_h, 0)
+			body.add_child(basin)
+			var mbox: AABB = r["aabb"]
+			var mcs := CollisionShape3D.new()
+			var msh := BoxShape3D.new()
+			msh.size = Vector3(0.60, ped_h + mbox.size.y, 0.48)
+			mcs.shape = msh
+			mcs.position = Vector3(0, msh.size.y * 0.5, 0)
+			body.add_child(mcs)
+			return body
+
 	var counter_mi := PropsScript.box_mesh(Vector3(0.9, 0.85, 0.6), _get_mat("sink_white", Color(0.94, 0.94, 0.96), 0.3), Vector3(0, 0.425, 0))
 	body.add_child(counter_mi)
 	var cs := CollisionShape3D.new()

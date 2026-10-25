@@ -173,7 +173,7 @@ static func _office_deco(lv) -> void:
 		var v = Props.vending(Color(0.55 + lv.rng.randf() * 0.2, 0.6, 0.75))
 		v.position = c2 + Vector3(lv.rng.randf_range(-1.5, 1.5), 0, lv.rng.randf_range(-1.5, 1.5))
 		lv.add_child(v)
-	# 饮水机（没有对应模型，保留程序化）
+	# 饮水机：桶装水机，外观走 prop_water_cooler 模型，交互（接杏仁水）在 ContainerProp 里
 	for n2 in range(6):
 		var c3: Vector3 = lv.walk_pts[lv.rng.randi() % lv.walk_pts.size()]
 		var f = Props.container("fountain", ["almond", "almond"])

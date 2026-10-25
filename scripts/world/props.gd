@@ -450,7 +450,18 @@ class ContainerProp extends Prop:
 	var once := true
 	var used := false
 	var is_car := false
+	## 模型库里的逻辑名。填了且模型存在时，外观用真模型，交互和碰撞照旧。
+	## 空字符串或者模型缺失时，退回下面按 size 生成的方块。
+	var model := ""
 	func build(size := Vector3(0.9, 1.6, 0.7), col := Color(0.6, 0.6, 0.62)) -> void:
+		if model != "" and ModelsDB.has(model):
+			# 模型脚底贴地、水平居中，交互碰撞体仍按调用方给的 size 建，
+			# 这样换模型不会改掉玩家能碰到的范围。
+			var r: Dictionary = ModelsDB.spawn_grounded(model)
+			if r.get("node") != null:
+				add_child(r["node"])
+				_add_body(size)
+				return
 		if is_car:
 			# 写实防尘布罩车建模（遮盖布轮廓与下垂折痕，真实比例 1.9x1.45x4.4 米）
 			var tarp_mat := Geom.plain_material("cartarp" + str(randi() % 4), Color(0.50, 0.48, 0.44), 0.95)
@@ -470,7 +481,10 @@ class ContainerProp extends Prop:
 			add_child(tmi)
 		else:
 			add_child(Props.box_mesh(size, Geom.pbr_texture("green_metal_rust", 2.0, col), Vector3(0, size.y/2, 0)))
-		
+
+		_add_body(size)
+
+	func _add_body(size: Vector3) -> void:
 		var cs := CollisionShape3D.new()
 		var b := BoxShape3D.new()
 		b.size = size + Vector3(0.5, 0.3, 0.5)
@@ -624,7 +638,10 @@ static func container(kind2: String, loot: Array) -> Area3D:
 			c.build(Vector3(0.9, 1.7, 0.8), Color(0.85, 0.87, 0.88))
 		"fountain":
 			c.label_key = "interact_fountain"
-			c.build(Vector3(1.2, 1.0, 1.2), Color(0.7, 0.75, 0.78))
+			# 桶装饮水机：实测 0.255x1.106x0.299 米，碰撞体按它建，
+			# 别再用原来 1.2 米见方的方块尺寸，否则玩家离机器还有半米就被挡住。
+			c.model = "prop_water_cooler"
+			c.build(Vector3(0.34, 1.10, 0.34), Color(0.7, 0.75, 0.78))
 		"car":
 			c.label_key = "interact_car"
 			c.is_car = true
