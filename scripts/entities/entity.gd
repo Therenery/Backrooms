@@ -1,8 +1,8 @@
 extends CharacterBody3D
 ## 通用实体：外观 + 行为由 ENTITY_DEFS 驱动。服务器模拟，客户端镜像。
 ## 危险程度按 Wikidot 原文：派对客力量与成年男子相当，赤手空拳能打赢一个，
-## 但被一群围住就难说；它们近视、行动缓慢。无面灵、杰瑞通常完全无害；
-## 笑魇被光吸引；暗行者怕杏仁水等。
+## 但被一群围住就难说；它们近视、行动缓慢。无面灵通常无害；杰瑞不伤人，
+## 但接触它可能被「重编程」成信徒（Entity 7）；笑魇被光吸引；暗行者怕杏仁水等。
 
 var kind := "faceling"
 var def := {}
@@ -50,6 +50,13 @@ var _human_speak_cd := 0.0
 var _human_stop_timer := 0.0
 var _flee_timer := 0.0
 
+# 杰瑞（Entity 7）信徒状态：由杰瑞自己持有并逐帧驱动。
+# 杰瑞不在 damageable 组里，玩家打不到它，它活着就能一直维护这个状态。
+var _believer: Node3D = null
+var _believer_left := 0.0
+var _believer_last_sanity := 0.0
+var _believer_overlay: Control = null
+
 var body_root: Node3D
 var mat: ShaderMaterial = null
 var dead := false
@@ -73,6 +80,12 @@ const ENTITY_DEFS := {
 	"duller": {"name": ["暗行者", "Duller"], "hp": 35, "dmg": 14, "speed": 2.6, "aggro": 20,
 		"attack_r": 1.7, "behavior": "angel", "ghost": true, "scale": 1.9, "wiki": "entity-6", "num": "6",
 		"almond_kill": true, "sanity_aura": 7.0, "sanity_dps": 2.0, "hostile": true},
+	# 杰瑞（Entity 7）：蓝色金刚鹦鹉（紫蓝金刚鹦鹉体型），会说人话、能像
+	# 口齿清晰的成年人一样理性交谈；不主动伤人。真正的危险在接触之后——
+	# Wiki 原文写它能把接触者神经重编程成邪教式的「杰瑞的信徒」。
+	# 游戏里摸它触发传教对话并进入 90 秒信徒状态（见 _tick_believer）。
+	# 栖息层：原文是 Level 274，本工程没做 274 层，改为在 L1 与 L3 低概率
+	# 出现（levels_db.gd 的 entities 表，各 0.02）。
 	"jerry": {"name": ["杰瑞", "Jerry"], "hp": 30, "dmg": 0, "speed": 1.2, "aggro": 0,
 		"attack_r": 0, "behavior": "passive", "scale": 0.6, "bird": true, "wiki": "entity-7", "num": "7",
 		"hostile": false, "jerry_touch": true},
@@ -1444,11 +1457,16 @@ func _physics_process(delta: float) -> void:
 		velocity.x = 0.0
 		velocity.z = 0.0
 
-	# 杰瑞的触碰快乐
+	# 杰瑞（Entity 7）触碰：Wiki 原文写接触过它的人可能被神经重编程。
+	# 摸它随机触发一句传教台词，随后进入 90 秒「信徒」状态；状态期间再摸，
+	# 计时重置回 90 秒。（旧版摸一下 +90 理智没有原文依据，已删。）
 	if def.get("jerry_touch", false) and p and _dist(p) < 1.3 and touch_cd <= 0.0:
-		touch_cd = 12.0
-		Game.add_stat("sanity", 90)
-		Game.msg(L.t("jerry_touch"), Color(0.6, 0.9, 1.0))
+		touch_cd = 6.0
+		_jerry_talk(p)
+
+	# 信徒状态逐帧维护（只有杰瑞驱动）
+	if kind == "jerry":
+		_tick_believer(delta)
 
 	# 理智光环
 	if def.get("sanity_aura", 0.0) > 0.0 and p and _dist(p) < float(def.get("sanity_aura", 0.0)) and hostile:
@@ -2337,6 +2355,108 @@ func _compass_key(dx: float, dz: float) -> String:
 	if idx < 0:
 		idx += 8
 	return COMPASS_KEYS[idx]
+
+# ---- 杰瑞（Entity 7）信徒状态 ----
+
+## 摸杰瑞：随机一句传教台词；已是信徒则把计时重置回 90 秒，否则入教。
+func _jerry_talk(p: Node3D) -> void:
+	var key := "jerry_talk_" + str(randi_range(1, 4))
+	Game.msg("「" + e_name(kind) + "」" + L.t(key), Color(0.55, 0.85, 1.0))
+	if _believer != null and is_instance_valid(_believer) and _believer == p:
+		_believer_left = 90.0
+		Game.msg(L.t("jerry_believer_extend"), Color(0.55, 0.85, 1.0))
+		return
+	_start_believer(p)
+
+func _start_believer(p: Node3D) -> void:
+	_believer = p
+	_believer_left = 90.0
+	_believer_last_sanity = Game.sanity
+	Game.msg(L.t("jerry_believer"), Color(0.55, 0.85, 1.0))
+	_believer_overlay_make()
+
+## 信徒状态逐帧维护：
+##   1. 理智不再自然流失——每帧把小幅度的理智下跌补回去（诱惑）。
+##      单帧超过 2 点的下跌是一次性事件（喝液态痛苦、挨打击心智），不补。
+##   2. 移动速度 -10%——把玩家水平速度夹到当前档速（走/跑/蹲）的九成。
+##   3. 屏幕四边淡蓝描边（挂在 HUD 上，透明度 0.12，见 _believer_overlay_make）。
+## 计时结束：理智一次性扣 15，提示「你回过神来」。
+func _tick_believer(delta: float) -> void:
+	if _believer == null:
+		return
+	var p := _believer
+	if not is_instance_valid(p) or bool(p.get("dead")) or Game.is_creative() or Game.is_spectator():
+		_end_believer(false)
+		return
+	_believer_left -= delta
+	if _believer_left <= 0.0:
+		_end_believer(true)
+		return
+	# 抵消自然流失
+	var cur := Game.sanity
+	var drop := _believer_last_sanity - cur
+	if drop > 0.0 and drop < 2.0:
+		Game.add_stat("sanity", drop)
+	_believer_last_sanity = Game.sanity
+	# 移动 -10%：夹水平速度。走/跑/蹲三档常量取自玩家脚本。
+	if p is CharacterBody3D:
+		var crouched: bool = bool(p.get("crouched"))
+		var want_run: bool = Input.is_action_pressed("sprint") and Game.stamina > 1.0 and not crouched
+		var base := float(p.WALK_SPEED)
+		if crouched:
+			base = float(p.CROUCH_SPEED)
+		elif want_run:
+			base = float(p.RUN_SPEED)
+		var cap := base * 0.9
+		var v2 := Vector2(p.velocity.x, p.velocity.z)
+		if v2.length() > cap:
+			v2 = v2.normalized() * cap
+			p.velocity.x = v2.x
+			p.velocity.z = v2.y
+
+func _end_believer(penalty: bool) -> void:
+	_believer = null
+	if _believer_overlay != null and is_instance_valid(_believer_overlay):
+		_believer_overlay.queue_free()
+	_believer_overlay = null
+	if penalty:
+		Game.add_stat("sanity", -15.0)
+		Game.msg(L.t("jerry_come_to"), Color(0.7, 0.8, 1.0))
+
+## 信徒视觉：HUD 上加一圈淡蓝描边（四条 ColorRect，透明度 0.12）。
+## 规矩是不改 hud.gd，运行时直接往 HUD 节点下挂子节点。
+func _believer_overlay_make() -> void:
+	if _believer_overlay != null and is_instance_valid(_believer_overlay):
+		return
+	var hud = get_tree().get_first_node_in_group("hud")
+	if hud == null or not (hud is Control):
+		return
+	var box := Control.new()
+	box.name = "JerryBelieverOverlay"
+	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	box.set_anchors_preset(Control.PRESET_FULL_RECT)
+	var blue := Color(0.3, 0.5, 1.0, 0.12)
+	var strips := [
+		[Control.PRESET_TOP_WIDE, "offset_bottom", 26.0],
+		[Control.PRESET_BOTTOM_WIDE, "offset_top", -26.0],
+		[Control.PRESET_LEFT_WIDE, "offset_right", 26.0],
+		[Control.PRESET_RIGHT_WIDE, "offset_left", -26.0],
+	]
+	for s in strips:
+		var r := ColorRect.new()
+		r.color = blue
+		r.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		box.add_child(r)
+		r.set_anchors_preset(s[0])
+		r.set(s[1], s[2])
+	hud.add_child(box)
+	box.move_to_front()
+	_believer_overlay = box
+
+func _exit_tree() -> void:
+	# 杰瑞被回收（切层等）时收尾信徒状态：摘掉描边，不扣那 15 点。
+	if kind == "jerry" and _believer != null:
+		_end_believer(false)
 
 func interact(_p) -> void:
 	if def.get("pickup", "") != "":

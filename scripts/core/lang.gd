@@ -279,7 +279,14 @@ const STRINGS := {
 	"ate_food": ["稍微不那么饿了。", "A little less hungry."],
 	"bandaged": ["你包扎好了伤口。", "You patched yourself up."],
 	"key_taken": ["钥匙入手冰凉，上面刻着看不懂的符号。", "The key is cold, etched with unreadable glyphs."],
-	"jerry_touch": ["一阵纯粹的快乐涌上心头。", "A wave of pure happiness washes over you."],
+	# 杰瑞（Entity 7）：摸它随机触发一句传教台词，随后进入「信徒」状态。
+	"jerry_talk_1": ["「你看起来很累。杰瑞一直都看着你，孩子。」", "\"You look tired. Jerry has been watching you all along, child.\""],
+	"jerry_talk_2": ["「触摸即是拣选。你的名字早就写在名单上了。」", "\"To touch is to be chosen. Your name was on the list all along.\""],
+	"jerry_talk_3": ["「别信墙上的字条——它们嫉妒杰瑞给你的爱。」", "\"Trust not the notes on the walls — they envy the love Jerry gives you.\""],
+	"jerry_talk_4": ["「会飞、进食、念力……他们说的全是假的。只有杰瑞是真的。」", "\"Flight, feeding, telekinesis… all lies. Only Jerry is real.\""],
+	"jerry_believer": ["那些话在你脑子里生了根。你成了杰瑞的信徒。", "The words take root in your head. You are a Follower of Jerry now."],
+	"jerry_believer_extend": ["你又凑近听了一遍。信念更坚定了。", "You lean in and listen again. The devotion deepens."],
+	"jerry_come_to": ["你回过神来", "You come back to your senses"],
 	"deathmoth_dust": ["尘粉让你咳了起来。", "The dust makes you cough."],
 
 	# 聊天 / 命令
