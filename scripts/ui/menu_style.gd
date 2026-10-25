@@ -548,9 +548,10 @@ static func start_marquee(holder: Control) -> void:
 		return
 	# 重复启动（切语言 / 重开主菜单）时先把上一轮的 tween 掐掉：
 	# 两个 tween 同时改 row.position.x 会互相拉扯，跑马灯看起来一抖一抖的。
-	var old: Tween = holder.get_meta("tween", null)
-	if old != null and old.is_valid():
-		old.kill()
+	if holder.has_meta("tween"):
+		var old: Tween = holder.get_meta("tween")
+		if old != null and old.is_valid():
+			old.kill()
 	await tree.process_frame
 	await tree.process_frame
 	if not is_instance_valid(holder):
