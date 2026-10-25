@@ -15,10 +15,17 @@ var item_id := ""
 var count := 1
 var meta := {}
 var visual: Node3D
-var magnet_r := 1.7
+## 磁吸半径。原来是 1.7m，走过桌边整桌东西一起飞过来，太夸张；
+## 现在 0.9m 大约是一步的距离，配合"要看着它"才算靠近。
+var magnet_r := 0.9
+## 视线夹角余弦阈值。1.0 是正对着，0.75 大约是左右各 41° 的锥形。
+## 只在这个锥子里才吸，玩家背过身或低头看别处时东西不会被抽走。
+var magnet_dot := 0.75
 var armed := false
 ## 物品静置时中心离自身原点的高度，由形状决定，用于把标签/光源抬到合适位置。
 var rest_y := 0.07
+## 物品自身包围盒的最高点（visual 局部坐标），configure() 里按网格算出来。
+var top_y := 0.07
 
 func _ready() -> void:
 	# 碰撞层用 LAYER_PICKUP：玩家的交互射线（E / 右键）能打到它，
@@ -106,12 +113,18 @@ func configure() -> void:
 	visual.rotation.y = randf() * TAU
 	visual.position.y = rest_y
 
+	# 量一下物品自己的包围盒（把网格的旋转也算进去，钥匙、手机是躺着的）。
+	# 标签和光源的位置都从这里算，别再拿 rest_y 二次相加。
+	var box: AABB = mi.transform * mi.get_aabb()
+	top_y = box.end.y
+
 	var l := Props.make_label3d(
 		Items.display_name(item_id) + (" ×" + str(count) if count > 1 else ""),
 		20, Color(1, 1, 1, 0.85))
 	l.name = "NameLabel"
-	# 名字标签抬到物品上方一点，别悬在半空
-	l.position.y = rest_y + 0.25
+	# 名字标签固定在物品顶部上方 0.2m。物品本身已经抬高 rest_y，标签是
+	# visual 的子节点，所以这里只加包围盒顶部的相对高度，不再加 rest_y。
+	l.position.y = top_y + 0.2
 	visual.add_child(l)
 
 	# 发光掉落物（扔出去的打火机/荧光棒）：照亮点，笑魇会被它引走
@@ -121,8 +134,8 @@ func configure() -> void:
 		glow.light_color = Color(1.0, 0.85, 0.6)
 		glow.light_energy = 1.1
 		glow.omni_range = 5.5
-		# 光源跟着物品高度走，不要浮在原来 0.45 的老位置
-		glow.position = Vector3(0, rest_y + 0.3, 0)
+		# 光源放在物品中心，跟着物体实际高度走
+		glow.position = Vector3(0, (box.position.y + box.end.y) * 0.5, 0)
 		visual.add_child(glow)
 		if not is_in_group("light_drops"):
 			add_to_group("light_drops")
@@ -169,12 +182,18 @@ func _snap_to_surface() -> void:
 	global_position.y = hit.position.y
 
 func _process(delta: float) -> void:
-	# 磁吸
+	# 磁吸：既要够近，也要玩家正看着它。不然走过桌边，桌上桌下的东西
+	# 会自己飞进兜里，看着像被吸尘器吸了。
 	if not armed:
 		return
 	var p = get_tree().get_first_node_in_group("player")
-	if p and global_position.distance_to(p.global_position) < magnet_r and not p.dead:
-		global_position = global_position.move_toward(p.global_position + Vector3(0, 0.6, 0), delta * 4.0)
+	if p == null or p.dead:
+		return
+	if global_position.distance_to(p.global_position) >= magnet_r:
+		return
+	if p.has_method("is_looking_at") and not p.is_looking_at(global_position, magnet_dot):
+		return
+	global_position = global_position.move_toward(p.global_position + Vector3(0, 0.6, 0), delta * 4.0)
 
 func _on_body(body) -> void:
 	if not armed:

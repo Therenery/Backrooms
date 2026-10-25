@@ -1227,6 +1227,11 @@ static func shelf_row(n: int) -> Node3D:
 		var s := Props.box_mesh(Vector3(0.5, 2.6, 3.2), wood,
 			Vector3(float(i) * 0.7, 1.3, 0))
 		root.add_child(s)
+		# 书架本体要有碰撞体：以前只有网格，射线打不中它，
+		# 摆在架子上的东西会一路穿下去悬在半空，玩家也能直接走进书架里。
+		var body := Geom.box_body(Vector3(0.5, 2.6, 3.2))
+		body.position = Vector3(float(i) * 0.7, 1.3, 0)
+		root.add_child(body)
 		# 排书的彩条
 		for row in range(3):
 			var books := Props.box_mesh(Vector3(0.44, 0.25, randf_range(1.4, 2.8)),
