@@ -19,6 +19,8 @@ const THEMES := {
 		"win": Color(0.10, 0.07, 0.02), "win_title": Color(0.30, 0.20, 0.05), "text": Color(0.95, 0.72, 0.25)},
 	"pocket": {"name": "PocketOS", "bg": Color(0.10, 0.12, 0.16), "taskbar": Color(0.16, 0.18, 0.22),
 		"win": Color(0.14, 0.16, 0.20), "win_title": Color(0.20, 0.24, 0.32), "text": Color(0.9, 0.9, 0.92)},
+	"tablet": {"name": "SlateOS", "bg": Color(0.09, 0.11, 0.15), "taskbar": Color(0.17, 0.20, 0.27),
+		"win": Color(0.90, 0.91, 0.94), "win_title": Color(0.14, 0.30, 0.52), "text": Color(0.08, 0.08, 0.1)},
 }
 
 var os_name := "reactos"
@@ -26,7 +28,13 @@ var device := "desktop"   # desktop / phone / tablet / laptop / obj93 / item id
 var layer_root: Control
 var desktop: Control
 var taskbar: HBoxContainer
+var window_box: HBoxContainer
 var windows := []
+var active_win
+var start_btn: Button
+var start_menu: PanelContainer
+var start_blocker: Control
+var start_host: Control
 var boot_overlay: Control
 var cli_log: RichTextLabel
 var cli_input: LineEdit
@@ -49,8 +57,13 @@ func open_device(os2: String, id2: String) -> void:
 func open_ui(os2: String, device2: String) -> void:
 	os_name = os2
 	device = device2
+	# 平板原来和手机共用 PocketOS，只靠尺寸区分。这里换成横屏的 SlateOS。
+	if device == "tablet" and os_name == "pocket":
+		os_name = "tablet"
 	is_cli = THEMES.get(os_name, {}).get("cli", false)
 	visible = true
+	if get_node_or_null("/root/VFS"):
+		VFS.set_device(device)
 	_lock_player(true)
 	get_tree().call_group("hud", "cross_visible", false)
 	_boot()
@@ -61,6 +74,14 @@ func close_all() -> void:
 		if c != null:
 			c.queue_free()
 	windows.clear()
+	active_win = null
+	taskbar = null
+	window_box = null
+	start_btn = null
+	start_menu = null
+	start_blocker = null
+	start_host = null
+	desktop = null
 	_lock_player(false)
 	get_tree().call_group("hud", "cross_visible", true)
 
@@ -87,6 +108,15 @@ func _screen_size() -> Vector2:
 func _boot() -> void:
 	for c in get_children():
 		c.queue_free()
+	windows.clear()
+	active_win = null
+	taskbar = null
+	window_box = null
+	start_btn = null
+	start_menu = null
+	start_blocker = null
+	start_host = null
+	desktop = null
 	boot_overlay = ColorRect.new()
 	(boot_overlay as ColorRect).color = Color(0, 0, 0)
 	boot_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -129,6 +159,8 @@ func THEME_BOOT(seq: Array) -> void:
 			seq.append_array(["B.u.R.S v2.13 — M.E.G. field issue", "OBJECT 93 // PORTABLE", "LOAD WIKIDB… OK"])
 		"pocket":
 			seq.append_array(["PocketOS 13", L.t("ui_pc_no_service")])
+		"tablet":
+			seq.append_array(["SlateOS 3.2", L.t("ui_pc_tablet_boot")])
 		_:
 			seq.append_array(["boot"])
 
@@ -153,9 +185,11 @@ func _build_screen() -> void:
 	if vp.x < 1.0:
 		vp = get_viewport().get_visible_rect().size
 	var rect := Rect2((vp - size) * 0.5, size)
-	var handheld := device in ["phone", "tablet"]
-
-	if handheld:
+	# 平板单独走横屏桌面布局，手机保留 PocketOS 的竖屏网格
+	if device == "tablet":
+		_build_tablet(t, rect)
+		return
+	if device == "phone":
 		_build_handheld(t, rect)
 		return
 
@@ -199,34 +233,57 @@ func _build_screen() -> void:
 			ix += 100
 
 	# 任务栏
-	var bar_h := 34.0
+	_build_taskbar(screen, t, size, {})
+
+## 任务栏：开始按钮 + 已开窗口按钮 + 网络 / 电量 + 关机。
+## 桌面和平板共用，位置和右侧信息由 opts 决定。
+func _build_taskbar(host: Control, t: Dictionary, size: Vector2, opts: Dictionary) -> void:
+	var bar_h := float(opts.get("h", 34.0))
+	var bar_y := float(opts.get("y", size.y - bar_h))
+	var show_net := bool(opts.get("net", true))
+	var show_batt := bool(opts.get("battery", false))
+	start_host = host
+
 	var tb := ColorRect.new()
 	tb.color = t["taskbar"]
-	tb.position = Vector2(0, size.y - bar_h)
+	tb.position = Vector2(0, bar_y)
 	tb.size = Vector2(size.x, bar_h)
-	scr.add_child(tb)
+	host.add_child(tb)
 	taskbar = HBoxContainer.new()
-	taskbar.position = Vector2(6, size.y - bar_h + 2)
+	taskbar.position = Vector2(6, bar_y + 2)
 	taskbar.size = Vector2(size.x - 12, bar_h - 4)
-	scr.add_child(taskbar)
+	taskbar.add_theme_constant_override("separation", 4)
+	host.add_child(taskbar)
+
+	start_btn = Button.new()
+	start_btn.text = "▣ " + L.t("pc_start")
+	start_btn.custom_minimum_size = Vector2(82, bar_h - 6)
+	start_btn.tooltip_text = L.t("pc_start")
+	start_btn.pressed.connect(_toggle_start_menu)
+	taskbar.add_child(start_btn)
 
 	var os_lbl := Label.new()
-	os_lbl.text = t["name"]
+	os_lbl.text = "  " + str(t["name"])
 	os_lbl.add_theme_color_override("font_color", t["text"])
+	os_lbl.add_theme_font_size_override("font_size", 12)
 	taskbar.add_child(os_lbl)
 
-	var spacer := Control.new()
-	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	taskbar.add_child(spacer)
+	# 已开窗口按钮都塞在这里，切窗和最小化都靠它
+	window_box = HBoxContainer.new()
+	window_box.add_theme_constant_override("separation", 3)
+	window_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	taskbar.add_child(window_box)
 
-	net_lbl = Label.new()
-	net_lbl.add_theme_font_size_override("font_size", 12)
-	taskbar.add_child(net_lbl)
-	_update_net_status()
+	if show_net:
+		net_lbl = Label.new()
+		net_lbl.add_theme_font_size_override("font_size", 12)
+		taskbar.add_child(net_lbl)
+		_update_net_status()
 
-	if handheld:
+	if show_batt:
 		battery_lbl = Label.new()
 		battery_lbl.add_theme_color_override("font_color", t["text"])
+		battery_lbl.add_theme_font_size_override("font_size", 12)
 		taskbar.add_child(battery_lbl)
 		_update_battery()
 
@@ -235,7 +292,280 @@ func _build_screen() -> void:
 	shut.pressed.connect(close_all)
 	taskbar.add_child(shut)
 
-## 手机 / 平板的类安卓界面
+## 开始菜单：点开始按钮弹出，点菜单外任意位置关闭
+func _toggle_start_menu() -> void:
+	if start_menu != null and is_instance_valid(start_menu):
+		_close_start_menu()
+		return
+	if start_host == null or not is_instance_valid(start_host) or taskbar == null:
+		return
+	var t: Dictionary = _theme()
+
+	# 透明挡板铺满屏幕，先吃掉外部点击，再关菜单
+	start_blocker = ColorRect.new()
+	start_blocker.color = Color(0, 0, 0, 0.01)
+	start_blocker.set_anchors_preset(Control.PRESET_FULL_RECT)
+	start_blocker.mouse_filter = Control.MOUSE_FILTER_STOP
+	start_blocker.z_index = 60
+	start_blocker.gui_input.connect(func(ev: InputEvent):
+		if ev is InputEventMouseButton and ev.pressed:
+			_close_start_menu())
+	start_host.add_child(start_blocker)
+
+	var items := [
+		["📁", "pc_files", _open_files_app],
+		["📚", "pc_wiki", _open_wiki],
+		["📝", "pc_notepad", func(): _open_notepad()],
+		["⚙", "pc_settings", _open_settings],
+		["⏻", "pc_shutdown", close_all],
+	]
+	var row_h := 32.0
+	var menu_h := row_h * items.size() + 10.0
+	start_menu = PanelContainer.new()
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = t["win"]
+	sb.border_color = Color(0.05, 0.05, 0.05, 0.85)
+	sb.border_width_top = 1
+	sb.border_width_bottom = 1
+	sb.border_width_left = 1
+	sb.border_width_right = 1
+	sb.corner_radius_top_left = 3
+	sb.corner_radius_top_right = 3
+	sb.corner_radius_bottom_left = 3
+	sb.corner_radius_bottom_right = 3
+	start_menu.add_theme_stylebox_override("panel", sb)
+	start_menu.position = Vector2(6, taskbar.position.y - menu_h - 4)
+	start_menu.size = Vector2(196, menu_h)
+	start_menu.z_index = 61
+	start_host.add_child(start_menu)
+
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 1)
+	start_menu.add_child(box)
+	for it in items:
+		var b := Button.new()
+		b.text = str(it[0]) + "   " + L.t(str(it[1]))
+		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		b.custom_minimum_size = Vector2(184, row_h - 2)
+		b.add_theme_color_override("font_color", t["text"])
+		var flat := StyleBoxFlat.new()
+		flat.bg_color = Color(0, 0, 0, 0)
+		var hot := StyleBoxFlat.new()
+		hot.bg_color = Color(t["win_title"].r, t["win_title"].g, t["win_title"].b, 0.35)
+		b.add_theme_stylebox_override("normal", flat)
+		b.add_theme_stylebox_override("hover", hot)
+		b.add_theme_stylebox_override("pressed", hot)
+		var action: Callable = it[2]
+		b.pressed.connect(func():
+			_close_start_menu()
+			action.call())
+		box.add_child(b)
+
+func _close_start_menu() -> void:
+	if start_menu != null and is_instance_valid(start_menu):
+		start_menu.queue_free()
+	start_menu = null
+	if start_blocker != null and is_instance_valid(start_blocker):
+		start_blocker.queue_free()
+	start_blocker = null
+
+## 按 windows 数组重建任务栏按钮。窗口增删、切窗、最小化都调它。
+func _refresh_window_buttons() -> void:
+	if window_box == null or not is_instance_valid(window_box):
+		return
+	for c in window_box.get_children():
+		window_box.remove_child(c)
+		c.queue_free()
+	for w in windows:
+		if not is_instance_valid(w):
+			continue
+		var b := Button.new()
+		b.text = str(w.get_meta("title", "?"))
+		b.tooltip_text = b.text
+		b.clip_text = true
+		b.custom_minimum_size = Vector2(96, 24)
+		b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		if w == active_win and not bool(w.get_meta("minimized", false)):
+			var on := StyleBoxFlat.new()
+			on.bg_color = Color(0.30, 0.50, 0.80, 0.65)
+			on.corner_radius_top_left = 2
+			on.corner_radius_top_right = 2
+			on.corner_radius_bottom_left = 2
+			on.corner_radius_bottom_right = 2
+			b.add_theme_stylebox_override("normal", on)
+		if bool(w.get_meta("minimized", false)):
+			b.modulate = Color(1, 1, 1, 0.5)
+		b.pressed.connect(_on_window_button.bind(w))
+		window_box.add_child(b)
+
+## 点任务栏窗口按钮：已最小化就恢复，当前窗口再点一次就最小化，其余情况前置
+func _on_window_button(w) -> void:
+	if not is_instance_valid(w):
+		return
+	if bool(w.get_meta("minimized", false)):
+		_restore_window(w)
+	elif w == active_win:
+		_minimize_window(w)
+	else:
+		_raise_window(w)
+
+func _raise_window(w) -> void:
+	if not is_instance_valid(w):
+		return
+	var parent: Node = w.get_parent()
+	if parent != null:
+		parent.move_child(w, parent.get_child_count() - 1)
+	w.set_meta("minimized", false)
+	w.visible = true
+	active_win = w
+	_refresh_window_buttons()
+
+func _minimize_window(w) -> void:
+	if not is_instance_valid(w):
+		return
+	w.set_meta("minimized", true)
+	w.visible = false
+	if active_win == w:
+		active_win = null
+	_refresh_window_buttons()
+
+func _restore_window(w) -> void:
+	if not is_instance_valid(w):
+		return
+	w.set_meta("minimized", false)
+	w.visible = true
+	_raise_window(w)
+
+func _close_window(w) -> void:
+	if not is_instance_valid(w):
+		return
+	Audio.play_ui("close")
+	windows.erase(w)
+	if active_win == w:
+		active_win = null
+	w.queue_free()
+	_refresh_window_buttons()
+
+## 平板：SlateOS。横屏，左侧应用栏，底部任务栏，应用开成可拖动窗口
+func _build_tablet(t: Dictionary, rect: Rect2) -> void:
+	var size := rect.size
+	var bezel := 16.0
+	var shell := PanelContainer.new()
+	shell.position = rect.position - Vector2(bezel, bezel)
+	shell.size = size + Vector2(bezel * 2, bezel * 2)
+	var sbs := StyleBoxFlat.new()
+	sbs.bg_color = Color(0.04, 0.04, 0.05)
+	sbs.border_color = Color(0.24, 0.25, 0.28)
+	sbs.border_width_top = 2
+	sbs.border_width_bottom = 2
+	sbs.border_width_left = 2
+	sbs.border_width_right = 2
+	sbs.corner_radius_top_left = 20
+	sbs.corner_radius_top_right = 20
+	sbs.corner_radius_bottom_left = 20
+	sbs.corner_radius_bottom_right = 20
+	shell.add_theme_stylebox_override("panel", sbs)
+	layer_root.add_child(shell)
+
+	var scr := PanelContainer.new()
+	scr.position = rect.position
+	scr.size = size
+	var scrsb := StyleBoxFlat.new()
+	scrsb.bg_color = t["bg"]
+	scrsb.corner_radius_top_left = 10
+	scrsb.corner_radius_top_right = 10
+	scrsb.corner_radius_bottom_left = 10
+	scrsb.corner_radius_bottom_right = 10
+	scr.add_theme_stylebox_override("panel", scrsb)
+	layer_root.add_child(scr)
+
+	var root := Control.new()
+	root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	scr.add_child(root)
+
+	# 顶部状态栏
+	var top_h := 28.0
+	var status := ColorRect.new()
+	status.color = t["taskbar"].darkened(0.35)
+	status.position = Vector2.ZERO
+	status.size = Vector2(size.x, top_h)
+	root.add_child(status)
+	var title := Label.new()
+	title.text = "  " + str(t["name"]) + "  ·  " + L.t("device_tablet")
+	title.add_theme_color_override("font_color", t["text"])
+	title.add_theme_font_size_override("font_size", 12)
+	title.position = Vector2(4, 5)
+	status.add_child(title)
+
+	net_lbl = Label.new()
+	net_lbl.add_theme_font_size_override("font_size", 11)
+	net_lbl.position = Vector2(size.x - 230, 6)
+	status.add_child(net_lbl)
+	battery_lbl = Label.new()
+	battery_lbl.add_theme_font_size_override("font_size", 11)
+	battery_lbl.add_theme_color_override("font_color", t["text"])
+	battery_lbl.position = Vector2(size.x - 92, 6)
+	status.add_child(battery_lbl)
+	_update_net_status()
+	_update_battery()
+
+	# 左侧应用栏
+	var dock_w := 64.0
+	var dock := ColorRect.new()
+	dock.color = Color(0, 0, 0, 0.30)
+	dock.position = Vector2(0, top_h)
+	dock.size = Vector2(dock_w, size.y - top_h - 34.0)
+	root.add_child(dock)
+	var apps := [
+		["📚", "pc_wiki", _open_wiki],
+		["📁", "pc_files", _open_files_app],
+		["⌨", "pc_terminal", _open_terminal_app],
+		["📝", "pc_notepad", func(): _open_notepad()],
+		["⚙", "pc_settings", _open_settings],
+	]
+	for i in range(apps.size()):
+		var a: Array = apps[i]
+		var b := Button.new()
+		b.text = str(a[0])
+		b.tooltip_text = L.t(str(a[1]))
+		b.position = Vector2(7, top_h + 10 + i * 58)
+		b.size = Vector2(50, 48)
+		b.add_theme_font_size_override("font_size", 20)
+		var bs := StyleBoxFlat.new()
+		bs.bg_color = Color(1, 1, 1, 0.10)
+		bs.corner_radius_top_left = 10
+		bs.corner_radius_top_right = 10
+		bs.corner_radius_bottom_left = 10
+		bs.corner_radius_bottom_right = 10
+		b.add_theme_stylebox_override("normal", bs)
+		var bh := StyleBoxFlat.new()
+		bh.bg_color = Color(1, 1, 1, 0.22)
+		bh.corner_radius_top_left = 10
+		bh.corner_radius_top_right = 10
+		bh.corner_radius_bottom_left = 10
+		bh.corner_radius_bottom_right = 10
+		b.add_theme_stylebox_override("hover", bh)
+		b.add_theme_stylebox_override("pressed", bh)
+		b.pressed.connect(a[2])
+		root.add_child(b)
+
+	# 窗口区域
+	desktop = Control.new()
+	desktop.position = Vector2(dock_w, top_h)
+	desktop.size = Vector2(size.x - dock_w, size.y - top_h - 34.0)
+	desktop.clip_contents = true
+	desktop.set_meta("screen", true)
+	root.add_child(desktop)
+	var hint := Label.new()
+	hint.text = L.t("pc_tablet_hint")
+	hint.add_theme_color_override("font_color", Color(1, 1, 1, 0.35))
+	hint.add_theme_font_size_override("font_size", 13)
+	hint.position = Vector2(18, 14)
+	desktop.add_child(hint)
+
+	_build_taskbar(root, t, size, {"y": size.y - 34.0, "h": 34.0, "net": false})
+
+## 手机：竖屏 PocketOS 网格
 func _build_handheld(t: Dictionary, rect: Rect2) -> void:
 	var size := rect.size
 	# 外壳
@@ -272,8 +602,6 @@ func _build_handheld(t: Dictionary, rect: Rect2) -> void:
 
 	var root := Control.new()
 	root.set_anchors_preset(Control.PRESET_FULL_RECT)
-	if root.size == Vector2.ZERO:
-		root.size = size
 	scr.add_child(root)
 
 	# 状态栏
@@ -395,7 +723,7 @@ func _update_net_status() -> void:
 
 	if handheld_carrier and is_instance_valid(handheld_carrier):
 		var t: Dictionary = _theme()
-		handheld_carrier.text = "  PocketOS   ·   " + net_str
+		handheld_carrier.text = "  " + str(t["name"]) + "   ·   " + net_str
 		handheld_carrier.add_theme_color_override("font_color", t["text"])
 
 func _format_size(sz: int) -> String:
@@ -404,6 +732,12 @@ func _format_size(sz: int) -> String:
 	elif sz < 1048576:
 		return str(snappedf(float(sz) / 1024.0, 0.1)) + " KB"
 	return str(snappedf(float(sz) / 1048576.0, 0.1)) + " MB"
+
+## 磁盘占用：已用 / 总容量
+func _disk_line() -> String:
+	if not get_node_or_null("/root/VFS"):
+		return ""
+	return L.tf("pc_disk_usage_short", [_format_size(VFS.used_bytes()), _format_size(VFS.quota_bytes)])
 
 func _build_cli(scr: ColorRect, t: Dictionary) -> void:
 	cli_log = RichTextLabel.new()
@@ -491,11 +825,14 @@ func _page_text(id: String) -> String:
 
 func _make_window(title: String, size2: Vector2) -> PanelContainer:
 	var t: Dictionary = _theme()
+	_close_start_menu()
 	if desktop:
 		size2.x = minf(size2.x, desktop.size.x - 12.0)
 		size2.y = minf(size2.y, desktop.size.y - 12.0)
 	Audio.play_ui("open")
 	var win := PanelContainer.new()
+	win.set_meta("title", title)
+	win.set_meta("minimized", false)
 	win.position = (desktop.size / 2 - size2 / 2) if desktop else Vector2(80, 60)
 	win.custom_minimum_size = size2
 	win.size = size2
@@ -525,17 +862,27 @@ func _make_window(title: String, size2: Vector2) -> PanelContainer:
 	bt.add_theme_color_override("font_color", Color(1, 1, 1) if t["text"].get_luminance() < 0.5 else Color(0, 0, 0))
 	var bx := Button.new()
 	bx.text = "✕"
+	bx.tooltip_text = L.t("pc_close")
 	bx.custom_minimum_size = Vector2(26, 20)
 	bx.set_anchors_preset(Control.PRESET_CENTER_RIGHT)
 	bx.position = Vector2(size2.x - 40, 0)
-	bx.pressed.connect(func():
-		Audio.play_ui("close")
-		windows.erase(win)
-		win.queue_free())
+	bx.pressed.connect(func(): _close_window(win))
+	# 最小化只给有任务栏的设备。手机没有任务栏，收起来就找不回来了。
+	var bm := Button.new()
+	bm.text = "—"
+	bm.tooltip_text = L.t("pc_minimize")
+	bm.custom_minimum_size = Vector2(26, 20)
+	bm.set_anchors_preset(Control.PRESET_CENTER_RIGHT)
+	bm.position = Vector2(size2.x - 68, 0)
+	bm.visible = taskbar != null
+	bm.pressed.connect(func(): _minimize_window(win))
 	barbg.gui_input.connect(func(ev):
-		if ev is InputEventMouseMotion and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
+		if ev is InputEventMouseButton and ev.button_index == MOUSE_BUTTON_LEFT and ev.pressed:
+			_raise_window(win)
+		elif ev is InputEventMouseMotion and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
 			win.position += ev.relative)
 	barbg.add_child(bt)
+	barbg.add_child(bm)
 	barbg.add_child(bx)
 	bar.add_child(barbg)
 	barbg.custom_minimum_size.x = size2.x - 8
@@ -544,6 +891,8 @@ func _make_window(title: String, size2: Vector2) -> PanelContainer:
 	v.add_child(body)
 	(desktop if desktop else layer_root).add_child(win)
 	windows.append(win)
+	_refresh_window_buttons()
+	_raise_window(win)
 	var inner := VBoxContainer.new()
 	inner.add_theme_constant_override("separation", 6)
 	var pad := MarginContainer.new()
@@ -590,6 +939,13 @@ func _open_wiki() -> void:
 	download_btn.text = "⬇ " + L.t("pc_download_page")
 	top.add_child(download_btn)
 
+	var progress_bar := ProgressBar.new()
+	progress_bar.max_value = 1.0
+	progress_bar.show_percentage = false
+	progress_bar.custom_minimum_size = Vector2(0, 8)
+	progress_bar.visible = false
+	inner.add_child(progress_bar)
+
 	var cols := HBoxContainer.new()
 	cols.add_theme_constant_override("separation", 8)
 	inner.add_child(cols)
@@ -609,7 +965,7 @@ func _open_wiki() -> void:
 	var open_btn := Button.new()
 	open_btn.text = L.t("pc_open_wiki") + " ↗"
 	open_btn.visible = false
-	right.add_meta("btn", open_btn)
+	right.set_meta("btn", open_btn)
 	inner.add_child(open_btn)
 
 	var current := {"id": ""}
@@ -644,6 +1000,11 @@ func _open_wiki() -> void:
 			else:
 				download_btn.text = "⬇ " + L.t("pc_download_page")
 				download_btn.disabled = false
+				if get_node_or_null("/root/NetState"):
+					var payload: String = NetState.wiki_payload(id)
+					var bytes := payload.to_utf8_buffer().size()
+					var secs := int(ceil(NetState.transfer_seconds(bytes)))
+					download_btn.tooltip_text = L.tf("pc_download_eta", [_format_size(bytes), secs])
 		else:
 			if is_cached:
 				var local_text := ""
@@ -684,16 +1045,34 @@ func _open_wiki() -> void:
 		if pid == "":
 			return
 		download_btn.disabled = true
-		download_btn.text = "⏳ " + L.t("pc_downloading")
+		download_btn.text = "⏳ 0%"
+		progress_bar.visible = true
+		progress_bar.value = 0.0
+		var on_progress := func(f: float):
+			if not is_instance_valid(progress_bar):
+				return
+			progress_bar.value = f
+			if is_instance_valid(download_btn):
+				download_btn.text = "⏳ " + str(int(round(f * 100.0))) + "%"
 		var content := ""
 		if get_node_or_null("/root/NetState"):
-			content = await NetState.fetch_wiki(pid)
+			content = await NetState.fetch_wiki(pid, on_progress)
 		elif get_node_or_null("/root/VFS"):
-			content = await VFS.fetch_wiki(pid)
+			content = await VFS.fetch_wiki(pid, on_progress)
+		if not is_instance_valid(download_btn):
+			return
+		progress_bar.visible = false
 
 		if content != "":
+			var written := true
 			if get_node_or_null("/root/VFS"):
-				VFS.fs_write("/wiki/" + pid + ".txt", content)
+				written = VFS.fs_write("/wiki/" + pid + ".txt", content)
+			if not written:
+				# 容量不够：不落盘，按钮回到可点状态，鼠标悬停能看到已用空间
+				download_btn.text = "✖ " + L.t("pc_disk_full")
+				download_btn.disabled = false
+				download_btn.tooltip_text = _disk_line()
+				return
 			download_btn.text = "✓ " + L.t("pc_downloaded")
 			download_btn.disabled = true
 			fill[0].call(search.text)
@@ -859,7 +1238,7 @@ func _open_files_app() -> void:
 		if get_node_or_null("/root/VFS"):
 			items = VFS.fs_list(cur_path[0])
 
-		status_bar.text = L.tf("pc_items_count", [items.size()])
+		status_bar.text = L.tf("pc_items_count", [items.size()]) + "    ·    " + L.t("pc_disk") + " " + _disk_line()
 		if items.is_empty():
 			var empty_lbl := Label.new()
 			empty_lbl.text = L.t("pc_folder_empty")
@@ -1075,13 +1454,59 @@ func _open_notepad(file_path: String = "") -> void:
 
 	save.pressed.connect(func():
 		if get_node_or_null("/root/VFS"):
-			VFS.fs_write(target_path, edit.text)
+			if not VFS.fs_write(target_path, edit.text):
+				status_lbl.add_theme_color_override("font_color", Color(0.9, 0.35, 0.35))
+				status_lbl.text = " ✖ " + L.t("pc_disk_full")
+				return
 		var f2 := FileAccess.open("user://backrooms_notes.txt", FileAccess.WRITE)
 		if f2:
 			f2.store_string(edit.text)
 			f2.close()
+		status_lbl.add_theme_color_override("font_color", Color(0.2, 0.8, 0.3))
 		status_lbl.text = " ✓ " + L.t("pc_notepad_saved")
 	)
+
+func _open_settings() -> void:
+	var t: Dictionary = _theme()
+	var body := _make_window(L.t("pc_settings"), Vector2(460, 350))
+	var inner := _win_inner(body)
+
+	var dev_name := device
+	if device in ["phone", "tablet", "laptop", "obj93", "desktop"]:
+		dev_name = L.t("device_" + device)
+
+	var net_str := L.t("pc_net_offline")
+	if get_node_or_null("/root/NetState") and NetState.net_available():
+		net_str = L.tf("pc_net_online", [NetState.net_latency_ms()])
+
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", 16)
+	grid.add_theme_constant_override("v_separation", 6)
+	inner.add_child(grid)
+	for row in [
+		[L.t("pc_sys_name"), str(t["name"])],
+		[L.t("pc_device_kind"), dev_name],
+		[L.t("pc_net_state"), net_str],
+	]:
+		grid.add_child(_mk_label(str(row[0]), Color(0.55, 0.55, 0.55), 12))
+		grid.add_child(_mk_label(str(row[1]), t["text"], 12))
+
+	inner.add_child(_mk_label(L.t("pc_disk"), t["text"], 13))
+	var used := 0
+	var total := 0
+	if get_node_or_null("/root/VFS"):
+		used = VFS.used_bytes()
+		total = VFS.quota_bytes
+	var pct := int(round(float(used) / maxf(1.0, float(total)) * 100.0))
+	inner.add_child(_mk_label(L.tf("pc_disk_usage", [_format_size(used), _format_size(total), pct]), t["text"], 12))
+	var bar := ProgressBar.new()
+	bar.max_value = 100.0
+	bar.value = pct
+	bar.show_percentage = false
+	bar.custom_minimum_size = Vector2(0, 16)
+	inner.add_child(bar)
+	inner.add_child(_mk_label(L.t("pc_disk_note"), Color(0.55, 0.55, 0.55), 11))
 
 func _open_about() -> void:
 	var t: Dictionary = _theme()
