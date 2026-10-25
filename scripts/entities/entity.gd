@@ -35,6 +35,18 @@ var _burster_state := "dormant"
 var _burster_warn_timer := 0.0
 var _burster_pustules: Array[MeshInstance3D] = []
 
+# 派对客（Entity 67）部位 / 缠住 / 尸体状态
+var _pg_arm_hp: Array = [30.0, 30.0]  # 左右鳗鱼手臂各自的血池
+var _pg_stagger := 0.0                # 手臂被打断后的硬直剩余秒数
+var _grab_target: Node3D = null       # 正被手臂缠住的玩家
+var _grab_t := 0.0                    # 已缠住的累计秒数
+var _pg_corpse := false               # 尸体状态：躺着等火化或再生
+var _pg_corpse_t := 0.0               # 尸体剩余秒数（30 秒后再生）
+var _pg_burn := 0.0                   # 尸体累计的火烧伤害（40 点火化）
+var _pg_regenerated := false          # 只再生一次
+# 爆裂者（Entity 11）杏仁水灼烧：剩余秒数，期间每秒 25 伤且后退
+var _almond_burn := 0.0
+
 var _swarm_rats: Array[Node3D] = []
 var _rat_scream_timer := 60.0
 var _rat_screaming := false
@@ -111,15 +123,21 @@ const ENTITY_DEFS := {
 	"wretch": {"name": ["痉挛者", "Wretch"], "hp": 35, "dmg": 14, "speed": 3.4, "aggro": 18,
 		"attack_r": 1.7, "behavior": "chase", "humanoid": true, "scale": 1.0, "wiki": "entity-15", "num": "15",
 		"hostile": true, "almond_kill": true},
-	# 派对客（Entity 67）——Wiki 原文：力量与成年男子相当，赤手空拳能打赢
-	# 一个；被一群围住是另一回事。它们近视、行动缓慢，官方建议第一条是
-	# "跑"。所以 hp/dmg 取人类量级：玩家 100 血、拳头 4 伤，打倒一只约九拳；
-	# 这九拳里它会还手四五次，合计二十多点伤害，单挑能赢，被围住就危险。
-	# 真正麻烦的是抓伤感染（infect）和它们从不单独出现。皮肤防火、法拉第笼
-	# 这些防御在游戏里没有对应字段，不折算成血量。
+	# 派对客（Entity 67）——依据 wiki_db.gd entity-67 正文：
+	#   力量与成年男子相当，赤手空拳能打赢一只；近视、行动慢，官方建议第一条是"跑"。
+	#   真正的杀招是鳗鱼状手臂：被缠上就没有回头路，原文明说诅咒属超自然
+	#   （The curse is not caused by infection, venom, or disease. This is supernatural.），
+	#   所以没有任何药能压制——被手臂缠满 3 秒直接判定转化。
+	#   击杀流程：先切手臂（周身最薄弱，受击伤害 ×2.5，打掉一只硬直 4 秒；
+	#   硬直期间打头脸 ×3），打倒后尸体必须 30 秒内火化，否则以 50% 血量再生一次。
+	#   皮肤防火抗切割：无来源伤害（火团、投掷迸溅）只算 10%；火化累计 40 点。
+	#   火盐 / 酒精瓶 / 燃烧瓶（需打火机点燃）炸开后留下的火团都能火化。
 	"partygoer": {"name": ["派对客", "Partygoer"], "hp": 35, "dmg": 6, "speed": 1.1, "aggro": 20,
 		"attack_r": 1.8, "behavior": "chase", "party": true, "scale": 1.05, "wiki": "entity-67", "num": "67",
-		"hostile": true, "infect": 12.0, "almond_kill": true},
+		"hostile": true, "almond_kill": true,
+		"arm_mult": 2.5, "arm_hp": 30.0, "stagger_time": 4.0, "head_mult": 3.0,
+		"grab_time": 3.0, "regen_time": 30.0, "regen_hp": 0.5,
+		"fire_mult": 0.1, "cremate_burn": 40.0},
 	# 派对之主（Entity 167 / The Party Hosts）——依据
 	# https://backrooms-wiki.wikidot.com/entity-167（作者 Stretchsterz，CC BY-SA 3.0）。
 	#
@@ -232,6 +250,9 @@ func setup(kind2: String, level_def: Dictionary) -> void:
 	if k == "deathmoth":
 		moth_female = randf() < 0.5
 	hp = float(def.get("hp", 20))
+	if k == "partygoer":
+		var ah := float(def.get("arm_hp", 30.0))
+		_pg_arm_hp = [ah, ah]
 	trade_key = str(def.get("trades", ""))
 	collision_layer = Geom.LAYER_ENTITY
 	collision_mask = 0 if kind == "lightguide" else Geom.LAYER_WORLD
@@ -1272,6 +1293,10 @@ func _update_anim() -> void:
 func _physics_process(delta: float) -> void:
 	if Net.connected and not Net.is_server:
 		return  # 客户端镜像只做插值（net_apply）
+	# 派对客尸体：不追人不受击，只等火化或 30 秒后再生
+	if _pg_corpse:
+		_pg_corpse_tick(delta)
+		return
 	if dead:
 		return
 	life += delta
@@ -1417,11 +1442,17 @@ func _physics_process(delta: float) -> void:
 			else:
 				_wander(delta, speed * 0.6)
 		"chase":
-			# 派对客先看首领：有首领在附近就围着它转，不自己乱跑
-			if kind == "partygoer" and _obey_party_host(delta, speed):
+			# 派对客（Entity 67）：手臂被打断后硬直 4 秒，站着挨打；
+			# 硬直结束恢复正常追击，缠住猎物 3 秒即判定转化。
+			if kind == "partygoer" and _pg_stagger > 0.0:
+				_pg_stagger -= delta
+				_stand_still()
+			elif kind == "partygoer" and _obey_party_host(delta, speed):
 				pass
 			elif p and hostile and _dist(p) < float(def.get("aggro", 18)):
 				_chase_player(p, speed)
+				if kind == "partygoer":
+					_pg_grab_tick(delta, p)
 				_try_attack(p)
 			else:
 				_wander(delta, speed * 0.5)
@@ -1731,6 +1762,105 @@ func _obey_party_host(_delta: float, speed: float) -> bool:
 	else:
 		_stand_still()
 	return true
+
+# ---- 派对客（Entity 67）----
+
+## 鳗鱼状手臂缠人。原文：被它缠上就没有回头路，诅咒属超自然，无药可压。
+## 所以这里没有挣脱成功的分支——缠满 3 秒直接判定转化（死亡）。
+## 玩家唯一的活路是被队友拉开距离，或在那之前把它打硬直。
+func _pg_grab_tick(delta: float, p: Node3D) -> void:
+	if p == null or bool(p.get("dead")):
+		_grab_target = null
+		_grab_t = 0.0
+		return
+	# 手臂够得着才算"缠着"；被拉开一段距离就松手重来
+	if _dist(p) > float(def.get("attack_r", 1.8)) + 0.6:
+		_grab_target = null
+		_grab_t = 0.0
+		return
+	if _grab_target != p:
+		_grab_target = p
+		_grab_t = 0.0
+		Game.msg(L.t("partygoer_grab"), Color(1.0, 0.45, 0.45))
+	_grab_t += delta
+	if _grab_t >= float(def.get("grab_time", 3.0)):
+		_grab_target = null
+		_grab_t = 0.0
+		Game.msg(L.t("partygoer_convert"), Color(0.9, 0.2, 0.25))
+		p.hurt(9999.0, def.get("name", ["", ""])[0])
+
+## 玩家这刀/这拳打在哪个部位。近战没有命中点数据，用攻击者的视线反推：
+## 从相机位置沿视线方向量各部位中心，视线离哪个部位中心最近且在
+## 部位半径内就算打中哪里；都不沾边算打中躯干。够不着 3 米以外。
+## 部位坐标与 _build_humanoid 的人形一致（手臂 ±0.33、头 1.68）。
+func _aim_part(attacker: Node3D) -> String:
+	if attacker == null or not attacker.has_method("get_camera_pos") or not attacker.has_method("get_camera_forward"):
+		return "body"
+	var cam_o: Vector3 = attacker.get_camera_pos()
+	var cam_d: Vector3 = (attacker.get_camera_forward() as Vector3).normalized()
+	var best := "body"
+	var best_perp := 1e9
+	# [部位名, 局部坐标, 判定半径]；半径取 mesh 尺寸的近似值
+	var parts := [
+		["arm_l", Vector3(0.33, 1.15, 0), 0.24],
+		["arm_r", Vector3(-0.33, 1.15, 0), 0.24],
+		["head", Vector3(0, 1.68, 0), 0.32],
+	]
+	for part in parts:
+		var c := body_root.to_global(part[1])
+		var t := (c - cam_o).dot(cam_d)
+		if t <= 0.0 or t > 3.0:
+			continue
+		var perp: float = (c - cam_o - cam_d * t).length()
+		if perp <= float(part[2]) and perp < best_perp:
+			best_perp = perp
+			best = part[0]
+	return best
+
+## 手臂受击：伤害 ×2.5 只扣手臂血池，不进本体；打掉一只硬直 4 秒。
+func _pg_arm_hit(dmg: float, idx: int) -> void:
+	_pg_arm_hp[idx] -= dmg * float(def.get("arm_mult", 2.5))
+	if _pg_arm_hp[idx] <= 0.0:
+		_pg_arm_hp[idx] = 0.0
+		_pg_stagger = float(def.get("stagger_time", 4.0))
+		Game.msg(L.t("partygoer_arm_off"), Color(1.0, 0.8, 0.5))
+		_play_entity_growl(0.0, 1.4)
+
+## 尸体逐帧：躺在原地，30 秒没人火化就以 50% 血量再生一次。
+## 原文：尸体必须彻底火化，才能阻止再生。
+func _pg_corpse_tick(delta: float) -> void:
+	velocity.x = 0.0
+	velocity.z = 0.0
+	if not is_on_floor():
+		velocity.y -= 18.0 * delta
+	else:
+		velocity.y = -0.5
+	move_and_slide()
+	_pg_corpse_t -= delta
+	if _pg_corpse_t <= 0.0:
+		_pg_corpse = false
+		_pg_regenerated = true
+		dead = false
+		_pg_stagger = 0.0
+		visible = true
+		hp = float(def.get("hp", 35)) * float(def.get("regen_hp", 0.5))
+		var ah := float(def.get("arm_hp", 30.0))
+		_pg_arm_hp = [ah, ah]
+		_pg_lie_down(false)
+		Game.msg(L.t("partygoer_regen"), Color(0.9, 0.3, 0.3))
+		_play_entity_growl(0.0, 1.2)
+
+## 尸体火化：烧够了就地化灰，queue_free，永远不会再站起来。
+func _pg_cremate() -> void:
+	_pg_corpse = false
+	Game.msg(L.t("partygoer_cremated"), Color(1.0, 0.6, 0.3))
+	queue_free()
+
+## 倒下 / 起身的姿势。只转视觉子树，碰撞体保持原地。
+func _pg_lie_down(down: bool) -> void:
+	if body_root == null:
+		return
+	body_root.rotation.x = -PI * 0.5 if down else 0.0
 
 func _tick_lightguide(delta: float, p: Node3D, speed: float) -> void:
 	# 颜色变幻循环 (青色与暖白)
@@ -2094,9 +2224,8 @@ func _try_attack(p) -> void:
 	var dmg := float(def.get("dmg", 10)) * Game.diff_scale_dmg()
 	if dmg > 0.0:
 		p.hurt(dmg, def.get("name", ["", ""])[0])
-		if def.get("infect", 0.0) > 0.0:
-			Game.infection = clampf(Game.infection + float(def.get("infect", 0.0)), 0.0, 100.0)
-			Game.msg(L.t("infected"), Color(1.0, 0.5, 0.5))
+	# 派对客（Entity 67）旧版「抓伤感染」已删：原文说诅咒属超自然，
+	# 与病毒感染无关；转化判定在 _pg_grab_tick（缠满 3 秒）里做。
 
 func _wander(delta: float, speed: float) -> void:
 	wander_wait -= delta
@@ -2256,10 +2385,35 @@ func hurt(dmg: float, _from = null) -> void:
 	# 所以直接返回不影响那些行为。
 	if dead or def.get("invulnerable", false):
 		return
+	# 派对客（Entity 67）特殊路径。
+	# 约定：带攻击者来源的伤害（近战）正常结算；无来源伤害（火团灼烧、
+	# 投掷迸溅）视为火焰/泼溅——它的皮肤防火抗切割，只算 10%。
+	# 尸体只收无来源的火伤，累计到 40 点算火化完成；近战砍尸体没有意义。
+	if kind == "partygoer":
+		if _pg_corpse:
+			if _from == null:
+				_pg_burn += dmg
+				if _pg_burn >= float(def.get("cremate_burn", 40.0)):
+					_pg_cremate()
+			return
+		if _from == null:
+			dmg *= float(def.get("fire_mult", 0.1))
 	# 响动标记：玩家打中实体算「弄出巨响」，笑魇（Entity 3）据此扑击。
 	# 本工程没有枪械，loud 动作以近战命中与爆炸迸溅（splash_almond）近似。
 	if _from is Node3D and (_from as Node3D).is_in_group("player"):
 		(_from as Node3D).set_meta("loud_until", Time.get_ticks_msec() + 4000)
+	# 部位判定（仅派对客）：视线落在还连着的手臂上，伤害 ×2.5 进手臂血池；
+	# 硬直期间打中头部，伤害 ×3。其余按本体正常结算。
+	if kind == "partygoer" and _from is Node3D and (_from as Node3D).is_in_group("player"):
+		var part := _aim_part(_from as Node3D)
+		if part == "arm_l" and _pg_arm_hp[0] > 0.0:
+			_pg_arm_hit(dmg, 0)
+			return
+		if part == "arm_r" and _pg_arm_hp[1] > 0.0:
+			_pg_arm_hit(dmg, 1)
+			return
+		if part == "head" and _pg_stagger > 0.0:
+			dmg *= float(def.get("head_mult", 3.0))
 	hp -= dmg
 	if kind == "faceling":
 		provoked = true
@@ -2304,6 +2458,21 @@ func splash_almond() -> void:
 func die() -> void:
 	if kind == "burster":
 		_trigger_burst(float(def.get("dmg", 9)) * 0.5, true)
+	if kind == "partygoer" and not _pg_regenerated:
+		# 派对客（Entity 67）第一次被打倒：留尸体躺原地，30 秒内没人火化
+		# 就以 50% 血量再生一次。原文：尸体必须彻底火化，才能阻止再生。
+		dead = true
+		_pg_corpse = true
+		_pg_corpse_t = float(def.get("regen_time", 30.0))
+		_pg_burn = 0.0
+		_grab_target = null
+		_grab_t = 0.0
+		velocity = Vector3.ZERO
+		visible = true
+		_pg_lie_down(true)
+		_play_entity_growl(0.0, 0.75)
+		Game.msg(L.t("partygoer_down"), Color(1.0, 0.75, 0.5))
+		return
 	if kind == "party_host":
 		# 首领死了：松口、收起缎带、周围的派对客不再围着它转
 		_end_drag(false)

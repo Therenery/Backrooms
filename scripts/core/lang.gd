@@ -176,6 +176,13 @@ const STRINGS := {
 	"party_host_struggle": ["缎带越收越紧，你被一点点拖向那张嘴。", "The ribbons tighten and drag you inch by inch toward the mouth."],
 	"party_host_devour": ["它把你拖进了嘴里。", "It pulls you into its mouth."],
 	"party_host_dead": ["派对之主塌成一摊糖霜，缎带掉在地上。", "The Party Host collapses into a heap of frosting; its ribbons drop to the floor."],
+	# 派对客（Entity 67）
+	"partygoer_grab": ["鳗鱼状手臂缠住了你！被缠满 3 秒就没救了——快跑！", "An eel-like arm coils around you! Three seconds and there is no way back — run!"],
+	"partygoer_convert": ["缠满了。诅咒属超自然，无药可压——你成了派对的一部分。=)", "Three seconds. The curse is supernatural; no salve suppresses it. You are part of the party now. =)"],
+	"partygoer_arm_off": ["一条鳗鱼状手臂被斩断了！它踉跄硬直——趁现在猛攻头脸！", "An eel-arm is severed! The thing staggers — strike the face and head now!"],
+	"partygoer_down": ["派对客倒下了。原文写得明白：尸体必须彻底火化，否则它会再站起来。", "The Partygoer falls. The wiki is clear: cremate the body fully, or it will rise again."],
+	"partygoer_regen": ["没人火化的尸体重新站了起来——这一次它只死一次。", "The unburned corpse gets back up — this time it can only die once."],
+	"partygoer_cremated": ["尸体在火里蜷缩、爆裂，烧成了灰。它不会再起来了。", "The corpse curls and bursts in the flames, burned to ash. It will not rise again."],
 	# 无面灵指路（Entity 9）
 	"faceling_point_door": ["它抬手朝%s指了指：%s 米外有一扇出口门。", "It points %s — an exit door %s m away."],
 	"faceling_point_tear": ["它抬手朝%s指了指：%s 米外有一道切出口。", "It points %s — a noclip tear %s m away."],
@@ -437,7 +444,6 @@ const STRINGS := {
 	"hole_closing": ["地洞正在缓慢合拢", "The hole is slowly closing"],
 	"safe_here": ["灯光下是安全的。它们不敢进来。", "The light is safe. They won't come in."],
 	"windows_whisper": ["窗户后面有什么在动", "Something moved behind the window"],
-	"infected": ["皮肤下面像是有纸页在翻动…", "Something like paper turns under your skin…"],
 	"faded_away": ["你淡出了这一刻。", "You slip out of the moment."],
 
 	# 基地 / 组织
