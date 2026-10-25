@@ -139,3 +139,14 @@ CATALOG 共 187 条，全部为下列来源（2026-10-26 核对）：
 必须保留上一节的作者表；`imported/user/` 下的模型许可待核实，
 其中 Quaternius 的四个角色模型不可再分发。
 
+### 本地合成的音频（`assets/audio/` 的新增 17 键）
+
+heart/beat_1..2、breath/in_1、breath/out_1、player/drink、player/eat、
+player/punch_1..2、player/throw、entity/step_1..3、entity/death_1..2、
+music/ambient_1..3 —— 这批音效由本工程用 ffmpeg 滤镜
+（`aevalsrc` 正弦/噪声合成 + 包络 + 滤波）在本地合成，配方在
+`tools/audio_gen/gen_all.sh`，可随时全量重生成。
+
+**无第三方素材，许可 CC0**，可商用、免署名、允许再分发。
+规格与验证见 `docs/AUDIO.md`。
+
