@@ -9,7 +9,7 @@
 
 - `ModelsDB.has()` 在 `scripts/` 里共 **119 处**调用，写死的名字 66 个，
   另有 6 个名字来自运行期数组（`level_outdoor` 的石头/营地、`level_indoor` 的杂物、`level_place` 的配方）。
-- 用真实关卡生成跑了两遍（种子 1 / 7777，覆盖全部 33 层），运行期请求到的名字共 108 个。
+- 用真实关卡生成跑了两遍（种子 1 / 7777，覆盖全部 33 层），运行期请求到的名字共 109 个。
   **落空只有 2 个**：`cabinet`（4 次）、`namaqualand_boulder_02`（14 次）。已补齐，复测落空 0。
 - CATALOG 现有 **187 条**，全部能实例化，失败 0。
 - 本轮新增外部模型 **0 个**。缺的几件（自动售货机、储物柜、床垫）在 CC0 / CC-BY 库里
@@ -110,7 +110,7 @@ CATALOG 的 187 条里有 **86 条**在两个种子的全关卡生成中没有�
 
 - **26 个 `kit_*` 模块**（Backrooms Builder Kit，OpenGameArt CC0）：`level_indoor._kit()`
   和 `level.gd._kit()` 都有定义，但全项目没有调用点。这套模块留着是为了以后换掉方块墙。
-- **19 个 `blend_*`**：和 glTF 版重复的 .blend 转换件，只在个别调用点当备选。
+- **17 个 `blend_*`**：和 glTF 版重复的 .blend 转换件，只在个别调用点当备选。
 - **其余是备选款式**：`car_suv`、`day_bed`、`ottoman`、`laptop`、`aircon`、
   `shutter`、`fluorescent`、`pipes_small` 等，配方里权重为 0 或没被任何层选中。
 
