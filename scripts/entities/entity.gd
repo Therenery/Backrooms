@@ -105,9 +105,12 @@ const ENTITY_DEFS := {
 	"thing8": {"name": ["洞中之物", "Thing On Level 8"], "hp": 80, "dmg": 22, "speed": 2.8, "aggro": 24,
 		"attack_r": 2.0, "behavior": "chase", "ghost": true, "scale": 2.6, "wiki": "level-8",
 		"hostile": true, "almond_kill": true},
+	# 窗户（Entity 2）——Wiki 原文：人造武器伤不到它。原先靠 9999 血硬扛，
+	# 高伤武器仍能打死；现在改用 invulnerable 标记，hurt() 直接不收伤害。
 	"windows": {"name": ["窗户", "Windows"], "hp": 9999, "dmg": 16, "speed": 0.0, "aggro": 12,
 		"attack_r": 3.5, "behavior": "window", "ghost": true, "scale": 2.0, "wiki": "entity-2", "num": "2",
-		"hostile": true, "sanity_aura": 8.0, "sanity_dps": 2.5, "static_form": true},
+		"hostile": true, "sanity_aura": 8.0, "sanity_dps": 2.5, "static_form": true,
+		"invulnerable": true},
 	"horde": {"name": ["实体潮", "The Horde"], "hp": 25, "dmg": 16, "speed": 3.4, "aggro": 200,
 		"attack_r": 1.8, "behavior": "horde", "ghost": true, "scale": 1.8, "wiki": "level-run",
 		"hostile": true},
@@ -124,12 +127,14 @@ const ENTITY_DEFS := {
 		"attack_r": 0, "behavior": "passive", "humanoid": true, "scale": 0.55, "wiki": "level-906",
 		"hostile": false},
 	# 骨盗（Entity 121）——巨大、土豆形、凹凸不平的病态黄色皮肤。
-	# 免疫所有人造武器（只有核武器能杀），hp 设 9999 体现这点。
-	# 完全静止，不追人；靠模仿声音引诱猎物；杀招是"对视去骨"，秒杀。
-	# 一次只能锁定一个人，所以不是被锁定的那个看它眼睛是安全的。
+	# Wiki 原文：免疫所有人造武器，只有核武器能杀。原先靠 9999 血模拟，
+	# 高伤武器（爆炸、伤害加成）还是能把它打死；现在加 invulnerable，
+	# 与窗户走同一条路径。完全静止，不追人；靠模仿声音引诱猎物；
+	# 杀招是"对视去骨"，秒杀。一次只能锁定一个人，所以没被锁定的那个
+	# 看它眼睛是安全的。
 	"bone_thief": {"name": ["骨盗", "Bone Thief"], "hp": 9999, "dmg": 999, "speed": 0.0, "aggro": 0,
 		"attack_r": 12.0, "behavior": "bonethief", "ghost": true, "scale": 2.2, "wiki": "entity-121", "num": "121",
-		"hostile": true, "static_form": true},
+		"hostile": true, "static_form": true, "invulnerable": true},
 	# 5 个新 Wikidot 实体
 	"lightguide": {"name": ["光导", "Light Guide"], "hp": 999, "dmg": 0, "speed": 1.6, "aggro": 0,
 		"attack_r": 0, "behavior": "guide", "scale": 0.35, "wiki": "entity-35", "num": "35",
@@ -1179,6 +1184,13 @@ func _physics_process(delta: float) -> void:
 				elif _bone_target != null and not is_instance_valid(_bone_target):
 					_bone_target = null
 
+	# static_form：骨盗、窗户这类钉在原地的实体。行为分支本来就站着不动，
+	# 这里再兜一层，防止其他分支或外力把它们推开。只清水平速度，重力照常，
+	# 免得悬空。
+	if bool(def.get("static_form", false)):
+		velocity.x = 0.0
+		velocity.z = 0.0
+
 	# 杰瑞的触碰快乐
 	if def.get("jerry_touch", false) and p and _dist(p) < 1.3 and touch_cd <= 0.0:
 		touch_cd = 12.0
@@ -1704,6 +1716,9 @@ func _path_clear(dir: Vector3) -> bool:
 # ---- 受击 ----
 
 func hurt(dmg: float, _from = null) -> void:
+	# invulnerable：Wiki 里明说"人造武器伤不到"的实体（窗户、骨盗）。
+	# 它们的杀招都在行为分支里（对视去骨、近身抓人），不经过这里，
+	# 所以直接返回不影响那些行为。
 	if dead or def.get("invulnerable", false):
 		return
 	hp -= dmg
