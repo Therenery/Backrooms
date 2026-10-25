@@ -90,9 +90,10 @@ const ENTITY_DEFS := {
 		"hostile": true, "almond_kill": true},
 	# 派对客（Entity 67）——Wiki 原文：力量与成年男子相当，赤手空拳能打赢
 	# 一个；被一群围住是另一回事。它们近视、行动缓慢，官方建议第一条是
-	# "跑"。所以 hp/dmg 取人类量级：玩家 30 血、拳头 4 伤，打倒一只约九拳，
-	# 站着对打会挨四五下。真正麻烦的是抓伤感染（infect）和它们从不单独
-	# 出现。皮肤防火、法拉第笼这些防御在游戏里没有对应字段，不折算成血量。
+	# "跑"。所以 hp/dmg 取人类量级：玩家 100 血、拳头 4 伤，打倒一只约九拳；
+	# 这九拳里它会还手四五次，合计二十多点伤害，单挑能赢，被围住就危险。
+	# 真正麻烦的是抓伤感染（infect）和它们从不单独出现。皮肤防火、法拉第笼
+	# 这些防御在游戏里没有对应字段，不折算成血量。
 	"partygoer": {"name": ["派对客", "Partygoer"], "hp": 35, "dmg": 6, "speed": 1.1, "aggro": 20,
 		"attack_r": 1.8, "behavior": "chase", "party": true, "scale": 1.05, "wiki": "entity-67", "num": "67",
 		"hostile": true, "infect": 12.0, "almond_kill": true},
