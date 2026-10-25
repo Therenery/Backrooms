@@ -13,6 +13,7 @@ const LevelScene := preload("res://scripts/world/level.gd")
 var player = null
 var level = null
 var hud
+var post_fx
 var menus
 var settings_ui
 var inventory_ui
@@ -83,6 +84,10 @@ func _make_ui() -> void:
 			"computer": computer_ui = node
 			"trade": trade_ui = node
 			"writer": writer_ui = node
+
+	# 后处理层：单独的 CanvasLayer(0)，压在 3D 之上、HUD(1) 之下
+	post_fx = (load("res://scripts/ui/post_fx.gd") as GDScript).new()
+	add_child(post_fx)
 
 func _make_audio() -> void:
 	Settings.apply_audio_buses()
@@ -234,6 +239,9 @@ func _load_level(id: String) -> void:
 	var def := Levels.get_def(id)
 	level.setup(def, Game.world_seed)
 	add_child(level)
+	# 后处理参数按层走：颗粒/暗角/色偏都从 level.grade 取
+	if post_fx != null:
+		post_fx.apply_grade(level.grade)
 	hum_cfg = def.get("anim", hum_cfg)
 	Audio.ambience(def)
 	Game.enter_level(id)

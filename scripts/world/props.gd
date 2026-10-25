@@ -818,6 +818,8 @@ const FURNITURE_MODEL := {
 	"table": "side_table",
 	"sofa": "sofa",
 	"cabinet": "filing_cabinet",
+	# 长椅：Poly Haven 的油漆木长椅，实测 1.165x0.889x0.497 米，双人座。
+	"bench": "prop_bench_wood",
 }
 
 ## 原来的方块家具（保留为回退路径）

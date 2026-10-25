@@ -45,6 +45,9 @@ var walk_pts: Array = []
 
 var light_pts: Array = []
 
+## 超过光源上限的灯具位置。只用来生成自发光灯罩，不建 Light3D。
+var capped_pts: Array = []
+
 var flickers: Array = []
 
 var safe_pts: Array = []     # Level ! 灯下安全点
@@ -129,6 +132,31 @@ var _prof_t := 0
 
 ## 拼贴副本专用的占位灯（见 _make_light）。整块只留一个，退出时释放。
 var _dummy_light: OmniLight3D = null
+
+## 后处理层读取的分级参数，_make_env() 里填。
+var grade := {}
+
+## 重点层的画面基调。没列出的层按雾色推一个更淡的色偏。
+## exp=曝光，contrast=对比，sat=饱和，tint=色偏，ssao=遮蔽强度，vol=体积雾密度，
+## lift=暗部抬升（胶片感），grain=颗粒强度，vig=暗角强度。
+const LOOK := {
+	"L0": {"exp": 0.82, "contrast": 1.04, "sat": 0.90, "tint": Color(1.00, 1.01, 0.97), "ssao": 1.40, "vol": 0.010, "lift": 0.012, "grain": 0.020, "vig": 0.16},
+	"L5": {"exp": 0.84, "contrast": 1.05, "sat": 0.88, "tint": Color(1.03, 1.00, 0.96), "ssao": 1.45, "vol": 0.008, "lift": 0.010, "grain": 0.022, "vig": 0.18},
+	"L11": {"exp": 0.92, "contrast": 1.05, "sat": 0.90, "tint": Color(0.97, 0.99, 1.04), "ssao": 1.35, "vol": 0.0, "lift": 0.008, "grain": 0.018, "vig": 0.14},
+}
+
+## 荧光灯统一色温。4000K 在 sRGB 下大约是 (1.00, 0.87, 0.72)，
+## 比暖白灯冷一点、比日光灯暖一点，不会一边惨白一边发绿。
+const FLUOR_COLOR := Color(1.00, 0.87, 0.72)
+## 荧光灯管出现在这些生成器里。旅馆/洞穴/城市的灯不是荧光灯，保留各自的色温。
+const FLUOR_BUILDERS := ["maze", "office", "corridor", "garage", "pipes", "station",
+	"mall", "warehouse", "electric", "library", "bathroom"]
+## 单盏灯的能量上限。以前有的层 1.25、有的 5.6，同一种灯管亮度差四倍；
+## 收进 1.2~2.2 的窄带，剩下的层次交给曝光和环境光。
+const LIGHT_ENERGY_MAX := 2.2
+## 真实光源上限。超出的灯只留自发光灯罩，不再当光源算。
+const LIGHT_CAP_INDOOR := 64
+const LIGHT_CAP_OUTDOOR := 40
 
 func _pm(tag: String) -> void:
 	if not prof:
@@ -276,6 +304,9 @@ func setup(def_in: Dictionary, seed_in: int) -> void:
 	if builder in ["city", "suburb", "field", "toon"]:
 		_add_catch_floor()
 		_add_boundary_walls()
+
+	_unify_lights()
+	_tune_shadows()
 
 	# 开局补给不能在这里撒：setup() 时层级**还没进场景树**，
 	# 而 pickups.gd 的 build() 要用 get_tree().create_timer()，会拿到 null。
@@ -479,6 +510,12 @@ func _add_boundary_walls() -> void:
 
 ## 在指定位置生成一个实体（/summon 用）
 
+## 用雾色推一个很淡的色偏：先按亮度归一，再往白里拉 85%。
+## 结果只带一点冷暖，不会把整层染成单色。
+func _fog_tint(fogc: Color) -> Color:
+	var l := maxf(fogc.get_luminance(), 0.001)
+	return Color(fogc.r / l, fogc.g / l, fogc.b / l).lerp(Color.WHITE, 0.85)
+
 func _make_env() -> void:
 	env_node = WorldEnvironment.new()
 	env = Environment.new()
@@ -498,9 +535,17 @@ func _make_env() -> void:
 			"city":
 				sm.sky_top_color = def.get("sky_top", Color(0.05, 0.07, 0.12))
 				sm.sky_horizon_color = def.get("sky_horizon", Color(0.16, 0.20, 0.30))
+				# 地面半球默认是亮灰，地面板一铺不到边界就会在水平线露出
+				# 一条死白亮带。城市夜景把地面半球压暗，和天空接上。
+				# 地面半球要和天空地平线接得上，否则远处地面一断，露出的
+				# 是一块死黑，看起来像城市悬在虚空里。
+				sm.ground_bottom_color = Color(0.03, 0.035, 0.05)
+				sm.ground_horizon_color = Color(0.13, 0.16, 0.24)
 			"suburb":
 				sm.sky_top_color = def.get("sky_top", Color(0.015, 0.02, 0.035))
 				sm.sky_horizon_color = def.get("sky_horizon", Color(0.06, 0.07, 0.11))
+				sm.ground_bottom_color = Color(0.02, 0.025, 0.04)
+				sm.ground_horizon_color = Color(0.05, 0.06, 0.09)
 			"toon":
 				sm.sky_top_color = def.get("sky_top", Color(0.55, 0.5, 0.38))
 				sm.sky_horizon_color = def.get("sky_horizon", Color(0.78, 0.72, 0.55))
@@ -533,64 +578,107 @@ func _make_env() -> void:
 	var amb_floor := float(def.get("ambient_floor", 0.48))
 	var amb_mult := float(def.get("amb_mult", 1.0 if outdoor else (0.75 if builder == "garage" else (0.70 if builder == "office" else 0.55))))
 	env.ambient_light_energy = maxf(amb_base, amb_floor) * amb_mult
-	# 逼近 UE5 真实感的画面强化配置
+	# ---- 画面基调 ----
+	# 每层一套很轻的色调：曝光、对比、饱和、冷暖。数值刻意压小，
+	# 靠几项叠起来出层次，单项都不该被一眼看出。
+	var lid := str(def.get("id", ""))
+	var look: Dictionary = LOOK.get(lid, {})
+	var grade_tint: Color = look.get("tint", _fog_tint(fogc))
+	var grade_exp := float(look.get("exp", def.get("exposure", 0.95)))
+	var grade_contrast := float(look.get("contrast", 1.04))
+	var grade_sat := float(look.get("sat", 0.97))
+
+	# 屏幕空间环境光遮蔽：半径 0.8~1.2，强度 1.5 左右。
+	# 暗层会被 AO 压死，所以允许层定义里的 ssao_i 覆盖。
 	env.ssao_enabled = true
-	env.ssao_radius = 1.2
-	# 注意：SSAO 是**变暗**的效果，在本来就不亮的层里会把画面压死。
-	# 所以暗层调低（可用来层定义里的 ssao_i 覆盖）。
-	env.ssao_intensity = float(def.get("ssao_i", 2.4))
-	env.ssao_power = 1.8
-	
-	# 屏幕空间间接光照 (光线反弹着色)
-	env.ssil_enabled = true
-	env.ssil_radius = 2.0
-	env.ssil_intensity = 1.0
-	
-	# 屏幕空间反射 (水洼/潮湿地毯反光)
-	env.ssr_enabled = true
-	env.ssr_max_steps = 32
+	env.ssao_radius = float(look.get("ssao_r", 0.95))
+	env.ssao_intensity = float(def.get("ssao_i", look.get("ssao", 1.5)))
+	env.ssao_power = 1.45
+	env.ssao_detail = 0.5
 
-	# 雾气系统：启用基于物理的体积雾 (丁达尔光晕)
-	# 体积雾会**吸收光**。暗层本来光就少，再叠体积雾等于雪上加霜，
-	# 所以给一个开关：暗层可以在定义里写 "no_volfog": true。
+	# 屏幕空间间接光：只在有足够底光的室内层开。暗层开了也只是噪声。
+	env.ssil_enabled = bool(def.get("ssil", not outdoor and env.ambient_light_energy >= 0.30))
+	env.ssil_radius = 1.2
+	env.ssil_intensity = 0.55
+	env.ssil_normal_rejection = 1.0
+
+	# 屏幕空间反射只在真正有水的层开：地毯和水泥上的反射看不出，白烧 GPU。
+	env.ssr_enabled = bool(def.get("ssr", lid in ["L7", "L37", "L268"]))
+	if env.ssr_enabled:
+		env.ssr_max_steps = 24
+		env.ssr_fade_in = 0.15
+		env.ssr_fade_out = 2.0
+		env.ssr_depth_tolerance = 0.2
+
+	# 雾色跟环境光走，避免出现和场景脱节的死白/死黑。
+	var fog_col: Color = fogc.lerp(amb_col, 0.30)
 	var fd := clampf(float(def.get("fog_d", 0.03)), 0.0, 0.35)
-	if bool(def.get("no_volfog", false)):
-		fd = 0.0
-	if fd > 0.005:
-		env.volumetric_fog_enabled = true
-		env.volumetric_fog_density = fd * 0.4 # 体积雾浓度换算
-		env.volumetric_fog_albedo = fogc
-		env.volumetric_fog_emission = fogc * 0.1
-	else:
+
+	if outdoor:
+		# 露天层用便宜的深度雾。体积雾的 froxel 开销在户外没有对应的观感收益。
 		env.fog_enabled = true
-		env.fog_light_color = fogc
+		env.fog_light_color = fog_col
+		env.fog_density = clampf(fd * 0.20, 0.0016, 0.0045)
+		env.fog_aerial_perspective = 0.35
+		env.fog_sky_affect = 0.15
+	elif bool(def.get("no_volfog", false)) or fd <= 0.005:
+		env.fog_enabled = true
+		env.fog_light_color = fog_col
 		env.fog_density = fd
+	else:
+		# 室内只铺极薄一层：0.005~0.015，够让灯光出光柱，又不糊住远处。
+		env.volumetric_fog_enabled = true
+		env.volumetric_fog_density = float(look.get("vol", clampf(fd * 0.35, 0.005, 0.015)))
+		env.volumetric_fog_albedo = fog_col
+		env.volumetric_fog_emission = fog_col * 0.06
+		env.volumetric_fog_length = 48.0
+		env.volumetric_fog_detail_spread = 1.5
+		env.volumetric_fog_ambient_inject = 0.25
+		env.volumetric_fog_sky_affect = 0.0
 
+	# 辉光克制：只有灯具和切出点越过阈值，白墙不该发光。
 	env.glow_enabled = true
-	env.glow_intensity = 0.3
-	env.glow_bloom = 0.08
+	env.glow_intensity = 0.40
+	env.glow_bloom = 0.03
 	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SCREEN
-	# 只有特别亮的东西才起辉光，否则整个白墙都发光 -> 一片白
-	env.glow_hdr_threshold = 1.1
+	env.glow_hdr_threshold = 1.00
+	env.glow_hdr_scale = 1.0
+	# 只留中高层级的辉光，低层大面积糊光既不好看也费带宽。
+	# 注意 set_glow_level 的合法下标是 0..6（MAX_GLOW_LEVELS = 7），写 7 会直接报错。
+	for i in range(1, 7):
+		env.set_glow_level(i, 0.0 if i < 3 or i > 5 else 1.0)
 
-	env.tonemap_mode = Environment.TONE_MAPPER_ACES # 电影级 ACES 曲线，比 FILMIC 色彩更真实
-	# ACES 本身偏亮，曝光给 1.0 会把室内吊顶/白墙冲成一片白（细节全丢），
-	# 这里默认压到 0.8；想更亮可以在层的定义里加 "exposure"。
-	env.tonemap_exposure = float(def.get("exposure", 0.8))
-	env.tonemap_white = 1.4
+	env.tonemap_mode = Environment.TONE_MAPPER_ACES
+	env.tonemap_exposure = grade_exp
+	env.tonemap_white = 1.35
 	env.adjustment_enabled = true
-	# gamma_to_brightness() 已经把 0.6..1.7 映射到 0.72..1.55，
-	# 之前这里写死 clampf(..., 0.6, 1.15)，导致玩家把亮度拉满也只能到 1.15
-	# ——滑条拉到 1.7 却看不出变化，就是这个原因。
 	env.adjustment_brightness = Settings.gamma_to_brightness()
-	env.adjustment_contrast = 1.08
-	env.adjustment_saturation = 1.0
+	env.adjustment_contrast = grade_contrast
+	env.adjustment_saturation = grade_sat
 	if def.get("toon", false):
 		env.adjustment_saturation = 0.62
 		env.adjustment_contrast = 1.18
+		grade_tint = Color(1, 1, 1)
 	Settings.changed.connect(func(k):
 		if k == "gamma":
 			env.adjustment_brightness = Settings.gamma_to_brightness())
+
+	# 后处理层要用的分级参数（色调 / 颗粒 / 暗角）
+	grade = {
+		"tint": grade_tint,
+		"contrast": grade_contrast,
+		"sat": grade_sat,
+		"lift": float(look.get("lift", 0.008)),
+		"grain": float(look.get("grain", 0.018)),
+		"vig": float(look.get("vig", 0.14)),
+	}
+
+	# 环境参数打一行，headless 和正常启动都能看到（也方便对截图）。
+	print("[env] %s tonemap=ACES exp=%.2f ssao=%.2f ssil=%s fog=%s vol=%.4f glow=%.2f/%.2f tint=%s" % [
+		lid, env.tonemap_exposure, env.ssao_intensity, str(env.ssil_enabled),
+		("volumetric" if env.volumetric_fog_enabled else "depth"),
+		(env.volumetric_fog_density if env.volumetric_fog_enabled else env.fog_density),
+		env.glow_intensity, env.glow_hdr_threshold, grade_tint.to_html(false)])
 
 	if outdoor:
 		var sun := DirectionalLight3D.new()
@@ -617,6 +705,22 @@ func _make_env() -> void:
 				sun.light_energy = float(def.get("sun_e", 0.55))
 				sun.light_color = Color(1.0, 0.95, 0.85)
 				sun.shadow_enabled = Settings.shadows
+		# 只有太阳真能照出影子的层才开阴影（麦田白天、山巅、游轮）。
+		# 不夜城和郊区的"太阳"能量只有 0.06~0.25，本来就是夜色补光，
+		# 开阴影看不出区别，却要多画 145 万个三角形 —— 实测直接砍掉。
+		sun.shadow_enabled = Settings.shadows and builder in ["field", "mountain", "cruise"]
+		if sun.shadow_enabled:
+			# 4 级级联把精度留在近处，55 米外不再算阴影，远景直接切掉。
+			sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
+			sun.directional_shadow_split_1 = 0.06
+			sun.directional_shadow_split_2 = 0.18
+			sun.directional_shadow_split_3 = 0.42
+			sun.directional_shadow_blend_splits = true
+			sun.directional_shadow_max_distance = float(def.get("shadow_dist", 55.0))
+			sun.directional_shadow_fade_start = 0.85
+		sun.shadow_bias = 0.04
+		sun.shadow_normal_bias = 1.2
+		sun.light_angular_distance = 0.4
 		sun.name = "SunLight"
 		add_child(sun)
 
@@ -628,9 +732,9 @@ func _mark_walk(p: Vector3) -> void:
 func _cell(i: int, j: int) -> Vector3:
 	return Vector3((i + 0.5) * cell, 0, (j + 0.5) * cell)
 
-func _pbr(id: String, tile_meters: float, tint: Color) -> Material:
+func _pbr(id: String, tile_meters: float, tint: Color, extra := {}) -> Material:
 	rng.randi()
-	return Geom.pbr_texture(id, tile_meters, tint)
+	return Geom.pbr_texture(id, tile_meters, tint, extra)
 
 func _b(role: String) -> Geom.Builder:
 	var b := Geom.Builder.new()
@@ -641,7 +745,10 @@ func _b(role: String) -> Geom.Builder:
 	match role:
 		"wall":
 			var winfo := _wall_material_info()
-			b.mat = _pbr(winfo["id"], winfo["tile_meters"], winfo["tint"])
+			var wextra := {}
+			if winfo.has("normal_scale"):
+				wextra["normal_scale"] = winfo["normal_scale"]
+			b.mat = _pbr(winfo["id"], winfo["tile_meters"], winfo["tint"], wextra)
 		"floor":
 			var finfo := _floor_material_info()
 			b.mat = _pbr(finfo["id"], finfo["tile_meters"], finfo["tint"])
@@ -671,10 +778,9 @@ func _wall_material_info() -> Dictionary:
 		"L974":
 			return {"id": "beige_wall_001", "tile_meters": 2.0, "tint": col}
 		"L0":
-			# L0 黄墙纸。原来和 LEX 共用 decrepit_wallpaper（"破烂墙纸"），
-			# 那套贴图是重度污损的，铺满整层看起来像墙皮剥落的废墟。
-			# 换成程序生成的干净黄墙纸：细竖条纹 + 极淡污渍。
-			return {"id": "yellow_wallpaper", "tile_meters": 1.6, "tint": col}
+			# L0 黄墙纸。按真实尺寸 2 米一循环，条纹不会被拉成宽条。
+			# 色偏给得很淡：贴图本身就是淡黄，再乘一层饱和黄会变成校车黄。
+			return {"id": "yellow_wallpaper", "tile_meters": 2.0, "tint": Color(0.98, 0.96, 0.87), "normal_scale": 0.35}
 		"LEX":
 			# 废弃层才用真的破墙纸
 			return {"id": "decrepit_wallpaper", "tile_meters": 2.0, "tint": col}
@@ -732,8 +838,10 @@ func _floor_material_info() -> Dictionary:
 		"L974":
 			return {"id": "caban", "tile_meters": 2.0, "tint": col, "kind": "carpet_pink"}
 		"L0", "L26":
-			# L0 潮湿地毯、废弃层地毯
-			return {"id": "dirty_carpet", "tile_meters": 2.0, "tint": col, "kind": "carpet_l0"}
+			# L0 潮湿地毯。dirty_carpet 本身太黑（平均亮度 0.22），
+			# 铺满整层后地面是一块黑洞。换人字纹羊毛毯压成米黄，
+			# 既有绒毛细节，也能接住灯光。
+			return {"id": "poly_wool_herringbone", "tile_meters": 2.0, "tint": Color(1.00, 0.93, 0.70), "kind": "carpet_l0"}
 		"L4":
 			# L4 办公地毯（灰蓝调，靠 tint 压成冷灰）
 			return {"id": "poly_wool_herringbone", "tile_meters": 2.0, "tint": col, "kind": "carpet_office"}
@@ -741,8 +849,10 @@ func _floor_material_info() -> Dictionary:
 			# L3 车站办公区/站台人字纹地毯
 			return {"id": "poly_wool_herringbone", "tile_meters": 2.0, "tint": col, "kind": "carpet_office"}
 		"L5":
-			# L5 旅馆地毯（暗红调）
-			return {"id": "caban", "tile_meters": 2.0, "tint": col, "kind": "carpet_hotel"}
+			# L5 旅馆地毯。caban 原图平均色是橙棕 (206,102,4)，
+			# 再乘暗红定义色会烧成荧光红。改用深色地毯乘暗红，
+			# 出来是压得住灯光的酒红。
+			return {"id": "dirty_carpet", "tile_meters": 2.0, "tint": Color(0.38, 0.19, 0.18), "kind": "carpet_hotel"}
 		"L1", "L33", "L810":
 			# 车库拉毛水泥地面
 			return {"id": "brushed_concrete_04", "tile_meters": 2.0, "tint": col, "kind": "concrete_garage"}
@@ -801,8 +911,8 @@ func _ceil_material_info() -> Dictionary:
 		return {"id": "beige_wall_001", "tile_meters": 2.0, "tint": col}
 	if id in ["L1", "L33", "L810"]:
 		return {"id": "concrete_slab_wall_02", "tile_meters": 2.0, "tint": col}
-	# 室内矿棉板吊顶替换为 ceiling_interior，保留曝光校准
-	return {"id": "ceiling_interior", "tile_meters": 2.4, "tint": Color(col.r * 0.75, col.g * 0.75, col.b * 0.75)}
+	# 室内矿棉板吊顶。矿棉板本色是灰白，色偏给太黄会像旧报纸。
+	return {"id": "ceiling_interior", "tile_meters": 2.4, "tint": Color(0.95, 0.94, 0.89)}
 
 ## 墙、地、天花各用哪种表面（保留函数兼容旧模块查询）
 
@@ -1005,13 +1115,9 @@ func _make_light(pos: Vector3, strong_safe := false) -> OmniLight3D:
 	# "1168 RID allocations ... were leaked at exit"（9 块拼贴 × 约 130 盏）。
 	# 所以整块共用一个占位灯，并在 _exit_tree() 里释放。
 	if bool(get_meta("is_tile", false)):
-		if _dummy_light == null:
-			_dummy_light = OmniLight3D.new()
-		# 调用方拿到后会继续改属性（个别地方是 `*= 1.4` 这种），
-		# 复位成默认值，免得多次调用之间互相累积。
-		_dummy_light.light_energy = 1.0
-		_dummy_light.omni_range = 1.0
-		return _dummy_light
+		return _placeholder_light()
+	# 色温与数量统一放到 _unify_lights() 里做：那一步能看到本层所有灯，
+	# 包括生成器直接 new 出来的那些（吊灯、街灯、机柜指示灯）。
 	var l := OmniLight3D.new()
 	l.light_color = def.get("light_col", Color(1, 0.95, 0.8))
 	l.light_energy = float(def.get("light_e", 2.0)) * (1.6 if strong_safe else 1.0) \
@@ -1028,6 +1134,122 @@ func _make_light(pos: Vector3, strong_safe := false) -> OmniLight3D:
 	if float(def.get("flicker", 0.0)) > 0.0:
 		flickers.append({"l": l, "base": l.light_energy, "seed": rng.randf() * 100.0})
 	return l
+
+## 不建真实光源时用的占位灯。整块共用一个，退出时释放（见 _exit_tree）。
+## 调用方拿到后会继续改属性（个别地方是 `*= 1.4` 这种），每次复位，免得累积。
+func _placeholder_light() -> OmniLight3D:
+	if _dummy_light == null:
+		_dummy_light = OmniLight3D.new()
+	_dummy_light.light_energy = 1.0
+	_dummy_light.omni_range = 1.0
+	return _dummy_light
+
+## 只给离出生点最近的几盏灯开实时阴影。
+## 接触阴影在近处最容易被看见，远处的灯开阴影只是白烧 GPU；
+## 一盏全向阴影要渲染六个面，露天层这么干会多出上百万个三角形。
+const SHADOW_LIGHT_MAX := 2
+
+func _tune_shadows() -> void:
+	if not Settings.shadows or lights_all.is_empty():
+		return
+	# 露天层的几何量太大，一盏灯的六个阴影面就能把整座城重画一遍。
+	# 室内的 2 盏只影响出生点附近，成本可控。
+	if bool(def.get("outdoor", false)):
+		return
+	var near: Array = []
+	for l in lights_all:
+		if is_instance_valid(l):
+			near.append(l)
+	near.sort_custom(func(a, b):
+		return a.position.distance_to(player_spawn) < b.position.distance_to(player_spawn))
+	var n := 0
+	for l in near:
+		if not l.visible:
+			continue
+		if n >= SHADOW_LIGHT_MAX or l.position.distance_to(player_spawn) > 14.0:
+			break
+		l.shadow_enabled = true
+		l.shadow_bias = 0.05
+		l.shadow_normal_bias = 1.4
+		n += 1
+
+## 统一灯光：色温、能量、数量。
+##
+## 这一步放在所有生成器跑完之后，所以能管到直接 new 出来的灯
+## （吊灯、街灯、机柜指示灯都绕过了 _make_light）。
+## 数量超限的灯直接 visible = false：灯罩还在，自发光照旧，只是不再当光源算。
+func _unify_lights() -> void:
+	var all: Array = []
+	for n in find_children("*", "OmniLight3D", true, false):
+		all.append(n)
+	if all.is_empty():
+		return
+
+	# 1) 色温：荧光灯管层统一 4000K。彩色灯的层在定义里写了 "lamp": "keep"。
+	var fluor := builder in FLUOR_BUILDERS and str(def.get("lamp", "")) != "keep" \
+		and not bool(def.get("outdoor", false))
+	if fluor:
+		for l: OmniLight3D in all:
+			l.light_color = FLUOR_COLOR
+
+	# 2) 能量：超过上限的压到上限，弱的保持原样（暗层本来就该暗）
+	for l: OmniLight3D in all:
+		if l.light_energy > LIGHT_ENERGY_MAX:
+			l.light_energy = LIGHT_ENERGY_MAX
+
+	# 3) 数量：随机留一批，空间上还是均匀的（按生成顺序砍会在某一侧砍秃）
+	var cap := int(def.get("light_cap", LIGHT_CAP_OUTDOOR if bool(def.get("outdoor", false)) else LIGHT_CAP_INDOOR))
+	if all.size() <= cap:
+		return
+	var idx: Array = []
+	for i in range(all.size()):
+		idx.append(i)
+	# 用独立的随机源洗牌：不碰本层的 rng，否则道具/掉落物的随机结果会跟着变，
+	# 同一个种子的两层会长得不一样。
+	var pick_rng := RandomNumberGenerator.new()
+	pick_rng.seed = rng.seed + 7717
+	for i in range(idx.size() - 1, 0, -1):
+		var j := pick_rng.randi() % (i + 1)
+		var t = idx[i]
+		idx[i] = idx[j]
+		idx[j] = t
+	for k in range(cap, idx.size()):
+		var l: OmniLight3D = all[idx[k]]
+		l.visible = false
+		capped_pts.append(l.position)
+
+## 进层后跑一次帧预算自检：等场景稳定 1.5 秒，再统计 90 帧。
+## headless 下 RenderingServer 的计数是 0，帧耗时仍有参考价值（没有渲染，数值偏低）。
+var _budget_warm := 0.0
+
+var _budget_frames := 0
+
+var _budget_ms := 0.0
+
+var _budget_done := false
+
+func _tick_budget(delta: float) -> void:
+	if _budget_done or bool(get_meta("is_tile", false)):
+		return
+	_budget_warm += delta
+	if _budget_warm < 1.5:
+		return
+	_budget_ms += delta * 1000.0
+	_budget_frames += 1
+	if _budget_frames < 90:
+		return
+	_budget_done = true
+	var dc := int(RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME))
+	var tri := int(RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME))
+	var avg := _budget_ms / float(_budget_frames)
+	var shadowed := 0
+	for l in lights_all:
+		if is_instance_valid(l) and l.shadow_enabled:
+			shadowed += 1
+	print("[budget] %s draw_calls=%d tris=%d avg=%.2f ms (%.0f fps) lights=%d shadowed=%d capped=%d meshes=%d" % [
+		str(def.get("id", "?")), dc, tri, avg, 1000.0 / maxf(avg, 0.001),
+		lights_all.size(), shadowed, capped_pts.size(),
+		find_children("*", "MeshInstance3D", true, false).size()])
 
 func _columns() -> void:
 	var b := _b("wall")
@@ -1888,6 +2110,7 @@ func _gen_ballpit() -> void:
 	Mod_weird._gen_ballpit(self)
 
 func _process(delta: float) -> void:
+	_tick_budget(delta)
 	Mod_runtime._process(self, delta)
 
 func _tick_blackout(delta: float) -> void:

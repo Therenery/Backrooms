@@ -1256,6 +1256,17 @@ static var _pbr_tex_cache := {}
 ## 真实 CC0 PBR 贴图材质工厂（StandardMaterial3D）。
 ## 贴图来自 assets/textures/<id>_{diff,nor_gl,arm}_1k.jpg
 ## 必须全局缓存复用同一个 id + tile_meters + tint，禁止每面墙 new 一个材质。
+## 贴图按类别分目录存放，这里按顺序找。根目录优先，兼容早期只铺在根下的那批。
+const TEX_DIRS := ["", "wood_floor/", "tiles/", "concrete_floor/", "concrete_wall/",
+	"plaster/", "brick/", "carpet/", "fabric/", "metal/", "ceiling/", "dirty/"]
+
+static func _tex_path(tex_id: String, kind: String) -> String:
+	for d in TEX_DIRS:
+		var p := "res://assets/textures/%s%s_%s_1k.jpg" % [d, tex_id, kind]
+		if ResourceLoader.exists(p):
+			return p
+	return ""
+
 static func pbr_texture(id: String, tile_meters := 2.0, tint := Color.WHITE, extra := {}) -> StandardMaterial3D:
 	var tex_id := id
 	match id:
@@ -1270,6 +1281,7 @@ static func pbr_texture(id: String, tile_meters := 2.0, tint := Color.WHITE, ext
 		"tile": tex_id = "dirty_tiles"
 		"ceiling", "ceiling_mineral", "ceiling_office": tex_id = "ceiling_interior"
 		"metal", "green_metal_rust": tex_id = "green_metal_rust"
+		"wood": tex_id = "wood_floor"
 
 	# 照片贴图自带亮度，直接乘深色定义色会把图案压成一片死色，这里先做色相保留的提亮
 	tint = tex_tint(tint)
@@ -1278,9 +1290,9 @@ static func pbr_texture(id: String, tile_meters := 2.0, tint := Color.WHITE, ext
 	if _pbr_tex_cache.has(ck):
 		return _pbr_tex_cache[ck]
 
-	var diff_path := "res://assets/textures/%s_diff_1k.jpg" % tex_id
-	var nor_path := "res://assets/textures/%s_nor_gl_1k.jpg" % tex_id
-	var arm_path := "res://assets/textures/%s_arm_1k.jpg" % tex_id
+	var diff_path := _tex_path(tex_id, "diff")
+	var nor_path := _tex_path(tex_id, "nor_gl")
+	var arm_path := _tex_path(tex_id, "arm")
 
 	if not ResourceLoader.exists(diff_path):
 		# 加载失败时回退到程序化材质，保证返回类型与正常运行
@@ -1304,7 +1316,9 @@ static func pbr_texture(id: String, tile_meters := 2.0, tint := Color.WHITE, ext
 	if ResourceLoader.exists(nor_path):
 		m.normal_enabled = true
 		m.normal_texture = load(nor_path)
-		m.normal_scale = float(extra.get("normal_scale", 1.0))
+		# 法线贴图默认只给 0.7 的强度：照片贴图自带的凹凸在 2 米平铺下
+		# 会在斜视时糊成一片"木纹"状的摩尔纹，压一点反而更干净。
+		m.normal_scale = float(extra.get("normal_scale", 0.7))
 
 	if ResourceLoader.exists(arm_path):
 		m.orm_texture = load(arm_path)
@@ -1417,7 +1431,13 @@ static func tex_tint(col: Color) -> Color:
 	if mx < 0.02:
 		return Color(1, 1, 1)
 	var k := clampf(1.0 / mx, 1.0, 1.8)
-	return Color(minf(col.r * k, 1.0), minf(col.g * k, 1.0), minf(col.b * k, 1.0))
+	var c := Color(minf(col.r * k, 1.0), minf(col.g * k, 1.0), minf(col.b * k, 1.0))
+	# 定义色本来是给纯色材质用的。直接拿它乘照片贴图，等于在已经很黄/很红的
+	# 贴图上再推一遍饱和，出来像刷了荧光漆（L5 的酒红地毯会烧成橙红）。
+	# 先把浓度压掉 45%（往自身亮度靠），再提亮 15%：留色相、降浓度。
+	var lum := c.get_luminance()
+	c = c.lerp(Color(lum, lum, lum), 0.45)
+	return c.lerp(Color(1, 1, 1), 0.15)
 
 ## 纯色材质（管道、家具等小物件）
 static func plain_material(key: String, col: Color, rough := 0.9, emissive_e := 0.0) -> StandardMaterial3D:

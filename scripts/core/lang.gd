@@ -120,6 +120,7 @@ const STRINGS := {
 	"set_vol_amb": ["环境音量", "Ambience Volume"],
 	"set_vol_ui": ["界面音量", "UI Volume"],
 	"set_shadows": ["阴影", "Shadows"],
+	"set_post_fx": ["胶片颗粒与暗角", "Film Grain & Vignette"],
 	"set_binds_hint": ["点击一个按键然后按下新键。Esc 取消。", "Click a bind, then press a new key. Esc cancels."],
 	"set_binds_reset": ["恢复默认", "Reset to Defaults"],
 	"set_press_key": ["按任意键…", "Press any key…"],
@@ -495,6 +496,25 @@ const STRINGS := {
 	"menu_key_hotbar": ["1–5 / 滚轮", "1–5 / Wheel"],
 	"menu_eye_hint": ["◇   盯着它，它就会消失", "◇   Stare at it, and it fades away"],
 	"hud_travel_waves": ["🌊 海浪声越来越近了…", "🌊 The sound of waves grows closer…"],
+
+	# 目标行：每层一句话，告诉玩家该往哪走。
+	# 靠近切出点 8 米内会临时换成 goal_near_tear。
+	"goal_default": ["找墙上闪动的暗块，或者一扇通往上层的门。", "Look for a dark flickering patch on a wall, or a door to another level."],
+	"goal_near_tear": ["切出点就在附近——直接走进去。", "A tear is right here — walk into it."],
+	"goal_L0": ["找到墙上闪动的暗块，走进去。这里没有门。", "Find a dark flickering patch on a wall and walk into it. There are no doors here."],
+	"goal_L1": ["沿走廊找切出点。阿尔法基地里有水和补给。", "Follow the halls for a tear. Base Alpha has water and supplies."],
+	"goal_L2": ["管道在响。贴着墙走，留意闪动的暗块。", "The pipes are knocking. Keep to the walls and watch for a flickering patch."],
+	"goal_L3": ["别在开阔处久留。切出点偏爱没有灯的角落。", "Don't linger in the open. Tears favour unlit corners."],
+	"goal_L5": ["走廊会重复。留意哪一段和你记忆里的不一样。", "The halls repeat. Watch for the stretch that doesn't match your memory."],
+	"goal_L6": ["朝海浪声一直走，走够远就能切出去。", "Walk toward the waves. Keep going and you'll clip out."],
+	"goal_L9": ["沿着路牌指的方向走。", "Follow the direction the road signs point."],
+	"goal_L10": ["沿着土路走，别离开路面。", "Follow the dirt road. Don't leave it."],
+	"goal_L11": ["这是枢纽。找一扇写着层级编号的门。", "This is a hub. Find a door marked with a level number."],
+	"goal_L26": ["派对在等你。出口在场地边缘。", "The party is waiting. The exit is at the edge of the floor."],
+	"goal_HUB": ["每扇门通向一层。看清楚编号再走进去。", "Every door leads to a level. Read the number before you step through."],
+
+	# 拾取提示（屏幕下方一行，2 秒淡出）
+	"toast_pickup": ["拾取 %s ×%d", "Picked up %s ×%d"],
 	"ui_lang_zh": ["中文", "Chinese"],
 	"ui_binds_default_hint": ["WASD · Shift · Space · Ctrl · E · F · G · Tab · T · Z · Q · V · P · 鼠标左键(使用) 右键(投掷)", "WASD · Shift · Space · Ctrl · E · F · G · Tab · T · Z · Q · V · P · LMB (Use) RMB (Throw)"],
 }

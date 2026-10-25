@@ -181,6 +181,14 @@ func _rebuild(box: VBoxContainer) -> void:
 		Audio.play_ui("switch")
 		Settings.set_val("shadows", on))
 	box.add_child(sh)
+	# 后处理（颗粒 + 暗角）。默认开，关掉只是画面更干净，帧率几乎不变。
+	var pf := CheckBox.new()
+	pf.text = L.t("set_post_fx")
+	pf.button_pressed = Settings.post_fx
+	pf.toggled.connect(func(on):
+		Audio.play_ui("switch")
+		Settings.set_val("post_fx", on))
+	box.add_child(pf)
 
 	# 键位
 	box.add_child(_sec(L.t("set_controls")))

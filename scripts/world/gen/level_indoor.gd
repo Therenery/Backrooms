@@ -1356,8 +1356,13 @@ static func _gen_library(lv) -> void:
 	var th: float = sh["th"]
 
 	var lib_pb = PropBatch.new()
+	# 书架用真书架（Poly Haven 的木质旧书架，实测 1.374x2.063x0.581，缩放 0.97 后 1.33x2.00 米）。
+	# 档案库和古董店那种"馆藏感"更重的用 display_shelf（木质陈列架）。
+	# 间距跟着模型宽度走：钢架 1.03 米宽、木书架 1.33 米宽，摆错了会互相插进去。
+	var shelf_model = "display_shelf" if ((is_archive or is_antique) and ModelsDB.has("display_shelf")) else "prop_bookshelf"
 	var shelf_w = 1.05
-	var shelf_model = "display_shelf" if ((is_archive or is_antique) and ModelsDB.has("display_shelf")) else "prop_shelf_steel"
+	if shelf_model == "prop_bookshelf" and ModelsDB.has("prop_bookshelf"):
+		shelf_w = ModelsDB.get_aabb("prop_bookshelf").size.x + 0.02
 
 	var center_i = lv.W / 2
 	var center_j = lv.H / 2
@@ -1793,21 +1798,26 @@ static func _gen_station(lv) -> void:
 			leds.box(Vector3(c2.x + 0.43, 1.2, c2.z - 0.9), Vector3(c2.x + 0.46, 1.25, c2.z - 0.8))
 	lv._commit_boxes(leds)
 
-	# 站台候车区：长椅（没有长椅模型，保留程序化几何）+ 真金属垃圾桶
+	# 站台候车区：长椅（真模型，实测 1.165x0.889x0.497 米）+ 真金属垃圾桶
 	# 长椅塞在机柜排之间的过道里，靠 x 方向的空档摆，不挡机柜也不挡出生点
 	var bench_b = Geom.Builder.new()
 	bench_b.mat = Geom.plain_material("bench_wood", Color(0.36, 0.26, 0.18), 0.75)
+	var bench_model := "prop_bench_wood" if ModelsDB.has("prop_bench_wood") else ""
 	var trash_pb = PropBatch.new()
 	for k in range(4):
 		var bx = float(5 + k * 6) * lv.cell
 		var bz = float(3) * lv.cell + 1.8
 		if Vector3(bx, 0, bz).distance_to(lv.player_spawn) < 2.0:
 			continue
-		# 座板 + 靠背 + 两条腿
-		bench_b.box(Vector3(bx - 0.9, 0.42, bz - 0.22), Vector3(bx + 0.9, 0.48, bz + 0.22))
-		bench_b.box(Vector3(bx - 0.9, 0.48, bz - 0.28), Vector3(bx + 0.9, 0.92, bz - 0.22))
-		bench_b.box(Vector3(bx - 0.8, 0, bz - 0.18), Vector3(bx - 0.72, 0.42, bz + 0.18))
-		bench_b.box(Vector3(bx + 0.72, 0, bz - 0.18), Vector3(bx + 0.8, 0.42, bz + 0.18))
+		if bench_model != "":
+			# 模型朝 +Z 靠背朝 -Z，和原来方块长椅的朝向一致
+			trash_pb.add(bench_model, Vector3(bx, 0, bz), 0.0, true)
+		else:
+			# 没有模型才走方块：座板 + 靠背 + 两条腿
+			bench_b.box(Vector3(bx - 0.9, 0.42, bz - 0.22), Vector3(bx + 0.9, 0.48, bz + 0.22))
+			bench_b.box(Vector3(bx - 0.9, 0.48, bz - 0.28), Vector3(bx + 0.9, 0.92, bz - 0.22))
+			bench_b.box(Vector3(bx - 0.8, 0, bz - 0.18), Vector3(bx - 0.72, 0.42, bz + 0.18))
+			bench_b.box(Vector3(bx + 0.72, 0, bz - 0.18), Vector3(bx + 0.8, 0.42, bz + 0.18))
 		trash_pb.add("prop_trash_can_metal", Vector3(bx + 1.35, 0, bz), 0.0, false)
 	trash_pb.flush(lv)
 	lv._commit_boxes(bench_b)
@@ -2521,12 +2531,18 @@ static func _gen_warehouse(lv) -> void:
 	lv.add_child(banner_tom)
 
 	var pb_tom = PropBatch.new()
-	pb_tom.add("prop_table_wood", Vector3(68.0, 0, 34.0), 0.0, true)
-	pb_tom.add("prop_chair_school", Vector3(66.8, 0, 34.0), PI * 0.5, true)
-	pb_tom.add("prop_chair_school", Vector3(69.2, 0, 34.0), -PI * 0.5, true)
-	pb_tom.add("prop_table_wood", Vector3(76.0, 0, 34.0), 0.0, true)
-	pb_tom.add("prop_chair_school", Vector3(74.8, 0, 34.0), PI * 0.5, true)
-	pb_tom.add("prop_chair_school", Vector3(77.2, 0, 34.0), -PI * 0.5, true)
+	# 餐馆用真餐桌餐椅（Poly Haven，实测桌 2.256x0.877x1.390 缩到 1.93x0.75，
+	# 椅 0.434x0.973x0.576 缩到 0.40x0.90）。原来摆的是课桌配学生椅。
+	# 桌子的长边沿 X，椅子摆在两条长边外侧，椅面朝向桌子（模型默认朝 +Z）。
+	var tom_table := "prop_dining_table" if ModelsDB.has("prop_dining_table") else "prop_table_wood"
+	var tom_chair := "prop_dining_chair" if ModelsDB.has("prop_dining_chair") else "prop_chair_school"
+	var tom_half := ModelsDB.get_aabb(tom_table).size.z * 0.5 + 0.38
+	for tom_x in [68.0, 76.0]:
+		pb_tom.add(tom_table, Vector3(tom_x, 0, 34.0), 0.0, true)
+		pb_tom.add(tom_chair, Vector3(tom_x - 0.45, 0, 34.0 - tom_half), 0.0, true)
+		pb_tom.add(tom_chair, Vector3(tom_x + 0.45, 0, 34.0 - tom_half), 0.0, true)
+		pb_tom.add(tom_chair, Vector3(tom_x - 0.45, 0, 34.0 + tom_half), PI, true)
+		pb_tom.add(tom_chair, Vector3(tom_x + 0.45, 0, 34.0 + tom_half), PI, true)
 	pb_tom.flush(lv)
 
 	# C. B.N.T.G. Trader's Keep (商人之堡，X: 20..50, Z: 88..118)

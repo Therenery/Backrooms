@@ -829,34 +829,48 @@ static func _gen_snack(lv) -> void:
 
 			stall_idx += 1
 
-	# 3. 美食广场中央大道：成排摆满【藏青色餐桌椅】与就餐区
+	# 3. 美食广场中央大道：成排摆满餐桌椅与就餐区
+	# 桌子用 Poly Haven 的六人餐桌（实测 2.256x0.877x1.390，缩放 0.855 后 1.93x0.75x1.19）。
+	# 椅子用塑料独脚椅（实测 0.642x0.880x0.628，缩放 0.909 后 0.58x0.80x0.57）——
+	# 美食广场本来就是这种椅子，而且它只有 3356 面，40 把也才 13 万面。
+	# 木餐椅（prop_dining_chair）2.2 万面一把，40 把就是 88 万面，这个场合不值。
 	var tbl_w = 1.8
 	var tbl_d = 1.0
 	var tbl_h = 0.76
+	var snack_pb = PropBatch.new()
+	var tbl_model := "prop_dining_table" if ModelsDB.has("prop_dining_table") else ""
+	var chair_model := "plastic_chair" if ModelsDB.has("plastic_chair") else ""
+	# 椅子到桌心的距离：桌深一半 + 0.38 米（刚好让椅面探到桌沿下）
+	var chair_off := 0.38 + (ModelsDB.get_aabb(tbl_model).size.z * 0.5 if tbl_model != "" else 0.5)
 
 	# 沿中央大道放置餐桌椅组
 	for row in range(5):
 		var tz = center.z - lv.cell * 3.0 + float(row) * (lv.cell * 1.5)
 		for col in [-1, 1]:
 			var tx = center.x + float(col) * (lv.cell * 1.1)
-			# 餐桌面与桌腿
-			b_table.box(Vector3(tx - tbl_w*0.5, tbl_h - 0.05, tz - tbl_d*0.5), Vector3(tx + tbl_w*0.5, tbl_h, tz + tbl_d*0.5))
-			b_table.box(Vector3(tx - tbl_w*0.4, 0, tz - 0.05), Vector3(tx - tbl_w*0.4 + 0.1, tbl_h - 0.05, tz + 0.05))
-			b_table.box(Vector3(tx + tbl_w*0.4 - 0.1, 0, tz - 0.05), Vector3(tx + tbl_w*0.4, tbl_h - 0.05, tz + 0.05))
+			if tbl_model != "":
+				snack_pb.add(tbl_model, Vector3(tx, 0, tz), 0.0, true)
+			else:
+				# 没有模型才走方块：餐桌面与桌腿
+				b_table.box(Vector3(tx - tbl_w*0.5, tbl_h - 0.05, tz - tbl_d*0.5), Vector3(tx + tbl_w*0.5, tbl_h, tz + tbl_d*0.5))
+				b_table.box(Vector3(tx - tbl_w*0.4, 0, tz - 0.05), Vector3(tx - tbl_w*0.4 + 0.1, tbl_h - 0.05, tz + 0.05))
+				b_table.box(Vector3(tx + tbl_w*0.4 - 0.1, 0, tz - 0.05), Vector3(tx + tbl_w*0.4, tbl_h - 0.05, tz + 0.05))
 
-			# 两侧【藏青色餐椅】(4把围绕餐桌)
+			# 两侧各两把椅子（模型默认朝 +Z，靠 -Z 那侧朝桌子、靠 +Z 那侧转 180°）
 			for side_z in [-1.0, 1.0]:
 				for off_x in [-0.55, 0.55]:
 					var cx: float = tx + float(off_x)
-					var cz: float = tz + float(side_z) * 0.72
-					# 椅座 (高 0.45m)
+					var cz: float = tz + float(side_z) * chair_off
+					if chair_model != "":
+						snack_pb.add(chair_model, Vector3(cx, 0, cz), 0.0 if side_z < 0.0 else PI, true)
+						continue
+					# 没有模型才走方块：椅座、椅背、椅腿
 					b_navy_chair.box(Vector3(cx - 0.22, 0.42, cz - 0.22), Vector3(cx + 0.22, 0.47, cz + 0.22))
-					# 椅背 (高 0.82m)
 					var back_z: float = cz + float(side_z) * 0.20
 					b_navy_chair.box(Vector3(cx - 0.22, 0.47, back_z - 0.05), Vector3(cx + 0.22, 0.84, back_z + 0.05))
-					# 细椅腿
 					b_navy_chair.box(Vector3(cx - 0.20, 0, cz - 0.20), Vector3(cx - 0.16, 0.42, cz - 0.16))
 					b_navy_chair.box(Vector3(cx + 0.16, 0, cz + 0.16), Vector3(cx + 0.20, 0.42, cz + 0.20))
+	snack_pb.flush(lv)
 
 	lv._commit(wb, fb, cb)
 	lv._commit_boxes(b_counter)

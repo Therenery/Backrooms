@@ -63,6 +63,14 @@ const PH_MODELS := {
 	"vehicle_parts": [
 		"covered_car", "old_tyre", "rusted_wheel_rim_02",
 	],
+	# 第二批家具（2026-10-25 补）：餐区、阅览区、储物区。
+	# 之前这些位置全是方块或者拿别的模型凑，这一批都是 Poly Haven CC0，
+	# 面数都在 3 万以内（modern_wooden_cabinet 2.5 万最高）。
+	"furniture2": [
+		"dining_table", "dining_chair_02", "painted_wooden_bench",
+		"Shelf_01", "wooden_bookshelf_worn", "modern_wooden_cabinet",
+		"plastic_crate_01", "wooden_picnic_table",
+	],
 }
 
 ## Kenney 套件（slug -> 目标子目录）。下载地址是页面里的一个 media 链接，动态抓取。

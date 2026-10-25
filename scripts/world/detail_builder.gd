@@ -838,11 +838,21 @@ static func _build_sink_counter() -> StaticBody3D:
 ## 五、实体灯具生成（合并网格，避免每盏灯 new MeshInstance3D）
 ## -------------------------------------------------------------------------------------------------
 static func _build_light_fixtures(level: Node3D, def: Dictionary, wall_h: float, rng: RandomNumberGenerator, stats: Dictionary) -> void:
-	var lights: Array = level.lights_all
-	if lights.is_empty():
+	# 灯位来源有两个：真实光源，以及超过上限、只剩自发光灯罩的那些灯位。
+	# 两批走同一套几何，玩家看到的灯具不会因为有没有真实光源而长得不一样。
+	var positions: Array = []
+	for l_node in level.lights_all:
+		if is_instance_valid(l_node) and l_node is OmniLight3D:
+			positions.append((l_node as OmniLight3D).position)
+	for p in level.capped_pts:
+		positions.append(p)
+	if positions.is_empty():
 		return
 
 	var light_col: Color = def.get("light_col", Color(1, 0.95, 0.8))
+	# 灯罩颜色跟灯泡一致：室内荧光灯统一 4000K，彩色灯的层保持原色。
+	if str(def.get("lamp", "")) != "keep" and not bool(def.get("outdoor", false)):
+		light_col = level.FLUOR_COLOR
 	var builder: String = str(def.get("builder", "maze"))
 
 	# 灯具金属壳材质
@@ -850,20 +860,15 @@ static func _build_light_fixtures(level: Node3D, def: Dictionary, wall_h: float,
 	var fixture_b := Geom.Builder.new()
 	fixture_b.mat = fixture_mat
 
-	# 自发光面罩材质 (反照率压到 0.75 以下，自发光强度 1.2，使 glow 富有层次而不是纯白一片)
+	# 自发光面罩材质 (反照率压到 0.75 以下，自发光强度 1.9，使 glow 富有层次而不是纯白一片)
 	var emit_col := light_col
-	var emit_mat := _get_mat("fixture_emissive:" + light_col.to_html(false), emit_col, 0.20, 0.0, emit_col, 2.4)
+	var emit_mat := _get_mat("fixture_emissive:" + light_col.to_html(false), emit_col, 0.20, 0.0, emit_col, 1.9)
 	var emit_b := Geom.Builder.new()
 	emit_b.mat = emit_mat
 
 	var fixture_count := 0
 
-	for l_node in lights:
-		if not is_instance_valid(l_node) or not (l_node is OmniLight3D):
-			continue
-		var l: OmniLight3D = l_node as OmniLight3D
-		var pos: Vector3 = l.position
-
+	for pos: Vector3 in positions:
 		if builder in ["office", "corridor", "maze"]:
 			# 荧光灯盘 / 日光灯管 (长条形 1.2m x 0.28m)
 			var half_w := 0.60
@@ -930,7 +935,9 @@ static func _build_ceiling_t_grid(level: Node3D, def: Dictionary, wall_h: float,
 		grid_z = 0.6
 
 	var grid_b := Geom.Builder.new()
-	var grid_mat := _get_mat("ceiling_t_grid_metal", Color(0.28, 0.28, 0.30), 0.45, 0.7)
+	# 轻钢龙骨是喷白漆的钢带，不是黑铁条。以前给 0.28 深灰，
+	# 抬头看是一张黑格子网，比吊顶本身还抢眼。
+	var grid_mat := _get_mat("ceiling_t_grid_metal", Color(0.62, 0.61, 0.58), 0.55, 0.15)
 	grid_b.mat = grid_mat
 
 	var bar_w := 0.024 # 24mm 龙骨面宽
