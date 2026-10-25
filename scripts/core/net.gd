@@ -37,6 +37,13 @@ const HB_INTERVAL_MS := 1000
 const SWEEP_INTERVAL_MS := 2000
 const PEER_DEAD_MS := 8000
 
+## 客户端能上报的东西都要设上限，否则一个改过的客户端就能把别人的画面搞乱。
+const MAX_NAME_LEN := 24          # 名字最多 24 个字，聊天框和头顶标签都放得下
+const HELLO_MIN_GAP_MS := 5000    # 同一个 peer 两次 hello 至少隔 5 秒
+const TF_MAX_SPEED := 48.0        # 位置更新允许的最大速度，米/秒（冲刺约 7，留足余量）
+const TF_FIRST_STEP := 4.0        # 第一次上报或刚换层时允许的自由位移
+const LOOT_REACH := 5.0           # 捡东西时，服务端认可的最大距离（米）
+
 var is_server := false
 var connected := false
 var peers := {}   # id -> {"name":..., "level":..., "pos":Vector3, "yaw":float}
@@ -53,6 +60,8 @@ var _reconnect_tries := 0
 var _reconnecting := false
 var _next_hb_ms := 0
 var _next_sweep_ms := 0
+var _last_hello := {}    # peer id -> 上次 hello 的毫秒时间
+var _level_ids := {}     # 关卡白名单缓存
 var _lan = null
 var lan_servers := []   # [{name, addr, port, age}] 局域网里发现的主机
 
@@ -318,6 +327,7 @@ func _apply_enet_timeout(id: int) -> void:
 func _on_peer_disconnected(id: int) -> void:
 	print("[net] peer_disconnected ", id)
 	peers.erase(id)
+	_last_hello.erase(id)
 	var av = remote_avatars.get(id)
 	if av and is_instance_valid(av):
 		av.queue_free()
@@ -331,11 +341,50 @@ func _hello(pname: String, lang: String) -> void:
 	if not is_server:
 		return
 	var id := multiplayer.get_remote_sender_id()
-	peers[id] = {"name": pname, "level": "", "pos": Vector3.ZERO, "yaw": 0.0, "lang": lang, "hb_t": Time.get_ticks_msec()}
+	if id == 0:
+		return
+	var now := Time.get_ticks_msec()
+	# 同一个 peer 重复 hello 至少隔 5 秒。否则改过的客户端可以一直 hello，
+	# 把 hb_t 刷成当前时间，服务端的心跳清扫就永远踢不掉它。
+	if peers.has(id) and now - int(_last_hello.get(id, 0)) < HELLO_MIN_GAP_MS:
+		return
+	_last_hello[id] = now
+	var nm := _clean_name(pname)
+	# 语言只认中文和英文，其他一律按英文处理
+	var lg := "zh" if lang.begins_with("zh") else "en"
+	peers[id] = {"name": nm, "level": "", "pos": Vector3.ZERO, "yaw": 0.0,
+		"lang": lg, "hb_t": now, "ping": 0, "tf_seen": false, "tf_t": now}
 	peer_list_changed.emit()
 	# 回发世界信息
 	rpc_id(id, "_world_info", Game.world_seed, Game.level_id, Game.difficulty, Game.world_mode, Game.world_name)
-	_broadcast_chat("[server]", pname + " " + ("加入了游戏" if lang == "zh" else "joined"))
+	_broadcast_chat("[server]", nm + " " + ("加入了游戏" if lg == "zh" else "joined"))
+
+## 名字清理：去掉首尾空白和控制字符，截到 24 字，空名字给个兜底。
+func _clean_name(raw: String) -> String:
+	var s := raw.strip_edges()
+	for bad in ["\n", "\r", "\t"]:
+		s = s.replace(bad, " ")
+	s = s.substr(0, MAX_NAME_LEN)
+	if s == "":
+		s = "Player"
+	return s
+
+## 关卡白名单。位置上报里的 lvl 直接决定别人能不能看见你，
+## 收下任意字符串等于允许谎报层号来隐身或偷看。
+func _valid_level(lvl: String) -> bool:
+	if lvl == "":
+		return false
+	if _level_ids.is_empty():
+		for lid in Levels.all_ids(true, true):
+			_level_ids[str(lid)] = true
+		_level_ids["HUB"] = true
+		# 旧存档里的别名也算合法
+		for k in Levels.ALIAS.keys():
+			_level_ids[str(k)] = true
+	return _level_ids.has(lvl)
+
+func _vec_ok(v: Vector3) -> bool:
+	return is_finite(v.x) and is_finite(v.y) and is_finite(v.z)
 
 @rpc("authority", "reliable")
 func _world_info(seed: int, lvl: String, diff: String, mode: String, wname: String) -> void:
@@ -348,20 +397,41 @@ func _world_info(seed: int, lvl: String, diff: String, mode: String, wname: Stri
 
 @rpc("any_peer", "unreliable")
 func _tf(pos: Vector3, yaw: float, pitch: float, lvl: String, sneak: bool) -> void:
+	if not is_server:
+		# 客户端只接受主机转发来的 _tf_client，别人直接发来的 _tf 一律不落地
+		return
 	var id := multiplayer.get_remote_sender_id()
-	if is_server:
-		if peers.has(id):
-			peers[id]["pos"] = pos
-			peers[id]["yaw"] = yaw
-			peers[id]["level"] = lvl
-		# 服务器端也显示对方
-		_apply_avatar(id, pos, yaw, pitch, lvl, sneak)
-		# 转发给其他人（含发送者的同层过滤由接收端处理）
-		for pid in peers.keys():
-			if pid != id:
-				rpc_id(pid, "_tf_client", id, pos, yaw, pitch, lvl, sneak)
+	if id == 0 or not peers.has(id):
+		return
+	if not _vec_ok(pos) or not is_finite(yaw) or not is_finite(pitch):
+		return
+	if not _valid_level(lvl):
+		return
+	var p: Dictionary = peers[id]
+	var now := Time.get_ticks_msec()
+	if str(p.get("level", "")) != lvl:
+		p["tf_seen"] = false   # 刚换层，位置会跳，允许这一次自由落点
+	if bool(p.get("tf_seen", false)):
+		var last: Vector3 = p["pos"]
+		var dt := maxf(0.02, float(now - int(p.get("tf_t", now))) / 1000.0)
+		var max_step := TF_MAX_SPEED * dt + 1.0
+		var moved := pos.distance_to(last)
+		if moved > max_step:
+			# 超速不丢包，按上限把人往回拉。丢包会让服务端永远停在旧坐标，
+			# 拉回来最多滑一小段，命令传送这类大跳也能在几秒内追上。
+			pos = last + (pos - last).limit_length(max_step)
 	else:
-		_tf_client(id, pos, yaw, pitch, lvl, sneak)
+		p["tf_seen"] = true
+	p["pos"] = pos
+	p["yaw"] = yaw
+	p["level"] = lvl
+	p["tf_t"] = now
+	# 服务器端也显示对方
+	_apply_avatar(id, pos, yaw, pitch, lvl, sneak)
+	# 转发给其他人（含发送者的同层过滤由接收端处理）
+	for pid in peers.keys():
+		if pid != id:
+			rpc_id(pid, "_tf_client", id, pos, yaw, pitch, lvl, sneak)
 
 func _apply_avatar(id: int, pos: Vector3, yaw: float, pitch: float, lvl: String, sneak: bool) -> void:
 	var av = remote_avatars.get(id)
@@ -377,6 +447,15 @@ func _apply_avatar(id: int, pos: Vector3, yaw: float, pitch: float, lvl: String,
 @rpc("any_peer", "unreliable")
 func _tf_client(id: int, pos: Vector3, yaw: float, pitch: float, lvl: String, sneak: bool) -> void:
 	if is_server:
+		return
+	# 只有主机（id=1）有权转发别人的位置。id 参数和真实发送者分开校验：
+	# 只比对 id 会让攻击者填自己的 id 冒充别人，只比对发送者则挡不住伪造 id。
+	if multiplayer.get_remote_sender_id() != 1:
+		print("[net] 拒绝伪造的 _tf_client：发送者 ", multiplayer.get_remote_sender_id(), " 谎称 id=", id)
+		return
+	if id <= 0 or not _vec_ok(pos) or not is_finite(yaw) or not is_finite(pitch):
+		return
+	if not _valid_level(lvl):
 		return
 	_apply_avatar(id, pos, yaw, pitch, lvl, sneak)
 
@@ -462,6 +541,37 @@ func _pickup_req(net_id: int) -> void:
 func _loot_spawn(uid: int, id2: String, n: int, pos: Vector3, meta: Dictionary) -> void:
 	get_tree().call_group("level", "client_spawn_loot", uid, id2, n, pos, meta)
 
+## 掉落被拿走。main.gd 里拾取时直接 Net.rpc("_loot_gone", uid)，所以这里不能
+## 简单改成 authority（客户端就发不出去了），只能在服务端补校验：
+## 物品要真的存在，发起人要站在拾取范围内。校验通过才转发给其他人。
 @rpc("any_peer", "reliable")
 func _loot_gone(uid: int) -> void:
+	if is_server:
+		var sid := multiplayer.get_remote_sender_id()
+		if sid == 0:
+			return
+		if not _loot_in_reach(sid, uid):
+			print("[net] 拒绝 _loot_gone uid=", uid, " 来自 ", sid, "：物品不存在或不在拾取范围内")
+			return
+		get_tree().call_group("game", "remove_loot", uid)
+		rpc("_loot_gone", uid)
+		return
+	# 客户端只认主机转发的那一份
+	if multiplayer.get_remote_sender_id() != 1:
+		print("[net] 拒绝客户端发来的 _loot_gone：发送者 ", multiplayer.get_remote_sender_id())
+		return
 	get_tree().call_group("game", "remove_loot", uid)
+
+## 服务端判断 uid 这个掉落是否存在、离发起人有多远。位置用已校验过的 _tf 坐标。
+func _loot_in_reach(sid: int, uid: int) -> bool:
+	var lv = get_tree().get_first_node_in_group("level")
+	if lv == null:
+		return false
+	var me: Vector3 = peers.get(sid, {}).get("pos", Vector3.ZERO)
+	for c in lv.get_children():
+		if not c.has_meta("loot_uid") or int(c.get_meta("loot_uid")) != uid:
+			continue
+		if c is Node3D:
+			return (c as Node3D).global_position.distance_to(me) <= LOOT_REACH
+		return true
+	return false
