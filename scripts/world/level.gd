@@ -1696,6 +1696,40 @@ func get_spawn() -> Vector3:
 		return Game.spawn_point
 	return player_spawn
 
+## 出生点清障：随机生成的层里，出生格可能正好压着桌子/汽车等带碰撞的道具，
+## 玩家一进来就卡进模型里。这里用玩家胶囊做形状查询，被挡住就沿螺旋外扩
+## 找一个不重叠的落点。必须在节点入树、物理空间就绪后调用一次。
+func ensure_spawn_clear() -> void:
+	if Game.spawn_point != Vector3.INF:
+		return  # 玩家自设重生点不动
+	var space := get_world_3d().direct_space_state
+	if space == null:
+		return
+	var shape := CapsuleShape3D.new()
+	shape.radius = 0.32
+	shape.height = 1.8
+	var params := PhysicsShapeQueryParameters3D.new()
+	params.shape = shape
+	params.collision_mask = 0xFFFFFFFF
+	params.transform = Transform3D(Basis(), player_spawn + Vector3(0, 0.9, 0))
+	if space.intersect_shape(params, 1).is_empty():
+		return
+	for r in [0.6, 1.2, 1.8, 2.4, 3.0, 3.6]:
+		for k in range(12):
+			var ang := TAU * float(k) / 12.0
+			var cand := player_spawn + Vector3(cos(ang) * r, 0.0, sin(ang) * r)
+			params.transform = Transform3D(Basis(), cand + Vector3(0, 0.9, 0))
+			var hits := space.intersect_shape(params, 1)
+			# 还要确认新落点脚下 3m 内有地面，别把玩家挪到悬空处
+			if hits.is_empty():
+				var rq := PhysicsRayQueryParameters3D.create(
+					cand + Vector3(0, 1.0, 0), cand + Vector3(0, -3.0, 0))
+				if not space.intersect_ray(rq).is_empty():
+					player_spawn = cand
+					Game.entry_pos = player_spawn
+					return
+
+
 func is_safe_here(pos: Vector3) -> bool:
 	for sp in safe_pts:
 		if pos.distance_to(sp) < 6.0:

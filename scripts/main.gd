@@ -312,6 +312,9 @@ func _load_level(id: String) -> void:
 	var def := Levels.get_def(id)
 	level.setup(def, Game.world_seed)
 	add_child(level)
+	# 出生点清障：等物理空间注册完本层碰撞体后，把压在道具里的出生点挪开
+	await get_tree().physics_frame
+	level.ensure_spawn_clear()
 	# 后处理参数按层走：颗粒/暗角/色偏都从 level.grade 取
 	if post_fx != null:
 		post_fx.apply_grade(level.grade)
