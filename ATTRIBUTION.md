@@ -44,7 +44,7 @@
 - [Level 421 — 塑料马里亚纳 | Plastic Mariana](https://backrooms-wiki.wikidot.com/level-421) — 作者见页面历史
 - [Level 974 — 凯蒂的家 | Kitty's House](https://backrooms-wiki.wikidot.com/level-974) — 作者见页面历史
 
-## 实体 Entities（17）
+## 实体 Entities（18）
 
 - [Entity 2 — 窗户 | Windows](https://backrooms-wiki.wikidot.com/entity-2) — 原作者：an anonymous Fandom user, the creator of the original concept is from Reddit user u/glassydude101. Images by: TheBearcrowave , scutoid s…
 - [Entity 3 — 笑魇 | Smilers](https://backrooms-wiki.wikidot.com/entity-3) — 原作者：Fandom user Palico22；重写：Stretchsterz Close A photo of a Smiler before the disappearance of this Wanderer. Entity Number: 3 Habitat - Maj…
@@ -63,6 +63,7 @@
 - [Entity 35 — 光导 | Light Guide](https://backrooms-wiki.wikidot.com/entity-35) — 作者见页面历史
 - [Entity 46 — 幸运纸鹤 | Lucky Crane](https://backrooms-wiki.wikidot.com/entity-46) — 作者见页面历史
 - [Entity 63 — 残缺者 | The Mangled](https://backrooms-wiki.wikidot.com/entity-63) — 作者：Spectre48、Nikuchan
+- [Entity 167 — 派对之主 | The Party Hosts](https://backrooms-wiki.wikidot.com/entity-167) — 作者：Stretchsterz
 
 ## 物品 Objects（8）
 
