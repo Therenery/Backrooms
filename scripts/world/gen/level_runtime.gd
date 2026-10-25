@@ -70,12 +70,30 @@ static func _process(lv, delta: float) -> void:
 			lv._net_broadcast()
 
 ## ---- Level 0 停电事件（维基：荧光灯会忽然全灭）----
-
+##
+## 节奏约束（2026-10 审计）：
+##   - 首次停电推到进层 90 秒后（level.gd 初值 35 秒对新手层太狠）
+##   - 玩家离开出生点 60 米内时停电计时挂起：出生区是安全区
+##   - 每次停电最多刷 1 只笑魇（原来无条件 2 只、绕过 7 只上限，
+##     10 分钟能攒十几只，和层定义 Class 1 无实体直接矛盾）
+##   - 事件型实体预算：全层同时活跃最多 2 只
 static func _tick_blackout(lv, delta: float) -> void:
 	if str(lv.def.get("id", "")) != "L0":
 		return
 	if Game.difficulty == "peaceful":
 		return
+	# 首次进本函数时把首次停电推迟到 90 秒。只做一次（meta 标记），
+	# 后续 blackout_t 同时承担"黑暗持续时长"（9~16 秒），不能再压。
+	if not lv.has_meta("blackout_tuned"):
+		lv.set_meta("blackout_tuned", true)
+		if lv.blackout_t < 90.0:
+			lv.blackout_t = 90.0
+	# 出生点安全区：60 米内挂起停电倒计时，走远才恢复
+	var p_pre = lv.get_tree().get_first_node_in_group("player")
+	if p_pre != null and lv.get("player_spawn") != null:
+		if p_pre.global_position.distance_to(lv.player_spawn) < 60.0:
+			lv.blackout_t = maxf(lv.blackout_t, 4.0)
+			return
 	lv.blackout_t -= delta
 	if lv.blackout_t > 0.0:
 		return
@@ -85,15 +103,18 @@ static func _tick_blackout(lv, delta: float) -> void:
 		for l in lv.lights_all:
 			if is_instance_valid(l):
 				l.visible = false
-		# 黑暗中会有东西趁乱出来
+		# 黑暗中会有东西趁乱出来——但只来一只，且要过总数与事件预算两道闸
 		var p = lv.get_tree().get_first_node_in_group("player")
 		if p:
-			for _i in range(2):
+			var alive := _count_alive(lv, false)
+			var event_alive := _count_alive(lv, true)
+			if alive < 7 and event_alive < EVENT_BUDGET:
 				var pos = lv._random_spawn_out_of_sight(p)
 				if pos != Vector3.INF:
 					var e: CharacterBody3D = EntityScene.new()
 					e.setup("smiler", lv.def)
 					e.position = pos
+					e.set_meta("event_spawn", true)
 					lv.add_child(e)
 					lv.entities.append(e)
 	else:
@@ -102,6 +123,19 @@ static func _tick_blackout(lv, delta: float) -> void:
 		for l in lv.lights_all:
 			if is_instance_valid(l):
 				l.visible = true
+
+## 事件型实体的并发预算：停电笑魇、Level ! 潮怪这类"事件刷的"加起来
+## 全层同时最多 2 只。普通 chance 刷怪不受此限（仍受 7 只总上限管）。
+const EVENT_BUDGET := 2
+
+## 数活跃实体。event_only=true 时只数带 event_spawn 标记的。
+static func _count_alive(lv, event_only: bool) -> int:
+	var n := 0
+	for e in lv.entities:
+		if is_instance_valid(e) and not e.dead:
+			if not event_only or e.has_meta("event_spawn"):
+				n += 1
+	return n
 
 ## ---- Level 1 仓库工业灯接触不良与频闪断电（40~90秒间隔，持续 0.6~1.5秒）----
 
@@ -391,10 +425,14 @@ static func _tick_horde(lv, delta: float) -> void:
 			hordes += 1
 	if hordes >= 2:
 		return
+	# 潮怪也吃事件预算：和停电笑魇共用全层 2 只的并发上限
+	if _count_alive(lv, true) >= EVENT_BUDGET:
+		return
 	var behind: Vector3 = p.global_position - lv.main_axis * lv.rng.randf_range(14.0, 22.0)
 	var e: CharacterBody3D = EntityScene.new()
 	e.setup("horde", lv.def)
 	e.position = behind
+	e.set_meta("event_spawn", true)
 	lv.add_child(e)
 	e.set_meta("net_id", Net.entity_net_id(e) if Net.connected else -1)
 	lv.entities.append(e)
@@ -471,7 +509,9 @@ static func _tick_entities(lv) -> void:
 		if is_instance_valid(e) and not e.dead:
 			# 离玩家太远就回收。派对之主是钉在原地的摆件，走远也不回收，
 			# 免得玩家绕回来时它凭空消失。
-			if e.global_position.distance_to(p.global_position) > 90.0 \
+			# 回收距离 90 -> 60：90 米时实体还在雾里追不着也打不着，
+			# 白白占着 7 只上限的名额，还让"绕路甩怪"完全无效。
+			if e.global_position.distance_to(p.global_position) > 60.0 \
 					and not e.def.get("trader", false) and str(e.get("kind")) != "party_host":
 				e.queue_free()
 			else:
