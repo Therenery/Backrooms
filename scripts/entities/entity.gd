@@ -206,9 +206,15 @@ const ENTITY_DEFS := {
 	"lightguide": {"name": ["光导", "Light Guide"], "hp": 999, "dmg": 0, "speed": 1.6, "aggro": 0,
 		"attack_r": 0, "behavior": "guide", "scale": 0.35, "wiki": "entity-35", "num": "35",
 		"hostile": false, "invulnerable": true, "flying": true},
+	# 爆裂者（Entity 11）——依据 wiki_db.gd entity-11 正文：
+	#   只在 Level 3 出现，四肢着地爬行；背上胼胝被激怒时爆开喷酸。
+	#   极怕杏仁水：接触会造成严重灼伤，通常恢复不了——实现为灼烧状态
+	#   每秒 25 点并后退（_almond_burn），持续泼溅会刷新。
+	#   受伤后结茧自保，打破茧就死——代码里没有结茧阶段（只有
+	#   dormant/warning/chase），按任务要求不新增，见 docs/ENTITY_BEHAVIOR.md。
 	"burster": {"name": ["爆裂者", "Burster"], "hp": 28, "dmg": 9, "speed": 2.2, "aggro": 6,
 		"attack_r": 1.6, "behavior": "burster", "quad": true, "scale": 0.95, "wiki": "entity-11", "num": "11",
-		"hostile": true, "almond_kill": true},
+		"hostile": true},
 	"deathrat": {"name": ["死亡鼠", "Death Rat"], "hp": 4, "dmg": 3, "speed": 4.6, "aggro": 0,
 		"attack_r": 0.7, "behavior": "swarm", "scale": 0.28, "wiki": "entity-24", "num": "24",
 		"hostile": false, "swarm": true},
@@ -1991,6 +1997,23 @@ func _find_guide_target(p: Node3D) -> Vector3:
 	return global_position + Vector3(randf_range(-8, 8), 0, randf_range(-8, 8))
 
 func _tick_burster(delta: float, p: Node3D, speed: float, hostile: bool) -> void:
+	# 杏仁水灼烧（Entity 11）：原文写它极怕杏仁水，接触造成严重灼伤。
+	# 灼烧期间每秒 25 点、背对玩家后退，不追人不攻击；烧完为止。
+	if _almond_burn > 0.0:
+		_almond_burn -= delta
+		hp -= 25.0 * delta
+		var np := _nearest_player()
+		if np != null:
+			var away := global_position - np.global_position
+			away.y = 0.0
+			if away.length_squared() > 0.0001:
+				var aw := away.normalized()
+				velocity.x = aw.x * speed * 0.9
+				velocity.z = aw.z * speed * 0.9
+				rotation.y = lerp_angle(rotation.y, atan2(aw.x, aw.z), 0.15)
+		if hp <= 0.0:
+			die()
+		return
 	match _burster_state:
 		"dormant":
 			body_root.rotation.x = 0.5
@@ -2486,10 +2509,15 @@ func hurt(dmg: float, _from = null) -> void:
 		provoked = true
 		if _from is Node3D:
 			target = _from
-	elif kind == "burster" and _burster_state == "dormant":
-		_trigger_burst(float(def.get("dmg", 9)), true)
-		_burster_state = "chase"
-		body_root.rotation.x = 0.0
+	elif kind == "burster":
+		# 无来源伤害（投掷迸溅、火团）按杏仁水接触处理：进入灼烧状态。
+		# 超级杏仁水没有喷雾路径，投掷迸溅走这里触发同样的灼烧。
+		if _from == null:
+			_almond_burn = maxf(_almond_burn, 2.0)
+		if _burster_state == "dormant":
+			_trigger_burst(float(def.get("dmg", 9)), true)
+			_burster_state = "chase"
+			body_root.rotation.x = 0.0
 	elif kind == "luckycrane":
 		var atk_node: Node3D = _from if _from is Node3D else _nearest_player()
 		for e in get_tree().get_nodes_in_group("entities"):
@@ -2512,6 +2540,13 @@ func splash_almond() -> void:
 	# 笑魇例外：Wikidot 原文没写杏仁水对它有任何作用（对症的是 Object 3
 	# 驱笑剂），所以杏仁水炸弹对它无效，这里直接返回。
 	if kind == "smiler":
+		return
+	# 爆裂者（Entity 11）：极怕杏仁水，接触造成严重灼伤——进入灼烧状态
+	# （每秒 25 点、后退），持续泼溅刷新计时。普通击杀概率不适用。
+	if kind == "burster":
+		_almond_burn = maxf(_almond_burn, 2.0)
+		Game.msg(L.t("burster_burn"), Color(0.75, 0.95, 0.6))
+		_repel(2.5)
 		return
 	if not def.get("hostile", false):
 		return
