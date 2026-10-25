@@ -901,6 +901,40 @@ func wiki_url(id: String) -> String:
 func fallback_targets(id: String) -> Array:
 	return GRAPH.get(id, [])
 
+## 出口概率判定。Wiki 写的是"可能"通到别处，那每个出口都该有自己的骰子。
+##
+## 算法：
+##   1. 遍历本层 exits 里 kind == method 的条目，记下 matched；
+##   2. 每条各自按 chance 掷一次（chance 缺省 1.0，必中），命中的进候选；
+##   3. 候选按 w 加权抽一个（w 缺省 1），返回它的 to；
+##   4. 一条都没中时 target 为空串，调用方改用 fallback_targets。
+##
+## 返回 {"matched": 同类出口数, "target": 命中的目标}。
+## matched == 0 表示本层没有这种出口（例如 /tp 的 command），调用方保留原目标。
+func roll_exit_target(from_id: String, method: String) -> Dictionary:
+	var def := get_def(from_id)
+	var matched := 0
+	var hits: Array = []
+	for e in def.get("exits", []):
+		if str(e.get("kind", "")) != method:
+			continue
+		matched += 1
+		if randf() <= float(e.get("chance", 1.0)):
+			hits.append(e)
+	if hits.is_empty():
+		return {"matched": matched, "target": ""}
+	var total := 0.0
+	for e in hits:
+		total += maxf(0.0, float(e.get("w", 1)))
+	if total <= 0.0:
+		return {"matched": matched, "target": str(hits[0].get("to", ""))}
+	var r := randf() * total
+	for e in hits:
+		r -= maxf(0.0, float(e.get("w", 1)))
+		if r <= 0.0:
+			return {"matched": matched, "target": str(e.get("to", ""))}
+	return {"matched": matched, "target": str(hits[hits.size() - 1].get("to", ""))}
+
 func all_ids(include_hub := true, include_hidden := false) -> Array:
 	# 隐藏层（如 Level !）不进任何随机池和列表，只能靠特定条件进入。
 	var out := []

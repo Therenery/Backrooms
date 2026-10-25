@@ -248,15 +248,18 @@ func _load_level(id: String) -> void:
 func request_travel(target: String, method := "noclip") -> void:
 	if travel_lock or target == "":
 		return
-	var def := Levels.get_def(Game.level_id)
-	# 概率判定：wiki 说"可能"就有概率
-	for e in def.get("exits", []):
-		if str(e.get("kind", "")) == method or (method == "noclip" and str(e.get("kind", "")) == "noclip"):
-			if e.has("chance") and randf() > float(e.get("chance", 1.0)):
-				var fb := Levels.fallback_targets(Game.level_id)
-				if not fb.is_empty():
-					target = fb[randi() % fb.size()]
-			break
+	# 概率判定：wiki 说"可能"就有概率。算法见 Levels.roll_exit_target：
+	# 本层每个同 kind 出口各自按 chance 掷骰，命中的按 w 加权抽一个；
+	# 全没中才退到邻接图。command 这类没有对应出口的 method 保留原目标。
+	var roll := Levels.roll_exit_target(Game.level_id, method)
+	if int(roll["matched"]) > 0:
+		var picked := str(roll["target"])
+		if picked != "":
+			target = Game.resolve_exit_target(Game.level_id, {"to": picked})
+		else:
+			var fb := Levels.fallback_targets(Game.level_id)
+			if not fb.is_empty():
+				target = fb[randi() % fb.size()]
 	travel_lock = true
 	var cb := func():
 		# 必须 await：_load_level 内部会先让出帧再同步生成整层，
