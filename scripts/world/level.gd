@@ -25,6 +25,9 @@ const DetailBuilder := preload("res://scripts/world/detail_builder.gd")
 
 const PropBatch := preload("res://scripts/world/prop_batch.gd")
 
+const LookEnv := preload("res://scripts/world/look_env.gd")
+# LOOK2：统一环境/后期管线。全部层级的 WorldEnvironment 配置集中在 look_env.gd。
+
 var def := {}
 
 var rng := RandomNumberGenerator.new()
@@ -133,17 +136,8 @@ var _prof_t := 0
 ## 拼贴副本专用的占位灯（见 _make_light）。整块只留一个，退出时释放。
 var _dummy_light: OmniLight3D = null
 
-## 后处理层读取的分级参数，_make_env() 里填。
+## 后处理层读取的分级参数，look_env.make_env() 里填。
 var grade := {}
-
-## 重点层的画面基调。没列出的层按雾色推一个更淡的色偏。
-## exp=曝光，contrast=对比，sat=饱和，tint=色偏，ssao=遮蔽强度，vol=体积雾密度，
-## lift=暗部抬升（胶片感），grain=颗粒强度，vig=暗角强度。
-const LOOK := {
-	"L0": {"exp": 0.82, "contrast": 1.04, "sat": 0.90, "tint": Color(1.00, 1.01, 0.97), "ssao": 1.40, "vol": 0.010, "lift": 0.012, "grain": 0.020, "vig": 0.16},
-	"L5": {"exp": 0.84, "contrast": 1.05, "sat": 0.88, "tint": Color(1.03, 1.00, 0.96), "ssao": 1.45, "vol": 0.008, "lift": 0.010, "grain": 0.022, "vig": 0.18},
-	"L11": {"exp": 0.92, "contrast": 1.05, "sat": 0.90, "tint": Color(0.97, 0.99, 1.04), "ssao": 1.35, "vol": 0.0, "lift": 0.008, "grain": 0.018, "vig": 0.14},
-}
 
 ## 荧光灯统一色温。4000K 在 sRGB 下大约是 (1.00, 0.87, 0.72)，
 ## 比暖白灯冷一点、比日光灯暖一点，不会一边惨白一边发绿。
@@ -512,217 +506,14 @@ func _add_boundary_walls() -> void:
 
 ## 用雾色推一个很淡的色偏：先按亮度归一，再往白里拉 85%。
 ## 结果只带一点冷暖，不会把整层染成单色。
+## LOOK2 起真正的实现搬到了 look_env.gd（各层复用），这里保留转发兼容旧调用。
 func _fog_tint(fogc: Color) -> Color:
-	var l := maxf(fogc.get_luminance(), 0.001)
-	return Color(fogc.r / l, fogc.g / l, fogc.b / l).lerp(Color.WHITE, 0.85)
+	return LookEnv._fog_tint(fogc)
 
 func _make_env() -> void:
-	env_node = WorldEnvironment.new()
-	env = Environment.new()
-	env_node.environment = env
-	add_child(env_node)
-	var fogc: Color = def.get("fog", Color(0.2, 0.2, 0.2))
-	var outdoor: bool = def.get("outdoor", false)
-	if outdoor:
-		var sky := Sky.new()
-		var sm := ProceduralSkyMaterial.new()
-		match builder:
-			"field":
-				sm.sky_top_color = def.get("sky_top", Color(0.62, 0.66, 0.70))
-				sm.sky_horizon_color = def.get("sky_horizon", Color(0.80, 0.80, 0.78))
-				sm.ground_bottom_color = Color(0.55, 0.50, 0.40)
-				sm.ground_horizon_color = Color(0.75, 0.72, 0.65)
-			"city":
-				sm.sky_top_color = def.get("sky_top", Color(0.05, 0.07, 0.12))
-				sm.sky_horizon_color = def.get("sky_horizon", Color(0.16, 0.20, 0.30))
-				# 地面半球默认是亮灰，地面板一铺不到边界就会在水平线露出
-				# 一条死白亮带。城市夜景把地面半球压暗，和天空接上。
-				# 地面半球要和天空地平线接得上，否则远处地面一断，露出的
-				# 是一块死黑，看起来像城市悬在虚空里。
-				sm.ground_bottom_color = Color(0.03, 0.035, 0.05)
-				sm.ground_horizon_color = Color(0.13, 0.16, 0.24)
-			"suburb":
-				sm.sky_top_color = def.get("sky_top", Color(0.015, 0.02, 0.035))
-				sm.sky_horizon_color = def.get("sky_horizon", Color(0.06, 0.07, 0.11))
-				sm.ground_bottom_color = Color(0.02, 0.025, 0.04)
-				sm.ground_horizon_color = Color(0.05, 0.06, 0.09)
-			"toon":
-				sm.sky_top_color = def.get("sky_top", Color(0.55, 0.5, 0.38))
-				sm.sky_horizon_color = def.get("sky_horizon", Color(0.78, 0.72, 0.55))
-			"mountain":
-				sm.sky_top_color = def.get("sky_top", Color(0.35, 0.42, 0.52))
-				sm.sky_horizon_color = def.get("sky_horizon", Color(0.55, 0.62, 0.72))
-				sm.ground_bottom_color = Color(0.40, 0.45, 0.50)
-				sm.ground_horizon_color = Color(0.55, 0.60, 0.68)
-			"cruise":
-				sm.sky_top_color = def.get("sky_top", Color(0.15, 0.28, 0.45))
-				sm.sky_horizon_color = def.get("sky_horizon", Color(0.45, 0.55, 0.65))
-		sky.sky_material = sm
-		env.background_mode = Environment.BG_SKY
-		env.sky = sky
-	else:
-		env.background_mode = Environment.BG_COLOR
-		env.background_color = fogc
-	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	# 环境光颜色跟着雾色走，但太空站、洞穴这类雾色接近纯黑的层，
-	# 环境光颜色也会被压成黑——那样 ambient 能量调多高都照不亮墙面。
-	# 这里给每个通道一个下限，只影响原本就极暗的层，亮层的配色不变。
-	var amb_col: Color = def.get("amb_col", fogc.lightened(0.30))
-	env.ambient_light_color = Color(maxf(amb_col.r, 0.35), maxf(amb_col.g, 0.35), maxf(amb_col.b, 0.35))
-	# 室内环境光：这是"铺底光"，最可靠的可见度来源。
-	# 实测教训：只靠点光源没用 —— L2 管道层有 82 盏灯、能量 3.84、范围 7.5 米，
-	# 6 米内就有 2 盏，但因为层里材质**反照率太低**（0.3~0.5），
-	# 暗光乘暗色 = 黑，画面 95% 像素接近全黑。
-	# 所以这里必须有下限，靠环境光把基础可见度撑起来。
-	var amb_base := float(def.get("ambient", 0.3))
-	var amb_floor := float(def.get("ambient_floor", 0.48))
-	var amb_mult := float(def.get("amb_mult", 1.0 if outdoor else (0.75 if builder == "garage" else (0.70 if builder == "office" else 0.55))))
-	env.ambient_light_energy = maxf(amb_base, amb_floor) * amb_mult
-	# ---- 画面基调 ----
-	# 每层一套很轻的色调：曝光、对比、饱和、冷暖。数值刻意压小，
-	# 靠几项叠起来出层次，单项都不该被一眼看出。
-	var lid := str(def.get("id", ""))
-	var look: Dictionary = LOOK.get(lid, {})
-	var grade_tint: Color = look.get("tint", _fog_tint(fogc))
-	var grade_exp := float(look.get("exp", def.get("exposure", 0.95)))
-	var grade_contrast := float(look.get("contrast", 1.04))
-	var grade_sat := float(look.get("sat", 0.97))
+	# LOOK2：环境/后期管线集中在 look_env.gd 的配置表里（各层复用，一处调参）。
+	LookEnv.make_env(self)
 
-	# 屏幕空间环境光遮蔽：半径 0.8~1.2，强度 1.5 左右。
-	# 暗层会被 AO 压死，所以允许层定义里的 ssao_i 覆盖。
-	env.ssao_enabled = true
-	env.ssao_radius = float(look.get("ssao_r", 0.95))
-	env.ssao_intensity = float(def.get("ssao_i", look.get("ssao", 1.5)))
-	env.ssao_power = 1.45
-	env.ssao_detail = 0.5
-
-	# 屏幕空间间接光：只在有足够底光的室内层开。暗层开了也只是噪声。
-	env.ssil_enabled = bool(def.get("ssil", not outdoor and env.ambient_light_energy >= 0.30))
-	env.ssil_radius = 1.2
-	env.ssil_intensity = 0.55
-	env.ssil_normal_rejection = 1.0
-
-	# 屏幕空间反射只在真正有水的层开：地毯和水泥上的反射看不出，白烧 GPU。
-	env.ssr_enabled = bool(def.get("ssr", lid in ["L7", "L37", "L268"]))
-	if env.ssr_enabled:
-		env.ssr_max_steps = 24
-		env.ssr_fade_in = 0.15
-		env.ssr_fade_out = 2.0
-		env.ssr_depth_tolerance = 0.2
-
-	# 雾色跟环境光走，避免出现和场景脱节的死白/死黑。
-	var fog_col: Color = fogc.lerp(amb_col, 0.30)
-	var fd := clampf(float(def.get("fog_d", 0.03)), 0.0, 0.35)
-
-	if outdoor:
-		# 露天层用便宜的深度雾。体积雾的 froxel 开销在户外没有对应的观感收益。
-		env.fog_enabled = true
-		env.fog_light_color = fog_col
-		env.fog_density = clampf(fd * 0.20, 0.0016, 0.0045)
-		env.fog_aerial_perspective = 0.35
-		env.fog_sky_affect = 0.15
-	elif bool(def.get("no_volfog", false)) or fd <= 0.005:
-		env.fog_enabled = true
-		env.fog_light_color = fog_col
-		env.fog_density = fd
-	else:
-		# 室内只铺极薄一层：0.005~0.015，够让灯光出光柱，又不糊住远处。
-		env.volumetric_fog_enabled = true
-		env.volumetric_fog_density = float(look.get("vol", clampf(fd * 0.35, 0.005, 0.015)))
-		env.volumetric_fog_albedo = fog_col
-		env.volumetric_fog_emission = fog_col * 0.06
-		env.volumetric_fog_length = 48.0
-		env.volumetric_fog_detail_spread = 1.5
-		env.volumetric_fog_ambient_inject = 0.25
-		env.volumetric_fog_sky_affect = 0.0
-
-	# 辉光克制：只有灯具和切出点越过阈值，白墙不该发光。
-	env.glow_enabled = true
-	env.glow_intensity = 0.40
-	env.glow_bloom = 0.03
-	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SCREEN
-	env.glow_hdr_threshold = 1.00
-	env.glow_hdr_scale = 1.0
-	# 只留中高层级的辉光，低层大面积糊光既不好看也费带宽。
-	# 注意 set_glow_level 的合法下标是 0..6（MAX_GLOW_LEVELS = 7），写 7 会直接报错。
-	for i in range(1, 7):
-		env.set_glow_level(i, 0.0 if i < 3 or i > 5 else 1.0)
-
-	env.tonemap_mode = Environment.TONE_MAPPER_ACES
-	env.tonemap_exposure = grade_exp
-	env.tonemap_white = 1.35
-	env.adjustment_enabled = true
-	env.adjustment_brightness = Settings.gamma_to_brightness()
-	env.adjustment_contrast = grade_contrast
-	env.adjustment_saturation = grade_sat
-	if def.get("toon", false):
-		env.adjustment_saturation = 0.62
-		env.adjustment_contrast = 1.18
-		grade_tint = Color(1, 1, 1)
-	Settings.changed.connect(func(k):
-		if k == "gamma":
-			env.adjustment_brightness = Settings.gamma_to_brightness())
-
-	# 后处理层要用的分级参数（色调 / 颗粒 / 暗角）
-	grade = {
-		"tint": grade_tint,
-		"contrast": grade_contrast,
-		"sat": grade_sat,
-		"lift": float(look.get("lift", 0.008)),
-		"grain": float(look.get("grain", 0.018)),
-		"vig": float(look.get("vig", 0.14)),
-	}
-
-	# 环境参数打一行，headless 和正常启动都能看到（也方便对截图）。
-	print("[env] %s tonemap=ACES exp=%.2f ssao=%.2f ssil=%s fog=%s vol=%.4f glow=%.2f/%.2f tint=%s" % [
-		lid, env.tonemap_exposure, env.ssao_intensity, str(env.ssil_enabled),
-		("volumetric" if env.volumetric_fog_enabled else "depth"),
-		(env.volumetric_fog_density if env.volumetric_fog_enabled else env.fog_density),
-		env.glow_intensity, env.glow_hdr_threshold, grade_tint.to_html(false)])
-
-	if outdoor:
-		var sun := DirectionalLight3D.new()
-		sun.rotation_degrees = Vector3(-55, 30, 0)
-		match builder:
-			"field":
-				sun.light_energy = float(def.get("sun_e", 0.8))
-				sun.light_color = Color(0.95, 0.94, 0.88)
-				sun.shadow_enabled = Settings.shadows
-			"city":
-				sun.light_energy = float(def.get("sun_e", 0.25))
-				sun.light_color = Color(0.5, 0.6, 0.8)
-			"suburb":
-				sun.light_energy = float(def.get("sun_e", 0.06))
-				sun.light_color = Color(0.4, 0.5, 0.75)
-			"toon":
-				sun.light_energy = float(def.get("sun_e", 0.9))
-				sun.light_color = Color(1.0, 0.9, 0.7)
-			"mountain":
-				sun.light_energy = float(def.get("sun_e", 0.35))
-				sun.light_color = Color(0.85, 0.90, 1.0)
-				sun.shadow_enabled = Settings.shadows
-			"cruise":
-				sun.light_energy = float(def.get("sun_e", 0.55))
-				sun.light_color = Color(1.0, 0.95, 0.85)
-				sun.shadow_enabled = Settings.shadows
-		# 只有太阳真能照出影子的层才开阴影（麦田白天、山巅、游轮）。
-		# 不夜城和郊区的"太阳"能量只有 0.06~0.25，本来就是夜色补光，
-		# 开阴影看不出区别，却要多画 145 万个三角形 —— 实测直接砍掉。
-		sun.shadow_enabled = Settings.shadows and builder in ["field", "mountain", "cruise"]
-		if sun.shadow_enabled:
-			# 4 级级联把精度留在近处，55 米外不再算阴影，远景直接切掉。
-			sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
-			sun.directional_shadow_split_1 = 0.06
-			sun.directional_shadow_split_2 = 0.18
-			sun.directional_shadow_split_3 = 0.42
-			sun.directional_shadow_blend_splits = true
-			sun.directional_shadow_max_distance = float(def.get("shadow_dist", 55.0))
-			sun.directional_shadow_fade_start = 0.85
-		sun.shadow_bias = 0.04
-		sun.shadow_normal_bias = 1.2
-		sun.light_angular_distance = 0.4
-		sun.name = "SunLight"
-		add_child(sun)
 
 # ------------------------------------------------------------------ 迷宫类
 
@@ -1131,8 +922,33 @@ func _make_light(pos: Vector3, strong_safe := false) -> OmniLight3D:
 	if strong_safe:
 		safe_pts.append(pos)
 	# 实体灯具由 DetailBuilder._build_light_fixtures 统一几何批处理合并生成（消除重复 draw call 与节点）
-	if float(def.get("flicker", 0.0)) > 0.0:
-		flickers.append({"l": l, "base": l.light_energy, "seed": rng.randf() * 100.0})
+	# LOOK2：闪烁只落在少数灯管上（flicker 概率 × 0.35，L0 约 12%），
+	# 幅度收敛到亮度 ±8%（见 level_runtime._tick_flicker）——荧光灯老化是偶尔抖一下，
+	# 整层齐闪就成了蹦迪。选中的灯管额外带一块自发光灯罩贴片，闪烁时灯罩跟着暗下去。
+	var fk := float(def.get("flicker", 0.0))
+	if fk > 0.0 and not bool(get_meta("is_tile", false)) and rng.randf() < clampf(fk, 0.0, 1.0) * 0.35:
+		var f := {"l": l, "base": l.light_energy, "seed": rng.randf() * 100.0}
+		if not bool(def.get("outdoor", false)):
+			var fx := MeshInstance3D.new()
+			var pm := PlaneMesh.new()
+			pm.size = Vector2(1.2, 0.26)
+			var fm := StandardMaterial3D.new()
+			fm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+			fm.cull_mode = BaseMaterial3D.CULL_DISABLED
+			fm.albedo_color = Color(0.05, 0.05, 0.05)
+			fm.emission_enabled = true
+			fm.emission = l.light_color
+			fm.emission_energy_multiplier = 1.9
+			pm.material = fm
+			fx.mesh = pm
+			fx.material_override = fm
+			fx.position = l.position + Vector3(0, -0.05, 0)
+			fx.rotation_degrees = Vector3(180, 0, 0)
+			fx.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			fx.name = "FlickerDiffuser"
+			add_child(fx)
+			f["fx"] = fx
+		flickers.append(f)
 	return l
 
 ## 不建真实光源时用的占位灯。整块共用一个，退出时释放（见 _exit_tree）。

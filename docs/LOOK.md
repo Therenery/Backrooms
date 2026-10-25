@@ -2,6 +2,10 @@
 
 > 2026-10-26 整理。记录这一轮画面改造的最终参数、贴图管线、后处理方案，以及实测的 draw call 数字。
 > 后续调画面先读这份，避免凭印象反复横跳。
+>
+> **2026-10-26 LOOK2 更新**：环境/后期配置整体搬到 `scripts/world/look_env.gd`
+> （按层 id + builder 两级配置表，新增每层雾色温与 SSR 点名），本文第 1/2 节的
+> 参数表现以 look_env.gd 为准；本轮改动明细见 `docs/LOOK2.md`。
 
 ---
 
@@ -13,7 +17,8 @@
 
 ## 1. 分层基调（LOOK 表）
 
-重点层各有一套很轻的色调。定义在 `scripts/world/level.gd` 顶部的 `LOOK` 常量：
+重点层各有一套很轻的色调。定义在 `scripts/world/look_env.gd` 顶部的 `LOOK` 常量
+（2026-10-26 前在 `level.gd`，现已随管线一起搬走）：
 
 | 层 | exp 曝光 | contrast 对比 | sat 饱和 | tint 色偏 | ssao 遮蔽 | vol 体积雾密度 | lift 暗部抬升 | grain 颗粒 | vig 暗角 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -25,7 +30,7 @@
 
 ---
 
-## 2. WorldEnvironment（`level.gd` 的 `_make_env()`）
+## 2. WorldEnvironment（`look_env.gd` 的 `make_env()`）
 
 | 项 | 值 | 说明 |
 | --- | --- | --- |

@@ -400,6 +400,7 @@ func _physics_process(delta: float) -> void:
 	speed2d = Vector2(velocity.x, velocity.z).length()
 	_tick_stats(delta)
 	_head_bob(delta)
+	_tick_camera_feel(delta)
 	_tick_footstep(delta)
 
 ## 防止掉出关卡 / 掉进虚空。
@@ -605,6 +606,47 @@ func _head_bob(delta: float) -> void:
 	_bob_t += delta * sp * 1.6
 	cam.position.y = sin(_bob_t * 2.0) * 0.028 * minf(sp / WALK_SPEED, 1.2)
 	cam.position.x = cos(_bob_t) * 0.02 * minf(sp / WALK_SPEED, 1.2)
+
+# ---- LOOK2 相机手感 ----
+# 手持晃动 / 奔跑 FOV / 急停回弹。三条都刻意调小：追求"手拿着设备"的真实感，
+# 幅度大到能被感知为"晃"就过头了。
+var _sway_t := 0.0
+var _fov_cur := 0.0
+var _rebound := 0.0
+var _last_speed := 0.0
+
+func _tick_camera_feel(delta: float) -> void:
+	if cam == null:
+		return
+	if flying or Game.is_spectator() or dead:
+		cam.rotation = Vector3.ZERO
+		cam.fov = Settings.fov
+		head.rotation.x = pitch
+		return
+	# 1) 手持晃动：两轴低频叠加噪声。站住时只剩呼吸幅度，走动时略大。
+	#    幅度上限约 0.004 弧度（0.23°），低于人类可感知的"摇晃"，只留质感。
+	_sway_t += delta
+	var sway_amp := 0.0016 + 0.0022 * clampf(speed2d / RUN_SPEED, 0.0, 1.0)
+	var nx := sin(_sway_t * 1.1) * 0.6 + sin(_sway_t * 2.7 + 1.3) * 0.4
+	var ny := sin(_sway_t * 1.4 + 0.7) * 0.6 + sin(_sway_t * 3.1 + 2.1) * 0.4
+	cam.rotation = Vector3(ny * sway_amp, nx * sway_amp, nx * sway_amp * 0.5)
+	# 2) 奔跑 FOV：平滑推到 82 左右。基础 FOV 已经 ≥82 就不再推（玩家自己调高了）。
+	var want_run: bool = Input.is_action_pressed("sprint") and Game.stamina > 1.0 \
+		and speed2d > WALK_SPEED + 0.5 and not crouched and is_on_floor()
+	var target_fov := Settings.fov + clampf(82.0 - Settings.fov, 0.0, 8.0) * (1.0 if want_run else 0.0)
+	if _fov_cur <= 0.0:
+		_fov_cur = Settings.fov
+	_fov_cur = lerpf(_fov_cur, target_fov, 1.0 - exp(-6.0 * delta))
+	cam.fov = _fov_cur
+	# 3) 急停回弹：速度骤降（松开 sprint 撞墙、急停转身）时给一个很小的前倾，
+	#    用指数衰减自然回弹。上限 0.035 弧度（2°）。
+	var dv := _last_speed - speed2d
+	_last_speed = speed2d
+	if dv > 2.5 and is_on_floor():
+		_rebound = minf(_rebound + dv * 0.008, 0.035)
+	_rebound = lerpf(_rebound, 0.0, 1.0 - exp(-8.0 * delta))
+	# head.rotation.x 平时只在鼠标移动时写，这里每帧补上回弹偏移
+	head.rotation.x = pitch + _rebound
 
 func _tick_stats(delta: float) -> void:
 	if Game.is_creative() or Game.is_spectator():

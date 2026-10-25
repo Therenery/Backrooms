@@ -83,7 +83,7 @@ func _process(delta: float) -> void:
 			_report()
 			var img: Image = get_viewport().get_texture().get_image()
 			if img != null:
-				var dir := "F:/__AI__/agents/dsh/shots"
+				var dir := "res://docs/shots"
 				DirAccess.make_dir_recursive_absolute(dir)
 				img.save_png("%s/%s_%s.png" % [dir, _tag, _levels[_idx]])
 			_stage = 3

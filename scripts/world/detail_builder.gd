@@ -64,6 +64,9 @@ static func build_all_details(level: Node3D, def: Dictionary, rng: RandomNumberG
 	# 4. 地面杂物（纸箱、纸团、报纸、易拉罐、塑料瓶、烟头、散落文件、碎石、破布等 MultiMesh 批处理）
 	_build_clutter(level, wall_segments, walk_pts, builder, id, spawn, rng, stats)
 
+	# 4.5 程序化污渍（LOOK2）：地面水渍/污渍、墙脚蹭痕，MultiMesh 批处理
+	_build_stains(level, wall_segments, walk_pts, builder, id, spawn, rng, stats)
+
 	# 5. 各层专属家具与大型陈设（office, hotel, garage, station, library, bathroom, city 等）
 	_build_furniture(level, walk_pts, wall_segments, builder, id, wall_h, cell, spawn, rng, stats)
 
@@ -569,6 +572,90 @@ static func _apply_multimesh(mm: MultiMeshInstance3D, xforms: Array) -> void:
 	mm.multimesh.instance_count = count
 	for idx in range(count):
 		mm.multimesh.set_instance_transform(idx, xforms[idx])
+
+## -------------------------------------------------------------------------------------------------
+## 四·五、程序化污渍（LOOK2）
+## 地面水渍/污渍 + 墙脚蹭痕。全部走 MultiMesh（各 1 个 draw call），密度克制：
+## 地面约每 65 平米一处、墙脚每 3~4 段墙一处。靠墙角权重更高——真实建筑里
+## 污渍就集中在墙根、门边和常走路径上。
+## 潮湿地表（车库/瓷砖/沥青）用低粗糙度暗斑，灯光下有一层湿膜高光；
+## 地毯层（迷宫/旅馆/办公）用哑光深斑；L0/L26 的潮湿地毯用介于两者之间的湿斑。
+## -------------------------------------------------------------------------------------------------
+static func _build_stains(level: Node3D, segments: Array, walk_pts: Array, builder: String, id: String, spawn: Vector3, rng: RandomNumberGenerator, stats: Dictionary) -> void:
+	if walk_pts.is_empty():
+		return
+	var wet: bool = builder in ["garage", "bathroom", "station", "pipes", "city", "suburb"] \
+		or id in ["L37", "L268", "L61", "L3", "L11"]
+	var damp_carpet: bool = id in ["L0", "L26"]
+	var floor_mat: StandardMaterial3D
+	if wet:
+		floor_mat = _get_mat("stain_wet", Color(0.05, 0.05, 0.06, 0.35), 0.14)
+	elif damp_carpet:
+		# L0 潮湿地毯：Wikidot 描述地毯是湿的。湿斑压得很淡（alpha 0.22），
+		# 粗糙度 0.45——灯光扫过时有一点点反光，又不至于像积水。
+		floor_mat = _get_mat("stain_damp", Color(0.07, 0.065, 0.06, 0.22), 0.45)
+	else:
+		floor_mat = _get_mat("stain_dry", Color(0.09, 0.08, 0.07, 0.30), 0.95)
+	floor_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	var scuff_mat := _get_mat("stain_scuff", Color(0.10, 0.10, 0.10, 0.22), 0.90)
+	scuff_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+
+	# --- 地面污渍 ---
+	var area_sqm := float(walk_pts.size()) * 16.0
+	var floor_n := clampi(int(area_sqm / 65.0), 14, 90)
+	var floor_mm := MultiMeshInstance3D.new()
+	var pm := PlaneMesh.new()
+	pm.size = Vector2(1.0, 1.0)
+	pm.material = floor_mat
+	floor_mm.multimesh = MultiMesh.new()
+	floor_mm.multimesh.transform_format = MultiMesh.TRANSFORM_3D
+	floor_mm.multimesh.mesh = pm
+	floor_mm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	floor_mm.name = "StainFloor"
+	var floor_xforms: Array = []
+	for i in range(floor_n):
+		var p: Vector3
+		if not segments.is_empty() and rng.randf() < 0.6:
+			var seg: Dictionary = segments[rng.randi() % segments.size()]
+			p = seg["start"].lerp(seg["end"], rng.randf()) + seg["normal"] * rng.randf_range(0.1, 1.1)
+		else:
+			p = walk_pts[rng.randi() % walk_pts.size()] + Vector3(rng.randf_range(-1.2, 1.2), 0, rng.randf_range(-1.2, 1.2))
+		if p.distance_to(spawn) < 2.0:
+			continue
+		var s := rng.randf_range(0.5, 1.6)
+		var basis := Basis.from_scale(Vector3(s, 1.0, s * rng.randf_range(0.6, 1.0))).rotated(Vector3.UP, rng.randf() * TAU)
+		floor_xforms.append(Transform3D(basis, Vector3(p.x, 0.02, p.z)))
+	_apply_multimesh(floor_mm, floor_xforms)
+	level.add_child(floor_mm)
+
+	# --- 墙脚蹭痕（竖直小面片，贴墙） ---
+	if segments.is_empty():
+		stats["stains"] = floor_xforms.size()
+		return
+	var scuff_n := clampi(segments.size() / 3, 8, 60)
+	var scuff_mm := MultiMeshInstance3D.new()
+	var qm := QuadMesh.new()
+	qm.size = Vector2(1.0, 1.0)
+	qm.material = scuff_mat
+	scuff_mm.multimesh = MultiMesh.new()
+	scuff_mm.multimesh.transform_format = MultiMesh.TRANSFORM_3D
+	scuff_mm.multimesh.mesh = qm
+	scuff_mm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	scuff_mm.name = "StainScuffs"
+	var scuff_xforms: Array = []
+	for i in range(scuff_n):
+		var seg2: Dictionary = segments[rng.randi() % segments.size()]
+		var n: Vector3 = seg2["normal"]
+		var wp: Vector3 = seg2["start"].lerp(seg2["end"], rng.randf()) + n * 0.03 + Vector3(0, rng.randf_range(0.12, 0.7), 0)
+		if wp.distance_to(spawn) < 1.5:
+			continue
+		var s2 := rng.randf_range(0.25, 0.7)
+		var basis2 := Basis.from_scale(Vector3(s2, s2 * rng.randf_range(0.6, 1.6), 1.0)).rotated(Vector3.UP, atan2(n.x, n.z))
+		scuff_xforms.append(Transform3D(basis2, wp))
+	_apply_multimesh(scuff_mm, scuff_xforms)
+	level.add_child(scuff_mm)
+
+	stats["stains"] = floor_xforms.size() + scuff_xforms.size()
 
 ## -------------------------------------------------------------------------------------------------
 ## 四、家具与大型陈设（按 builder：office, hotel, garage, station, library, bathroom, city）
