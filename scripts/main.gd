@@ -27,6 +27,7 @@ var craft_grids := {"small": [{}, {}, {}, {}], "table": [{}, {}, {}, {}, {}, {},
 var paused := false
 var autosave_t := 0.0
 var travel_lock := false
+var pending_restore_pos := Vector3.INF   # 读档后要恢复的玩家坐标（_load_level 尾部消费）
 var remote_root: Node3D
 
 # ---- 死亡代价（可配置开关，默认开）----
@@ -170,12 +171,15 @@ func continue_save(wname: String) -> void:
 	Game.new_world(int(data.get("seed", 1)), str(data.get("difficulty", "normal")), str(data.get("mode", "survival")), wname)
 	Saves.apply_loaded(data)
 	_enter_game(Game.level_id)
-	# 恢复物品与位置
+	# 已探索层从存档恢复（死亡画面的「到过的层」要跨会话保留）
+	for lid in Game.explored.keys():
+		run_levels[lid] = true
+	# 恢复物品与位置：位置挂起，等 _load_level 尾部再摆（否则被出生点覆盖）
 	var inv = data.get("inventory", [])
 	player.set_inventory(inv)
 	var pos = data.get("pos")
 	if pos != null and pos.size() == 3:
-		player.global_position = Vector3(pos[0], pos[1], pos[2])
+		pending_restore_pos = Vector3(pos[0], pos[1], pos[2])
 
 func _enter_game(level_id: String) -> void:
 	menus.hide_all()
@@ -323,7 +327,15 @@ func _load_level(id: String) -> void:
 	Game.enter_level(id)
 	player.global_position = level.get_spawn()
 	player.velocity = Vector3.ZERO
+	# 读档恢复：continue_save 先于本函数的异步尾部跑完，直接在它里面摆位置
+	# 会被这里覆盖成出生点（续档后瞬移回出生点的根因）。跟 /tp 一样走挂起恢复。
+	if pending_restore_pos != Vector3.INF:
+		player.global_position = pending_restore_pos
+		pending_restore_pos = Vector3.INF
 	_refresh_avatars()
+	# 切层/读档完成后的自动存档（单人）：此时玩家已在最终落点，存出来的才是有效状态
+	if not Net.connected and Game.in_game:
+		Saves.save_game(player)
 	# 如果这次切层是 /tp 触发的，落点要修正到玩家指定的坐标
 	if chat_ui != null:
 		chat_ui.apply_pending_tp()
@@ -373,9 +385,8 @@ func _on_level_entered(_id: String) -> void:
 	if player:
 		Game.entry_pos = player.global_position
 	run_levels[Game.level_id] = true
-	# 进新层自动存档（单人）
-	if not Net.connected:
-		Saves.save_game(player)
+	# 自动存档挪到 _load_level 尾部（位置恢复之后再存）：
+	# 这里在装载中途触发，玩家还站在原点附近，会把好档覆盖成垃圾坐标。
 
 func _on_died(cause: String) -> void:
 	get_tree().call_group("hud", "fade_in")

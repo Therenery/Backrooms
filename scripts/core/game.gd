@@ -13,6 +13,7 @@ var world_name := ""
 var difficulty := "normal"     # peaceful|easy|normal|hard
 var game_mode := "survival"    # survival|creative|spectator
 var level_id := "L0"
+var explored := {}             # 到过的层 id -> true（跨会话随存档持久化）
 var entry_pos := Vector3.ZERO  # 当前层的进入点（重生用）
 var spawn_point := Vector3.ZERO # 玩家设定过的重生点（床位）
 
@@ -71,6 +72,7 @@ func new_world(seed: int, diff: String, mode: String, wname := "") -> void:
 	world_mode = mode   # 世界设定的模式；专用服务器本地是旁观者，但发给客户端的是这个
 	world_name = wname if wname != "" else str(seed)
 	level_id = "L0"
+	explored = {}
 	hp = 100.0; hunger = 100.0; sanity = 100.0; stamina = 100.0
 	buff_time = 0.0; infection = 0.0; presses = 0
 	spawn_point = Vector3.INF
@@ -97,6 +99,7 @@ func msg(t2: String, col := Color(1, 1, 1)) -> void:
 
 func enter_level(id: String) -> void:
 	level_id = id
+	explored[id] = true
 	level_entered.emit(id)
 
 func tr2(key: String) -> String:

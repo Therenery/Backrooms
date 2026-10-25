@@ -41,6 +41,7 @@ func save_game(player: Node3D) -> bool:
 		"difficulty": Game.difficulty,
 		"mode": Game.game_mode,
 		"level": Game.level_id,
+		"explored": Game.explored.keys(),
 		"hp": Game.hp, "hunger": Game.hunger, "sanity": Game.sanity,
 		"stamina": Game.stamina, "infection": Game.infection,
 		"pos": null, "spawn": null,
@@ -49,6 +50,10 @@ func save_game(player: Node3D) -> bool:
 		"vfs": VFS.to_dict() if get_node_or_null("/root/VFS") else {},
 	}
 	if player:
+		# 兜底：玩家还没被摆到出生点/恢复位（仍在原点附近）时不落盘，
+		# 防止把未初始化的坐标写进存档
+		if player.global_position.length() < 0.001:
+			return false
 		data["pos"] = [player.global_position.x, player.global_position.y, player.global_position.z]
 	if Game.spawn_point != Vector3.INF:
 		data["spawn"] = [Game.spawn_point.x, Game.spawn_point.y, Game.spawn_point.z]
@@ -86,6 +91,12 @@ func apply_loaded(data: Dictionary) -> void:
 	Game.sanity = float(data.get("sanity", 100.0))
 	Game.stamina = float(data.get("stamina", 100.0))
 	Game.infection = float(data.get("infection", 0.0))
+	Game.explored = {}
+	var ex = data.get("explored", [])
+	if typeof(ex) == TYPE_ARRAY:
+		for lid in ex:
+			Game.explored[str(lid)] = true
+	Game.explored[Game.level_id] = true
 	var sp = data.get("spawn")
 	if sp != null and sp.size() == 3:
 		Game.spawn_point = Vector3(sp[0], sp[1], sp[2])
