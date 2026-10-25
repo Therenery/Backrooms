@@ -2,6 +2,13 @@ extends Node
 ## 游戏内资料库：层级 / 实体 / 物品 / 组织。
 ## 是 Wikidot 英文站内容的摘要，并附原页链接，供游戏内电脑查阅。
 ## body 为段落数组。cat: level / entity / object / group
+##
+## 层级页除正文外还有三个可被代码读取的字段：
+##   difficulty  生存难度，照原页难度框抄（"0"~"5"、"?"、"Ψ"、"Blanche"）
+##   exits       出口数组，每项 {to, via}
+##   entrances   入口数组，结构同上
+## to 用本工程的层级 id（L1 / HUB / L0B …）。本工程没有的目标写成空串，
+## 具体去向写在 via 里，免得指到一个不存在的层级。via 目前只有中文。
 
 const PAGE_ORDER := [
 	"level-0","level-1","level-2","level-3","level-4","level-5","level-6",
@@ -16,6 +23,14 @@ const BASE_URL := "https://backrooms-wiki.wikidot.com/"
 
 const PAGES := {
 	"level-0": {"cat": "level", "title": "Level 0 — 阈限 | Threshold",
+		"difficulty": "1",
+		"exits": [
+			{"to": "L1", "via": "找一堵明灭闪动的墙，撞进去"},
+		],
+		"entrances": [
+			{"to": "", "via": "从现实世界切出，这是最常见的入口"},
+			{"to": "L0B", "via": "灯声安静下来、地毯变干、房间像在施工时，可能找到一扇通往 0.2 的门"},
+		],
 		"body_zh": ["后室的标准入口：约六亿平方英里的黄色空房，潮湿地毯与荧光灯嗡鸣。",
 			"线性空间在这里失效——沿直线走会回到起点，回头会看到不一样的路。",
 			"实体传闻很多，经证实的几乎没有。真正的危险是脱水、迷路和你自己的脑子。",
@@ -25,6 +40,16 @@ const PAGES := {
 			"Entity sightings are unconfirmed. The real dangers are thirst, getting lost, and your own mind.",
 			"Exit: find a flickering wall and walk through to Level 1."]},
 	"level-1": {"cat": "level", "title": "Level 1 — 可居区 | The Habitable Zone",
+		"difficulty": "1",
+		"exits": [
+			{"to": "L2", "via": "沿管道和仪表逐渐出现的走廊一直走下去"},
+			{"to": "HUB", "via": "按特定顺序穿门走走廊"},
+		],
+		"entrances": [
+			{"to": "L0", "via": "穿过明灭的墙"},
+			{"to": "L11", "via": "城市里某些建筑的入口"},
+			{"to": "", "via": "另有若干门通向 Level 12、40、46、54、162、215、330、409、726 等，本工程未实装"},
+		],
 		"body_zh": ["水泥 halls 与停车场的混合体，温度宜人，是流浪者的主要聚居层。",
 			"头顶的管道会随机传来敲击声；地面偶见积水。",
 			"M.E.G. 阿尔法基地、B.N.T.G. 商人之堡、汤姆餐馆都在这层，新手很容易得到帮助。",
@@ -34,6 +59,16 @@ const PAGES := {
 			"M.E.G. Base Alpha, the B.N.T.G. Trader's Keep and Tom's Diner are all here.",
 			"Exits: flickering walls to Level 2; glyph-marked doors to The Hub."]},
 	"level-2": {"cat": "level", "title": "Level 2 — 管道 | Abandoned Utility Halls",
+		"difficulty": "3",
+		"exits": [
+			{"to": "L1", "via": "未上锁的门"},
+			{"to": "L3", "via": "未上锁的门"},
+			{"to": "L4", "via": "未上锁的门"},
+		],
+		"entrances": [
+			{"to": "L1", "via": "走进比平常更长的走廊"},
+			{"to": "", "via": "也有人从前厅直接切出掉进来"},
+		],
 		"body_zh": ["闷热的维修走廊，遍布机器与蒸汽管线；温度随深度上升，危险也随之上升。",
 			"出口：墙上和走廊里未上锁的金属门，通 Level 1、3、4。",
 			"实体：笑魇、死亡飞蛾偶尔出现。带上光。"],
@@ -41,6 +76,19 @@ const PAGES := {
 			"Exits: unlocked metal doors leading to Levels 1, 3 and 4.",
 			"Entities: Smilers and Death Moths on occasion. Bring light."]},
 	"level-3": {"cat": "level", "title": "Level 3 — 电站 | Electrical Station",
+		"difficulty": "4",
+		"exits": [
+			{"to": "L4", "via": "非 Entity 81 的电梯，随机去 4 或 5"},
+			{"to": "L5", "via": "同上，电梯随机"},
+			{"to": "L11", "via": "阿尔法基地里一扇门直通 Level 11 的入口"},
+			{"to": "", "via": "偶尔出现停着车的房间，上车去 Level 69"},
+		],
+		"entrances": [
+			{"to": "L2", "via": "Level 2 的大量门，多数被路障和告示挡住"},
+			{"to": "L4", "via": "任意非 Entity 81 的电梯"},
+			{"to": "L5", "via": "任意非 Entity 81 的电梯"},
+			{"to": "L11", "via": "砖砌内墙的建筑"},
+		],
 		"body_zh": ["砖石机房与电缆隧道，机器轰鸣。极罕见的情况下，卡进墙里的尸体连同紧邻的墙面会整体变成紫色——称为“紫化”，至今只记录到十七例。",
 			"物资丰富：火盐、皇家口粮、甚至超级杏仁水都有人捡到过；实体也多。",
 			"出口：电梯上 Level 4，或原路深入回 Level 2。"],
@@ -48,6 +96,20 @@ const PAGES := {
 			"Rich supplies: Firesalt, Royal Rations, even Super Almond Water; so are entities.",
 			"Exits: elevator up to Level 4, or back down to Level 2."]},
 	"level-4": {"cat": "level", "title": "Level 4 — 空办公室 | Abandoned Office",
+		# 待核：原页正在重写，生存难度框是空的，只有占位符。
+		"difficulty": "?",
+		"exits": [
+			{"to": "L5", "via": "办公室式楼梯"},
+			{"to": "L6", "via": "办公室式楼梯或电梯"},
+			{"to": "L3", "via": "电梯"},
+			{"to": "", "via": "极少见的地下室楼梯通向 Level 71"},
+		],
+		"entrances": [
+			{"to": "HUB", "via": "在枢纽厅切进墙里"},
+			{"to": "L3", "via": "电梯"},
+			{"to": "L2", "via": "未上锁的门"},
+			{"to": "L283", "via": "掉进「坑」有概率从天花板穿进来"},
+		],
 		"body_zh": ["无限延伸的空办公室，安全层的标准配置。",
 			"售货机、饮水机、喷泉里都是杏仁水——补给的首选之地。",
 			"出口：楼梯上 Level 5、下 Level 6，电梯回 Level 3。注意：出口会在你移开视线时消失。",
@@ -57,6 +119,20 @@ const PAGES := {
 			"Exits: stairs up to Level 5, down to Level 6, elevator back to 3. Exits vanish when unobserved.",
 			"The Office Market traders hold ground here."]},
 	"level-5": {"cat": "level", "title": "Level 5 — 恐怖酒店 | Terror Hotel",
+		"difficulty": "2",
+		"exits": [
+			{"to": "L3", "via": "电梯"},
+			{"to": "L4", "via": "沿楼梯往回走"},
+			{"to": "L6", "via": "锅炉房深处，极热，不建议"},
+			{"to": "L9", "via": "深色木门"},
+			{"to": "", "via": "另有森林景色的门去 Level 63、金属门去 98、木门去 427、街机去 40"},
+		],
+		"entrances": [
+			{"to": "L3", "via": "电梯"},
+			{"to": "L4", "via": "老式楼梯"},
+			{"to": "L10", "via": "Level 10 的房屋"},
+			{"to": "", "via": "另有 Level 25 街机、Level 19 破损的门、Level 54 未锁的门等"},
+		],
 		"body_zh": ["一间 1930 年代的无限酒店，干净得不正常：没有灰尘、没有指纹、没有活物。",
 			"低语、轻拍肩膀、画像的注视——理智的流失从这里开始。",
 			"出口：电梯回 Level 3，楼梯回 Level 4；深入锅炉房下 Level 6；深色木门通 Level 9。"],
@@ -64,6 +140,17 @@ const PAGES := {
 			"Whispers, taps, the paintings' gaze — sanity slips from here.",
 			"Exits: elevator to 3, stairs to 4; the boiler room leads down to 6; a dark wooden door leads to 9."]},
 	"level-6": {"cat": "level", "title": "Level 6 — 熄灯 | Lights Out",
+		# 待核：页面标记 outdated，生存难度框没有数字。
+		"difficulty": "?",
+		"exits": [
+			{"to": "L7", "via": "往深处走，听见海浪声就找向下的楼梯"},
+			{"to": "L61", "via": "绊到一根电线"},
+			{"to": "", "via": "极冷的金属大门通向 Level 129"},
+		],
+		"entrances": [
+			{"to": "L5", "via": "锅炉房"},
+			{"to": "L4", "via": "Base Omega 附近"},
+		],
 		"body_zh": ["一层被黑暗彻底吞没的档案库。任何带入的光源都不起作用。",
 			"隔音室般的死寂，加上幻听。没有发现实体——但走进去的人很少走出来。",
 			"出口：听。找到海浪声的方向，一直走，直到摸到向下的楼梯。下 Level 7。"],
@@ -71,16 +158,46 @@ const PAGES := {
 			"Anechoic silence, then hallucinated sound. No entities confirmed — few ever walk out.",
 			"Exit: listen. Walk toward waves until you find stairs down, to Level 7."]},
 	"level-7": {"cat": "level", "title": "Level 7 — 深海恐惧 | Thalassophobia",
+		"difficulty": "4",
+		"exits": [
+			{"to": "L8", "via": "午夜带高山体侧面的水下洞穴"},
+			{"to": "L9", "via": "入口房以西约 150 米的圆形石柱阵，中央有一扇木门"},
+			{"to": "", "via": "潜入深渊到昏迷会去 Level 83"},
+		],
+		"entrances": [
+			{"to": "L6", "via": "向下的楼梯直通入口房"},
+			{"to": "L8", "via": "传闻 Level 8 地面的水坑也能进来"},
+		],
 		"body_zh": ["淹没的黑暗大厅，水深及胸；或许有更深处。恐惧不是实体，而是水面之下看不到的东西。",
 			"出口：深处一个海底洞穴通往 Level 8；水下石台上有一扇木门，通往 Level 9。"],
 		"body_en": ["Drowned dark halls, chest-deep water — maybe deeper. The fear is what's below the surface.",
 			"Exits: an undersea cave to Level 8; a wooden door on a submerged shelf leads to Level 9."]},
 	"level-8": {"cat": "level", "title": "Level 8 — 洞穴系统 | Cave Systems",
+		"difficulty": "4",
+		"exits": [
+			{"to": "L9", "via": "沿第九大道走到尽头的水池"},
+			{"to": "", "via": "掉进焦油池的幸存者称醒来在 Level 41 或 91"},
+		],
+		"entrances": [
+			{"to": "L6", "via": "第九大道的起点水池"},
+		],
 		"body_zh": ["无边潮湿的岩洞，塌方与回声。笑魇在暗处等你先睡着。",
 			"最常见的离开方式：地面错了——在 Level 8 的地板上掉穿下去，落到 Level 9。"],
 		"body_en": ["Endless damp caves, rockfalls and echoes. Smilers wait for you to sleep first.",
 			"The usual way out: the floor glitches underfoot and you fall through to Level 9."]},
 	"level-9": {"cat": "level", "title": "Level 9 — 郊区 | The Suburbs",
+		"difficulty": "5",
+		"exits": [
+			{"to": "L11", "via": "跟着箭头路牌走 100 到 200 英里"},
+			{"to": "L10", "via": "离开步道走进草地"},
+			{"to": "L283", "via": "找到游乐场，钻进内壁有白色发光窗的管道"},
+			{"to": "", "via": "步道也通向 Level 9.1；切穿街面去 Level 60；进房子有概率去 Level 53"},
+		],
+		"entrances": [
+			{"to": "L8", "via": "随机踩穿地板"},
+			{"to": "L94", "via": "Level 94 里会动的房子，很少见"},
+			{"to": "", "via": "Level 34 的下水道、Level 40 的旋转门、Level 25 的黄色街机等"},
+		],
 		"body_zh": ["永夜的郊区小镇。枯树、空房、像在脑子里开了电视雪花。心智侵蚀很严重。",
 			"出口：跟带箭头的街牌走，一百到二百英里，可抵达 Level 11（游戏里缩短了）。",
 			"通向草地的步道会拐向 Level 10。"],
@@ -88,6 +205,17 @@ const PAGES := {
 			"Exit: follow the arrowed street signs 100–200 miles to Level 11 (shortened in-game).",
 			"Paths into the grass can bend toward Level 10."]},
 	"level-10": {"cat": "level", "title": "Level 10 — 麦田 | Bumper Crop",
+		"difficulty": "1",
+		"exits": [
+			{"to": "L11", "via": "沿土路走很久"},
+			{"to": "", "via": "找到一片油菜花走进去，去 Level 184"},
+			{"to": "", "via": "游进湖里可能到某个水域层级"},
+		],
+		"entrances": [
+			{"to": "L9", "via": "通向草地的步道"},
+			{"to": "L11", "via": "某些街道后面的土路"},
+			{"to": "", "via": "Level 25 的街机"},
+		],
 		"body_zh": ["无边无际的麦田，永远的阴天正午，偶有细雨。拨开麦子走，别停。",
 			"这里几乎没有补给，也没有实体——安静得像被谁按了静音。",
 			"沿土路走一阵，可能走到 Level 11；M.E.G. 的谷仓庇护所给过路人留床位。"],
@@ -95,6 +223,19 @@ const PAGES := {
 			"No supplies, no entities — quiet like someone pressed mute.",
 			"Following the dirt road can reach Level 11; the M.E.G. Granary Shelter keeps bunks open."]},
 	"level-11": {"cat": "level", "title": "Level 11 — 不夜城 | The City That Never Sleeps",
+		"difficulty": "2",
+		"exits": [
+			{"to": "L10", "via": "某些街道后面的土路"},
+			{"to": "L33", "via": "走进商场或购物中心"},
+			{"to": "L232", "via": "走进「Caspian's Antiques」古董店"},
+			{"to": "", "via": "出口极多，几乎每层都有通道；原文只列关键项"},
+		],
+		"entrances": [
+			{"to": "", "via": "从几乎任何层级都可能意外掉进来"},
+			{"to": "L9", "via": "跟着箭头路牌走到底"},
+			{"to": "L10", "via": "沿土路走"},
+			{"to": "HUB", "via": "第 10 条隧道里那扇没锁的门"},
+		],
 		"body_zh": ["无人的不夜城，后室的非正式枢纽层，安全。高楼是黑曜石镜面的幕墙。",
 			"商店永远有货——它们在你不看的时候补满。",
 			"首都城区、B.N.T.G. 的新时报广场、M.E.G. 前哨都在这里；新时报广场只收冲压币。",
@@ -104,6 +245,17 @@ const PAGES := {
 			"The Capital, B.N.T.G.'s New Times Square and an M.E.G. outpost all sit here; NTS takes presses only.",
 			"Flickering walls here lead almost anywhere — a true hub level."]},
 	"level-37": {"cat": "level", "title": "Level 37 — 浅水 | Sublimity",
+		"difficulty": "0",
+		"exits": [
+			{"to": "", "via": "泡进水里可能浮到 Level 130 的泳池"},
+			{"to": "", "via": "封闭的黑暗隧道通向 Level 43"},
+			{"to": "", "via": "走廊极少见地通向 Level 233"},
+		],
+		"entrances": [
+			{"to": "", "via": "潜入 Level 58 或 119 的水里"},
+			{"to": "", "via": "Level 233 的瓷砖区域"},
+			{"to": "", "via": "Level 25 的街机"},
+		],
 		"body_zh": ["纯白瓷砖、浅水池、没有声音被压扁的回响——这里完全无生命。",
 			"水里溶着泻盐，泡一会儿理智会自己涨回来。",
 			"Wiki 记载的出口通向更深层的水域层级；在游戏里，明灭的墙会带你回 Level 11。"],
@@ -111,6 +263,17 @@ const PAGES := {
 			"Epsom-salt water steadily restores sanity while you soak.",
 			"Wiki exits lead deeper; here, flickering walls return you to Level 11."]},
 	"level-94": {"cat": "level", "title": "Level 94 — 动画 | Motion",
+		# 待核：原页难度框只渲染出占位符，没有数字。
+		"difficulty": "?",
+		"exits": [
+			{"to": "", "via": "通过动画之王的试炼，被送到某个主层"},
+			{"to": "L7", "via": "某些房屋"},
+			{"to": "L9", "via": "某些房屋"},
+			{"to": "", "via": "某些房屋通向 Level 53"},
+		],
+		"entrances": [
+			{"to": "HUB", "via": "枢纽厅地面会出现一个缓慢合拢的长方形洞口"},
+		],
 		"body_zh": ["一座定格动画风格的卡通小镇，一切都蒙着老胶片的褐色与抖动。",
 			"白天安静。入夜，放映开始：它们从角落走出来，别被追上。",
 			"维基记载通过动画之王的试炼离开，或从房屋进入 Level 7、9；水塔存着杏仁水。"],
@@ -118,6 +281,17 @@ const PAGES := {
 			"Quiet by day. At night the screening starts and they step out — don't be caught.",
 			"Per the wiki, the Animation King's trial or certain houses lead out to 7 and 9; the tower stores Almond Water."]},
 	"the-hub": {"cat": "level", "title": "The Hub — 枢纽厅",
+		"difficulty": "1",
+		"exits": [
+			{"to": "L1", "via": "第 7 条隧道里那扇没锁的门"},
+			{"to": "L11", "via": "第 10 条隧道里那扇没锁的门"},
+			{"to": "L94", "via": "地面偶尔出现缓慢合拢的长方形洞口"},
+			{"to": "", "via": "第 5 条隧道通向 Level 178；其余门要对应的层级钥匙，且只能单向通过"},
+		],
+		"entrances": [
+			{"to": "L1", "via": "按特定顺序穿门走走廊"},
+			{"to": "", "via": "从任何层切出都可能掉进来；也可能在某层临时出现一扇门"},
+		],
 		"body_zh": ["一条无限延伸的暖光隧道，两侧是没有编号的门。",
 			"绝大多数门需要对应的层级钥匙（Object 2）才能打开。",
 			"地面偶尔会开出一个缓慢合拢的地洞——那是通往 Level 94 的路。理智在这里缓慢恢复。"],
@@ -128,36 +302,127 @@ const PAGES := {
 
 
 	"level-21": {"cat": "level", "title": "Level 21 — 编号之门 | Numbered Doors",
+		"difficulty": "4",
+		"exits": [
+			{"to": "", "via": "走廊两侧的门随机通向任何地方，包括负数层和子层；也可能把你放回本层或卡在墙上"},
+		],
+		"entrances": [
+			{"to": "", "via": "Level 13 墙上的裂缝最稳定，Level 11、9、6 也偶见"},
+			{"to": "", "via": "从 Level 1.5 随机切出"},
+		],
 		"body_zh": ["四条约 26 英里长的走廊，在层级正中央交汇成一个小广场，广场上摆着椅子。", "走廊两侧的门间距近乎均匀，每扇门上都写着一个编号，编号之间看不出规律。", "难度 4。走廊深处有实体游荡，广场相对安全，但不要久留。", "出口：走廊尽头编号较小的门通向 Level 9 与 Level 388。"],
 		"body_en": ["Four hallways, each roughly 26 miles long, meeting at a small open square with chairs.", "Doors line both sides at near-regular intervals, each carrying a number. The numbers follow no pattern anyone has cracked.", "Difficulty 4. Entities roam the halls; the square is comparatively safe, but do not linger.", "Exits: the lower-numbered doors at the corridor ends lead to Level 9 and Level 388."]},
 	"level-26": {"cat": "level", "title": "Level 26 — 欢乐号 =) | The SS Fun =)",
+		"difficulty": "5",
+		"exits": [
+			{"to": "", "via": "摸一张倒置、失焦的派对海报会被切到别的层；也可以跳船"},
+		],
+		"entrances": [
+			{"to": "", "via": "在后室任何地方碰到派对用品（气球、帽子、装饰、海报）都可能切进来"},
+			{"to": "", "via": "船显形后也可以登船"},
+		],
 		"body_zh": ["一艘近五百英尺长的远洋游轮，原名 Adventure，船名被人粗暴地涂改成「SS Fun =)」。", "它不靠航行移动：绿雾覆盖全船，雾散之后船已经在别处了。船上电力从不中断。", "上甲板是一场永不结束的恶魔兄弟会派对现场——垃圾、血污、血红色的泳池。", "下甲板无限延伸，全是派对房间与走廊，这里是派对客的总部。", "入口：Level 246 的「石阵」（Stonehenge 2.0），切入石阵中央即登船。"],
 		"body_en": ["An ocean liner nearly five hundred feet long. Her name was Adventure; someone crossed it out and wrote SS Fun =).", "She does not sail. Green fog covers the ship, and when it lifts she is somewhere else. The power never goes out.", "The upper decks are a demonic frat party that never ended — trash, blood spatter, a crimson pool.", "The lower decks go on forever: endless party rooms and corridors. This is the Partygoers' headquarters.", "Entrance: the Circle of Stones (Stonehenge 2.0) on Level 246 — no-clip into its centre to come aboard."]},
 	"level-33": {"cat": "level", "title": "Level 33 — 无尽商场 | The Infinite Mall",
+		# 待核：页面标记 outdated，难度框只剩一行占位符。
+		"difficulty": "?",
+		"exits": [
+			{"to": "L11", "via": "从进来的门原路返回"},
+			{"to": "", "via": "从 Level 22 上楼进来的，下楼原路回去"},
+			{"to": "", "via": "办公楼入口通向 Level 45"},
+		],
+		"entrances": [
+			{"to": "L11", "via": "走进 Level 11 的商场或购物中心"},
+			{"to": "", "via": "在 Level 22 上楼"},
+		],
 		"body_zh": ["一座空荡的室内购物中心，店铺多属现实世界的大品牌，但货架上几乎没有商品。", "部分店铺被闸门封死，至今没有已知的打开方式。", "美食广场通常空无一人，偶尔会遇到补货完整的店或餐厅。", "商场会进入「腐蚀状态」，结构开始崩坏，此时危险度骤升。", "出口：停车层的坡道通向 Level 11 的车库区。"],
 		"body_en": ["An empty indoor shopping mall. Most stores belong to real-world chains, but shelves are nearly bare.", "Some stores are sealed behind gates; no known way to open them.", "Food courts are usually empty, though now and then you find one fully stocked.", "The mall enters a 'Corrosion State' where the structure starts to fail. Danger rises sharply.", "Exit: the parking-deck ramp leads to the garage district of Level 11."]},
 	"level-93": {"cat": "level", "title": "Level 93 — 山巅 | The Summit",
+		"difficulty": "4",
+		"exits": [
+			{"to": "", "via": "原文说没有已知出口；有说法是往下走能落到 Level 135，但没人复现"},
+		],
+		"entrances": [
+			{"to": "L8", "via": "在 Level 8 切进一个角落，或离开 Level 8 时有千分之一概率"},
+			{"to": "", "via": "Level 47 或 135 把自己埋进雪里；Level 115 穿墙；Level 265 走进森林四小时"},
+		],
 		"body_zh": ["一座没有山脚的山，外形近似喜马拉雅山的珠峰；至今没有人找到它的底部。", "所有已知的后室实体在这里都会死亡，山上只有它们的残骸。", "强风、低温、缺氧、能见度极低。难度 4。", "出口：沿山脊下到一处裂隙，会切入 Level 8 的洞穴系统。"],
 		"body_en": ["A mountain with no base, shaped like Everest. Nobody has ever found where it starts.", "Every known Backrooms entity dies here. The slopes hold nothing but their remains.", "High wind, deep cold, thin air, almost no visibility. Difficulty 4.", "Exit: follow a ridge down to a fissure and you no-clip into the cave systems of Level 8."]},
 	"level-268": {"cat": "level", "title": "Level 268 — 浴室 | The Bath Room",
+		# 待核：原页没有生存难度框。
+		"difficulty": "?",
+		"exits": [],
+		"entrances": [],
 		"body_zh": ["严格来说它不是可以走进去的层级，而是一扇门。", "门会在你内急时出现在 2 到 5 米外；你冲过去，它总在你够到之前关上。", "门后有声音：多数是轻笑，偶尔是「等一下！」「马上就好！」。没有任何记录显示它再次打开过。", "影响范围约 500 米，在这个范围内无法排泄。", "上当的人会得「浴室之耻」：一张撕不掉的厕纸粘在脚上，一周后才消失。", "它几乎在所有层级都被目击过，室外也会出现；没有墙就贴在大石头或悬崖上，什么都没有时，门就自己立在空气里。"],
 		"body_en": ["Strictly speaking it is not a level you can walk into. It is a door.", "The door manifests two to five metres away from anyone with a severe urge to relieve themselves. You run for it; it always closes just before you reach it.", "Voices come from behind it: mostly chuckles, sometimes 'just a minute!' or 'almost done!'. There is no record of it ever opening again.", "The radius of effect is about five hundred metres — inside it, relieving yourself is physically impossible.", "Those who fall for it get the Bath Room's Shame: a strip of indestructible toilet paper stuck to their foot for a week.", "It has been sighted on almost every level, outdoors included. With no wall it clings to boulders or cliffs; with nothing at all, the door simply stands in the air."]},
 	"level-283": {"cat": "level", "title": "Level 283 — 游乐场 | PlayLand",
+		"difficulty": "3",
+		"exits": [
+			{"to": "L26", "via": "休息区里一扇写着 FUN 的双开木门"},
+			{"to": "L0", "via": "堡垒区一扇没装饰、有霉味的木门"},
+			{"to": "L8", "via": "爬管道直到内壁变成灰色岩石"},
+			{"to": "L4", "via": "掉进「坑」有概率从天花板穿出"},
+			{"to": "L1", "via": "在休息区切穿地板"},
+		],
+		"entrances": [
+			{"to": "L2", "via": "一扇比例滑稽的彩色门"},
+			{"to": "L9", "via": "内壁有白色发光窗的游乐管道"},
+			{"to": "L10", "via": "蓝色麦田里拔一根麦子"},
+			{"to": "", "via": "Level 22 里一辆没有后座的小彩车"},
+		],
 		"body_zh": ["由各种室内游乐场拼接成的巨型复合体：逼仄的爬行管道、海洋球池、塑料滑梯。", "B.N.T.G. 在 2016 年通过 Level 10 的一片蓝色麦田首次进入这里。", "管道窄到必须匍匐前进，转角处常有意料之外的东西。难度 3。", "出口：「白城堡」附近的管道口通向 Level 11。"],
 		"body_en": ["A mega-structure of interior playgrounds welded together: cramped crawl tubes, ball pits, plastic slides.", "The B.N.T.G. first entered in 2016 through a square plain of blue wheat on Level 10.", "Tubes so narrow you crawl. Things wait around the corners. Difficulty 3.", "Exit: the tube mouth near 'White Castle' leads back to Level 11."]},
 	"level-388": {"cat": "level", "title": "Level 388 — 丰收计划 | The Harvest Project",
+		# 待核：原页是 B.N.T.G. 的保密文档，要凭据才能看正文，难度不可见。
+		"difficulty": "?",
+		"exits": [],
+		"entrances": [
+			{"to": "", "via": "Level 39，原文只给这一条入口"},
+		],
 		"body_zh": ["B.N.T.G. 的农业与生物科技作业区，一切围绕一种叫 Species-388 的生物展开。", "猎人用火盐武器猎杀 Species-388，提炼出「胭脂红调制剂」对外销售。", "住宅区围着 Level 39 的入口建起来；一公里外是丰收计划生物科技中心——一栋只做实验和开会的摩天楼。", "实验室跑了十年没有产出，B.N.T.G. 已把这里的预算从 3.1% 砍到 0.49%。", "入口：Level 39。这是进入本层唯一已知的方式。"],
 		"body_en": ["The B.N.T.G.'s agricultural and biotech operation, built entirely around a creature called Species-388.", "Hunters kill Species-388 with Firesalt weapons and refine it into Carmine Concoction for sale.", "The Residential Area grew around the entrance from Level 39. A kilometre away stands the Project Harvest Biotechnology Center — a skyscraper of labs and meeting rooms.", "Ten years of research produced nothing; the B.N.T.G. cut the budget here from 3.1% to 0.49%.", "Entrance: Level 39. The only known way in."]},
 	"level-404": {"cat": "level", "title": "Level 404 — 我亲爱的碎片 | my dearly fragmented",
+		# 待核：原页没有生存难度框（页面标记 outdated）。
+		"difficulty": "?",
+		"exits": [
+			{"to": "", "via": "原文写「你为什么会想离开天堂」，没有记录到出口"},
+		],
+		"entrances": [
+			{"to": "", "via": "安全地走进 Level 263、287、12、18 或 481 的紧张症状态"},
+		],
 		"body_zh": ["这里的平面会相交、对折、弯折，像一块在过量数据下崩溃的硬盘。", "你可能会在这里「长出自己的意识」。如果发生了，用你能找到的最锋利的东西把它切掉。", "空间不连续：走过去看到的是另一片区域，回头是第三片。", "不要试图理解它。低着头，走出去。"],
 		"body_en": ["Planes intersect, bisect and bend here, the way a suffering hard drive breaks under the weight of data.", "You may find yourself developing a consciousness. Should that happen, cut it out with the sharpest thing you can find.", "Space is not continuous: walk through and you see a different region; turn around and it is a third one.", "Do not try to understand it. Keep your head down and walk out."]},
 	"level-601": {"cat": "level", "title": "Level 601 — 终点 | The End",
+		# 待核：原页正在重写，难度框是空的。
+		"difficulty": "?",
+		"exits": [
+			{"to": "", "via": "出口存在但没法记录；「假现实」里有时能通到更安全的层"},
+		],
+		"entrances": [
+			{"to": "", "via": "走一扇看着像出口的门，通常带霓虹招牌；也可能随机切出掉进来"},
+		],
 		"body_zh": ["一个伪装成「逃出后室」的陷阱层级：无尽的现代图书馆，安静到 -6.2 分贝。", "中央区域有金属字拼出的「the end is near」，那里的电脑终端嗡嗡作响。", "几何极不稳定：朝一个方向直走会绕回原处，转身却撞上一堵墙。", "困得久了会生成「假现实」——为你量身定做的、熟悉到可怕的环境。", "建议：待在中央区不要乱走，否则你会开始分不清哪一段记忆是真的。"],
 		"body_en": ["A trap level built to look like escaping the Backrooms: an endless modern library, quiet down to -6.2 dB.", "Metal letters spelling 'the end is near' stand at the centre, where the computer terminals buzz loudly.", "The geometry is unstable: walk one way and you loop; turn around and you hit a wall.", "Stay long enough and it generates a 'fake reality' — an environment tailored to you, horribly familiar.", "Advice: stay in the central area. Wander and you will stop being able to tell which memories are yours."]},
 	"level-666": {"cat": "level", "title": "Level 666 — 欢迎来到地狱 | Welcome To Hell",
+		# 原页难度框写的是 unknown，正文说标为「?」。
+		"difficulty": "?",
+		"exits": [
+			{"to": "", "via": "完成并活过「山王仪式」，会到 Level 60"},
+		],
+		"entrances": [
+			{"to": "", "via": "Level 80 的 66 号公路：以限速 1.5 倍冲进沙漠，找到「Welcome To Hell」小屋"},
+			{"to": "", "via": "Level 105 的祭坛上把《启示录》13:16-18 念五遍"},
+		],
 		"body_zh": ["入口是一间挂着「Welcome To Hell」招牌的小屋。", "每个进入者经历的版本都不一样，资料里把它们称作「显现」（Manifestation）。", "2016 年 6 月 16 日，一名流浪者拍下那块招牌后失踪，此后再无音讯。", "难度标为「?」——能回来的人都不愿意细说，所以没人能给出一份稳定的描述。"],
 		"body_en": ["The entrance is a shack carrying a universal sign: Welcome To Hell.", "Every visitor experiences a different version. Records call each one a Manifestation.", "On 6/16/2016 a single wanderer photographed the sign and went missing, presumably dead.", "Difficulty is listed as '?' — those who came back will not talk about it, so no stable description exists."]},
 	"level-906": {"cat": "level", "title": "Level 906 — 天鹅座档案 | The Cygnus Archive",
+		"difficulty": "Blanche",
+		"exits": [
+			{"to": "", "via": "礼貌地请 Blanche 送你出去，她会带你到任意一个安全层"},
+		],
+		"entrances": [
+			{"to": "", "via": "在散落的书页上用食指从左到右划过 Blanche 的签名"},
+		],
 		"body_zh": ["一座巨大、似乎无尽的图书馆，装饰考究——地毯、黄铜、深色木书架。", "M.E.G.「新地平线」小队是通过一本书被送进来的；但关于这里的文字记录，比那次发现早得多。", "难度 Blanche：安全、无害。这里没有敌意实体。", "馆内有若干「著名区域」，档案按某种非人的逻辑归档。"],
 		"body_en": ["A massive, seemingly endless library, extensively decorated — carpet, brass, dark wood shelving.", "M.E.G. Team New Horizons arrived through a book, but written records of this place are far older than that discovery.", "Difficulty Blanche: safe and sound, devoid of harm. No hostile entities here.", "It holds several 'notable areas'; the archive is sorted by a logic that is not human."]},
 	"entity-2": {"cat": "entity", "title": "Entity 2 — 窗户 | Windows",
@@ -233,6 +498,14 @@ const PAGES := {
 			"Habitat: Level Fun, Level 199, Level 188, Level 20 (now extinct).",
 			"Author: Stretchsterz · CC BY-SA 3.0 · Source: https://backrooms-wiki.wikidot.com/entity-167"]},
 	"level-fun": {"cat": "level", "title": "Level Fun — 没有稳定条目 | No Stable Article",
+		# 原页 level-fun 现在重定向到 level-26「The SS Fun」，难度按 5 记。正文还留着上一轮「没有稳定条目」的说法，与现状不符，待下一轮改正文。
+		"difficulty": "5",
+		"exits": [
+			{"to": "", "via": "摸一张倒置、失焦的派对海报会被切到别的层；也可以跳船"},
+		],
+		"entrances": [
+			{"to": "", "via": "在后室任何地方碰到派对用品（气球、帽子、装饰、海报）都可能切进来"},
+		],
 		"body_zh": ["Wikidot 上没有 Level Fun 的正常条目。",
 			"这一页被派对客反复改写，内容一直在变，任何一次保存下来的版本都不可信。",
 			"目前所有关于派对之主（Party Hosts）的资料都收在 Entity 167 那一页。",
@@ -296,6 +569,14 @@ const PAGES := {
 		"body_en": ["Peace through Prosperity. They run the trade network and their coin: presses.",
 			"Trader's Keep on Level 1 and New Times Square on Level 11 deal in presses; passing wanderers may still barter."]},
 	"level-0-1": {"cat": "level", "title": "Level 0.1 — 天顶站 | Zenith Station",
+		"difficulty": "0",
+		"exits": [
+			{"to": "L0", "via": "走回母层，两边可以自由来往"},
+			{"to": "L1", "via": "随机切出，通常落到 Level 1"},
+		],
+		"entrances": [
+			{"to": "L0", "via": "从 Level 0 走过去，但 Level 0 太大，很难碰上"},
+		],
 		"body_zh": [
 			"一座观星站。走廊两侧是成排的玻璃窗，窗外是没有尽头的星空。",
 			"从这里能辨认出被称为 Sol 的那颗星——以及绕着它转的、叫 Earth 的星球。",
@@ -308,6 +589,13 @@ const PAGES := {
 			"Exit: the hatch at the end of the observation ring puts you back on Level 0."]},
 
 	"level-0-2": {"cat": "level", "title": "Level 0.2 — 翻新残局 | Remodeled Mess",
+		"difficulty": "3",
+		"exits": [
+			{"to": "L0", "via": "找到门走回去"},
+		],
+		"entrances": [
+			{"to": "L0", "via": "灯声安静、地毯变干、房间像在施工时，可能找到一扇门"},
+		],
 		"body_zh": [
 			"Level 0 的「翻新版」：干燥的红地毯、重新刷过的白墙、稳定工作的 Wi-Fi 和插座。",
 			"这是神秘组织 Backrooms Remodeling Co. 的改造工程。",
@@ -320,6 +608,18 @@ const PAGES := {
 			"Now and then you find a bathroom that still works. Difficulty 3."]},
 
 	"level-6-1": {"cat": "level", "title": "Level 6.1 — 零食层 | The Snackrooms",
+		"difficulty": "1",
+		"exits": [
+			{"to": "L6", "via": "一扇生锈的钢门，门后有尖叫，M.E.G. 把守"},
+			{"to": "L11", "via": "周边的滑动玻璃门"},
+			{"to": "L3", "via": "钻进任何一个通风口"},
+			{"to": "", "via": "一面弯得不自然的墙通向蓝色频道"},
+		],
+		"entrances": [
+			{"to": "L6", "via": "绊到一根电线，切穿地板"},
+			{"to": "L11", "via": "走进任何一家餐厅"},
+			{"to": "L4", "via": "在售货机上按任意键，切进机器里"},
+		],
 		"body_zh": [
 			"Level 6 的子区：无限延伸的商场美食广场，迷宫般的小吃档口与餐厅。",
 			"档口风格跨度极大，从现代小吃店到 1600 年代的酒馆都有。",
@@ -332,6 +632,14 @@ const PAGES := {
 			"Walk out the back of one restaurant and you may walk straight into another. Difficulty 1."]},
 
 	"level-52": {"cat": "level", "title": "Level 52 — 目的地已抵达 | DESTINATION REACHED",
+		# 待核：原页没有生存难度框，条目写作 Plane #52。
+		"difficulty": "?",
+		"exits": [
+			{"to": "", "via": "原路返回走不通：从里面看，Plane #52 的入口比外面看更小"},
+		],
+		"entrances": [
+			{"to": "", "via": "从 Plane #445 入口外三米处的浅通道爬进去"},
+		],
 		"body_zh": [
 			"几乎无人了解这个层级。",
 			"2020 年 9 月 26 日，在 Plane #445 入口外三米处发现三具人类遗骸，腐烂阶段各不相同。",
@@ -344,6 +652,15 @@ const PAGES := {
 			"The notebook belonged to Dina A., a courier of the Supplying and Communications Agency, and records her time in Plane #52."]},
 
 	"level-232": {"cat": "level", "title": "Level 232 — 古董店 | The Antique Store",
+		"difficulty": "Ψ",
+		"exits": [
+			{"to": "L5", "via": "在金库里跨过门槛，昏过去后醒在 Level 5 主厅"},
+		],
+		"entrances": [
+			{"to": "L0", "via": "一扇带半透明玻璃的旧木门"},
+			{"to": "L11", "via": "走进「Caspian's Antiques」古董店"},
+			{"to": "", "via": "Level 31 员工专用门、Level 36「Ezra's Antiques」、Level 40 老式街机区、Level 153「Gael's Antiques」"},
+		],
 		"body_zh": [
 			"迷宫般的无限古董店。过道很窄，有的只有几英尺，有的能延伸几英里。",
 			"两侧是高货架，摆满花瓶、黑胶唱片、皮面书、维多利亚时代家具和油画——全都严重老化。",
@@ -356,6 +673,16 @@ const PAGES := {
 			"Difficulty Ψ: unsafe, unsecure, mental hazard."]},
 
 	"level-421": {"cat": "level", "title": "Level 421 — 塑料马里亚纳 | Plastic Mariana",
+		# 原页难度框写的是 unknown。
+		"difficulty": "?",
+		"exits": [
+			{"to": "", "via": "据传切穿颜色单一的那片塑料球能到 Level 729，几乎做不到"},
+		],
+		"entrances": [
+			{"to": "L0", "via": "球池"},
+			{"to": "L3", "via": "球池"},
+			{"to": "L283", "via": "游乐区的球池"},
+		],
 		"body_zh": [
 			"一片塑料球的海洋。陷进去很容易，一旦开始下沉就再也停不下来。",
 			"下沉时能听见静电噪声，越靠近越响，直到它是你唯一能听到的声音。",
@@ -370,6 +697,13 @@ const PAGES := {
 			"Entrances: ball pits on Level 0 and Level 3, and the play areas inside Level 283."]},
 
 	"level-974": {"cat": "level", "title": "Level 974 — 凯蒂的家 | Kitty's House",
+		"difficulty": "0",
+		"exits": [
+			{"to": "", "via": "把一件「可爱」的东西送给 Kitty，会立刻睡着，醒在某个安全层"},
+		],
+		"entrances": [
+			{"to": "", "via": "身上带着「可爱」的东西切出时，有概率被送到这里"},
+		],
 		"body_zh": [
 			"约 970 平方英尺（90 平方米）的房子，内部全是粉色主题。",
 			"没有通向外面的实体门。窗户里显示的只是描绘室外景色的画。",
@@ -445,6 +779,10 @@ const PAGES := {
 func get_page(id: String) -> Dictionary:
 	return PAGES.get(id, {})
 
+## 全部页面 id，按 PAGE_ORDER 的顺序。
+func all_ids() -> Array:
+	return PAGE_ORDER.duplicate()
+
 func pages_in(cat: String) -> Array:
 	var out := []
 	for id in PAGE_ORDER:
@@ -454,6 +792,25 @@ func pages_in(cat: String) -> Array:
 
 func title_of(id: String) -> String:
 	return str(PAGES.get(id, {}).get("title", id))
+
+## 生存难度。原页没有难度框、或框里只剩占位符的，记 "?"，
+## 待核原因写在对应页面上方的注释里。
+func difficulty_of(id: String) -> String:
+	return str(PAGES.get(id, {}).get("difficulty", "?"))
+
+## 出口：Array，每项 {to: 层级 id, via: 怎么走}。
+func exits_of(id: String) -> Array:
+	var arr = PAGES.get(id, {}).get("exits", [])
+	if arr is Array:
+		return arr
+	return []
+
+## 入口：结构同 exits_of。
+func entrances_of(id: String) -> Array:
+	var arr = PAGES.get(id, {}).get("entrances", [])
+	if arr is Array:
+		return arr
+	return []
 
 func body_of(id: String) -> Array:
 	return PAGES.get(id, {}).get("body_zh" if L.current == "zh" else "body_en", [])
