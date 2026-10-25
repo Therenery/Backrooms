@@ -1922,6 +1922,53 @@ func ilabel(_p) -> String:
 		return L.t("interact_talk") + " · " + e_name(kind)
 	return e_name(kind)
 
+## 无面灵指路（Entity 9）。Wiki 里无面灵大多无害，有时会替流浪者指方向。
+## 找最近的出口门或切出点，报方向与距离；两样都没有就直说不知道。
+## 被激怒过的无面灵不帮忙。
+func _faceling_point(p) -> void:
+	if p == null:
+		return
+	if provoked:
+		Game.msg("「" + e_name(kind) + "」" + L.t("faceling_point_angry"), Color(0.85, 0.8, 0.7))
+		return
+	var best: Node3D = null
+	var bd := 1e9
+	var is_tear := false
+	for n in get_tree().get_nodes_in_group("exit_doors"):
+		if n is Node3D:
+			var d: float = p.global_position.distance_to((n as Node3D).global_position)
+			if d < bd:
+				bd = d
+				best = n as Node3D
+				is_tear = false
+	var lvl = get_tree().get_first_node_in_group("level")
+	if lvl != null and lvl.get("noclip_mgr") != null:
+		for n in (lvl.noclip_mgr as Node).get_children():
+			if n is Node3D and n.has_meta("tear_target"):
+				var d2: float = p.global_position.distance_to((n as Node3D).global_position)
+				if d2 < bd:
+					bd = d2
+					best = n as Node3D
+					is_tear = true
+	if best == null:
+		Game.msg("「" + e_name(kind) + "」" + L.t("faceling_point_none"), Color(0.8, 0.8, 0.78))
+		return
+	var dx: float = best.global_position.x - p.global_position.x
+	var dz: float = best.global_position.z - p.global_position.z
+	var key := "faceling_point_tear" if is_tear else "faceling_point_door"
+	var line := L.tf(key, [L.t(_compass_key(dx, dz)), str(int(round(bd)))])
+	Game.msg("「" + e_name(kind) + "」" + line, Color(0.85, 0.88, 0.8))
+
+## 世界方向：北 = -Z，东 = +X。返回 lang.gd 里的方向 key。
+const COMPASS_KEYS := ["dir_n", "dir_ne", "dir_e", "dir_se", "dir_s", "dir_sw", "dir_w", "dir_nw"]
+
+func _compass_key(dx: float, dz: float) -> String:
+	var deg := rad_to_deg(atan2(dx, -dz))
+	var idx := int(round(deg / 45.0)) % 8
+	if idx < 0:
+		idx += 8
+	return COMPASS_KEYS[idx]
+
 func interact(_p) -> void:
 	if def.get("pickup", "") != "":
 		var itm := str(def.get("pickup", ""))
@@ -1934,6 +1981,8 @@ func interact(_p) -> void:
 		return
 	if def.get("trader", false):
 		get_tree().call_group("ui", "open_trade", trade_key, e_name(kind))
+	elif kind == "faceling":
+		_faceling_point(_p)
 	elif kind == "human":
 		var pool := _human_line_pool(_p)
 		var line_key: String = pool[randi() % pool.size()]
