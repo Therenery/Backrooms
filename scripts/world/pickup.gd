@@ -181,11 +181,18 @@ func _snap_to_surface() -> void:
 		return
 	global_position.y = hit.position.y
 
+var _scan_cd := 0.0
+
 func _process(delta: float) -> void:
 	# 磁吸：既要够近，也要玩家正看着它。不然走过桌边，桌上桌下的东西
 	# 会自己飞进兜里，看着像被吸尘器吸了。
 	if not armed:
 		return
+	# 玩家查找限频 5Hz：场上可同时有几十个待捡物，每帧扫 group 是纯浪费
+	_scan_cd -= delta
+	if _scan_cd > 0.0:
+		return
+	_scan_cd = 0.2
 	var p = get_tree().get_first_node_in_group("player")
 	if p == null or p.dead:
 		return

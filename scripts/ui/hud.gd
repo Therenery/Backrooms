@@ -467,12 +467,15 @@ func _build() -> void:
 
 ## 状态变化时只刷新不显眼的东西（冲压币计数、快捷栏）。
 ## 血量/体力/饥饿/理智的反馈全部走画面与声音，不出现任何数值或进度条。
+var _last_presses := -1
+
 func refresh_status() -> void:
 	var p = get_tree().get_first_node_in_group("player")
 	if p == null:
 		return
 	var pr: int = p.count_item("presses")
-	if press_lbl != null:
+	if pr != _last_presses and press_lbl != null:
+		_last_presses = pr
 		# 计数为 0 时整行隐藏，不留一条空标签占位
 		press_lbl.visible = pr > 0
 		press_lbl.text = ("⬤ " + L.t("hud_presses") + ": " + str(pr)) if pr > 0 else ""
