@@ -133,7 +133,7 @@ func _save_shot() -> void:
 	var img: Image = get_viewport().get_texture().get_image()
 	if img == null:
 		return
-	var dir := "F:/__AI__/agents/cbc/shots"
+	var dir := "res://docs/shots"
 	DirAccess.make_dir_recursive_absolute(dir)
 	img.save_png("%s/%s_%s_%d.png" % [dir, _tag, _levels[_idx], int(YAWS[_yaw_i])])
 
