@@ -50,6 +50,9 @@ var hum_cfg := {"freq": 108.0, "wave": 1, "gain": 0.03, "noise": 0.012}
 func _ready() -> void:
 	add_to_group("game")
 	randomize()
+	# main 自己必须 ALWAYS：ESC 恢复游戏、暂停管理都在这里，
+	# 树停了也得能收到输入。
+	process_mode = Node.PROCESS_MODE_ALWAYS
 	_load_death_stats()
 	_make_ui()
 	_make_audio()
@@ -104,6 +107,9 @@ func _make_ui() -> void:
 			node = (load(str(spec[0])) as PackedScene).instantiate()
 		else:
 			node = (load(str(spec[1])) as GDScript).new() as Node
+		# UI 层全部设为 ALWAYS：世界暂停时菜单/背包还要能点。
+		# 玩家、层级、实体走默认 INHERIT，树一停它们全停。
+		node.process_mode = Node.PROCESS_MODE_ALWAYS
 		add_child(node)
 		match k:
 			"hud": hud = node
@@ -409,6 +415,9 @@ func _drop_random_item(pos: Vector3) -> void:
 	Game.msg(L.t("msg_respawn_drop") + " " + Items.display_name(str(out["id"])), Color(1, 0.75, 0.55))
 
 func quit_to_menu(save: bool) -> void:
+	# 回主菜单前必须把树解停，否则主菜单的按钮动画、跑马灯全是冻住的
+	paused = false
+	get_tree().paused = false
 	if save and player and not Net.connected:
 		Saves.save_game(player)
 	if Net.connected:
@@ -517,6 +526,16 @@ func _process(delta: float) -> void:
 	# _tick_hum(delta)
 	if not Game.in_game or player == null:
 		return
+	# ---- 真暂停 ----
+	# 以前 paused 只挡输入，理智、饥饿、实体照跑，玩家会死在菜单里。
+	# 现在只要任何阻塞界面开着，就把整棵树停住（get_tree().paused）：
+	# 玩家/层级/实体是 INHERIT，跟着停；UI 和 Audio 是 ALWAYS，照常响应。
+	# 每帧统一裁决，谁开谁关界面都不用记得配对恢复。
+	# 聊天是例外：打字时世界照跑，这是联机游戏的常规风险。
+	# 联机时也不暂停：服务器不会等你，客户端暂停只会造成位置漂移。
+	var ui_block := paused or inventory_ui.is_open() or computer_ui.is_open() \
+		or trade_ui.is_open() or writer_ui.is_open()
+	get_tree().paused = ui_block and not Net.connected
 	# 本次存活时长：暂停和死亡时都不走表
 	if not player.dead and not get_tree().paused:
 		run_time += delta
