@@ -8,99 +8,144 @@ content_margin_left = 2.0
 content_margin_top = 2.0
 content_margin_right = 2.0
 content_margin_bottom = 1.0
-bg_color = Color(0.09, 0.09, 0.1, 0.72)
-corner_radius_top_left = 4
-corner_radius_top_right = 4
-corner_radius_bottom_right = 4
-corner_radius_bottom_left = 4
+bg_color = Color(0.108, 0.1, 0.088, 0.74)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.55, 0.5, 0.4, 0.22)
+corner_radius_top_left = 3
+corner_radius_top_right = 3
+corner_radius_bottom_right = 3
+corner_radius_bottom_left = 3
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_136eg"]
 content_margin_left = 2.0
 content_margin_top = 2.0
 content_margin_right = 2.0
 content_margin_bottom = 1.0
-bg_color = Color(0.09, 0.09, 0.1, 0.72)
-corner_radius_top_left = 4
-corner_radius_top_right = 4
-corner_radius_bottom_right = 4
-corner_radius_bottom_left = 4
+bg_color = Color(0.108, 0.1, 0.088, 0.74)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.55, 0.5, 0.4, 0.22)
+corner_radius_top_left = 3
+corner_radius_top_right = 3
+corner_radius_bottom_right = 3
+corner_radius_bottom_left = 3
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_oj5la"]
 content_margin_left = 2.0
 content_margin_top = 2.0
 content_margin_right = 2.0
 content_margin_bottom = 1.0
-bg_color = Color(0.09, 0.09, 0.1, 0.72)
-corner_radius_top_left = 4
-corner_radius_top_right = 4
-corner_radius_bottom_right = 4
-corner_radius_bottom_left = 4
+bg_color = Color(0.108, 0.1, 0.088, 0.74)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.55, 0.5, 0.4, 0.22)
+corner_radius_top_left = 3
+corner_radius_top_right = 3
+corner_radius_bottom_right = 3
+corner_radius_bottom_left = 3
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_gss2c"]
 content_margin_left = 2.0
 content_margin_top = 2.0
 content_margin_right = 2.0
 content_margin_bottom = 1.0
-bg_color = Color(0.09, 0.09, 0.1, 0.72)
-corner_radius_top_left = 4
-corner_radius_top_right = 4
-corner_radius_bottom_right = 4
-corner_radius_bottom_left = 4
+bg_color = Color(0.108, 0.1, 0.088, 0.74)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.55, 0.5, 0.4, 0.22)
+corner_radius_top_left = 3
+corner_radius_top_right = 3
+corner_radius_bottom_right = 3
+corner_radius_bottom_left = 3
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_h022r"]
 content_margin_left = 2.0
 content_margin_top = 2.0
 content_margin_right = 2.0
 content_margin_bottom = 1.0
-bg_color = Color(0.09, 0.09, 0.1, 0.72)
-corner_radius_top_left = 4
-corner_radius_top_right = 4
-corner_radius_bottom_right = 4
-corner_radius_bottom_left = 4
+bg_color = Color(0.108, 0.1, 0.088, 0.74)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.55, 0.5, 0.4, 0.22)
+corner_radius_top_left = 3
+corner_radius_top_right = 3
+corner_radius_bottom_right = 3
+corner_radius_bottom_left = 3
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_4jqwt"]
 content_margin_left = 2.0
 content_margin_top = 2.0
 content_margin_right = 2.0
 content_margin_bottom = 1.0
-bg_color = Color(0.09, 0.09, 0.1, 0.72)
-corner_radius_top_left = 4
-corner_radius_top_right = 4
-corner_radius_bottom_right = 4
-corner_radius_bottom_left = 4
+bg_color = Color(0.108, 0.1, 0.088, 0.74)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.55, 0.5, 0.4, 0.22)
+corner_radius_top_left = 3
+corner_radius_top_right = 3
+corner_radius_bottom_right = 3
+corner_radius_bottom_left = 3
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_kicr4"]
 content_margin_left = 2.0
 content_margin_top = 2.0
 content_margin_right = 2.0
 content_margin_bottom = 1.0
-bg_color = Color(0.09, 0.09, 0.1, 0.72)
-corner_radius_top_left = 4
-corner_radius_top_right = 4
-corner_radius_bottom_right = 4
-corner_radius_bottom_left = 4
+bg_color = Color(0.108, 0.1, 0.088, 0.74)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.55, 0.5, 0.4, 0.22)
+corner_radius_top_left = 3
+corner_radius_top_right = 3
+corner_radius_bottom_right = 3
+corner_radius_bottom_left = 3
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_mj13f"]
 content_margin_left = 2.0
 content_margin_top = 2.0
 content_margin_right = 2.0
 content_margin_bottom = 1.0
-bg_color = Color(0.09, 0.09, 0.1, 0.72)
-corner_radius_top_left = 4
-corner_radius_top_right = 4
-corner_radius_bottom_right = 4
-corner_radius_bottom_left = 4
+bg_color = Color(0.108, 0.1, 0.088, 0.74)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.55, 0.5, 0.4, 0.22)
+corner_radius_top_left = 3
+corner_radius_top_right = 3
+corner_radius_bottom_right = 3
+corner_radius_bottom_left = 3
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_0h1do"]
 content_margin_left = 2.0
 content_margin_top = 2.0
 content_margin_right = 2.0
 content_margin_bottom = 1.0
-bg_color = Color(0.09, 0.09, 0.1, 0.72)
-corner_radius_top_left = 4
-corner_radius_top_right = 4
-corner_radius_bottom_right = 4
-corner_radius_bottom_left = 4
+bg_color = Color(0.108, 0.1, 0.088, 0.74)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.55, 0.5, 0.4, 0.22)
+corner_radius_top_left = 3
+corner_radius_top_right = 3
+corner_radius_bottom_right = 3
+corner_radius_bottom_left = 3
 
 [sub_resource type="Image" id="Image_4d46k"]
 data = {
@@ -200,13 +245,13 @@ clip_text = true
 
 [node name="Count" type="Label" parent="HotbarHolder/Hotbar/Cell1/Inner" unique_id=1262850612]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.95, 0.8, 0.42, 0.9)
+theme_override_colors/font_color = Color(0.82, 0.72, 0.5, 0.85)
 theme_override_font_sizes/font_size = 10
 horizontal_alignment = 1
 
 [node name="KeyNum" type="Label" parent="HotbarHolder/Hotbar/Cell1/Inner" unique_id=1831101108]
 layout_mode = 2
-theme_override_colors/font_color = Color(1, 1, 1, 0.35)
+theme_override_colors/font_color = Color(0.8, 0.76, 0.68, 0.34)
 theme_override_font_sizes/font_size = 9
 horizontal_alignment = 1
 
@@ -229,13 +274,13 @@ clip_text = true
 
 [node name="Count" type="Label" parent="HotbarHolder/Hotbar/Cell2/Inner" unique_id=647138295]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.95, 0.8, 0.42, 0.9)
+theme_override_colors/font_color = Color(0.82, 0.72, 0.5, 0.85)
 theme_override_font_sizes/font_size = 10
 horizontal_alignment = 1
 
 [node name="KeyNum" type="Label" parent="HotbarHolder/Hotbar/Cell2/Inner" unique_id=46601372]
 layout_mode = 2
-theme_override_colors/font_color = Color(1, 1, 1, 0.35)
+theme_override_colors/font_color = Color(0.8, 0.76, 0.68, 0.34)
 theme_override_font_sizes/font_size = 9
 horizontal_alignment = 1
 
@@ -258,13 +303,13 @@ clip_text = true
 
 [node name="Count" type="Label" parent="HotbarHolder/Hotbar/Cell3/Inner" unique_id=209972929]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.95, 0.8, 0.42, 0.9)
+theme_override_colors/font_color = Color(0.82, 0.72, 0.5, 0.85)
 theme_override_font_sizes/font_size = 10
 horizontal_alignment = 1
 
 [node name="KeyNum" type="Label" parent="HotbarHolder/Hotbar/Cell3/Inner" unique_id=1105447230]
 layout_mode = 2
-theme_override_colors/font_color = Color(1, 1, 1, 0.35)
+theme_override_colors/font_color = Color(0.8, 0.76, 0.68, 0.34)
 theme_override_font_sizes/font_size = 9
 horizontal_alignment = 1
 
@@ -287,13 +332,13 @@ clip_text = true
 
 [node name="Count" type="Label" parent="HotbarHolder/Hotbar/Cell4/Inner" unique_id=6567109]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.95, 0.8, 0.42, 0.9)
+theme_override_colors/font_color = Color(0.82, 0.72, 0.5, 0.85)
 theme_override_font_sizes/font_size = 10
 horizontal_alignment = 1
 
 [node name="KeyNum" type="Label" parent="HotbarHolder/Hotbar/Cell4/Inner" unique_id=572113898]
 layout_mode = 2
-theme_override_colors/font_color = Color(1, 1, 1, 0.35)
+theme_override_colors/font_color = Color(0.8, 0.76, 0.68, 0.34)
 theme_override_font_sizes/font_size = 9
 horizontal_alignment = 1
 
@@ -316,13 +361,13 @@ clip_text = true
 
 [node name="Count" type="Label" parent="HotbarHolder/Hotbar/Cell5/Inner" unique_id=1955770700]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.95, 0.8, 0.42, 0.9)
+theme_override_colors/font_color = Color(0.82, 0.72, 0.5, 0.85)
 theme_override_font_sizes/font_size = 10
 horizontal_alignment = 1
 
 [node name="KeyNum" type="Label" parent="HotbarHolder/Hotbar/Cell5/Inner" unique_id=525054538]
 layout_mode = 2
-theme_override_colors/font_color = Color(1, 1, 1, 0.35)
+theme_override_colors/font_color = Color(0.8, 0.76, 0.68, 0.34)
 theme_override_font_sizes/font_size = 9
 horizontal_alignment = 1
 
@@ -345,13 +390,13 @@ clip_text = true
 
 [node name="Count" type="Label" parent="HotbarHolder/Hotbar/Cell6/Inner" unique_id=106095711]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.95, 0.8, 0.42, 0.9)
+theme_override_colors/font_color = Color(0.82, 0.72, 0.5, 0.85)
 theme_override_font_sizes/font_size = 10
 horizontal_alignment = 1
 
 [node name="KeyNum" type="Label" parent="HotbarHolder/Hotbar/Cell6/Inner" unique_id=1289393857]
 layout_mode = 2
-theme_override_colors/font_color = Color(1, 1, 1, 0.35)
+theme_override_colors/font_color = Color(0.8, 0.76, 0.68, 0.34)
 theme_override_font_sizes/font_size = 9
 horizontal_alignment = 1
 
@@ -374,13 +419,13 @@ clip_text = true
 
 [node name="Count" type="Label" parent="HotbarHolder/Hotbar/Cell7/Inner" unique_id=1398176807]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.95, 0.8, 0.42, 0.9)
+theme_override_colors/font_color = Color(0.82, 0.72, 0.5, 0.85)
 theme_override_font_sizes/font_size = 10
 horizontal_alignment = 1
 
 [node name="KeyNum" type="Label" parent="HotbarHolder/Hotbar/Cell7/Inner" unique_id=750306817]
 layout_mode = 2
-theme_override_colors/font_color = Color(1, 1, 1, 0.35)
+theme_override_colors/font_color = Color(0.8, 0.76, 0.68, 0.34)
 theme_override_font_sizes/font_size = 9
 horizontal_alignment = 1
 
@@ -403,13 +448,13 @@ clip_text = true
 
 [node name="Count" type="Label" parent="HotbarHolder/Hotbar/Cell8/Inner" unique_id=1998048798]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.95, 0.8, 0.42, 0.9)
+theme_override_colors/font_color = Color(0.82, 0.72, 0.5, 0.85)
 theme_override_font_sizes/font_size = 10
 horizontal_alignment = 1
 
 [node name="KeyNum" type="Label" parent="HotbarHolder/Hotbar/Cell8/Inner" unique_id=279502663]
 layout_mode = 2
-theme_override_colors/font_color = Color(1, 1, 1, 0.35)
+theme_override_colors/font_color = Color(0.8, 0.76, 0.68, 0.34)
 theme_override_font_sizes/font_size = 9
 horizontal_alignment = 1
 
@@ -432,13 +477,13 @@ clip_text = true
 
 [node name="Count" type="Label" parent="HotbarHolder/Hotbar/Cell9/Inner" unique_id=548799577]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.95, 0.8, 0.42, 0.9)
+theme_override_colors/font_color = Color(0.82, 0.72, 0.5, 0.85)
 theme_override_font_sizes/font_size = 10
 horizontal_alignment = 1
 
 [node name="KeyNum" type="Label" parent="HotbarHolder/Hotbar/Cell9/Inner" unique_id=1744696265]
 layout_mode = 2
-theme_override_colors/font_color = Color(1, 1, 1, 0.35)
+theme_override_colors/font_color = Color(0.8, 0.76, 0.68, 0.34)
 theme_override_font_sizes/font_size = 9
 horizontal_alignment = 1
 

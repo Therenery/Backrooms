@@ -21,7 +21,10 @@ var armed := false
 var rest_y := 0.07
 
 func _ready() -> void:
-	collision_layer = 0
+	# 碰撞层用 LAYER_PICKUP：玩家的交互射线（E / 右键）能打到它，
+	# 但它不参与世界碰撞，不会挡路。原来这里是 0，射线永远打不中，
+	# 所以玩家瞄着地上的东西按什么键都没反应。
+	collision_layer = Geom.LAYER_PICKUP
 	collision_mask = Geom.LAYER_PLAYER
 	monitoring = true
 	add_to_group("pickups")
@@ -178,6 +181,19 @@ func _on_body(body) -> void:
 		return
 	if not body.is_in_group("player"):
 		return
+	_collect(body)
+
+## 主动拾取：瞄准后按 E 或右键。和走过去自动吸走走同一条逻辑。
+func interact(p) -> void:
+	if p == null or not p.has_method("give"):
+		return
+	_collect(p)
+
+## HUD 提示文案（"拾取 杏仁水"）
+func ilabel(_p = null) -> String:
+	return L.t("pickup_take") % Items.display_name(item_id)
+
+func _collect(body) -> void:
 	var left: int = body.give(item_id, count, meta)
 	if left <= 0:
 		Audio.play_at_player("world/pickup_" + str(randi_range(1, 2)))

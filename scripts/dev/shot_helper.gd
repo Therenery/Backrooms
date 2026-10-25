@@ -51,7 +51,8 @@ var _devicetest := false
 func _process(delta: float) -> void:
 	t += delta
 	if menu_only:
-		if t > 1.5:
+		# 主菜单大标题有 1.4 秒入场淡入，截太早会拍到半透明的中间态。
+		if t > 2.6:
 			_capture("menu")
 			_finish()
 		return

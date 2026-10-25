@@ -68,10 +68,13 @@ const LEVELS := [
 		"desc_en": "Damp carpet, yellow wallpaper, fluorescent hum. Non-linear: halls shift behind you.",
 		"size": [22, 22], "cell": 4.2, "wall_h": 3.1, "density": 0.40,
 		"col_wall": Color(0.85, 0.80, 0.54), "col_floor": Color(0.75, 0.68, 0.45), "col_ceil": Color(0.89, 0.84, 0.61),
-		"fog": Color(0.78, 0.72, 0.49), "fog_d": 0.030, "ambient": 0.55,
-		"light_chance": 0.35, "light_col": Color(1.0, 0.95, 0.75), "light_e": 2.6, "flicker": 0.35,
+		"fog": Color(0.78, 0.72, 0.49), "fog_d": 0.030, "ambient": 0.80,
+		"light_chance": 0.35, "light_col": Color(1.0, 0.95, 0.75), "light_e": 1.25, "flicker": 0.35,
 		"sanity_drain": 1.0, "tear_max": 4, "tear_wall_only": true, "tear_dark_bias": true,
-		"anim": {"freq": 108.0, "wave": 1, "gain": 0.030, "noise": 0.012},
+		# 荧光灯嗡鸣：60Hz 正弦（与 amb/hum_* 的基频对齐，不打架），音量压到很低，
+		# 主体交给素材里的镇流器嘶声。原来是 108Hz 三角波，叠在 900Hz 的旧素材上
+		# 听起来像电子设备的滴答声，用户直接指出「怎么是数码感的滴滴声」。
+		"anim": {"freq": 60.0, "wave": 0, "gain": 0.010, "noise": 0.004},
 		"entities": [{"kind": "lightguide", "chance": 0.004}],
 		"loot": {"almond": 0.09, "ration": 0.03, "cloth": 0.04, "plastic": 0.03, "paper_pen": 0.03, "sticky_note": 0.035, "chalk": 0.03, "marker": 0.015, "notebook_item": 0.008},
 		# 开局先撒一批：Level 0 是新手层，Wiki 里杏仁水也是这里最常见的补给

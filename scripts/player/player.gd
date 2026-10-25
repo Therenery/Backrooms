@@ -288,7 +288,13 @@ func _unhandled_input(event: InputEvent) -> void:
 		elif event.button_index == MOUSE_BUTTON_LEFT:
 			use_held(false)
 		elif event.button_index == MOUSE_BUTTON_RIGHT:
-			use_held(true)
+			# 右键优先拾取瞄着的地上物品；没瞄到东西才是"投掷手持物"。
+			# 用户反馈：地上散落的东西完全没法互动，只能靠走近自动吸。
+			var t = interact_target()
+			if t != null and t.is_in_group("pickups") and t.has_method("interact"):
+				t.interact(self)
+			else:
+				use_held(true)
 	# 数字键
 	for i in range(INV_HOT):
 		if event is InputEventKey and event.pressed and not event.echo:
@@ -617,7 +623,7 @@ func interact_target():
 	var space := get_world_3d().direct_space_state
 	var from := cam.global_position
 	var to := from + cam.global_transform.basis.z * -2.8
-	var q := PhysicsRayQueryParameters3D.create(from, to, Geom.LAYER_WORLD | Geom.LAYER_INTERACT | Geom.LAYER_ENTITY, [self])
+	var q := PhysicsRayQueryParameters3D.create(from, to, Geom.LAYER_WORLD | Geom.LAYER_INTERACT | Geom.LAYER_ENTITY | Geom.LAYER_PICKUP, [self])
 	q.collide_with_areas = true
 	var hit := space.intersect_ray(q)
 	if hit.is_empty():
@@ -984,7 +990,16 @@ func _update_held() -> void:
 			m.size = Vector3(0.1, 0.06, 0.1)
 			mi.mesh = m
 	var mat := StandardMaterial3D.new()
-	mat.albedo_color = d.get("color", Color(0.8, 0.8, 0.8))
+	# 手持物离相机和 HandLight 只有半米，物品色本身又很亮（杏仁水 0.94/0.88/0.68），
+	# 原色 + 场景 tonemap 会直接烧成一片白。压暗反照率、拉高粗糙度、压低高光，
+	# 让它看起来像塑料/玻璃瓶，而不是自发光体。
+	var base: Color = d.get("color", Color(0.8, 0.8, 0.8))
+	var dim := 0.55
+	mat.albedo_color = Color(base.r * dim, base.g * dim, base.b * dim, 1.0)
+	mat.roughness = 0.95
+	mat.metallic = 0.0
+	mat.metallic_specular = 0.15
+	mat.emission_enabled = false
 	mi.material_override = mat
 	mi.rotation_degrees = Vector3(15, 25, 0)
 	item_mount.add_child(mi)

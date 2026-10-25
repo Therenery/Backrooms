@@ -119,6 +119,9 @@ signal tear_spawned(pos, normal, target, life, surface)
 var prof := false
 var _prof_t := 0
 
+## 拼贴副本专用的占位灯（见 _make_light）。整块只留一个，退出时释放。
+var _dummy_light: OmniLight3D = null
+
 func _pm(tag: String) -> void:
 	if not prof:
 		return
@@ -268,6 +271,13 @@ func setup(def_in: Dictionary, seed_in: int) -> void:
 	# 所以标记一下，等 _ready()（已进树）再撒。
 	_scatter_pending = true
 
+func _exit_tree() -> void:
+	# 拼贴副本的"占位灯"不进树、也不归任何父节点管，Node 又不是引用计数对象，
+	# 只能自己释放。不释放的话退出时 Godot 会报上千条 RID 泄漏。
+	if _dummy_light != null:
+		_dummy_light.free()
+		_dummy_light = null
+
 func _ready() -> void:
 	# 无限延伸的层：先把本层几何隐藏掉、改为用"拼贴块"呈现
 	if bool(def.get("infinite", false)):
@@ -385,23 +395,22 @@ func _realign_tiles(force := false) -> void:
 	if p == null:
 		return
 	var pos: Vector3 = p.global_position
+	# 原点块几何占据 [0.._tile_w, 0.._tile_h]（中心在 0.5*_tile_w, 0.5*_tile_h）。
+	# 当玩家走出原点块边界 [0, _tile_w] x [0, _tile_h] 时，把玩家平移回原点块内部；
+	# 各拼贴副本固定在 off * (_tile_w, _tile_h) 环绕原点块即可，绝不可跟着漂移（否则会与原点块重叠）！
 	var sx := 0.0
 	var sz := 0.0
-	if pos.x > _tile_w * 0.5:
+	if pos.x > _tile_w:
 		sx = -_tile_w
-	elif pos.x < -_tile_w * 0.5:
+	elif pos.x < 0.0:
 		sx = _tile_w
-	if pos.z > _tile_h * 0.5:
+	if pos.z > _tile_h:
 		sz = -_tile_h
-	elif pos.z < -_tile_h * 0.5:
+	elif pos.z < 0.0:
 		sz = _tile_h
 	if sx == 0.0 and sz == 0.0:
 		return
-	var shift := Vector3(sx, 0.0, sz)
-	for holder in _tiles:
-		if is_instance_valid(holder):
-			(holder as Node3D).position += shift
-	p.global_position = pos + shift
+	p.global_position = pos + Vector3(sx, 0.0, sz)
 
 ## 每帧检查要不要重新对位
 
@@ -645,8 +654,13 @@ func _wall_material_info() -> Dictionary:
 			return {"id": "concrete_slab_wall_02", "tile_meters": 2.0, "tint": col}
 		"L974":
 			return {"id": "beige_wall_001", "tile_meters": 2.0, "tint": col}
-		"L0", "LEX":
-			# L0 黄墙纸 / 废弃层墙纸
+		"L0":
+			# L0 黄墙纸。原来和 LEX 共用 decrepit_wallpaper（"破烂墙纸"），
+			# 那套贴图是重度污损的，铺满整层看起来像墙皮剥落的废墟。
+			# 换成程序生成的干净黄墙纸：细竖条纹 + 极淡污渍。
+			return {"id": "yellow_wallpaper", "tile_meters": 1.6, "tint": col}
+		"LEX":
+			# 废弃层才用真的破墙纸
 			return {"id": "decrepit_wallpaper", "tile_meters": 2.0, "tint": col}
 		"L4":
 			# L4 办公米白墙
@@ -803,6 +817,90 @@ func _floor_pattern() -> String:
 		"L4": return "carpet"
 		_: return "noise"
 
+# ------------------------------------------------------------------ 门
+#
+# 用户反馈：整个 Level 0 一扇门都没有，"虽然强调非线性，但也不能没有门"。
+# 做法：从"两侧都可走、且本来有墙"的隔墙里挑若干个，把墙切成
+# 「左垛 + 右垛 + 门楣」，中间留一个 0.95 x 2.02 的门洞，再放一扇能开的门。
+#
+# 为什么不直接在墙面上贴一扇假门：那只是贴图，玩家会去推它。
+# 也不把门开成 4.2 米宽（= 一整格）：那不是门，那是墙塌了。
+const DOOR_W := 0.95
+const DOOR_H := 2.02
+const DOOR_WALL_HALF := 0.15      # 墙厚的一半（与 _gen_maze 里的 ±0.15 一致）
+
+## _wk() -> {"c": Vector3 门洞中心(地面), "along_z": bool 墙是否沿 Z 走向}
+var door_info := {}
+
+## 从现有隔墙里挑 n 面开成门。必须在建墙之前调用，且用 lv.rng 保证
+## 拼贴副本用同一个种子生成出**完全相同**的门位置（否则相邻块对不上）。
+func _pick_door_walls(n: int) -> void:
+	door_info.clear()
+	var cands: Array = []
+	for i in range(W):
+		for j in range(H):
+			if not grid[i][j]:
+				continue
+			for d in [[1, 0], [0, 1]]:
+				var ni: int = i + int(d[0])
+				var nj: int = j + int(d[1])
+				if ni >= W or nj >= H:
+					continue
+				if not grid[ni][nj]:
+					continue
+				if not _wall_between(i, j, ni, nj):
+					continue
+				cands.append([i, j, ni, nj])
+	if cands.is_empty():
+		return
+	var guard := 0
+	while door_info.size() < n and guard < n * 60:
+		guard += 1
+		var c: Array = cands[rng.randi() % cands.size()]
+		var key := _wk(c[0], c[1], c[2], c[3])
+		if door_info.has(key):
+			continue
+		var c1 := _cell(int(c[0]), int(c[1]))
+		var c2 := _cell(int(c[2]), int(c[3]))
+		door_info[key] = {
+			"c": Vector3((c1.x + c2.x) * 0.5, 0.0, (c1.z + c2.z) * 0.5),
+			"along_z": absf(c1.x - c2.x) > 0.01,
+		}
+
+## 如果这面墙要开门，就把「左垛 / 右垛 / 门楣」三段写进 builder 并返回 true。
+## 返回 false 表示这是普通墙，交给调用方按原来的整块画。
+func _wall_with_door(b: Geom.Builder, i1: int, j1: int, i2: int, j2: int) -> bool:
+	var key := _wk(i1, j1, i2, j2)
+	if not door_info.has(key):
+		return false
+	var info: Dictionary = door_info[key]
+	var c: Vector3 = info["c"]
+	var along_z: bool = info["along_z"]
+	var hh := cell * 0.5 + 0.15
+	var th := DOOR_WALL_HALF
+	var hw := DOOR_W * 0.5
+	if along_z:
+		b.box(Vector3(c.x - th, 0, c.z - hh), Vector3(c.x + th, wall_h, c.z - hw))
+		b.box(Vector3(c.x - th, 0, c.z + hw), Vector3(c.x + th, wall_h, c.z + hh))
+		b.box(Vector3(c.x - th, DOOR_H, c.z - hw), Vector3(c.x + th, wall_h, c.z + hw))
+	else:
+		b.box(Vector3(c.x - hh, 0, c.z - th), Vector3(c.x - hw, wall_h, c.z + th))
+		b.box(Vector3(c.x + hw, 0, c.z - th), Vector3(c.x + hh, wall_h, c.z + th))
+		b.box(Vector3(c.x - hw, DOOR_H, c.z - th), Vector3(c.x + hw, wall_h, c.z + th))
+	return true
+
+## 建门节点。必须等墙的几何 commit 之后再调（门是独立节点，不参与合批）。
+func _place_doors() -> void:
+	if door_info.is_empty():
+		return
+	var DoorScript := load("res://scripts/world/door.gd")
+	for key in door_info.keys():
+		var info: Dictionary = door_info[key]
+		var d: Node3D = DoorScript.new()
+		# 一部分门初始就是开着的，免得玩家以为全是死路
+		d.setup(info["c"], bool(info["along_z"]), rng.randf() < 0.35)
+		add_child(d)
+
 func _commit(wb: Geom.Builder, fb: Geom.Builder, cb: Geom.Builder) -> void:
 	for b in [fb, cb, wb]:
 		if b.is_empty():
@@ -886,8 +984,18 @@ func _make_light(pos: Vector3, strong_safe := false) -> OmniLight3D:
 	# （返回 null 的话那些地方全会报错，很容易漏改）。
 	# 也不能建好再 queue_free：那样 lights_all 会留下已释放引用，
 	# 闪烁循环会报 "invalid previously freed instance"。
+	# 但**每次 new 一个丢掉的灯**同样有问题：Light3D 在构造函数里就向
+	# RenderingServer 申请了 light RID，没人释放的话退出时会刷出
+	# "1168 RID allocations ... were leaked at exit"（9 块拼贴 × 约 130 盏）。
+	# 所以整块共用一个占位灯，并在 _exit_tree() 里释放。
 	if bool(get_meta("is_tile", false)):
-		return OmniLight3D.new()
+		if _dummy_light == null:
+			_dummy_light = OmniLight3D.new()
+		# 调用方拿到后会继续改属性（个别地方是 `*= 1.4` 这种），
+		# 复位成默认值，免得多次调用之间互相累积。
+		_dummy_light.light_energy = 1.0
+		_dummy_light.omni_range = 1.0
+		return _dummy_light
 	var l := OmniLight3D.new()
 	l.light_color = def.get("light_col", Color(1, 0.95, 0.8))
 	l.light_energy = float(def.get("light_e", 2.0)) * (1.6 if strong_safe else 1.0) \
@@ -1074,22 +1182,22 @@ func _wallpaper_trim(col: Color) -> void:
 			if not grid[i][j]: continue
 			var c := _cell(i, j)
 			
-			if (not inf or i > 0) and _wall_between(i, j, i - 1, j):
+			if (not inf or i > 0) and _wall_between(i, j, i - 1, j) and not door_info.has(_wk(i, j, i - 1, j)):
 				b.box(Vector3(c.x - cell/2, 0, c.z - cell/2), Vector3(c.x - cell/2 + td, th, c.z + cell/2))
 				b.box(Vector3(c.x - cell/2, wh - ch, c.z - cell/2), Vector3(c.x - cell/2 + td, wh, c.z + cell/2))
 				if j % 4 == 0: outlet_b.box(Vector3(c.x - cell/2, 0.3, c.z - 0.1), Vector3(c.x - cell/2 + 0.02, 0.45, c.z + 0.1))
 			
-			if (not inf or i < W - 1) and _wall_between(i, j, i + 1, j):
+			if (not inf or i < W - 1) and _wall_between(i, j, i + 1, j) and not door_info.has(_wk(i, j, i + 1, j)):
 				b.box(Vector3(c.x + cell/2 - td, 0, c.z - cell/2), Vector3(c.x + cell/2, th, c.z + cell/2))
 				b.box(Vector3(c.x + cell/2 - td, wh - ch, c.z - cell/2), Vector3(c.x + cell/2, wh, c.z + cell/2))
 				if j % 5 == 0: outlet_b.box(Vector3(c.x + cell/2 - 0.02, 0.3, c.z - 0.1), Vector3(c.x + cell/2, 0.45, c.z + 0.1))
 			
-			if (not inf or j > 0) and _wall_between(i, j, i, j - 1):
+			if (not inf or j > 0) and _wall_between(i, j, i, j - 1) and not door_info.has(_wk(i, j, i, j - 1)):
 				b.box(Vector3(c.x - cell/2, 0, c.z - cell/2), Vector3(c.x + cell/2, th, c.z - cell/2 + td))
 				b.box(Vector3(c.x - cell/2, wh - ch, c.z - cell/2), Vector3(c.x + cell/2, wh, c.z - cell/2 + td))
 				if i % 4 == 0: outlet_b.box(Vector3(c.x - 0.1, 0.3, c.z - cell/2), Vector3(c.x + 0.1, 0.45, c.z - cell/2 + 0.02))
 			
-			if (not inf or j < H - 1) and _wall_between(i, j, i, j + 1):
+			if (not inf or j < H - 1) and _wall_between(i, j, i, j + 1) and not door_info.has(_wk(i, j, i, j + 1)):
 				b.box(Vector3(c.x - cell/2, 0, c.z + cell/2 - td), Vector3(c.x + cell/2, th, c.z + cell/2))
 				b.box(Vector3(c.x - cell/2, wh - ch, c.z + cell/2 - td), Vector3(c.x + cell/2, wh, c.z + cell/2))
 				if i % 5 == 0: outlet_b.box(Vector3(c.x - 0.1, 0.3, c.z + cell/2 - 0.02), Vector3(c.x + 0.1, 0.45, c.z + cell/2))

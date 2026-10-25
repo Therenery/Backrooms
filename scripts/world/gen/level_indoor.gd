@@ -74,6 +74,9 @@ static func _gen_maze(lv) -> void:
 	# 贯穿整个场景的墙 —— 路被堵死，一眼就看出边界。
 	# 去掉边界墙后，相邻块的内部通道自然接得上，看起来是连续的。
 	var inf = bool(lv.def.get("infinite", false))
+	# 挑几面隔墙开成门。必须在建墙之前——_wall_with_door() 会把这些墙切成
+	# 「左垛 + 右垛 + 门楣」，中间留门洞；放在后面就来不及了。
+	lv._pick_door_walls(int(lv.def.get("doors", 8)))
 	var wall_builder = lv._b("wall")
 	var floor_builder = lv._b("floor")
 	var ceil_builder = lv._b("ceil")
@@ -81,14 +84,16 @@ static func _gen_maze(lv) -> void:
 		for j in range(lv.H):
 			var c = lv._cell(i, j)
 			if lv.grid[i][j]:
-				lv.walk_pts.append(c + Vector3(0, 1.0, 0))
+				lv.walk_pts.append(c)
 			# 四面墙（只生成一侧避免重复）
 			if (not inf or i > 0) and lv._wall_between(i, j, i - 1, j):
-				wall_builder.box(Vector3(c.x - lv.cell/2 - 0.15, 0, c.z - lv.cell/2 - 0.15),
-					Vector3(c.x - lv.cell/2 + 0.15, lv.wall_h, c.z + lv.cell/2 + 0.15))
+				if not lv._wall_with_door(wall_builder, i, j, i - 1, j):
+					wall_builder.box(Vector3(c.x - lv.cell/2 - 0.15, 0, c.z - lv.cell/2 - 0.15),
+						Vector3(c.x - lv.cell/2 + 0.15, lv.wall_h, c.z + lv.cell/2 + 0.15))
 			if (not inf or j > 0) and lv._wall_between(i, j, i, j - 1):
-				wall_builder.box(Vector3(c.x - lv.cell/2 - 0.15, 0, c.z - lv.cell/2 - 0.15),
-					Vector3(c.x + lv.cell/2 + 0.15, lv.wall_h, c.z - lv.cell/2 + 0.15))
+				if not lv._wall_with_door(wall_builder, i, j, i, j - 1):
+					wall_builder.box(Vector3(c.x - lv.cell/2 - 0.15, 0, c.z - lv.cell/2 - 0.15),
+						Vector3(c.x + lv.cell/2 + 0.15, lv.wall_h, c.z - lv.cell/2 + 0.15))
 			if i == lv.W - 1 and (not inf) and lv._wall_between(i, j, i + 1, j):
 				wall_builder.box(Vector3(c.x + lv.cell/2 - 0.15, 0, c.z - lv.cell/2 - 0.15),
 					Vector3(c.x + lv.cell/2 + 0.15, lv.wall_h, c.z + lv.cell/2 + 0.15))
@@ -105,6 +110,8 @@ static func _gen_maze(lv) -> void:
 	if not lv.def.get("no_ceil", false):
 		ceil_builder.box(Vector3(-1, lv.wall_h, -1), Vector3(tw + 1, lv.wall_h + 0.6, th + 1), 8 | 4)
 	lv._commit(wall_builder, floor_builder, ceil_builder)
+	# 门板是独立节点（要绕合页转），只能放在合批之后
+	lv._place_doors()
 
 	# 仓库柱（garage）
 	if lv.builder == "garage":
@@ -716,7 +723,8 @@ static func _hotel_lobby(lv, origin: Vector3) -> void:
 	chand_light.omni_range = 12.0
 	lv.add_child(chand_light)
 
-	# 钥匙格架：前台背后一整面墙的木格架，BoxMesh 排成 6×8 的格子（横向 6 列、纵向 8 行）
+	# 钥匙格架：前台背后一整面墙的木格架，6×8 的格子（横向 6 列、纵向 8 行）。
+	# 整架合并成一块网格：17 个独立 BoxMesh 会白白吃掉节点预算。
 	var rack_mat = StandardMaterial3D.new()
 	rack_mat.albedo_color = Color(0.28, 0.18, 0.11)
 	rack_mat.roughness = 0.78
@@ -726,19 +734,20 @@ static func _hotel_lobby(lv, origin: Vector3) -> void:
 	var rack_y0 = 0.75
 	var cols_n = 6
 	var rows_n = 8
-	var back_wall = Props.box_mesh(Vector3(rack_w + 0.16, rack_h + 0.16, 0.06), rack_mat,
-		rack_center + Vector3(0.0, rack_y0 + rack_h * 0.5, 0.08))
-	lv.add_child(back_wall)
+	var rb := Geom.Builder.new()
+	rb.mat = rack_mat
+	var back_size = Vector3(rack_w + 0.16, rack_h + 0.16, 0.06)
+	var back_c = rack_center + Vector3(0.0, rack_y0 + rack_h * 0.5, 0.08)
+	rb.box(back_c - back_size * 0.5, back_c + back_size * 0.5)
 	for col_i in range(cols_n + 1):
 		var gx = -rack_w * 0.5 + float(col_i) * (rack_w / float(cols_n))
-		var v_bar = Props.box_mesh(Vector3(0.03, rack_h, 0.16), rack_mat,
-			rack_center + Vector3(gx, rack_y0 + rack_h * 0.5, 0.0))
-		lv.add_child(v_bar)
+		var v_c = rack_center + Vector3(gx, rack_y0 + rack_h * 0.5, 0.0)
+		rb.box(v_c - Vector3(0.015, rack_h * 0.5, 0.08), v_c + Vector3(0.015, rack_h * 0.5, 0.08))
 	for row_i in range(rows_n + 1):
 		var gy = rack_y0 + float(row_i) * (rack_h / float(rows_n))
-		var h_bar = Props.box_mesh(Vector3(rack_w, 0.03, 0.16), rack_mat,
-			rack_center + Vector3(0.0, gy, 0.0))
-		lv.add_child(h_bar)
+		var h_c = rack_center + Vector3(0.0, gy, 0.0)
+		rb.box(h_c - Vector3(rack_w * 0.5, 0.015, 0.08), h_c + Vector3(rack_w * 0.5, 0.015, 0.08))
+	lv._commit_boxes(rb)
 
 ## Beverly Room 宴会厅：大堂旁 20m × 12m 开敞空间，3 张长条宴会桌 + 烛台 + 舞台 + 三角钢琴
 
@@ -799,7 +808,7 @@ static func _hotel_ballroom(lv, origin: Vector3) -> void:
 			var cl = OmniLight3D.new()
 			cl.position = cpos + Vector3(0.0, 0.26, 0.0)
 			cl.light_color = Color(1.0, 0.58, 0.22)
-			cl.light_energy = 0.38
+			cl.light_energy = 0.5
 			cl.omni_range = 3.0
 			lv.add_child(cl)
 

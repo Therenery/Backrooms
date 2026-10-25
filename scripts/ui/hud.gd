@@ -7,10 +7,21 @@ const HudStats := preload("res://scripts/ui/hud_stats.gd")
 ## 图标总表（路径/映射都集中在 ui_icons.gd）
 const Icons := preload("res://scripts/ui/ui_icons.gd")
 
-var bars := {}
-## key -> 状态行（hp/hunger/sanity/stamina），由 HudStats.rows 提供
-var gauges := {}
-var stats
+# 快捷栏图标统一压暗：物品色本身很亮（杏仁水接近白），直接贴在暗底格上
+# 像卡通贴纸。乘一层暖灰让它退到背景里，跟发黄的墙纸/档案纸质感一致。
+const HOT_ICON_TINT := Color(0.85, 0.82, 0.74, 0.92)
+# 格子底色：暖调深灰褐（不是纯黑），描边只比底色亮一点。
+const HOT_CELL_BG := Color(0.108, 0.100, 0.088, 0.74)
+const HOT_CELL_BORDER := Color(0.55, 0.50, 0.40, 0.22)
+const HOT_SEL_BG := Color(0.152, 0.132, 0.104, 0.88)
+const HOT_SEL_BORDER := Color(0.66, 0.53, 0.32, 0.72)
+
+# 状态条已经全部移除：血量/体力/饥饿/理智不再用条形和数字显示，
+# 改成画面边缘的晕影、呼吸压暗、颗粒和心跳节奏（见 _build_body_fx / _update_body_fx）。
+var hp_vig: TextureRect
+var sta_vig: TextureRect
+var hunger_fx: ColorRect
+var _body_msg_cd := 0.0
 var hotbar_nodes := []
 var cross: Control
 var interact_lbl: Label
@@ -170,7 +181,9 @@ func _ready() -> void:
 		_bind_scene()
 	else:
 		_build()
-	Game.stat_changed.connect(refresh_bars)
+	# 身体反馈叠层：血量/体力/饥饿的画面表达（没有任何数值条）
+	_build_body_fx()
+	Game.stat_changed.connect(refresh_status)
 	Game.message.connect(push_msg)
 	Game.level_entered.connect(show_level_title)
 	Game.mode_changed.connect(func(): pass)
@@ -192,22 +205,21 @@ func _bind_scene() -> void:
 	var bl := get_node_or_null("Bars")
 	if bl != null:
 		press_lbl = bl.get_node_or_null("PressLbl")
-		# 状态区统一用 HudStats（图标 + 九宫格条）。
-		# 场景里如果还烘焙着旧的圆形仪表，就地清掉换成新的，不用重新烘焙场景。
-		stats = bl.get_node_or_null("Stats")
-		if stats == null:
-			for c in bl.get_children():
-				if c != press_lbl:
-					if c is CanvasItem:
-						(c as CanvasItem).visible = false
-					(c as Node).queue_free()
-			stats = HudStats.new()
-			stats.name = "Stats"
-			bl.add_child(stats)
-		gauges = stats.rows
-		bars = gauges
+		# 状态条整个不要了：场景里烘焙的 Stats 直接清掉，只留冲压币计数。
+		# 先 visible=false 再 queue_free —— queue_free 是延迟到帧末的，
+		# 不先隐藏的话重进场景会有 1 帧闪出旧的血量/体力条。
+		for c in bl.get_children():
+			if c != press_lbl:
+				if c is CanvasItem:
+					(c as CanvasItem).visible = false
+				c.queue_free()
 		if press_lbl != null:
 			press_lbl.position = Vector2(0, 90)
+			# 计数为 0 时不显示（refresh_status 里会按实际数量再打开）
+			press_lbl.visible = false
+		else:
+			# 容器里已经没有任何要画的东西，整块隐藏，别留空底板
+			bl.visible = false
 	var hb := get_node_or_null("HotbarHolder/Hotbar")
 	if hb != null:
 		var idx := 0
@@ -259,19 +271,14 @@ func _build() -> void:
 	_build_crosshair(cross)
 	_place_center(cross, 0.5, 0.5, 0.0, 0.0, "CrossHolder")
 
-	# 状态区（左下）：图标 + 九宫格条 + 数值。
-	# 总高 86px、底边留 30px，720p 下 HUD 总高度约 100px（14%），不挡视野。
+	# 左下角只留冲压币计数。状态条按用户要求全部去掉——
+	# 血量/体力/饥饿改用画面细节表达，见 _build_body_fx()。
 	var bl := Control.new()
 	bl.name = "Bars"
 	bl.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
 	bl.position = Vector2(18, -30)
 	bl.custom_minimum_size = Vector2(220, 96)
 	add_child(bl)
-	stats = HudStats.new()
-	stats.name = "Stats"
-	bl.add_child(stats)
-	gauges = stats.rows
-	bars = gauges
 
 	press_lbl = Label.new()
 	press_lbl.name = "PressLbl"
@@ -289,10 +296,15 @@ func _build() -> void:
 		var cell := PanelContainer.new()
 		cell.name = "Cell%d" % (i + 1)
 		cell.custom_minimum_size = Vector2(54, 72)
-		# 四角圆角（参考图：圆角暗底格）
+		# 四角微圆角（参考图：圆角暗底格）
 		var sb0 := StyleBoxFlat.new()
-		sb0.set_corner_radius_all(4)
-		sb0.bg_color = Color(0.09, 0.09, 0.10, 0.72)
+		sb0.set_corner_radius_all(3)
+		sb0.bg_color = HOT_CELL_BG
+		sb0.border_width_left = 1
+		sb0.border_width_top = 1
+		sb0.border_width_right = 1
+		sb0.border_width_bottom = 1
+		sb0.border_color = HOT_CELL_BORDER
 		sb0.content_margin_left = 2
 		sb0.content_margin_right = 2
 		sb0.content_margin_top = 2
@@ -322,7 +334,7 @@ func _build() -> void:
 		cnt.name = "Count"
 		cnt.add_theme_font_size_override("font_size", 9)
 		cnt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		cnt.add_theme_color_override("font_color", Color(0.95, 0.80, 0.42, 0.9))
+		cnt.add_theme_color_override("font_color", Color(0.82, 0.72, 0.50, 0.85))
 		inner.add_child(cnt)
 		# 按键数字（1..9），参考图里每格底部都有
 		var kn := Label.new()
@@ -435,25 +447,107 @@ func _build() -> void:
 	loading_lbl.visible = false
 	add_child(loading_lbl)
 
-func refresh_bars() -> void:
-	# 四条状态条：图标 + 九宫格填充 + 右侧数值
-	var hp := clampf(Game.hp / 100.0, 0.0, 1.0)
-	var hunger := clampf(Game.hunger / 100.0, 0.0, 1.0)
-	var sanity := clampf(Game.sanity / 100.0, 0.0, 1.0)
-	var stamina := clampf(Game.stamina / 100.0, 0.0, 1.0)
-	_set_gauge("hp", hp, "%d" % roundi(Game.hp))
-	_set_gauge("hunger", hunger, "%d" % roundi(Game.hunger))
-	_set_gauge("sanity", sanity, "%d" % roundi(Game.sanity))
-	_set_gauge("stamina", stamina, "%d" % roundi(Game.stamina))
+## 状态变化时只刷新不显眼的东西（冲压币计数、快捷栏）。
+## 血量/体力/饥饿/理智的反馈全部走画面与声音，不出现任何数值或进度条。
+func refresh_status() -> void:
 	var p = get_tree().get_first_node_in_group("player")
-	if p:
-		var pr = p.count_item("presses")
+	if p == null:
+		return
+	var pr: int = p.count_item("presses")
+	if press_lbl != null:
+		# 计数为 0 时整行隐藏，不留一条空标签占位
+		press_lbl.visible = pr > 0
 		press_lbl.text = ("⬤ " + L.t("hud_presses") + ": " + str(pr)) if pr > 0 else ""
-		refresh_hotbar_if_needed(p)
+	refresh_hotbar_if_needed(p)
 
-func _set_gauge(key: String, ratio: float, label: String) -> void:
-	if stats != null and stats.has_method("set_values"):
-		stats.set_values(key, ratio, label)
+## 生成一张「边缘暗、中间透明」的径向渐变，用来当晕影。
+## 只在启动时算一次 256x256，之后靠 modulate 改颜色和透明度。
+func _make_vignette_tex() -> ImageTexture:
+	var n := 256
+	var img := Image.create(n, n, false, Image.FORMAT_RGBA8)
+	var c := float(n) * 0.5
+	for y in range(n):
+		for x in range(n):
+			var dx := (float(x) - c) / c
+			var dy := (float(y) - c) / c
+			var d := sqrt(dx * dx + dy * dy)
+			# 0.55 之内完全透明，往外平方增长到 1
+			var a := clampf((d - 0.55) / 0.62, 0.0, 1.0)
+			a = a * a
+			img.set_pixel(x, y, Color(1, 1, 1, a))
+	return ImageTexture.create_from_image(img)
+
+## 建三层「身体反馈」叠层。都放在 sanity_fx 之前，保证黑屏过渡和加载提示仍然盖在最上面。
+func _build_body_fx() -> void:
+	var tex := _make_vignette_tex()
+	hp_vig = TextureRect.new()
+	hp_vig.name = "HpVignette"
+	hp_vig.texture = tex
+	hp_vig.set_anchors_preset(Control.PRESET_FULL_RECT)
+	hp_vig.stretch_mode = TextureRect.STRETCH_SCALE
+	hp_vig.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hp_vig.modulate = Color(0.55, 0.02, 0.02, 0.0)
+	add_child(hp_vig)
+	sta_vig = TextureRect.new()
+	sta_vig.name = "StaminaVignette"
+	sta_vig.texture = tex
+	sta_vig.set_anchors_preset(Control.PRESET_FULL_RECT)
+	sta_vig.stretch_mode = TextureRect.STRETCH_SCALE
+	sta_vig.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	sta_vig.modulate = Color(0.0, 0.0, 0.0, 0.0)
+	add_child(sta_vig)
+	hunger_fx = ColorRect.new()
+	hunger_fx.name = "HungerFx"
+	hunger_fx.color = Color(0.30, 0.26, 0.14, 0.0)
+	hunger_fx.set_anchors_preset(Control.PRESET_FULL_RECT)
+	hunger_fx.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(hunger_fx)
+	var anchor_node: Node = sanity_fx
+	if anchor_node != null and anchor_node.get_parent() == self:
+		var at := anchor_node.get_index()
+		move_child(hp_vig, at)
+		move_child(sta_vig, at + 1)
+		move_child(hunger_fx, at + 2)
+
+## 每帧把血量/体力/饥饿翻译成画面变化。
+## 这里刻意不给任何数字：玩家只能「感觉到」状态变差。
+func _update_body_fx(delta: float) -> void:
+	_body_msg_cd = maxf(0.0, _body_msg_cd - delta)
+	# ---- 血量：边缘暗红晕影，越低越重，并且跟着心跳一下一下地胀 ----
+	var hp := clampf(Game.hp / 100.0, 0.0, 1.0)
+	var hurt := clampf((0.62 - hp) / 0.62, 0.0, 1.0)
+	if hp_vig != null:
+		var beat := 1.0
+		if hurt > 0.02:
+			var b := fmod(_t * 1.05, 1.0)
+			beat = 1.0 + 0.45 * exp(-b * 11.0) + 0.28 * exp(-maxf(0.0, b - 0.24) * 16.0)
+		var a := (0.06 + 0.62 * hurt) * beat
+		hp_vig.modulate = Color(0.55, 0.02, 0.02, clampf(a, 0.0, 0.88))
+	# ---- 体力：边缘发黑 + 呼吸节奏；见底时视野明显收窄 ----
+	var st := clampf(Game.stamina / 100.0, 0.0, 1.0)
+	var tired := clampf((0.40 - st) / 0.40, 0.0, 1.0)
+	if sta_vig != null:
+		var breath := 0.5 + 0.5 * sin(_t * 5.4)
+		var a2 := 0.22 * tired + 0.20 * tired * breath
+		sta_vig.modulate = Color(0.0, 0.0, 0.0, clampf(a2, 0.0, 0.62))
+	# ---- 饥饿：整屏压一层灰黄，越饿越闷 ----
+	var hunger := clampf(Game.hunger / 100.0, 0.0, 1.0)
+	var hungry := clampf((0.45 - hunger) / 0.45, 0.0, 1.0)
+	if hunger_fx != null:
+		var c2 := hunger_fx.color
+		c2.a = lerpf(c2.a, 0.20 * hungry, delta * 1.5)
+		hunger_fx.color = c2
+	# ---- 偶尔给一句没有数字的提示，代替状态条 ----
+	if _body_msg_cd <= 0.0:
+		if hp < 0.30:
+			push_msg(L.t("body_hurt"), Color(0.85, 0.35, 0.32, 0.75))
+			_body_msg_cd = 26.0
+		elif st < 0.12:
+			push_msg(L.t("body_tired"), Color(0.75, 0.78, 0.85, 0.7))
+			_body_msg_cd = 18.0
+		elif hunger < 0.18:
+			push_msg(L.t("body_hungry"), Color(0.82, 0.74, 0.5, 0.7))
+			_body_msg_cd = 30.0
 
 var _hot_sig := ""
 func refresh_hotbar_if_needed(p) -> void:
@@ -485,36 +579,35 @@ func refresh_hotbar(p) -> void:
 				if t2 == null:
 					t2 = Icons.white_tex()
 				ic.texture = t2
-				ic.modulate = Icons.item_color(slot["id"])
-		# 选中高亮：参考网页原型 —— 圆角暗底 + 选中格暖金描边
+				# 乘一层暖灰压暗 + 略降不透明度，图标不再像亮色贴纸
+				ic.modulate = Icons.item_color(slot["id"]) * HOT_ICON_TINT
+		# 选中高亮：暗底 + 1px 旧铜色描边（原来是 2px 亮黄，太扎眼）
 		var sb := StyleBoxFlat.new()
-		sb.set_corner_radius_all(4)
+		sb.set_corner_radius_all(3)
 		if i == p.hot:
-			sb.bg_color = Color(0.16, 0.14, 0.09, 0.92)
-			sb.border_width_bottom = 2
-			sb.border_width_top = 2
-			sb.border_width_left = 2
-			sb.border_width_right = 2
-			sb.border_color = Color(0.95, 0.80, 0.42, 0.95)      # 暖金
-			sb.shadow_color = Color(0.95, 0.80, 0.42, 0.20)
-			sb.shadow_size = 6
-		else:
-			sb.bg_color = Color(0.09, 0.09, 0.10, 0.72)
+			sb.bg_color = HOT_SEL_BG
 			sb.border_width_bottom = 1
 			sb.border_width_top = 1
 			sb.border_width_left = 1
 			sb.border_width_right = 1
-			sb.border_color = Color(1, 1, 1, 0.10)
+			sb.border_color = HOT_SEL_BORDER
+		else:
+			sb.bg_color = HOT_CELL_BG
+			sb.border_width_bottom = 1
+			sb.border_width_top = 1
+			sb.border_width_left = 1
+			sb.border_width_right = 1
+			sb.border_color = HOT_CELL_BORDER
 		(n["cell"] as PanelContainer).add_theme_stylebox_override("panel", sb)
 		# 格子底部的按键数字（参考图里每格下面有 1..9）
 		var kn = n.get("key")
 		if kn != null:
 			kn.add_theme_color_override("font_color",
-				Color(0.95, 0.80, 0.42, 0.95) if i == p.hot else Color(1, 1, 1, 0.35))
+				Color(0.78, 0.66, 0.44, 0.90) if i == p.hot else Color(0.80, 0.76, 0.68, 0.34))
 		# 选中格的物品名高亮
 		if n.get("nm") != null:
 			(n["nm"] as Label).add_theme_color_override("font_color",
-				Color(1, 1, 1, 0.95) if i == p.hot else Color(1, 1, 1, 0.72))
+				Color(0.94, 0.91, 0.84, 0.95) if i == p.hot else Color(0.88, 0.85, 0.79, 0.70))
 
 ## 兼容旧调用：只给文案，图标按"通用可交互"处理。
 func set_interact(text: String) -> void:
@@ -589,7 +682,8 @@ func travel_hint(prog: float, cue: String) -> void:
 var _t := 0.0
 func _process(delta: float) -> void:
 	_t += delta
-	refresh_bars()
+	refresh_status()
+	_update_body_fx(delta)
 	# 理智视觉
 	var s := Game.sanity / 100.0
 	var target := clampf((0.55 - s) * 0.9, 0.0, 0.45)

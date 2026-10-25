@@ -7,12 +7,30 @@ class_name Props
 # 外部模型库：用 preload 而不是全局类名（全局类名在某些运行方式下不注册）
 const ModelsDB := preload("res://scripts/world/models.gd")
 
+const FONT_PATH := "res://assets/fonts/NotoSansSC-Regular.otf"
+
 static var _font: Font = null
 static func world_font() -> Font:
 	if _font == null:
-		var f := SystemFont.new()
-		f.font_names = PackedStringArray(["Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", "WenQuanYi Micro Hei", "DejaVu Sans"])
-		_font = f
+		# 3D 文字统一用随包发布的字体。SystemFont 在不同机器上字形完全不同，
+		# 导出到没装中文字体的机器上还会直接缺字（房号牌变成方块）。
+		var ff: FontFile = null
+		if ResourceLoader.exists(FONT_PATH):
+			ff = load(FONT_PATH) as FontFile
+		if ff != null:
+			# 系统字体只做兜底：墙上的几何符号（◈◎▣…）Noto 不一定全覆盖。
+			# 用 FontVariation 包一层，避免把 fallbacks 写进 UI 共用的 FontFile。
+			var fb := SystemFont.new()
+			fb.font_names = PackedStringArray(["Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", "WenQuanYi Micro Hei", "DejaVu Sans"])
+			var fv := FontVariation.new()
+			fv.base_font = ff
+			var fallbacks: Array[Font] = [fb]
+			fv.fallbacks = fallbacks
+			_font = fv
+		else:
+			var f := SystemFont.new()
+			f.font_names = PackedStringArray(["Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", "WenQuanYi Micro Hei", "DejaVu Sans"])
+			_font = f
 	return _font
 
 static func make_label3d(text: String, size_px := 32, col := Color(0.9, 0.9, 0.9)) -> Label3D:

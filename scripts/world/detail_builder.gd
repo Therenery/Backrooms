@@ -106,8 +106,12 @@ static func _extract_wall_segments(level: Node3D, def: Dictionary) -> Array:
 				var cz := float(j) * cell + cell * 0.5
 				var hcell := cell * 0.5
 
-				# -X 侧邻居非可行走 -> 生成面向 +X 的墙面
-				if i == 0 or not bool(grid[i - 1][j]):
+				var inf_lv := bool(def.get("infinite", false))
+				var has_wb := level.has_method("_wall_between")
+				var d_info: Dictionary = level.get("door_info") if level.get("door_info") != null else {}
+				# -X 侧真实隔墙（排除无限层外边界与已开门的墙段）
+				var w_nx: bool = (level._wall_between(i, j, i - 1, j) if has_wb else (i == 0 or not bool(grid[i - 1][j])))
+				if (not inf_lv or i > 0) and w_nx and not (level.has_method("_wk") and d_info.has(level._wk(i, j, i - 1, j))):
 					segments.append({
 						"start": Vector3(cx - hcell, 0, cz - hcell),
 						"end": Vector3(cx - hcell, 0, cz + hcell),
@@ -118,7 +122,8 @@ static func _extract_wall_segments(level: Node3D, def: Dictionary) -> Array:
 						"door": false
 					})
 				# +X 侧
-				if i == W - 1 or not bool(grid[i + 1][j]):
+				var w_px: bool = (level._wall_between(i, j, i + 1, j) if has_wb else (i == W - 1 or not bool(grid[i + 1][j])))
+				if (not inf_lv or i < W - 1) and w_px and not (level.has_method("_wk") and d_info.has(level._wk(i, j, i + 1, j))):
 					segments.append({
 						"start": Vector3(cx + hcell, 0, cz + hcell),
 						"end": Vector3(cx + hcell, 0, cz - hcell),
@@ -129,7 +134,8 @@ static func _extract_wall_segments(level: Node3D, def: Dictionary) -> Array:
 						"door": false
 					})
 				# -Z 侧
-				if j == 0 or not bool(grid[i][j - 1]):
+				var w_nz: bool = (level._wall_between(i, j, i, j - 1) if has_wb else (j == 0 or not bool(grid[i][j - 1])))
+				if (not inf_lv or j > 0) and w_nz and not (level.has_method("_wk") and d_info.has(level._wk(i, j, i, j - 1))):
 					segments.append({
 						"start": Vector3(cx + hcell, 0, cz - hcell),
 						"end": Vector3(cx - hcell, 0, cz - hcell),
@@ -140,7 +146,8 @@ static func _extract_wall_segments(level: Node3D, def: Dictionary) -> Array:
 						"door": false
 					})
 				# +Z 侧
-				if j == H - 1 or not bool(grid[i][j + 1]):
+				var w_pz: bool = (level._wall_between(i, j, i, j + 1) if has_wb else (j == H - 1 or not bool(grid[i][j + 1])))
+				if (not inf_lv or j < H - 1) and w_pz and not (level.has_method("_wk") and d_info.has(level._wk(i, j, i, j + 1))):
 					segments.append({
 						"start": Vector3(cx - hcell, 0, cz + hcell),
 						"end": Vector3(cx + hcell, 0, cz + hcell),

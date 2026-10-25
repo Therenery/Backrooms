@@ -39,6 +39,11 @@ static func summon_entity(lv, kind: String, pos: Vector3) -> void:
 ## 在出生点附近放一个合成台（找个离出生点 1.6 米以外的最近可走点）
 
 static func _place_spawn_crafting_table(lv) -> void:
+	# 拼贴副本不摆工作台：副本的 player_spawn 是原点，walk_pts 也是副本自己的，
+	# 结果每块拼贴都在角落多摆一个，实测 L0 一次生成了 9 个工作台，
+	# 其中 8 个卡在墙里或悬在半空。
+	if bool(lv.get_meta("is_tile", false)):
+		return
 	var pos = lv.player_spawn + Vector3(1.4, 0, 0)
 	if not lv.walk_pts.is_empty():
 		var best: Vector3 = lv.walk_pts[0]
@@ -50,6 +55,8 @@ static func _place_spawn_crafting_table(lv) -> void:
 				best = wp
 		if bd < 1e9:
 			pos = best
+	# walk_pts 的 y 不一定是地面高度（有些生成器按眼高记点），工作台必须落地。
+	pos.y = 0.0
 	var ct = Props.crafting_table()
 	ct.position = pos
 	lv.add_child(ct)

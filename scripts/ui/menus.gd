@@ -17,6 +17,7 @@ var _lan_box: VBoxContainer = null
 var _lan_addr_edit: LineEdit = null
 var _lan_port_edit: LineEdit = null
 var dim: ColorRect
+var backdrop: Control          # 主菜单的 3D 走廊背景（SubViewport）
 var menu_overlay: CanvasLayer
 
 func _ready() -> void:
@@ -131,6 +132,13 @@ func _clear(node: Control) -> Control:
 		c.queue_free()
 	return node
 
+## 竖直占位（VBox 里当间距用，不参与点击）
+func _spacer(h: float) -> Control:
+		var c := Control.new()
+		c.custom_minimum_size = Vector2(0, h)
+		c.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		return c
+
 func _btn(text: String, cb: Callable, w := 260, icon := "") -> Button:
 	var b := Button.new()
 	b.text = text
@@ -165,6 +173,9 @@ func _build_main() -> void:
 		main_panel.visibility_changed.connect(func():
 			if menu_overlay != null and is_instance_valid(menu_overlay):
 				menu_overlay.visible = main_panel.visible
+			# 走廊背景不在屏幕上时停掉 SubViewport 渲染，别在游戏里白烧 GPU
+			if backdrop != null and is_instance_valid(backdrop):
+				backdrop.set_active(main_panel.visible)
 		)
 		root.add_child(main_panel)
 	if sub_panel == null or not is_instance_valid(sub_panel):
@@ -180,117 +191,182 @@ func show_main_menu() -> void:
 		menu_overlay.visible = true
 	_clear(main_panel)
 
-	# 参考图一：暖黄旧纸底 + 极细经纬网格，整体像一份"设施档案"
-	var backdrop := MenuStyle.make_grid_backdrop()
+	# ---------- 背景：一条真的一定点透视走廊（3D，跑在 SubViewport 里）----------
+	# 鼠标一动相机就横移/俯仰：近处墙面位移大、远处几乎不动，纵深感来自透视本身；
+	# 灯是真的 OmniLight，所以"光和影跟着动"也是真的，不是叠了一层动画。
+	backdrop = load("res://scripts/ui/menu_backdrop.gd").new()
+	backdrop.name = "CorridorBackdrop"
 	main_panel.add_child(backdrop)
 
-	# 左下角：遥测面板（参考图的 OS / NODE WALLS / CAMERAS / DEPTH）
-	var stats := VBoxContainer.new()
-	stats.name = "Stats"
-	stats.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
-	stats.position = Vector2(34, -232)
-	stats.add_theme_constant_override("separation", 4)
-	stats.add_child(MenuStyle.make_stat_row("os", "backrooms-4.6"))
-	stats.add_child(MenuStyle.make_stat_row("node", "wikidot/level-5"))
-	stats.add_child(MenuStyle.make_stat_row("cams", "255"))
-	stats.add_child(MenuStyle.make_stat_row("depth", "L0—L3"))
-	stats.add_child(MenuStyle.make_rule(170))
-	main_panel.add_child(stats)
+	var ml := clampf(float(get_viewport().get_visible_rect().size.x) * 0.058, 40.0, 130.0)
+	# 宽度不能写死。1028x738 这种窄窗口下（ml≈59.6）：
+	#   · 底栏 left 的右边缘 = ml + 780 = 839.6
+	#   · 遥测栏 tel 的左边缘 = W - ml - 300 = 668.4
+	# 两栏横向叠了 171px，而 KeyHint 是 VBox 的子节点、rect 铺满整列 780 宽，
+	# 它的 bounding box（y 644..676）就会和右下 EyeHint（y 661..676, x 668 起）
+	# 相交 —— 探针报的那 1 对文本重叠就是它。
+	# 同理标题盒 ml + 660 = 719.6 会顶到右上版本号的 608。
+	# 所以两处宽度都按"给邻居留一条 gutter"反算，1280 以上仍是原来的 660 / 780。
+	var vw := float(get_viewport().get_visible_rect().size.x)
+	var title_w := maxf(240.0, minf(660.0, vw - ml - 440.0))   # 版本号 420 宽 + 20 的缝
+	var left_w := maxf(360.0, minf(780.0, vw - ml * 2.0 - 324.0))  # 遥测栏 300 宽 + 24 的缝
 
-	# 标题块（参考原型：左侧 2px 竖线 + NOCLIP PROTOCOL + BACKROOMS 巨大展示标题）
-	var title_box := HBoxContainer.new()
+	# ---------- 左上：标题 ----------
+	var title_box := VBoxContainer.new()
 	title_box.name = "TitleBox"
-	title_box.set_anchors_and_offsets_preset(Control.PRESET_CENTER_LEFT)
-	title_box.position = Vector2(56, -190)
-	title_box.add_theme_constant_override("separation", 16)
-
-	var vline := MenuStyle.make_title_decor_line()
-	title_box.add_child(vline)
-
-	var text_box := VBoxContainer.new()
-	text_box.name = "TextBox"
-	text_box.add_theme_constant_override("separation", 2)
-	title_box.add_child(text_box)
-
+	title_box.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
+	title_box.offset_left = ml
+	title_box.offset_right = ml + title_w
+	title_box.offset_top = 40.0
+	title_box.offset_bottom = 330.0
+	title_box.add_theme_constant_override("separation", 6)
+	main_panel.add_child(title_box)
 	var eyebrow := MenuStyle.make_eyebrow("NOCLIP PROTOCOL")
 	eyebrow.name = "Eyebrow"
-	text_box.add_child(eyebrow)
-	var big := MenuStyle.make_big_title(L.t("game_title"), 176)
+	title_box.add_child(eyebrow)
+	var title_base := 152
+	var big := MenuStyle.make_big_title(L.t("game_title"), title_base)
+	# BigTitle 的最小宽度是按字号现量的：vw<1280 时它会超过 title_w，
+	# 把 title_box 顶到右上版本号底下（探针实测 Eyebrow×Version 重叠 71.6x16 px）。
+	# 这里按“版本号左缘 - 8px 缝”反算可用宽度，超了就逐步降字号重建；
+	# 宽窗口（vw>=1280）可用宽度更大，循环不触发，观感不变。
+	var title_avail := (vw - 420.0) - ml - 8.0
+	while big.custom_minimum_size.x > title_avail and title_base > 88:
+		title_base -= 8
+		big.free()
+		big = MenuStyle.make_big_title(L.t("game_title"), title_base)
 	big.name = "BigTitle"
-	text_box.add_child(big)
-	var sub := MenuStyle.make_body(L.t("game_sub"), 14, MenuStyle.GOLD_DIM)
+	title_box.add_child(big)
+	# 副标题用接近纸白的中性色：暗金压在黄墙上对比太低，几乎看不见。
+	var sub := MenuStyle.make_body(L.t("game_sub"), 15, Color(0.80, 0.77, 0.67))
 	sub.name = "SubTitle"
-	text_box.add_child(sub)
-	main_panel.add_child(title_box)
+	title_box.add_child(sub)
 
-	# 按钮排（参考图里的"切入"主按钮 + 次级按钮）
-	var btns := HBoxContainer.new()
-	btns.name = "MainButtons"
-	btns.set_anchors_and_offsets_preset(Control.PRESET_CENTER_LEFT)
-	btns.position = Vector2(56, 40)
-	btns.add_theme_constant_override("separation", 12)
-	main_panel.add_child(btns)
+	# ---------- 左下：主操作 ----------
+	var left := VBoxContainer.new()
+	left.name = "BottomLeft"
+	left.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
+	left.offset_left = ml
+	# 宽度见上面的 left_w：窄窗口下收到遥测栏左边，保证 KeyHint 的 rect
+	# 永远够不到 Telemetry 那一列（PrimaryRow 至少要 190+160+150+20=520，
+	# 1028 宽时可用 584.8，仍然放得下）。
+	left.offset_right = ml + left_w
+	left.offset_top = -248.0
+	left.offset_bottom = -62.0
+	left.alignment = BoxContainer.ALIGNMENT_END
+	left.add_theme_constant_override("separation", 10)
+	main_panel.add_child(left)
 
-	# 继续（存档列表）
-	var saves := Saves.list_saves()
-	if not saves.is_empty():
-		var cont := OptionButton.new()
-		cont.name = "SaveList"
-		for s in saves:
-			cont.add_item(s)
-		cont.custom_minimum_size = Vector2(190, 38)
-		MenuStyle.apply_button(cont)
-		btns.add_child(cont)
-		var cb := _btn(L.t("menu_continue"), func():
-			get_tree().call_group("game", "continue_save", cont.get_item_text(cont.selected)), 150)
-		cb.name = "ContinueBtn"
-		MenuStyle.apply_button(cb, true)
-		btns.add_child(cb)
-	var b1 := _btn(L.t("menu_single"), _show_new_game, 150)
+	var primary := HBoxContainer.new()
+	primary.name = "PrimaryRow"
+	primary.add_theme_constant_override("separation", 10)
+	left.add_child(primary)
+	var b1 := _btn(L.t("menu_single"), _show_new_game, 190)
 	b1.name = "SingleBtn"
+	b1.custom_minimum_size = Vector2(190, 54)
 	MenuStyle.apply_button(b1, true)
-	btns.add_child(b1)
-	var b2 := _btn(L.t("menu_multi"), _show_multiplayer, 130)
+	primary.add_child(b1)
+	# 继续游戏：直接接着最近那一局。多存档的选择在"单人游戏"里。
+	var latest := Saves.latest_save()
+	if latest != "":
+		var cb := _btn(L.t("menu_continue"), func():
+			get_tree().call_group("game", "continue_save", latest), 160)
+		cb.name = "ContinueBtn"
+		cb.custom_minimum_size = Vector2(160, 54)
+		MenuStyle.apply_button(cb)
+		primary.add_child(cb)
+	var b2 := _btn(L.t("menu_multi"), _show_multiplayer, 150)
 	b2.name = "MultiBtn"
+	b2.custom_minimum_size = Vector2(150, 54)
 	MenuStyle.apply_button(b2)
-	btns.add_child(b2)
+	primary.add_child(b2)
+
+	var second := HBoxContainer.new()
+	second.name = "SecondaryRow"
+	second.add_theme_constant_override("separation", 10)
+	left.add_child(second)
 	var b3 := _btn(L.t("menu_settings"), func(): _show_settings_from("menu"), 110)
 	b3.name = "SettingsBtn"
+	b3.custom_minimum_size = Vector2(110, 34)
 	MenuStyle.apply_button(b3)
-	Icons.apply_button_icon(b3, "gear", 16)
-	btns.add_child(b3)
+	Icons.apply_button_icon(b3, "gear", 14)
+	second.add_child(b3)
 	# 鸣谢：CC-BY 素材必须在游戏内可见署名
 	var bc := _btn(L.t("menu_credits"), _show_credits, 110, "information")
 	bc.name = "CreditsBtn"
+	bc.custom_minimum_size = Vector2(110, 34)
 	MenuStyle.apply_button(bc)
-	btns.add_child(bc)
+	second.add_child(bc)
 	var b4 := _btn(L.t("menu_quit"), func(): get_tree().quit(), 100)
 	b4.name = "QuitBtn"
+	b4.custom_minimum_size = Vector2(100, 34)
 	MenuStyle.apply_button(b4)
-	btns.add_child(b4)
+	second.add_child(b4)
 
-	# 底部层级导航条（参考图一的 "LEVEL 0 黄色的房间 LEVEL 1 可居区 …"）
+	var hint_text := "WASD %s · SHIFT %s · SPACE %s\nT %s · E %s · TAB %s" % [
+		L.t("key_move"), L.t("key_sprint"), L.t("key_jump"),
+		L.t("key_torch"), L.t("key_interact"), L.t("key_inventory")]
+	var hint := MenuStyle.make_body(hint_text, 11, Color(0.60, 0.56, 0.44))
+	hint.name = "KeyHint"
+	left.add_child(hint)
+
+	# ---------- 右下：读数（网页原型那种细条比例尺）----------
+	var tel := VBoxContainer.new()
+	tel.name = "Telemetry"
+	tel.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
+	tel.offset_left = -ml - 300.0
+	tel.offset_right = -ml
+	tel.offset_top = -248.0
+	tel.offset_bottom = -62.0
+	tel.alignment = BoxContainer.ALIGNMENT_END
+	tel.add_theme_constant_override("separation", 11)
+	main_panel.add_child(tel)
+	var tel_rule := ColorRect.new()
+	tel_rule.color = Color(0.15, 0.13, 0.08)
+	tel_rule.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
+	tel_rule.offset_left = -ml - 314.0
+	tel_rule.offset_right = -ml - 313.0
+	tel_rule.offset_top = -246.0
+	tel_rule.offset_bottom = -70.0
+	main_panel.add_child(tel_rule)
+	tel.add_child(MenuStyle.make_stat_bar("hum", "60.0 Hz", 0.62))
+	tel.add_child(MenuStyle.make_stat_bar("soft walls", "6", 0.75))
+	tel.add_child(MenuStyle.make_stat_bar("lamps lit", "7/9", 0.78))
+	tel.add_child(MenuStyle.make_stat_bar("depth", "L0 — L3", 0.45))
+	var eye := MenuStyle.make_body(L.t("menu_eye_hint"), 10, Color(0.55, 0.51, 0.40))
+	eye.name = "EyeHint"
+	tel.add_child(eye)
+
+	# ---------- 底部：层级跑马灯 ----------
 	var strip_names: Array = []
 	for lid in ["L0", "L1", "L2", "L3", "L4", "L5", "L6"]:
 		var d: Dictionary = Levels.get_def(lid) if Levels != null else {}
 		if d.is_empty():
 			continue
-		strip_names.append("%s  %s" % ["LEVEL " + str(d.get("num", "")), str(d.get("title_zh", lid))])
+		strip_names.append("LEVEL %s  %s" % [str(d.get("num", "")), str(d.get("title_zh" if L.current == "zh" else "title_en", lid))])
 	if not strip_names.is_empty():
-		var strip := MenuStyle.make_level_strip(strip_names, 0)
-		strip.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
-		strip.position = Vector2(34, -40)
-		main_panel.add_child(strip)
+		var mq := MenuStyle.make_marquee(strip_names)
+		mq.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+		mq.offset_top = -38.0
+		mq.offset_bottom = -6.0
+		main_panel.add_child(mq)
+		var mq_rule := ColorRect.new()
+		mq_rule.color = Color(0.13, 0.11, 0.07)
+		mq_rule.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+		mq_rule.offset_top = -35.0
+		mq_rule.offset_bottom = -34.0
+		main_panel.add_child(mq_rule)
+		MenuStyle.start_marquee(mq)
 
-	# 右下角版本号：用右对齐 + 右侧留白，避免文字超出屏幕被裁
+	# ---------- 右上：版本号 ----------
 	var ver := MenuStyle.make_eyebrow("WIKIDOT ENGLISH CANON  ·  GODOT 4")
 	ver.name = "Version"
 	ver.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	ver.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
-	ver.offset_left = -380.0
-	ver.offset_top = -52.0
-	ver.offset_right = -34.0
-	ver.offset_bottom = -34.0
+	ver.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	ver.offset_left = -420.0
+	ver.offset_top = 40.0
+	ver.offset_right = -ml
+	ver.offset_bottom = 60.0
 	main_panel.add_child(ver)
 
 	main_panel.visible = true
@@ -562,8 +638,55 @@ func _build_pause() -> void:
 	box.add_child(seed_lbl)
 	_add_pause_close()
 
+func _refresh_pause_texts() -> void:
+	if pause_panel == null:
+		return
+	var box := pause_panel.get_node_or_null("Box")
+	if box == null:
+		return
+	var eyebrow := box.get_node_or_null("Eyebrow") as Label
+	if eyebrow != null:
+		eyebrow.text = MenuStyle._spaced((L.t("pause_eyebrow") + "  ·  " + L.t("pause_title")).to_upper())
+	var cols := [
+		[["WASD", "key_move"], ["MOUSE", "key_mouse"], ["SHIFT", "key_sprint"]],
+		[["C", "key_crouch"], ["SPACE", "key_jump"], [L.t("menu_key_interact"), "key_interact"]],
+		[["T", "key_torch"], ["TAB", "key_inventory"], [L.t("menu_key_hotbar"), "key_hotbar"]],
+	]
+	for ci in range(cols.size()):
+		var col: Array = cols[ci]
+		for ri in range(col.size()):
+			var row: Array = col[ri]
+			var h := box.get_node_or_null("Keys/Col%d/Row%d" % [ci + 1, ri + 1])
+			if h != null:
+				var k := h.get_node_or_null("Key") as Label
+				if k != null:
+					k.text = str(row[0])
+				var lbl := h.get_node_or_null("Text") as Label
+				if lbl != null:
+					lbl.text = L.t(str(row[1]))
+	var btns := box.get_node_or_null("Buttons")
+	if btns == null:
+		btns = box
+	var rb := btns.get_node_or_null("ResumeBtn") as Button
+	if rb != null:
+		rb.text = L.t("pause_resume")
+	var sb := btns.get_node_or_null("SettingsBtn") as Button
+	if sb != null:
+		sb.text = L.t("menu_settings")
+	var lb := btns.get_node_or_null("LanBtn") as Button
+	if lb != null:
+		lb.text = L.t("mp_open_lan")
+	var qb := btns.get_node_or_null("QuitBtn") as Button
+	if qb != null:
+		qb.text = L.t("pause_save_quit")
+	var seed_lbl := box.get_node_or_null("SeedLbl") as Label
+	if seed_lbl != null:
+		seed_lbl.text = MenuStyle._spaced(("SEED  ·  " + L.t("pause_seed_random")).to_upper())
+
 func show_pause(v: bool) -> void:
 	if pause_panel:
+		if v:
+			_refresh_pause_texts()
 		pause_panel.visible = v
 		if v:
 			Audio.play_ui("open")

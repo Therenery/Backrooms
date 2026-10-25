@@ -18,6 +18,18 @@ func list_saves() -> Array:
 			out.append(f.get_basename())
 	return out
 
+## 最近修改过的存档名；没有存档返回空串。
+## 主菜单的"继续游戏"只留一个按钮，点下去就是接着上次玩的那一局。
+func latest_save() -> String:
+	var best := ""
+	var best_t := -1.0
+	for n in list_saves():
+		var t := FileAccess.get_modified_time("%s/%s.json" % [DIR, n])
+		if t > best_t:
+			best_t = t
+			best = str(n)
+	return best
+
 func save_game(player: Node3D) -> bool:
 	save_dir_exists()
 	var inv := []

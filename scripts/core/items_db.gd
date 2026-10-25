@@ -200,7 +200,7 @@ var ITEMS := {
 		"desc_en": "B.N.T.G.'s plastic-coin currency, accepted across their communities.",
 	},
 	"crafting_kit": {
-		"name_zh": "合成台（套件）", "name_en": "Crafting Table (Kit)",
+		"name_zh": "工作台（套件）", "name_en": "Workbench (Kit)",
 		"kind": "misc", "shape": "box", "color": Color(0.6, 0.45, 0.25), "stack": 4,
 		"desc_zh": "可放置在地面上的简易木质工作台，台面散落着手工工具与木屑。",
 		"desc_en": "A placeable wooden worktable with scattered hand tools and shavings.",

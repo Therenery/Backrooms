@@ -192,8 +192,12 @@ func _input_style(bg: Color) -> StyleBoxFlat:
 
 func _layout() -> void:
 	var vp := get_viewport().get_visible_rect().size
-	box.size.x = PANEL_W
-	box.position = Vector2(14, vp.y - box.size.y - 14)
+	# 高度必须用"最小尺寸"，不能用 box.size：
+	# 关闭聊天后容器不会自动缩回去，box.size.y 仍停在展开时的 320，
+	# 面板就会被摆在屏幕半空 —— 玩家看到的那条 660×12 的黑色横条就是它。
+	var bh: float = box.get_combined_minimum_size().y
+	box.size = Vector2(PANEL_W, bh)
+	box.position = Vector2(14, vp.y - bh - 14)
 	# 提示面板摆在输入框上方（vbox 底部对齐）
 	if sug_panel.visible:
 		sug_panel.size.x = PANEL_W
@@ -209,6 +213,9 @@ func _relayout() -> void:
 
 func open() -> void:
 	open_state = true
+	# 关闭态整块根容器是隐藏的（见 close()），打开时要先放出来
+	box.visible = true
+	input.placeholder_text = L.t("chat_hint_mc")
 	input.visible = true
 	log.custom_minimum_size.y = LOG_LINES * LINE_H
 	_relayout()
@@ -225,6 +232,10 @@ func close() -> void:
 	sug_panel.visible = false
 	_sug_items.clear()
 	log.custom_minimum_size.y = 0
+	# 关键：关闭后把整块根容器隐藏。
+	# 只把日志压成 0 高度不够 —— PanelContainer 的 6px 上下内边距还在，
+	# 会留下一条 660×12 的半透明黑条浮在屏幕左下（截图里那条黑横杠）。
+	box.visible = false
 	_relayout()
 
 func is_chat_open() -> bool:
