@@ -344,7 +344,6 @@ const STRINGS := {
 	"death_cause_sanity": ["理智归零，你在这片黄色里消失了", "Your mind gave out somewhere in the yellow"],
 	"death_cause_starve": ["饿死了", "Starved"],
 	"death_cause_pain": ["液态痛苦带走了你", "Liquid Pain took you"],
-	"respawn": ["重生", "Respawn"],
 	"spawn_set": ["重生点已记录", "Spawn point set"],
 	"level_enter": ["Level %s", "Level %s"],
 
@@ -461,7 +460,7 @@ const STRINGS := {
 	"base_bntg_nts": ["B.N.T.G. 新时报广场", "B.N.T.G. New Times Square"],
 	"base_meg_beta": ["M.E.G. 贝塔前哨", "M.E.G. Outpost Beta"],
 	"base_office_market": ["办公市场", "The Office Market"],
-	"base_granary": ["谷仓庇护所", "The Granary Shelter"],
+	"base_granary": ["M.E.G. 谷仓临时营地", "M.E.G. Barn Camp"],
 	"base_meg_gamma": ["M.E.G. 伽马前哨", "M.E.G. Outpost Gamma"],
 	"greeting_trader": ["看看货吧，冲压币或以物易物都行。", "Take a look. Presses or barter."],
 	"greeting_meg": ["新手？先喝口水，资料随便查。", "New? Drink first, then read whatever you need."],
@@ -540,9 +539,17 @@ const STRINGS := {
 	"toast_pickup": ["拾取 %s ×%d", "Picked up %s ×%d"],
 
 	# 新手提示：整个游戏只出现一次（user://tutorial_seen.flag 做标记）
-	"tuto_move": ["Shift 冲刺，Ctrl 蹲行。体力见底会喘，跑不动也躲不掉。", "Shift to sprint, Ctrl to crouch. Burn your stamina and you'll be too winded to run."],
-	"tuto_bag": ["Tab 开背包，1–9 或滚轮切换手持物，左键使用。", "Tab opens your bag, 1–9 or the wheel picks an item, left click uses it."],
-	"tuto_tear": ["出口是一块明灭闪烁的暗色墙斑，走到它跟前就切层。左上角的目标行会一直告诉你去哪。", "Exits are dark, flickering patches on walls — walk into one to leave. The goal line up top always tells you where to go."],
+	# 三段式新手引导（scripts/ui/tutorial.gd）
+	"tuto_stage1": ["先走几步，动动鼠标环顾四周。", "Take a few steps and look around."],
+	"tuto_stage2": ["准星对准地上的物品，按 [%s] 拾取。", "Aim at an item on the ground and press [%s] to pick it up."],
+	"tuto_stage2b": ["按 [%s] 打开背包，看看捡到了什么。", "Press [%s] to open your bag and look inside."],
+	"tuto_stage3": ["找墙上明灭闪烁的暗块——那就是切出点。左上角的目标行会指路。", "Find a dark, flickering patch on a wall — that's a no-clip spot. The goal line up top points the way."],
+	"tuto_stage3b": ["暗块就在附近，走进去。", "The patch is close. Walk into it."],
+	"tuto_skip": ["F1 跳过引导", "F1 to skip the tutorial"],
+	"tuto_done": ["会走、会捡、会切层了。剩下的路自己走。", "You can move, loot, and clip between levels. The rest is yours to find."],
+	# 可发现性：捡齐材料时提示可合成
+	"recipe_hint": ["材料够了，可以合成「%s」了（%s）", "You can craft \"%s\" now (%s)"],
+	"recipe_need_table": ["需要合成台", "needs a crafting table"],
 
 	# 死亡画面统计
 	"death_stat_time": ["本次存活：%s", "Survived this run: %s"],
@@ -550,9 +557,14 @@ const STRINGS := {
 	"death_stat_items": ["收集物品：%d 件", "Items collected: %d"],
 	"death_stat_deaths": ["累计死亡：%d 次", "Total deaths: %d"],
 	"msg_respawn_drop": ["你从包里翻出了一件东西，落在了死的地方：", "Something fell out of your pack where you died:"],
+	"death_lost": ["损失：%s（掉在死亡地点，回去可以捡回）", "Lost: %s (dropped where you died — you can go back for it)"],
+	"respawn_spawn": ["回到重生点", "Respawn at your spawn point"],
+	"respawn_entry": ["回到本层入口", "Respawn at the level entrance"],
+	"autosaved": ["已自动存档", "Autosaved"],
 
 	# 设置
 	"set_sanity_fx": ["低理智屏幕特效", "Low-sanity screen effects"],
+	"set_tutorial": ["新手引导", "Tutorial"],
 	"ui_lang_zh": ["中文", "Chinese"],
 	"ui_binds_default_hint": ["WASD · Shift · Space · Ctrl · E · F · G · Tab · T · Z · Q · V · P · 鼠标左键(使用) 右键(投掷)", "WASD · Shift · Space · Ctrl · E · F · G · Tab · T · Z · Q · V · P · LMB (Use) RMB (Throw)"],
 }

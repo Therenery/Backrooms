@@ -165,13 +165,20 @@ func _arm_later() -> void:
 	armed = true
 	# 等进树之后往下探一下表面，把物品放到地面/桌面上
 	_snap_to_surface()
+	# 物品如果在 armed 之前就压在玩家身上（脚边掉落、出生点撒补给），
+	# body_entered 早已发过一次、被 armed=false 挡掉，之后不会再发。
+	# 这里主动补一次重叠检查，否则脚边的东西永远捡不起来。
+	for b in get_overlapping_bodies():
+		_on_body(b)
 
 ## 往下打一条射线，命中就把物品放到那个高度；打不到就原地不动。
+## 射线从物品上方 1 米打到下方 3.5 米：桌面上撒的补给（固定 +0.9 落点）
+## 和从高处掉下来的东西都能接到最近的实体表面，不许悬浮。
 func _snap_to_surface() -> void:
 	if not is_inside_tree():
 		return
-	var from := global_position + Vector3(0, 0.5, 0)
-	var to := global_position + Vector3(0, -2.0, 0)
+	var from := global_position + Vector3(0, 1.0, 0)
+	var to := global_position + Vector3(0, -3.5, 0)
 	var q := PhysicsRayQueryParameters3D.create(from, to, Geom.LAYER_WORLD, [get_rid()])
 	var ss := get_world_3d().direct_space_state
 	if ss == null:

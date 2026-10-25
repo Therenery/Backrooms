@@ -171,6 +171,19 @@ var ITEMS := {
 		"kind": "material", "shape": "box", "color": Color(0.2, 0.5, 0.3), "stack": 16,
 		"desc_zh": "电路板和线材。", "desc_en": "Circuit boards and wire.",
 	},
+	# Wikidot Level 10：谷仓/棚屋里最常见的资源就是木材和钉子
+	"wood": {
+		"name_zh": "木料", "name_en": "Wood Planks",
+		"kind": "material", "shape": "box", "color": Color(0.55, 0.42, 0.26), "stack": 16,
+		"desc_zh": "从谷仓和棚屋里拆下来的木板。这一层最不缺的就是它。",
+		"desc_en": "Planks pulled from barns and sheds. This level has plenty.",
+	},
+	"nails": {
+		"name_zh": "钉子", "name_en": "Nails",
+		"kind": "material", "shape": "can", "color": Color(0.62, 0.62, 0.66), "stack": 32,
+		"desc_zh": "一小盒钉子，谷仓货架上的常客。",
+		"desc_en": "A small box of nails, a staple of every barn shelf.",
+	},
 	"phone": {
 		"name_zh": "手机", "name_en": "Phone",
 		"kind": "device", "shape": "device", "color": Color(0.1, 0.1, 0.12), "stack": 1,

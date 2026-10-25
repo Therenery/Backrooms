@@ -602,7 +602,7 @@ func pickup_toast(item_name: String, n: int) -> void:
 		if first != null:
 			first.queue_free()
 		_pickup_lines -= 1
-	var tw := create_tween()
+	var tw := create_tween().bind_node(l)
 	tw.tween_property(l, "modulate:a", 1.0, 0.10)
 	tw.tween_interval(1.45)
 	tw.tween_property(l, "modulate:a", 0.0, 0.55)
@@ -731,7 +731,10 @@ func set_interact(text: String) -> void:
 	set_interact_info("" if text == "" else "exclamation", text)
 
 ## 交互提示：icon_key 可以是 ui_icons 里的 UI 键或 game_icons 键。
+## 有可交互目标时准星同步点亮成暖金色（"可以按 E"的准星高亮）。
 func set_interact_info(icon_key: String, text: String) -> void:
+	if cross != null:
+		cross.modulate = Color(1.0, 0.84, 0.42, 1.0) if text != "" else Color(1, 1, 1, 1)
 	if interact_row == null:
 		return
 	if text == "":
@@ -767,7 +770,7 @@ func push_msg(text2: String, col := Color(1, 1, 1)) -> void:
 	if _msg_count > 5:
 		msg_box.get_child(0).queue_free()
 		_msg_count -= 1
-	var tw := create_tween()
+	var tw := create_tween().bind_node(l)
 	tw.tween_interval(3.2)
 	tw.tween_property(l, "modulate:a", 0.0, 1.2)
 	tw.tween_callback(func():
@@ -775,18 +778,7 @@ func push_msg(text2: String, col := Color(1, 1, 1)) -> void:
 			l.queue_free()
 			_msg_count -= 1)
 
-## 新手提示：整个游戏只出现一次，用 user:// 下的标记文件记住。
-## 放在进游戏后第一条消息的位置（中心略下），三行短句讲完最基本的操作。
-const TUTO_PATH := "user://tutorial_seen.flag"
-func show_tutorial_hint() -> void:
-	if FileAccess.file_exists(TUTO_PATH):
-		return
-	var f := FileAccess.open(TUTO_PATH, FileAccess.WRITE)
-	if f != null:
-		f.store_string("seen")
-	push_msg(L.t("tuto_move"), Color(0.93, 0.88, 0.72, 0.95))
-	push_msg(L.t("tuto_bag"), Color(0.93, 0.88, 0.72, 0.95))
-	push_msg(L.t("tuto_tear"), Color(0.93, 0.88, 0.72, 0.95))
+## 新手提示已升级为三段式引导（scripts/ui/tutorial.gd），由 main 编排。
 
 func show_level_title(id: String) -> void:
 	level_def = Levels.get_def(id)

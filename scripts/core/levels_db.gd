@@ -77,8 +77,9 @@ const LEVELS := [
 		"anim": {"freq": 60.0, "wave": 0, "gain": 0.010, "noise": 0.004},
 		"entities": [{"kind": "lightguide", "chance": 0.004}],
 		"loot": {"almond": 0.09, "ration": 0.03, "cloth": 0.04, "plastic": 0.03, "paper_pen": 0.03, "sticky_note": 0.035, "chalk": 0.03, "marker": 0.015, "notebook_item": 0.008},
-		# 开局先撒一批：Level 0 是新手层，Wiki 里杏仁水也是这里最常见的补给
-		"initial_loot": {"almond": 8, "sticky_note": 2, "chalk": 2, "paper_pen": 2},
+		# 开局先撒一批：Level 0 是新手层，Wiki 里杏仁水也是这里最常见的补给。
+		# 打火机是前期关键道具（点酒精/燃烧瓶），在 L0 保底出一份。
+		"initial_loot": {"almond": 8, "lighter": 1, "sticky_note": 2, "chalk": 2, "paper_pen": 2},
 		"bases": [],
 		"exits": [{"to": "L1", "kind": "noclip", "surface": "wall", "w": 1, "chance": 1.0}, {"to": "L0A", "kind": "noclip", "surface": "wall", "w": 1, "chance": 0.15}, {"to": "L0B", "kind": "door", "style": "wood", "w": 1, "chance": 0.2}, {"to": "L974", "kind": "noclip", "surface": "wall", "w": 1, "chance": 0.05}],
 	},
@@ -168,6 +169,8 @@ const LEVELS := [
 			{"kind": "clump", "chance": 0.02}, {"kind": "bone_thief", "chance": 0.004}, {"kind": "deathrat", "chance": 0.03}],
 		"loot": {"cloth": 0.05, "plastic": 0.05, "alcohol": 0.015, "gunpowder": 0.015, "dynamite": 0.004,
 			"blasting_cap": 0.008, "electronics": 0.02, "almond": 0.05, "paper_pen": 0.02, "sticky_note": 0.02, "chalk": 0.025, "marker": 0.012, "fire_ext": 0.015},
+		# 进层保底：慢速随机刷要 6~9 秒才开转，先撒两瓶水解渴
+		"initial_loot": {"almond": 2, "bandage": 1},
 		"bases": [],
 		"exits": [
 			{"to": "L1", "kind": "door", "style": "metal", "w": 1, "chance": 1.0},
@@ -240,6 +243,8 @@ const LEVELS := [
 			{"kind": "windows", "chance": 0.03}, {"kind": "skinstealer", "chance": 0.02},
 			{"kind": "bone_thief", "chance": 0.004}],
 		"loot": {"almond": 0.06, "royal": 0.03, "bandage": 0.04, "lighter": 0.02, "glowstick": 0.03, "paper_pen": 0.03, "sticky_note": 0.03, "chalk": 0.02, "marker": 0.012, "notebook_item": 0.012},
+		# 进层保底：客房里总该翻出点住客留下的东西
+		"initial_loot": {"almond": 3, "bandage": 1, "glowstick": 1},
 		"bases": [],
 		"exits": [
 			{"to": "L3", "kind": "elevator", "w": 1, "chance": 1.0},
@@ -368,6 +373,11 @@ const LEVELS := [
 		"sanity_drain": 0.35, "tear_max": 0, "tear_disabled": true,
 		"anim": {"freq": 66.0, "wave": 0, "gain": 0.012, "noise": 0.03},
 		"entities": [],
+		# Wikidot level-10：谷仓/棚屋里的资源是木材与钉子；M.E.G. 只在谷仓
+		# 短暂停留（没有专属前哨）。木料/钉子散在田里的建筑点位；
+		# 谷仓营地（base_loot）放 M.E.G. 常备补给：杏仁水、口粮、绷带。
+		"initial_loot": {"wood": 4, "nails": 3, "almond": 2, "ration": 1, "bandage": 1},
+		"base_loot": {"almond": 2, "ration": 2, "bandage": 1, "wood": 1, "nails": 1},
 		"loot": {},
 		"bases": [{"group": "meg", "name_key": "base_granary", "kind": "rest",
 			"greeting": "greeting_meg", "trades": "meg"}],
@@ -485,6 +495,8 @@ const LEVELS := [
 		# 由 level_runtime 的 party_host_roll / party_host_done 两个 meta 控制。
 		"entities": [{"kind": "partygoer", "chance": 0.08}, {"kind": "party_host", "chance": 0.5}],
 		"loot": {"almond": 0.05, "royal": 0.02, "ration": 0.04},
+		# 进层保底：派对客总在盯着你，进层就该有东西可拿
+		"initial_loot": {"almond": 2, "ration": 1},
 		"bases": [],
 		"exits": [
 			{"to": "L4", "kind": "door", "style": "staff", "w": 4, "chance": 0.8},

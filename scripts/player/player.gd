@@ -161,9 +161,9 @@ func give(id: String, n := 1, meta := {}) -> int:
 	var left := _give_impl(id, n, meta)
 	var got := n - left
 	if got > 0 and announce_pickups:
-		# 拾取提示（HUD 底部一行）+ 运行统计记账
+		# 拾取提示（HUD 底部一行）+ 运行统计/配方提示记账
 		get_tree().call_group("hud", "pickup_toast", Items.display_name(id), got)
-		get_tree().call_group("game", "on_item_gave", got)
+		get_tree().call_group("game", "on_item_gave", got, id)
 	return left
 
 func _give_impl(id: String, n := 1, meta := {}) -> int:
