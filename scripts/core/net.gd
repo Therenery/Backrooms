@@ -153,8 +153,10 @@ func close_game() -> void:
 	_retry_pending = false
 	_session += 1
 	peers.clear()
-	remote_avatars.clear()
-	entity_net.clear()
+	# 先 queue_free 再清字典，否则镜像节点留在场景里没人回收
+	_clear_remote_nodes()
+	_last_hello.clear()
+	_saved.clear()
 	Game.is_multi = false
 	if _lan != null:
 		_lan.stop_announce()
