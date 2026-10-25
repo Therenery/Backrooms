@@ -2468,12 +2468,7 @@ func _path_clear(dir: Vector3) -> bool:
 # ---- 受击 ----
 
 func hurt(dmg: float, _from = null) -> void:
-	# invulnerable：Wiki 里明说"人造武器伤不到"的实体（窗户、骨盗）。
-	# 它们的杀招都在行为分支里（对视去骨、近身抓人），不经过这里，
-	# 所以直接返回不影响那些行为。
-	if dead or def.get("invulnerable", false):
-		return
-	# 派对客（Entity 67）特殊路径。
+	# 派对客（Entity 67）特殊路径（要在 dead 检查之前：尸体是 dead=true 的）。
 	# 约定：带攻击者来源的伤害（近战）正常结算；无来源伤害（火团灼烧、
 	# 投掷迸溅）视为火焰/泼溅——它的皮肤防火抗切割，只算 10%。
 	# 尸体只收无来源的火伤，累计到 40 点算火化完成；近战砍尸体没有意义。
@@ -2486,6 +2481,11 @@ func hurt(dmg: float, _from = null) -> void:
 			return
 		if _from == null:
 			dmg *= float(def.get("fire_mult", 0.1))
+	# invulnerable：Wiki 里明说"人造武器伤不到"的实体（窗户、骨盗）。
+	# 它们的杀招都在行为分支里（对视去骨、近身抓人），不经过这里，
+	# 所以直接返回不影响那些行为。
+	if dead or def.get("invulnerable", false):
+		return
 	# 响动标记：玩家打中实体算「弄出巨响」，笑魇（Entity 3）据此扑击。
 	# 本工程没有枪械，loud 动作以近战命中与爆炸迸溅（splash_almond）近似。
 	if _from is Node3D and (_from as Node3D).is_in_group("player"):
