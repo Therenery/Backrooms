@@ -328,11 +328,20 @@ func _pick_target(surface: String) -> String:
 
 ## 暗处采样：离所有灯至少一定距离、离玩家 8~38m
 func _find_dark_spot(around: Vector3) -> Dictionary:
+	# 第一阶段按 Wiki 的"倾向生成在较暗的地方"带暗偏置找；
+	# 24 次全被拒（车库/酒店这类灯密的明亮层，实测成功率 <10%，出现过
+	# 整整 90 秒刷不出一个切出点）就退到无偏置的第二阶段——
+	# 暗处是偏好，不能变成"这层永远出不了口"。
+	var res := _find_spot_with_bias(around, true)
+	if res.is_empty():
+		res = _find_spot_with_bias(around, false)
+	return res
+
+func _find_spot_with_bias(around: Vector3, bias_dark: bool) -> Dictionary:
 	var light_pts: Array = _level.get_meta("light_points", []) if _level.has_meta("light_points") else []
 	var walkable: Array = _level.get_meta("walk_points", []) if _level.has_meta("walk_points") else []
 	if walkable.is_empty():
 		return {"pos": Vector3.INF}
-	var bias_dark: bool = _def.get("tear_dark_bias", true)
 	# 距离窗口：**比原来收近很多**（原 7~40 米，实测常落在 40 米外）。
 	# 玩家反馈"看不见切出点"——4 个切出点散在 92×92 米的一块无限迷宫里，
 	# 40 米外基本碰不到。收到 5~18 米，走几步就该遇到一个。
@@ -359,6 +368,10 @@ func _find_dark_spot(around: Vector3) -> Dictionary:
 		# 结果切出点经常浮在空气里、或者插进墙里，完全不依附几何。
 		# 现在朝各个方向打射线，打到哪个面就贴在哪个面上。
 		var att := _find_attachment(pos, surface)
+		if att.is_empty() and surface != "floor":
+			# 大开间（车库格宽 8 米）里 6 米墙射线大多落空，天花板也常够不到。
+			# 退而求其次贴地板：Wiki 允许切出点出现在任何位置。
+			att = _find_attachment(pos, "floor")
 		if att.is_empty():
 			continue
 		return att
@@ -560,6 +573,10 @@ func _physics_process(_delta: float) -> void:
 			var to: Vector3 = (t.node.global_position - p.global_position)
 			if to.length() > 6.0 and camf.dot(to.normalized()) < -0.2:
 				t.life -= 0.35
+			# 玩家已经走远的切出点 1.5 秒内消散：远处旧坑占着 tear_max，
+			# 附近的切出点就一个都刷不出来。
+			if to.length() > 55.0:
+				t.life = minf(t.life, age + 1.5)
 	for t in dead:
 		_vanish_anim(t)
 

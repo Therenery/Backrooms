@@ -169,6 +169,8 @@ const LEVELS := [
 			{"kind": "clump", "chance": 0.02}, {"kind": "bone_thief", "chance": 0.004}, {"kind": "deathrat", "chance": 0.03}],
 		"loot": {"cloth": 0.05, "plastic": 0.05, "alcohol": 0.015, "gunpowder": 0.015, "dynamite": 0.004,
 			"blasting_cap": 0.008, "electronics": 0.02, "almond": 0.05, "paper_pen": 0.02, "sticky_note": 0.02, "chalk": 0.025, "marker": 0.012, "fire_ext": 0.015},
+		# 进层保底：慢速随机刷要 6~9 秒才开转，先撒两瓶水解渴
+		"initial_loot": {"almond": 2, "bandage": 1},
 		"bases": [],
 		"exits": [
 			{"to": "L1", "kind": "door", "style": "metal", "w": 1, "chance": 1.0},
@@ -241,6 +243,8 @@ const LEVELS := [
 			{"kind": "windows", "chance": 0.03}, {"kind": "skinstealer", "chance": 0.02},
 			{"kind": "bone_thief", "chance": 0.004}],
 		"loot": {"almond": 0.06, "royal": 0.03, "bandage": 0.04, "lighter": 0.02, "glowstick": 0.03, "paper_pen": 0.03, "sticky_note": 0.03, "chalk": 0.02, "marker": 0.012, "notebook_item": 0.012},
+		# 进层保底：客房里总该翻出点住客留下的东西
+		"initial_loot": {"almond": 3, "bandage": 1, "glowstick": 1},
 		"bases": [],
 		"exits": [
 			{"to": "L3", "kind": "elevator", "w": 1, "chance": 1.0},
@@ -491,6 +495,8 @@ const LEVELS := [
 		# 由 level_runtime 的 party_host_roll / party_host_done 两个 meta 控制。
 		"entities": [{"kind": "partygoer", "chance": 0.08}, {"kind": "party_host", "chance": 0.5}],
 		"loot": {"almond": 0.05, "royal": 0.02, "ration": 0.04},
+		# 进层保底：派对客总在盯着你，进层就该有东西可拿
+		"initial_loot": {"almond": 2, "ration": 1},
 		"bases": [],
 		"exits": [
 			{"to": "L4", "kind": "door", "style": "staff", "w": 4, "chance": 0.8},

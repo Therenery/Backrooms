@@ -602,7 +602,7 @@ func pickup_toast(item_name: String, n: int) -> void:
 		if first != null:
 			first.queue_free()
 		_pickup_lines -= 1
-	var tw := create_tween()
+	var tw := create_tween().bind_node(l)
 	tw.tween_property(l, "modulate:a", 1.0, 0.10)
 	tw.tween_interval(1.45)
 	tw.tween_property(l, "modulate:a", 0.0, 0.55)
@@ -770,7 +770,7 @@ func push_msg(text2: String, col := Color(1, 1, 1)) -> void:
 	if _msg_count > 5:
 		msg_box.get_child(0).queue_free()
 		_msg_count -= 1
-	var tw := create_tween()
+	var tw := create_tween().bind_node(l)
 	tw.tween_interval(3.2)
 	tw.tween_property(l, "modulate:a", 0.0, 1.2)
 	tw.tween_callback(func():
