@@ -165,6 +165,11 @@ func _arm_later() -> void:
 	armed = true
 	# 等进树之后往下探一下表面，把物品放到地面/桌面上
 	_snap_to_surface()
+	# 物品如果在 armed 之前就压在玩家身上（脚边掉落、出生点撒补给），
+	# body_entered 早已发过一次、被 armed=false 挡掉，之后不会再发。
+	# 这里主动补一次重叠检查，否则脚边的东西永远捡不起来。
+	for b in get_overlapping_bodies():
+		_on_body(b)
 
 ## 往下打一条射线，命中就把物品放到那个高度；打不到就原地不动。
 ## 射线从物品上方 1 米打到下方 3.5 米：桌面上撒的补给（固定 +0.9 落点）

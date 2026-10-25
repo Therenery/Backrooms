@@ -189,6 +189,14 @@ func _rebuild(box: VBoxContainer) -> void:
 		Audio.play_ui("switch")
 		Settings.set_val("post_fx", on))
 	box.add_child(pf)
+	# 新手引导：关掉以后不再弹三段式引导
+	var tu := CheckBox.new()
+	tu.text = L.t("set_tutorial")
+	tu.button_pressed = Settings.tutorial
+	tu.toggled.connect(func(on):
+		Audio.play_ui("switch")
+		Settings.set_val("tutorial", on))
+	box.add_child(tu)
 
 	# 键位
 	box.add_child(_sec(L.t("set_controls")))

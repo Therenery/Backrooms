@@ -22,6 +22,7 @@ var computer_ui
 var trade_ui
 var writer_ui
 var sanity_fx
+var tutorial
 
 var craft_grids := {"small": [{}, {}, {}, {}], "table": [{}, {}, {}, {}, {}, {}, {}, {}, {}]}
 var paused := false
@@ -147,6 +148,11 @@ func _make_ui() -> void:
 	sanity_fx = (load("res://scripts/ui/sanity_fx.gd") as GDScript).new()
 	add_child(sanity_fx)
 
+	# 三段式新手引导：层 12，压在 HUD 之上、菜单之下
+	tutorial = (load("res://scripts/ui/tutorial.gd") as GDScript).new()
+	tutorial.process_mode = Node.PROCESS_MODE_ALWAYS
+	add_child(tutorial)
+
 func _make_audio() -> void:
 	Settings.apply_audio_buses()
 
@@ -190,8 +196,8 @@ func _enter_game(level_id: String) -> void:
 	_apply_mode_to_player()
 	# 进入游戏就必须接管鼠标，否则转不了头（原来只在点鼠标时才捕获）
 	capture_mouse()
-	# 首次游玩的操作提示（内部自带 user:// 标记，只出现一次）
-	get_tree().call_group("hud", "show_tutorial_hint")
+	# 首次游玩的三段式引导（内部自带 user:// 标记与设置开关，只出现一次）
+	tutorial.try_start(self)
 	# 开一局新的"本次运行"：时长、层数、收集数都从头记
 	run_time = 0.0
 	run_levels = {Game.level_id: true}
@@ -233,7 +239,7 @@ func _on_net_ok() -> void:
 	_load_level(Game.level_id)
 	Game.in_game = true
 	capture_mouse()
-	get_tree().call_group("hud", "show_tutorial_hint")
+	tutorial.try_start(self)
 	run_time = 0.0
 	run_levels = {Game.level_id: true}
 	run_collected = 0
