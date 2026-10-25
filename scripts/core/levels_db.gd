@@ -478,7 +478,8 @@ const LEVELS := [
 		"light_chance": 0.35, "light_col": Color(1.0, 0.89, 0.55), "light_e": 1.8, "flicker": 0.05,
 		"sanity_drain": 0.3, "tear_max": 2, "tear_dark_bias": true,
 		"anim": {"freq": 148.0, "wave": 3, "gain": 0.038, "noise": 0.012},
-		"entities": [{"kind": "partygoer", "chance": 0.08}],
+		# 派对之主在欢乐号上带队；普通派对客先掷，命中后本 tick 不再刷别的
+		"entities": [{"kind": "partygoer", "chance": 0.08}, {"kind": "party_host", "chance": 0.02}],
 		"loot": {"almond": 0.05, "royal": 0.02, "ration": 0.04},
 		"bases": [],
 		"exits": [
@@ -639,6 +640,7 @@ const LEVELS := [
 		"sanity_drain": 0.7, "tear_max": 3, "tear_dark_bias": true,
 		"anim": {"freq": 90.0, "wave": 1, "gain": 0.03, "noise": 0.015},
 		"entities": [{"kind": "partygoer", "chance": 0.06}, {"kind": "faceling", "chance": 0.05},
+			{"kind": "party_host", "chance": 0.005},
 			{"kind": "bone_thief", "chance": 0.004}],
 		"loot": {"ration": 0.06, "squirt": 0.03, "chalk": 0.04, "marker": 0.03, "glowstick": 0.03, "presses": 0.05},
 		"bases": [],

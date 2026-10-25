@@ -96,6 +96,16 @@ const ENTITY_DEFS := {
 	"partygoer": {"name": ["派对客", "Partygoer"], "hp": 35, "dmg": 6, "speed": 1.1, "aggro": 20,
 		"attack_r": 1.8, "behavior": "chase", "party": true, "scale": 1.05, "wiki": "entity-67", "num": "67",
 		"hostile": true, "infect": 12.0, "almond_kill": true},
+	# 派对之主（Party Host）——依据 backrooms-wiki.wikidot.com/entity-67。
+	# 该页没有独立的 Party Host 条目，只写到派对客的首领叫 Partygoer Zero
+	# （Deacon Duncan），"acts as a leader figure for these entities"。
+	# 这里把"带头的那只"做成独立实体：比普通派对客高一头、戴金色纸冠，
+	# 会领着附近的派对客走，把玩家往通往欢乐号（Level 26，The SS Fun =)）
+	# 的出口引。数值仍是人类量级，只比普通派对客高一档：它靠一群跟班和
+	# 引路，不靠单挑。
+	"party_host": {"name": ["派对之主", "Party Host"], "hp": 60, "dmg": 8, "speed": 1.3, "aggro": 26,
+		"attack_r": 2.0, "behavior": "party_host", "party": true, "humanoid": true, "scale": 1.15,
+		"wiki": "entity-67", "num": "67", "hostile": true, "infect": 14.0, "almond_kill": true},
 	"animation": {"name": ["动画生物", "Animation"], "hp": 30, "dmg": 12, "speed": 3.0, "aggro": 22,
 		"attack_r": 1.6, "behavior": "chase", "toon": true, "scale": 1.2, "wiki": "level-94",
 		"hostile": true, "night_only": true},
@@ -242,6 +252,10 @@ func setup(kind2: String, level_def: Dictionary) -> void:
 	# 一直停在 2.70 米"。相乘则能让模型缩放和 def 体型叠加。
 	var s := float(def.get("scale", 1.0))
 	body_root.scale = body_root.scale * Vector3(s, s, s)
+	# 派对之主：给复用的派对客模型加一顶金色纸冠，站在人群里一眼能认出来。
+	# 挂在 self 上而不是 body_root 上，免得吃到模型自己的归一缩放。
+	if kind == "party_host":
+		_build_host_crown(s)
 	# 模型挂到 body_root 之后，递归查找 AnimationPlayer 并初始化动画
 	anim_player = _find_anim_player(body_root)
 	if anim_player != null:
@@ -344,6 +358,8 @@ func _build_ghost() -> void:
 ## 这些是"就是这个实体本人"的模型。
 const USER_MODEL := {
 	"partygoer": "user_partygoer",
+	# 派对之主没有专用模型，复用派对客的，靠体型和金色纸冠区分
+	"party_host": "user_partygoer",
 	"smiler": "user_smiley",
 	"skinstealer": "user_skinstealer",
 	"faceling": "user_faceling",
@@ -496,6 +512,21 @@ func _build_humanoid() -> void:
 		bal.material_override = Geom.plain_material("balloon" + str(randi() % 99), cols[randi() % cols.size()], 0.85, 0.0)
 		bal.position = Vector3(0.45, 1.9, 0)
 		body_root.add_child(bal)
+
+## 派对之主的金色纸冠。复用派对客模型时唯一能一眼区分首领的部件。
+func _build_host_crown(s: float) -> void:
+	var crown := MeshInstance3D.new()
+	crown.name = "HostCrown"
+	var ring := TorusMesh.new()
+	ring.inner_radius = 0.13
+	ring.outer_radius = 0.19
+	ring.rings = 16
+	ring.ring_segments = 8
+	crown.mesh = ring
+	crown.material_override = Geom.plain_material("host_crown", Color(0.95, 0.78, 0.25), 0.45, 0.45)
+	# 模型归一后约 2.0 米，再乘 def 体型；冠放在头顶稍上一点
+	crown.position = Vector3(0, 2.06 * s, 0)
+	add_child(crown)
 
 func _build_bird() -> void:
 	var bm2 := Geom.plain_material("jerry", Color(0.22, 0.35, 0.52), 0.9)
@@ -1113,6 +1144,8 @@ func _physics_process(delta: float) -> void:
 				_try_attack(p)
 			else:
 				_wander(delta, speed * 0.5)
+		"party_host":
+			_tick_party_host(delta, p, speed, hostile)
 		"mimic":
 			# 窃皮者: 站立呼救，靠近时爆发追逐
 			if p and hostile:
@@ -1211,6 +1244,77 @@ func _physics_process(delta: float) -> void:
 		velocity.y = 0
 	move_and_slide()
 	_update_anim()
+
+## 派对之主：带一群派对客，把玩家往欢乐号的方向引。
+## 依据 entity-67：派对客集体行动、靠眼神短程传心，首领走在队伍前面。
+func _tick_party_host(delta: float, p: Node3D, speed: float, hostile: bool) -> void:
+	_host_beckon_cd = maxf(0.0, _host_beckon_cd - delta)
+	# 带队：附近的派对客把游荡目标改成我脚边。正在追人的不受影响，
+	# 它们该冲还是冲，这里只负责让闲逛的那几只跟上来。
+	for e in get_tree().get_nodes_in_group("entities"):
+		if e == self or not is_instance_valid(e) or str(e.get("kind")) != "partygoer":
+			continue
+		var en := e as Node3D
+		if en == null or global_position.distance_to(en.global_position) > 16.0:
+			continue
+		if en.global_position.distance_to(global_position) > 4.5:
+			e.set("wander_to", global_position + Vector3(randf_range(-1.6, 1.6), 0, randf_range(-1.6, 1.6)))
+			e.set("wander_wait", 0.0)
+	if p == null:
+		_wander(delta, speed * 0.4)
+		return
+	var d := _dist(p)
+	if not hostile or d > float(def.get("aggro", 26)):
+		_wander(delta, speed * 0.4)
+		return
+	# 被追上就先动手，动完继续带路
+	if d < float(def.get("attack_r", 2.0)):
+		_stand_still()
+		_try_attack(p)
+		return
+	_host_goal_cd -= delta
+	if _host_goal == Vector3.INF or _host_goal_cd <= 0.0:
+		_host_goal_cd = 4.0
+		_host_goal = _host_exit_goal()
+	if _host_goal == Vector3.INF:
+		_wander(delta, speed * 0.5)
+	else:
+		var dir := _host_goal - global_position
+		dir.y = 0
+		if dir.length() > 1.4:
+			dir = dir.normalized()
+			# 玩家落在后面就放慢等一等，别把人甩丢
+			var lead := speed * (0.5 if d > 11.0 else 1.0)
+			velocity.x = dir.x * lead
+			velocity.z = dir.z * lead
+			rotation.y = lerp_angle(rotation.y, atan2(dir.x, dir.z), 0.08)
+		else:
+			_stand_still()
+	if d < 9.0 and _host_beckon_cd <= 0.0:
+		_host_beckon_cd = 16.0
+		Game.msg(L.t("party_host_beckon"), Color(0.95, 0.82, 0.35))
+
+## 引路目标：优先本层通往 L26（欢乐号）的出口门，没有就退到最近的出口门。
+## 已经在 L26 上时不再"引向欢乐号"，让它留在原地招呼客人。
+func _host_exit_goal() -> Vector3:
+	if Game.level_id == "L26":
+		return Vector3.INF
+	var best := Vector3.INF
+	var bd := 1e9
+	var near := Vector3.INF
+	var nd2 := 1e9
+	for n in get_tree().get_nodes_in_group("exit_doors"):
+		if not (n is Node3D):
+			continue
+		var nd := n as Node3D
+		var dd := global_position.distance_to(nd.global_position)
+		if str(nd.get("target")) == "L26" and dd < bd:
+			bd = dd
+			best = nd.global_position
+		if dd < nd2:
+			nd2 = dd
+			near = nd.global_position
+	return best if best != Vector3.INF else near
 
 func _tick_lightguide(delta: float, p: Node3D, speed: float) -> void:
 	# 颜色变幻循环 (青色与暖白)
@@ -1629,6 +1733,10 @@ var _dark_target := Vector3.INF
 ## 骨盗：一次只能锁定一个目标（去骨）。锁定后只对这个人生效，
 ## 其他人哪怕对视也没事。
 var _bone_target: Node3D = null
+## 派对之主的引路目标与喊话冷却
+var _host_goal := Vector3.INF
+var _host_goal_cd := 0.0
+var _host_beckon_cd := 0.0
 ## 引诱提示冷却，避免每帧刷屏
 var _lure_msg_cd := 0.0
 var _growl_cd := 0.0
@@ -1639,6 +1747,7 @@ func _base_growl_pitch() -> float:
 		"bone_thief": return 0.55
 		"dog": return 1.25
 		"partygoer": return 1.0
+		"party_host": return 0.88
 		"burster": return 1.45
 		"deathrat": return 1.85
 		_: return 0.85

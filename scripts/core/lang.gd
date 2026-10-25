@@ -169,6 +169,7 @@ const STRINGS := {
 	"interact_shelf": ["查看货架", "Check the shelf"],
 	"interact_bed": ["休息（恢复并记录重生点）", "Rest (heal & set spawn)"],
 	"interact_talk": ["交谈", "Talk"],
+	"party_host_beckon": ["「派对之主」跟我们来，欢乐号上还有空位。=)", "\"Party Host\" Come along. The SS Fun still has room. =)"],
 	"interact_sign": ["阅读告示", "Read the sign"],
 	"interact_fountain": ["饮水", "Drink from fountain"],
 	"interact_fridge": ["翻找冰箱", "Search the fridge"],
