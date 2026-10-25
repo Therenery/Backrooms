@@ -151,3 +151,80 @@ McpInteractionServer: Stopped
 ```
 
 临时探针跑完已删。
+
+## 11. 接口层与模组（2026-10-26）
+
+界面和文件系统之间加了一层门面 `scripts/core/computer_api.gd`（autoload 名
+`ComputerAPI`）。`computer.gd` 现在只调这一层，`VFS.` / `NetState.` / `WikiDB.`
+的直调和 13 处 `/root/VFS` 守卫都删掉了。
+
+### 11.1 接口契约
+
+七个正式接口，换后端时只需要这七个：
+
+| 方法 | 返回 | 说明 |
+| --- | --- | --- |
+| `fs_list(path)` | `Array[Dictionary]` | 每项 `{name, dir, size}`，目录在前 |
+| `fs_read(path)` | `String` | 不存在或路径是目录时给空串 |
+| `fs_write(path, data)` | `bool` | 父目录自动建；写不下返回 false |
+| `fs_delete(path)` | `bool` | 不存在返回 false |
+| `run_command(cmd)` | `String` | 终端命令，返回要显示的文本 |
+| `net_available()` | `bool` | 这台机器现在有没有网 |
+| `fetch_wiki(page, progress)` | `String` | 协程，调用方 `await` |
+
+契约之外还有几件界面要用的小工具，不进七个接口，因为换后端时这些数仍要从游戏
+自己的数据里取：
+
+- `fs_mkdir(path)`、`set_device(dev)`、`disk_info()`、`has_space_for(bytes, path)`；
+- `net_latency_ms()`、`wiki_payload(page)`、`transfer_seconds(bytes)`；
+- 资料库只读转发：`page_ids()`、`pages_in(cat)`、`title_of(id)`、`body_of(id)`、
+  `url_of(id)`、`search(q)`、`difficulty_of(id)`、`exits_of(id)`、`entrances_of(id)`。
+
+**缺后端时的返回值**：`fs_list` 给空数组，`fs_read` / `fetch_wiki` 给空串，
+`fs_write` / `fs_delete` / `net_available` 给 false，`run_command` 走内置命令表。
+任何一项缺失都不抛错，界面不会因为后端没挂上就崩。
+
+**命令层的两条副作用**：`cls` 和 `exit` 只返回空串，真正要做的事通过
+`command_clear` / `command_exit` 两个信号交给界面。终端窗口自己决定清哪块
+文本、关哪个窗口，命令层不碰 UI 节点。
+
+### 11.2 backend 怎么换
+
+`ComputerAPI.backend` 是一个 `Node`。为 `null` 时走内置实现（`VFS` + `NetState`）；
+非空时七个接口逐个转给它，某个方法它没实现就自动回落内置实现。
+
+`_ready()` 扫 `res://mods/` 的每个子目录，读 `mod.json`，校验 `implements` 是
+`computer`，`load()` 脚本、`new()` 出实例、挂成子节点并赋给 `backend`。
+只认第一个能用的，后面的打日志跳过。加载失败（清单坏了、脚本找不到、new 出来
+不是 Node）同样跳过并打一行日志，游戏继续用内置实现。
+
+日志长这样：
+
+```
+[ComputerAPI] backend 已换成 mod「示例模组（只转发）」(res://mods/example)
+[ComputerAPI] mods 目录里没有可用模组，用内置实现
+[ComputerAPI] 没有 mods 目录，用内置实现
+[ComputerAPI] mod「_bad」跳过：implements 是「graphics」，不是 computer
+```
+
+### 11.3 模组格式
+
+一个目录 + 一份清单：
+
+```
+mods/example/mod.json          {"name": ..., "implements": "computer", "script": "example_backend.gd"}
+mods/example/example_backend.gd  extends Node，实现七个方法
+```
+
+细节写在 `mods/README.md`，包含七个方法签名、可选方法、以及导出时要把
+`mods/*` 加进包含过滤器这条注意事项。
+
+### 11.4 本轮验收
+
+- `--headless --path . --quit-after 3` 干净通过。
+- 临时探针：七接口逐个调通；十条命令返回值与改造前逐条比对全等；
+  摘掉 backend 后回落正常；`mods/example` 启用时 `backend_source` 指向
+  `res://mods/example`，日志出现替换记录；三种失败路径（目录缺失、空目录、
+  清单不合规）都落到内置实现。
+- Wiki 侧：34 个 `cat=level` 页都补齐了 `difficulty` / `exits` / `entrances`，
+  难度分布 `0×3、1×5、2×2、3×3、4×5、5×3、Blanche×1、Ψ×1、?×11`。

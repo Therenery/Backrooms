@@ -50,6 +50,18 @@ func _ready() -> void:
 	add_to_group("ui")
 	layer = 98
 	visible = false
+	# 命令层要清屏 / 关机时发信号，界面这边接住。
+	if not ComputerAPI.command_clear.is_connected(_on_cli_clear):
+		ComputerAPI.command_clear.connect(_on_cli_clear)
+	if not ComputerAPI.command_exit.is_connected(_on_cli_exit):
+		ComputerAPI.command_exit.connect(_on_cli_exit)
+
+func _on_cli_clear() -> void:
+	if cli_log != null and is_instance_valid(cli_log):
+		cli_log.clear()
+
+func _on_cli_exit() -> void:
+	close_all()
 
 func open_computer(os2: String, device2: String) -> void:
 	open_ui(os2, device2)
@@ -65,8 +77,7 @@ func open_ui(os2: String, device2: String) -> void:
 		os_name = "tablet"
 	is_cli = THEMES.get(os_name, {}).get("cli", false)
 	visible = true
-	if get_node_or_null("/root/VFS"):
-		VFS.set_device(device)
+	ComputerAPI.set_device(device)
 	_lock_player(true)
 	get_tree().call_group("hud", "cross_visible", false)
 	_boot()
@@ -709,14 +720,8 @@ func _update_battery() -> void:
 		battery_lbl.text = " " + L.tf("device_battery", [int(p.battery)]) + " "
 
 func _update_net_status() -> void:
-	var online := false
-	var latency_ms := 0
-	if get_node_or_null("/root/NetState"):
-		online = NetState.net_available()
-		latency_ms = NetState.net_latency_ms()
-	elif get_node_or_null("/root/VFS"):
-		online = VFS.net_available()
-		latency_ms = int(VFS.net_latency() * 1000.0)
+	var online := ComputerAPI.net_available()
+	var latency_ms := ComputerAPI.net_latency_ms()
 
 	var net_str := ""
 	var col := Color.WHITE
@@ -745,9 +750,10 @@ func _format_size(sz: int) -> String:
 
 ## 磁盘占用：已用 / 总容量
 func _disk_line() -> String:
-	if not get_node_or_null("/root/VFS"):
+	var d: Dictionary = ComputerAPI.disk_info()
+	if int(d.get("quota", 0)) <= 0:
 		return ""
-	return L.tf("pc_disk_usage_short", [_format_size(VFS.used_bytes()), _format_size(VFS.quota_bytes)])
+	return L.tf("pc_disk_usage_short", [_format_size(int(d.get("used", 0))), _format_size(int(d.get("quota", 0)))])
 
 func _build_cli(scr: ColorRect, t: Dictionary) -> void:
 	cli_log = RichTextLabel.new()
@@ -775,61 +781,10 @@ func _build_cli(scr: ColorRect, t: Dictionary) -> void:
 
 func _cli_cmd(text: String) -> void:
 	cli_input.text = ""
-	var out := _terminal_run(text)
+	var out := ComputerAPI.run_command(text)
+	if cli_log == null or not is_instance_valid(cli_log):
+		return
 	cli_log.append_text(" " + text + "\n" + out + "\nC:\\>")
-
-func _terminal_run(cmd: String) -> String:
-	var parts := cmd.strip_edges().split(" ", false)
-	if parts.is_empty():
-		return ""
-	var c := parts[0].to_lower()
-	match c:
-		"help":
-			return L.t("ui_pc_cli_help")
-		"pages", "dir":
-			var out := []
-			for id in WikiDB.PAGE_ORDER:
-				out.append(id)
-			return " ".join(out)
-		"levels", "entities", "objects", "groups":
-			var cat := c.trim_suffix("s")
-			var out2 := []
-			for id in WikiDB.pages_in(cat):
-				out2.append(id)
-			return ", ".join(out2)
-		"read":
-			if parts.size() < 2:
-				return "?"
-			return _page_text(parts[1])
-		"open":
-			if parts.size() < 2:
-				return "?"
-			OS.shell_open(WikiDB.url_of(parts[1]))
-			return "…"
-		"cat", "type":
-			if parts.size() < 2:
-				return "?"
-			if get_node_or_null("/root/VFS"):
-				return VFS.fs_read(parts[1])
-			return ""
-		"ver":
-			return "FreeDOS 1.3 / B-NET terminal client 2.1"
-		"cls":
-			cli_log.clear()
-			return ""
-		"exit":
-			close_all()
-			return ""
-		"sudo", "su":
-			return "nice try =)"
-		_:
-			return L.t("ui_pc_bad_cmd") + c
-
-func _page_text(id: String) -> String:
-	var p := WikiDB.get_page(id)
-	if p.is_empty():
-		return "404: " + id
-	return WikiDB.title_of(id) + "\n" + "\n".join(WikiDB.body_of(id)).replace("\n", "\n")
 
 # ---------------- 窗口框架 ----------------
 
@@ -990,26 +945,20 @@ func _open_wiki() -> void:
 	var current := {"id": ""}
 
 	var is_page_downloaded := func(pid: String) -> bool:
-		if get_node_or_null("/root/VFS"):
-			return VFS.fs_read("/wiki/" + pid + ".txt") != ""
-		return false
+		return ComputerAPI.fs_read("/wiki/" + pid + ".txt") != ""
 
 	var show_page := func(id: String):
 		Audio.play_ui("page")
 		current["id"] = id
 		var is_cached: bool = is_page_downloaded.call(id)
-		var is_online: bool = false
-		if get_node_or_null("/root/NetState"):
-			is_online = NetState.net_available()
-		elif get_node_or_null("/root/VFS"):
-			is_online = VFS.net_available()
+		var is_online: bool = ComputerAPI.net_available()
 
 		if is_online:
 			right.clear()
-			right.add_text(WikiDB.title_of(id) + "\n\n")
-			for line in WikiDB.body_of(id):
+			right.add_text(ComputerAPI.title_of(id) + "\n\n")
+			for line in ComputerAPI.body_of(id):
 				right.add_text("  " + line + "\n\n")
-			right.add_text("— " + WikiDB.url_of(id))
+			right.add_text("— " + ComputerAPI.url_of(id))
 			open_btn.visible = true
 			open_btn.text = L.t("pc_open_wiki") + " ↗  " + id
 			download_btn.visible = true
@@ -1019,19 +968,16 @@ func _open_wiki() -> void:
 			else:
 				download_btn.text = "⬇ " + L.t("pc_download_page")
 				download_btn.disabled = false
-				if get_node_or_null("/root/NetState"):
-					var payload: String = NetState.wiki_payload(id)
-					var bytes := payload.to_utf8_buffer().size()
-					var secs := int(ceil(NetState.transfer_seconds(bytes)))
-					if get_node_or_null("/root/VFS") and not VFS.has_space_for(bytes, "/wiki/" + id + ".txt"):
-						download_btn.tooltip_text = L.t("pc_disk_full") + "  " + _disk_line()
-					else:
-						download_btn.tooltip_text = L.tf("pc_download_eta", [_format_size(bytes), secs])
+				var payload: String = ComputerAPI.wiki_payload(id)
+				var bytes := payload.to_utf8_buffer().size()
+				var secs := int(ceil(ComputerAPI.transfer_seconds(bytes)))
+				if not ComputerAPI.has_space_for(bytes, "/wiki/" + id + ".txt"):
+					download_btn.tooltip_text = L.t("pc_disk_full") + "  " + _disk_line()
+				else:
+					download_btn.tooltip_text = L.tf("pc_download_eta", [_format_size(bytes), secs])
 		else:
 			if is_cached:
-				var local_text := ""
-				if get_node_or_null("/root/VFS"):
-					local_text = VFS.fs_read("/wiki/" + id + ".txt")
+				var local_text := ComputerAPI.fs_read("/wiki/" + id + ".txt")
 				right.clear()
 				right.add_text(local_text)
 				open_btn.visible = false
@@ -1040,7 +986,7 @@ func _open_wiki() -> void:
 				download_btn.disabled = true
 			else:
 				right.clear()
-				right.add_text(WikiDB.title_of(id) + "\n\n")
+				right.add_text(ComputerAPI.title_of(id) + "\n\n")
 				right.add_text("[ " + L.t("pc_offline_not_downloaded") + " ]\n")
 				open_btn.visible = false
 				download_btn.visible = false
@@ -1049,12 +995,12 @@ func _open_wiki() -> void:
 	var actual_fill := func(filter: String):
 		for c in listbox.get_children():
 			c.queue_free()
-		var ids := WikiDB.pages_in([["level", 0], ["entity", 1], ["object", 2], ["group", 3]][cat.selected][0]) if filter == "" else WikiDB.search(filter)
+		var ids := ComputerAPI.pages_in([["level", 0], ["entity", 1], ["object", 2], ["group", 3]][cat.selected][0]) if filter == "" else ComputerAPI.search(filter)
 		for id in ids:
 			var b := Button.new()
 			var has_c: bool = is_page_downloaded.call(id)
 			var marker := "● " if has_c else "○ "
-			b.text = marker + WikiDB.title_of(id).split("—")[0].split("|")[0].strip_edges()
+			b.text = marker + ComputerAPI.title_of(id).split("—")[0].split("|")[0].strip_edges()
 			b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 			var id2: String = str(id)
 			b.pressed.connect(func(): show_page.call(id2))
@@ -1067,10 +1013,8 @@ func _open_wiki() -> void:
 		if pid == "":
 			return
 		# 先看放不放得下。等下载跑完再报磁盘满，玩家白等一趟。
-		var need := 0
-		if get_node_or_null("/root/NetState"):
-			need = NetState.wiki_payload(pid).to_utf8_buffer().size()
-		if need > 0 and get_node_or_null("/root/VFS") and not VFS.has_space_for(need, "/wiki/" + pid + ".txt"):
+		var need := ComputerAPI.wiki_payload(pid).to_utf8_buffer().size()
+		if need > 0 and not ComputerAPI.has_space_for(need, "/wiki/" + pid + ".txt"):
 			progress_bar.visible = false
 			download_btn.text = "✖ " + L.t("pc_disk_full")
 			download_btn.disabled = false
@@ -1086,19 +1030,13 @@ func _open_wiki() -> void:
 			progress_bar.value = f
 			if is_instance_valid(download_btn):
 				download_btn.text = "⏳ " + str(int(round(f * 100.0))) + "%"
-		var content := ""
-		if get_node_or_null("/root/NetState"):
-			content = await NetState.fetch_wiki(pid, on_progress)
-		elif get_node_or_null("/root/VFS"):
-			content = await VFS.fetch_wiki(pid, on_progress)
+		var content := await ComputerAPI.fetch_wiki(pid, on_progress)
 		if not is_instance_valid(download_btn):
 			return
 		progress_bar.visible = false
 
 		if content != "":
-			var written := true
-			if get_node_or_null("/root/VFS"):
-				written = VFS.fs_write("/wiki/" + pid + ".txt", content)
+			var written := ComputerAPI.fs_write("/wiki/" + pid + ".txt", content)
 			if not written:
 				# 容量不够：不落盘，按钮回到可点状态，鼠标悬停能看到已用空间
 				download_btn.text = "✖ " + L.t("pc_disk_full")
@@ -1115,14 +1053,14 @@ func _open_wiki() -> void:
 
 	open_btn.pressed.connect(func():
 		if current["id"] != "":
-			OS.shell_open(WikiDB.url_of(current["id"])))
+			OS.shell_open(ComputerAPI.url_of(current["id"])))
 	cat.item_selected.connect(func(_i): fill[0].call(""))
 	search.text_submitted.connect(func(q): fill[0].call(q))
 	search.text_changed.connect(func(q):
 		if q == "":
 			fill[0].call(""))
 	actual_fill.call("")
-	if WikiDB.PAGE_ORDER.size() > 0:
+	if ComputerAPI.page_ids().size() > 0:
 		show_page.call("level-0")
 
 func _open_files_app() -> void:
@@ -1266,9 +1204,7 @@ func _open_files_app() -> void:
 		for c in right_box.get_children():
 			c.queue_free()
 
-		var items: Array[Dictionary] = []
-		if get_node_or_null("/root/VFS"):
-			items = VFS.fs_list(cur_path[0])
+		var items: Array[Dictionary] = ComputerAPI.fs_list(cur_path[0])
 
 		status_bar.text = L.tf("pc_items_count", [items.size()]) + "    ·    " + L.t("pc_disk") + " " + _disk_line()
 		if items.is_empty():
@@ -1352,13 +1288,13 @@ func _open_files_app() -> void:
 
 		ok_btn.pressed.connect(func():
 			var n: String = le.text.strip_edges()
-			if n != "" and get_node_or_null("/root/VFS"):
+			if n != "":
 				var target_dir := cur_path[0]
 				if target_dir == "/":
 					target_dir = "/" + n
 				else:
 					target_dir = target_dir + "/" + n
-				VFS.mkdir(target_dir)
+				ComputerAPI.fs_mkdir(target_dir)
 				refresh[0].call()
 			prompt_win.queue_free()
 		)
@@ -1404,16 +1340,15 @@ func _open_files_app() -> void:
 		cbtns.add_child(no_btn)
 
 		yes_btn.pressed.connect(func():
-			if get_node_or_null("/root/VFS"):
-				var target_file := cur_path[0]
-				if target_file == "/":
-					target_file = "/" + selected_name[0]
-				else:
-					target_file = target_file + "/" + selected_name[0]
-				VFS.fs_delete(target_file)
-				selected_name[0] = ""
-				selected_is_dir[0] = false
-				refresh[0].call()
+			var target_file := cur_path[0]
+			if target_file == "/":
+				target_file = "/" + selected_name[0]
+			else:
+				target_file = target_file + "/" + selected_name[0]
+			ComputerAPI.fs_delete(target_file)
+			selected_name[0] = ""
+			selected_is_dir[0] = false
+			refresh[0].call()
 			confirm_win.queue_free()
 		)
 		no_btn.pressed.connect(func():
@@ -1437,10 +1372,13 @@ func _open_terminal_app() -> void:
 	inner.add_child(line)
 	line.text_submitted.connect(func(txt):
 		line.text = ""
+		# 命令层只认 cli_log 这一块输出，临时指过去，跑完换回来。
 		var save := cli_log
 		cli_log = log2
-		var out := _terminal_run(txt)
+		var out := ComputerAPI.run_command(txt)
 		cli_log = save
+		if not is_instance_valid(log2):
+			return
 		log2.append_text(txt + "\n" + out + "\n> ")
 		line.grab_focus())
 	line.grab_focus()
@@ -1461,18 +1399,10 @@ func _open_notepad(file_path: String = "") -> void:
 
 	var target_path := file_path
 	if target_path != "":
-		if get_node_or_null("/root/VFS"):
-			edit.text = VFS.fs_read(target_path)
+		edit.text = ComputerAPI.fs_read(target_path)
 	else:
 		target_path = "/home/notes/untitled.txt"
-		if get_node_or_null("/root/VFS"):
-			var c: String = VFS.fs_read(target_path)
-			if c == "" and FileAccess.file_exists("user://backrooms_notes.txt"):
-				var f := FileAccess.open("user://backrooms_notes.txt", FileAccess.READ)
-				if f:
-					c = f.get_as_text()
-					f.close()
-			edit.text = c
+		edit.text = ComputerAPI.fs_read(target_path)
 	inner.add_child(edit)
 
 	var bar := HBoxContainer.new()
@@ -1485,15 +1415,11 @@ func _open_notepad(file_path: String = "") -> void:
 	bar.add_child(status_lbl)
 
 	save.pressed.connect(func():
-		if get_node_or_null("/root/VFS"):
-			if not VFS.fs_write(target_path, edit.text):
-				status_lbl.add_theme_color_override("font_color", Color(0.9, 0.35, 0.35))
-				status_lbl.text = " ✖ " + L.t("pc_disk_full")
-				return
-		var f2 := FileAccess.open("user://backrooms_notes.txt", FileAccess.WRITE)
-		if f2:
-			f2.store_string(edit.text)
-			f2.close()
+		# 笔记统一存在虚拟磁盘上。旧版另抄一份到 user://，现在不需要了。
+		if not ComputerAPI.fs_write(target_path, edit.text):
+			status_lbl.add_theme_color_override("font_color", Color(0.9, 0.35, 0.35))
+			status_lbl.text = " ✖ " + L.t("pc_disk_full")
+			return
 		status_lbl.add_theme_color_override("font_color", Color(0.2, 0.8, 0.3))
 		status_lbl.text = " ✓ " + L.t("pc_notepad_saved")
 	)
@@ -1508,8 +1434,8 @@ func _open_settings() -> void:
 		dev_name = L.t("device_" + device)
 
 	var net_str := L.t("pc_net_offline")
-	if get_node_or_null("/root/NetState") and NetState.net_available():
-		net_str = L.tf("pc_net_online", [NetState.net_latency_ms()])
+	if ComputerAPI.net_available():
+		net_str = L.tf("pc_net_online", [ComputerAPI.net_latency_ms()])
 
 	var grid := GridContainer.new()
 	grid.columns = 2
@@ -1525,11 +1451,9 @@ func _open_settings() -> void:
 		grid.add_child(_mk_label(str(row[1]), t["text"], 12))
 
 	inner.add_child(_mk_label(L.t("pc_disk"), t["text"], 13))
-	var used := 0
-	var total := 0
-	if get_node_or_null("/root/VFS"):
-		used = VFS.used_bytes()
-		total = VFS.quota_bytes
+	var disk: Dictionary = ComputerAPI.disk_info()
+	var used := int(disk.get("used", 0))
+	var total := int(disk.get("quota", 0))
 	var pct := int(round(float(used) / maxf(1.0, float(total)) * 100.0))
 	inner.add_child(_mk_label(L.tf("pc_disk_usage", [_format_size(used), _format_size(total), pct]), t["text"], 12))
 	var bar := ProgressBar.new()
