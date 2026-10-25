@@ -248,10 +248,12 @@ func _build_taskbar(host: Control, t: Dictionary, size: Vector2, opts: Dictionar
 	tb.color = t["taskbar"]
 	tb.position = Vector2(0, bar_y)
 	tb.size = Vector2(size.x, bar_h)
+	tb.z_index = 10
 	host.add_child(tb)
 	taskbar = HBoxContainer.new()
 	taskbar.position = Vector2(6, bar_y + 2)
 	taskbar.size = Vector2(size.x - 12, bar_h - 4)
+	taskbar.z_index = 11
 	taskbar.add_theme_constant_override("separation", 4)
 	host.add_child(taskbar)
 
