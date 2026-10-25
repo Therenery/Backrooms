@@ -91,7 +91,7 @@ SCALE_FIX 里的系数是按改之前量的尺寸反推的，凡是 glTF 里带 
 | 储物柜 | OpenGameArt 的 [Security Locker](https://opengameart.org/content/security-locker) 是科幻风格（CC-BY 4.0），和 Level 4 / 268 的旧办公楼不搭。Poly Haven 的柜子都是木柜。 |
 | 床垫 | 没有任何 CC0 独立床垫。床位一直用 `prop_bed`（GothicBed 整套床架），床垫单独摆没有意义。 |
 | 告示牌 | 用的是 `Props.sign()` 生成的贴图文字牌，内容随层变化（出口指示、楼层号、M.E.G. 告示）。静态模型没法换字。 |
-| 墙 / 地 / 顶 / 踢脚线 | 走 `Geom.Builder` 的合批方块，这是关卡几何不是道具。`kit_*` 那套 26 个模块已经登记但 `_kit()` 没有调用方（见第 7 节）。 |
+| 墙 / 地 / 顶 / 踢脚线 | 走 `Geom.Builder` 的合批方块，属于关卡几何。`kit_*` 那套 26 个模块已经登记，但 `_kit()` 没有调用方（见第 7 节）。 |
 
 ## 6. `素材\` 目录里没接进来的文件
 
