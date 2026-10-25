@@ -22,10 +22,12 @@ const ROOT := "res://assets/models"
 ## 直接按 1:1 摆进走廊会顶穿房间。这里给它们一个缩放系数归一到合理尺寸。
 ## 没列出的按 1.0 原样使用（大部分单体道具本来就是真实比例，不用动）。
 const SCALE_FIX := {
-	"shelf": 0.16,          # 21m 高 -> 约 3.4m
-	"shelf_tall": 0.16,
-	"rack": 0.35,
-	"display_shelf": 0.5,
+	"shelf": 0.16,          # 实测 10.97x21.41x5.02 -> 1.76x3.43x0.80（仓储式整排货架）
+	# 下面三个 2026-10-26 改回 1.0：原来的 0.16/0.35/0.5 是 AABB 算法修好之前
+	# 按"没算中间层缩放"的旧实测值算的，实际摆出来只有 34 厘米高，像一排玩具。
+	"shelf_tall": 1.0,      # 实测 0.593x2.142x0.502 -> 原样，2.14 米高的单组货架
+	"rack": 1.0,            # 实测 0.915x1.900x0.600 -> 原样，1.9 米高的挂衣/置物架
+	"display_shelf": 1.0,   # 实测 0.372x1.556x1.078 -> 原样，1.56 米高的陈列柜（档案库/古董店）
 	"airduct": 0.22,        # 7.7m 长 -> 约 1.7m 一段
 	"airduct_round": 0.22,
 	"pipes": 0.30,
@@ -34,7 +36,7 @@ const SCALE_FIX := {
 	"shutter_window": 0.6,
 	"fluorescent": 0.5,
 	"trashcan": 1.0,        # 原始就是 0.61x0.98x0.56 米，别再缩
-	"barrier": 0.55,
+	"barrier": 1.0,         # 实测 1.545x0.831x0.639 -> 原样，一块标准水泥隔离墩
 	"manhole_cover": 1.0,
 	"planter": 0.6,
 	# Kenney 的车比真车小（轿车实测 1.5x1.3x2.7 米，真车约 1.8x1.5x4.5），
@@ -53,15 +55,16 @@ const SCALE_FIX := {
 	"traffic_cone": 1.3,
 	"car_debris": 1.2,
 	# ---- 用户提供的模型（素材\ 那批）----
-	# 实测尺寸都远超游戏尺度（停车场 122m、大厅 606m、车 214m），必须缩。
-	# 系数 = 目标尺寸 / 实测尺寸（和实体那边一样，按实测反推，别猜）。
-	"user_player": 0.905,        # 实测 1.99m -> 目标 1.80m（1.80 / 1.99 ≈ 0.9045）
-	"user_crt": 0.42,            # 2.17m -> 0.91m（桌面 CRT）
-	"user_car": 0.021,           # 214m -> 4.5m（真车长度）
-	"user_office": 0.42,         # 19.1m -> 8.0m（一间办公室）
-	"user_hotelhall": 0.066,     # 606m -> 40m（一段大厅）
-	"user_parking": 0.25,        # 122m -> 30m（一段停车场）
-	"user_house94": 0.035,       # 467m -> 16m（一栋房子）
+	# 2026-10-26 重新实测：这批文件后来重新导出过，旧系数（按 214 米的车、
+	# 2.17 米的显示器算）全部失效，摆进关卡里只有几毫米到半米高。
+	# 系数 = 目标尺寸 / 实测尺寸，实测值来自 tools/audit_models.gd。
+	"user_player": 0.905,        # 实测 1.99m -> 1.80m（1.80 / 1.99 ≈ 0.9045）
+	"user_crt": 17.454,          # 0.0218x0.0249x0.0200 -> 0.38x0.43x0.35（桌面 CRT，宽 38cm）
+	"user_car": 9.742,           # 0.214x0.167x0.462 -> 2.09x1.63x4.50（车长 4.5 米）
+	"user_office": 0.42,         # 15.43x6.13x11.70 -> 6.48x2.58x4.92（整栋两层办公楼，缩到室内能摆）
+	"user_hotelhall": 0.30,      # 7.68x9.98x8.01 -> 2.30x2.99x2.40（剖切式两层大厅，压在 3.2 米层高下）
+	"user_parking": 0.25,        # 142.6x16.0x138.3 -> 35.7x4.0x34.6（一段地下停车场）
+	"user_house94": 0.42,        # 6.78x9.52x5.94 -> 2.85x4.00x2.49（整栋房子，L94 的墙才 2.1 米）
 	"user_map": 1.0,             # 6.25m，本来就是小摆件
 	"user_neon": 1.0,            # 5.11m，招牌
 	# ---- 下载的写实家具 / 道具 ----
@@ -69,6 +72,7 @@ const SCALE_FIX := {
 	# 没列出的就是实测已经符合真实比例，按 1.0 用。
 	"prop_desk_metal": 0.952,     # 0.788m -> 0.75m（办公桌标准高）
 	"prop_cabinet": 0.957,        # 1.881m -> 1.80m（文件柜）
+	"cabinet": 0.957,             # 和 prop_cabinet 同一个抽屉柜，1.881m -> 1.80m
 	"prop_office_chair": 0.02214, # 45.17 单位 -> 1.00m（poly.pizza 按厘米导出）
 	"prop_arm_chair": 0.880,      # 1.023m -> 0.90m
 	"prop_sofa": 0.760,           # 1.118m -> 0.85m（沙发靠背高）
@@ -89,6 +93,19 @@ const SCALE_FIX := {
 	"prop_vent": 0.264,           # 1.704m -> 0.45m（墙上的通风口格栅）
 	"prop_coat_rack": 0.179,      # 10.03m -> 1.80m
 	"prop_door_pp": 0.523,        # 3.92m -> 2.05m
+	# ---- 第二批家具（Poly Haven，2026-10-25 补）----
+	# 实测值来自 tools/audit_models.gd，系数 = 目标真实尺寸 / 实测。
+	"prop_dining_table": 0.855,   # 2.256x0.877x1.390 -> 1.93x0.75x1.19（六人餐桌，桌高 0.75）
+	"prop_dining_chair": 0.925,   # 0.434x0.973x0.576 -> 0.40x0.90x0.53（靠背顶 0.90）
+	# 长椅不缩：实测 1.165x0.889x0.497，双人公园长椅就是 1.2 米长、靠背 0.9 米。
+	"prop_bench_wood": 1.0,
+	"prop_shelf_metal": 0.962,    # 1.003x2.080x0.257 -> 0.96x2.00x0.25（层高 2 米的轻货架）
+	"prop_bookshelf": 0.970,      # 1.374x2.063x0.581 -> 1.33x2.00x0.56
+	# 矮柜不缩：实测 2.440x0.680x0.520，本身就是 2.4 米长的边柜/矮柜，缩了反而不像。
+	"prop_cabinet_wood": 1.0,
+	"prop_crate_plastic": 1.136,  # 0.298x0.264x0.408 -> 0.34x0.30x0.46（标准周转箱 30 厘米高）
+	# 野餐桌不缩：实测 2.241x0.746x3.022，3 米长的八人桌，桌高 0.75 正好。
+	"prop_picnic_table": 1.0,
 }
 
 ## 取模型的缩放系数
@@ -308,6 +325,24 @@ const CATALOG := {
 	"prop_hydrant": "imported/props/fire_hydrant/fire_hydrant_1k",
 	"prop_door_pp": "imported/props/pp_door",
 	"prop_airduct": "imported/props/modular_airduct_rectangular_01/modular_airduct_rectangular_01_1k",
+	# ---- 第二批家具（Poly Haven，CC0）----
+	# 2026-10-25 补：餐区、阅览区、储物区。之前这些位置没有模型，只能摆方块。
+	# 实测尺寸见 tools/audit_models.gd 的输出，系数按"目标真实尺寸 / 实测"算。
+	"prop_dining_table": "furniture2/dining_table/dining_table_1k",
+	"prop_dining_chair": "furniture2/dining_chair_02/dining_chair_02_1k",
+	"prop_bench_wood": "furniture2/painted_wooden_bench/painted_wooden_bench_1k",
+	"prop_shelf_metal": "furniture2/Shelf_01/Shelf_01_1k",
+	"prop_bookshelf": "furniture2/wooden_bookshelf_worn/wooden_bookshelf_worn_1k",
+	"prop_cabinet_wood": "furniture2/modern_wooden_cabinet/modern_wooden_cabinet_1k",
+	"prop_crate_plastic": "furniture2/plastic_crate_01/plastic_crate_01_1k",
+	"prop_picnic_table": "furniture2/wooden_picnic_table/wooden_picnic_table_1k",
+	# ---- 补齐两个只有调用方、没有登记的名字 ----
+	# 2026-10-26：把全项目的 ModelsDB.has() 抓了一遍，只有这两个名字一直落空，
+	# 于是 level_place 的 "cabinet" 和洞穴的 "namaqualand_boulder_02" 每次都在摆方块。
+	# cabinet 就是 prop_cabinet 用的同一个抽屉柜（1.88 米高，缩到 1.80 米）；
+	# namaqualand_boulder_02 就是 blend_boulder 指向的那个石头文件，名字本来就是它。
+	"cabinet": "imported/props/drawer_cabinet/drawer_cabinet_1k",
+	"namaqualand_boulder_02": "imported/namaqualand_boulder_02_4k/namaqualand_boulder_02_4k",
 }
 
 static var _scenes := {}
