@@ -70,6 +70,22 @@ func _ready() -> void:
 	Net.kicked.connect(_on_kicked)
 	Net.peer_list_changed.connect(_refresh_avatars)
 	_on_setting_changed("volume")
+	_handle_cmdline()
+
+## 命令行直连：--join <地址> [端口]。给专用服务器联调与自动化测试用，
+## 普通玩家照旧从主菜单的联机页加入。
+func _handle_cmdline() -> void:
+	var args := OS.get_cmdline_user_args()
+	var i := args.find("--join")
+	if i < 0 or i + 1 >= args.size():
+		return
+	var addr: String = args[i + 1]
+	var port := 25565
+	if i + 2 < args.size() and args[i + 2].is_valid_int():
+		port = int(args[i + 2])
+	print("[main] 命令行直连 ", addr, ":", port)
+	await get_tree().process_frame
+	join_multiplayer(addr, port)
 
 # ---- 累计死亡次数：独立小文件，跟存档解耦（换存档也记得死过几回）----
 const RUN_STATS_PATH := "user://run_stats.cfg"
@@ -543,7 +559,7 @@ func _process(delta: float) -> void:
 	# 每帧统一裁决，谁开谁关界面都不用记得配对恢复。
 	# 聊天是例外：打字时世界照跑，这是联机游戏的常规风险。
 	# 联机时也不暂停：服务器不会等你，客户端暂停只会造成位置漂移。
-	var ui_block := paused or inventory_ui.is_open() or computer_ui.is_open() \
+	var ui_block: bool = paused or inventory_ui.is_open() or computer_ui.is_open() \
 		or trade_ui.is_open() or writer_ui.is_open()
 	get_tree().paused = ui_block and not Net.connected
 	# 本次存活时长：暂停和死亡时都不走表
