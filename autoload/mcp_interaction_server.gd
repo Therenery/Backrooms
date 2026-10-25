@@ -10,7 +10,8 @@ var _buffer: String = ""
 var _busy: bool = false
 var _busy_since: float = 0.0
 var _current_id: Variant = null
-const DEFAULT_PORT: int = 9090
+# 9090 被同机其他实例长期占用，默认端口挪到 9093，避免启动时 listen 失败。
+const DEFAULT_PORT: int = 9093
 var _port: int = DEFAULT_PORT
 var _token: String = ""
 const BUSY_TIMEOUT: float = 120.0

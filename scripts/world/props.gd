@@ -81,11 +81,19 @@ class Prop extends Area3D:
 	var label_key := ""
 	var label_args: Array = []
 	var enabled := true
+	# 语言表节点。不直接写全局名 L：内部类里引用 autoload 全局名
+	# 在某些运行方式（--script 工具、shot 工具）下编译不过，
+	# 走场景树取节点与基类 ilabel 的取法保持一致。
+	func lang_node() -> Node:
+		return au("L")
+	# 任意 autoload 的取法，同上：不走全局名，走场景树。
+	func au(n: String) -> Node:
+		var ml := Engine.get_main_loop() as SceneTree
+		return ml.root.get_node_or_null(n) if (ml and ml.root) else null
 	func ilabel(_p) -> String:
 		if not enabled:
 			return ""
-		var ml := Engine.get_main_loop() as SceneTree
-		var l_node: Node = ml.root.get_node_or_null("L") if (ml and ml.root) else null
+		var l_node := lang_node()
 		if l_node == null:
 			return label_key
 		if label_args.is_empty():
@@ -161,25 +169,26 @@ class ExitDoor extends Prop:
 		collision_mask = 0
 		monitorable = true
 	func ilabel(_p) -> String:
+		var ln := lang_node()
 		if locked_key != "":
-			return L.t("interact_door") + " · " + L.t("interact_door_locked")
-		var t2 := L.t("interact_door")
-		if target != "" and Levels.get_def(target).size() > 0:
-			t2 += " → " + Levels.title_of(target)
+			return ln.t("interact_door") + " · " + ln.t("interact_door_locked")
+		var t2: String = ln.t("interact_door")
+		if target != "" and au("Levels").get_def(target).size() > 0:
+			t2 += " → " + au("Levels").title_of(target)
 		return t2
 	func interact(p) -> void:
 		if locked_key != "":
 			var idx: int = p.find_item_meta("level_key", "level", locked_key)
 			if idx < 0:
-				Audio.play_ui("error")
-				Game.msg(L.t("interact_door_locked"), Color(1, 0.7, 0.5))
+				au("Audio").play_ui("error")
+				au("Game").msg(lang_node().t("interact_door_locked"), Color(1, 0.7, 0.5))
 				return
 			if str(p.inv[idx].get("meta", {}).get("level", "")) != locked_key:
-				Audio.play_ui("error")
-				Game.msg(L.t("interact_door_wrongkey"), Color(1, 0.7, 0.5))
+				au("Audio").play_ui("error")
+				au("Game").msg(lang_node().t("interact_door_wrongkey"), Color(1, 0.7, 0.5))
 				return
 			p.take_at(idx, 1)
-		Audio.play_world("door/open_" + str(randi_range(1, 2)), global_position)
+		au("Audio").play_world("door/open_" + str(randi_range(1, 2)), global_position)
 		get_tree().call_group("game", "request_travel", target, "door")
 
 ## 楼梯 / 电梯 / 洞 / 锅炉 / 水门的通用通道
@@ -263,16 +272,16 @@ class Passage extends Prop:
 		monitorable = true
 		monitoring = false
 	func ilabel(_p) -> String:
-		var t2 := L.t(label_key)
-		if target != "" and Levels.get_def(target).size() > 0:
-			t2 += " → " + Levels.title_of(target)
+		var t2: String = lang_node().t(label_key)
+		if target != "" and au("Levels").get_def(target).size() > 0:
+			t2 += " → " + au("Levels").title_of(target)
 		return t2
 	func interact(_p) -> void:
 		if target == "":
 			# 无目标的通道道具（如 94 的水塔）：给补给
 			if _p:
 				_p.give("almond", 2)
-				Game.msg(Items.display_name("almond") + " +2", Color(0.8, 1, 0.8))
+				au("Game").msg(au("Items").display_name("almond") + " +2", Color(0.8, 1, 0.8))
 			return
 		get_tree().call_group("game", "request_travel", target, kind)
 
@@ -300,14 +309,14 @@ class Vending extends Prop:
 		cooldown = maxf(0.0, cooldown - delta)
 	func ilabel(_p) -> String:
 		if cooldown > 0.0:
-			return L.t("interact_vending") + " (" + str(int(cooldown)) + "s)"
-		return L.t("interact_vending")
+			return lang_node().t("interact_vending") + " (" + str(int(cooldown)) + "s)"
+		return lang_node().t("interact_vending")
 	func interact(p) -> void:
 		if cooldown > 0.0:
 			return
 		cooldown = 90.0
 		p.give("almond", 1)
-		Game.msg(L.t("drank_almond") if false else Items.display_name("almond") + " +1", Color(0.8, 1.0, 0.8))
+		au("Game").msg(lang_node().t("drank_almond") if false else au("Items").display_name("almond") + " +1", Color(0.8, 1.0, 0.8))
 
 ## 货架（Level 11 商店）：无人注视时补满
 class Shelf extends Prop:
@@ -341,7 +350,7 @@ class Shelf extends Prop:
 						seen = true
 				if not seen:
 					stocked = true
-					Game.msg(L.t("shelf_restocked"), Color(0.7, 0.9, 1.0))
+					au("Game").msg(lang_node().t("shelf_restocked"), Color(0.7, 0.9, 1.0))
 	func interact(p) -> void:
 		if not stocked:
 			return
@@ -405,11 +414,11 @@ class Bed extends Prop:
 		add_child(cs)
 		collision_layer = Geom.LAYER_INTERACT
 	func interact(p) -> void:
-		Game.spawn_point = global_position + Vector3(0, 0.6, 0)
-		Game.add_stat("hp", 25)
-		Game.add_stat("sanity", 10)
-		Game.add_stat("stamina", 100)
-		Game.msg(L.t("spawn_set"), Color(0.7, 1.0, 0.8))
+		au("Game").spawn_point = global_position + Vector3(0, 0.6, 0)
+		au("Game").add_stat("hp", 25)
+		au("Game").add_stat("sanity", 10)
+		au("Game").add_stat("stamina", 100)
+		au("Game").msg(lang_node().t("spawn_set"), Color(0.7, 1.0, 0.8))
 		if p:
 			p.close_all_ui()
 
@@ -433,16 +442,16 @@ class WindowEntity extends Prop:
 		scare_cd = maxf(0.0, scare_cd - delta)
 		var p = get_tree().get_first_node_in_group("player")
 		if p and p.global_position.distance_to(global_position) < 2.2:
-			Game.add_stat("sanity", -2.5 * delta * Game.diff_scale_sanity())
+			au("Game").add_stat("sanity", -2.5 * delta * au("Game").diff_scale_sanity())
 	func interact(_p) -> void:
 		if scare_cd > 0.0:
 			return
 		scare_cd = 20.0
-		Game.msg(L.t("windows_whisper"), Color(0.8, 0.8, 1.0))
-		Game.add_stat("sanity", -8.0 * Game.diff_scale_sanity())
+		au("Game").msg(lang_node().t("windows_whisper"), Color(0.8, 0.8, 1.0))
+		au("Game").add_stat("sanity", -8.0 * au("Game").diff_scale_sanity())
 		if randf() < 0.18:
-			Game.add_stat("hp", -6.0 * Game.diff_scale_dmg())
-			Game.msg("!", Color(1, 0.4, 0.4))
+			au("Game").add_stat("hp", -6.0 * au("Game").diff_scale_dmg())
+			au("Game").msg("!", Color(1, 0.4, 0.4))
 
 ## 容器：冰箱 / 喷泉 / 汽车 / 文件柜
 class ContainerProp extends Prop:
@@ -518,7 +527,7 @@ class Sign extends Prop:
 		add_child(cs)
 		collision_layer = Geom.LAYER_INTERACT
 	func ilabel(_p) -> String:
-		return (text_zh if L.current == "zh" else text_en)
+		return (text_zh if au("L").current == "zh" else text_en)
 	func interact(_p) -> void:
 		pass
 
@@ -920,10 +929,10 @@ class ExtMount extends Prop:
 		if p:
 			var left: int = p.give("fire_ext", 1)
 			if left <= 0:
-				Game.msg(L.t("ext_wall_take"), Color(1, 0.8, 0.6))
+				au("Game").msg(lang_node().t("ext_wall_take"), Color(1, 0.8, 0.6))
 				queue_free()
 			else:
-				Game.msg(L.t("inv_full"), Color(1, 0.8, 0.6))
+				au("Game").msg(lang_node().t("inv_full"), Color(1, 0.8, 0.6))
 
 static func ext_mount() -> Area3D:
 	var cached := _from_scene("ext_mount")
@@ -1091,8 +1100,12 @@ class FirePatch extends Node3D:
 		if tick <= 0.0:
 			tick = 0.5
 			var pl = get_tree().get_first_node_in_group("player")
-			if pl and pl.global_position.distance_to(global_position) < 1.2 and not Game.is_creative() and not Game.is_spectator():
-				pl.hurt(4.0 * Game.diff_scale_damage(), "fire")
+			# FirePatch 继承 Node3D，拿不到基类 au()：直接走场景树取 autoload
+			var ml := Engine.get_main_loop() as SceneTree
+			var g: Node = ml.root.get_node_or_null("Game") if (ml and ml.root) else null
+			if pl and pl.global_position.distance_to(global_position) < 1.2 \
+					and g != null and not g.is_creative() and not g.is_spectator():
+				pl.hurt(4.0 * g.diff_scale_damage(), "fire")
 			for e_raw in get_tree().get_nodes_in_group("damageable"):
 				var e = e_raw
 				if e.global_position.distance_to(global_position) < 1.4:
