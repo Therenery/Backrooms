@@ -262,7 +262,11 @@ func _tick_tear_sense(t: Tear, delta: float, campos: Vector3, camdir: Vector3, s
 	var strength := 1.0
 	var first: ShaderMaterial = t.mats[0] if not t.mats.is_empty() else null
 	if first != null:
-		strength = float(first.get_shader_parameter("strength"))
+		# 材质没显式设过 strength 时 get_shader_parameter 返回 null，
+		# 直接 float(null) 会每帧报脚本错误，这里按默认 1.0 处理
+		var sv = first.get_shader_parameter("strength")
+		if sv != null:
+			strength = float(sv)
 	# 观察者正对时最亮，侧对几乎不亮；走动时亮一点，站着不动更暗
 	var pulse := 0.5 + 0.5 * sin(Time.get_ticks_msec() / 1000.0 * (2.4 + 4.0 * facing + speed * 0.5) + t.seed)
 	var glow := (0.030 + 0.055 * facing + 0.020 * clampf(speed / 5.0, 0.0, 1.0)) * pulse * strength
