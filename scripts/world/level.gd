@@ -922,8 +922,33 @@ func _make_light(pos: Vector3, strong_safe := false) -> OmniLight3D:
 	if strong_safe:
 		safe_pts.append(pos)
 	# 实体灯具由 DetailBuilder._build_light_fixtures 统一几何批处理合并生成（消除重复 draw call 与节点）
-	if float(def.get("flicker", 0.0)) > 0.0:
-		flickers.append({"l": l, "base": l.light_energy, "seed": rng.randf() * 100.0})
+	# LOOK2：闪烁只落在少数灯管上（flicker 概率 × 0.35，L0 约 12%），
+	# 幅度收敛到亮度 ±8%（见 level_runtime._tick_flicker）——荧光灯老化是偶尔抖一下，
+	# 整层齐闪就成了蹦迪。选中的灯管额外带一块自发光灯罩贴片，闪烁时灯罩跟着暗下去。
+	var fk := float(def.get("flicker", 0.0))
+	if fk > 0.0 and not bool(get_meta("is_tile", false)) and rng.randf() < clampf(fk, 0.0, 1.0) * 0.35:
+		var f := {"l": l, "base": l.light_energy, "seed": rng.randf() * 100.0}
+		if not bool(def.get("outdoor", false)):
+			var fx := MeshInstance3D.new()
+			var pm := PlaneMesh.new()
+			pm.size = Vector2(1.2, 0.26)
+			var fm := StandardMaterial3D.new()
+			fm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+			fm.cull_mode = BaseMaterial3D.CULL_DISABLED
+			fm.albedo_color = Color(0.05, 0.05, 0.05)
+			fm.emission_enabled = true
+			fm.emission = l.light_color
+			fm.emission_energy_multiplier = 1.9
+			pm.material = fm
+			fx.mesh = pm
+			fx.material_override = fm
+			fx.position = l.position + Vector3(0, -0.05, 0)
+			fx.rotation_degrees = Vector3(180, 0, 0)
+			fx.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			fx.name = "FlickerDiffuser"
+			add_child(fx)
+			f["fx"] = fx
+		flickers.append(f)
 	return l
 
 ## 不建真实光源时用的占位灯。整块共用一个，退出时释放（见 _exit_tree）。

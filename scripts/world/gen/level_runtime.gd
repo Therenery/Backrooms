@@ -180,11 +180,19 @@ static func _tick_flicker(lv, _delta: float) -> void:
 	var id = str(lv.def.get("id", ""))
 	for f in lv.flickers:
 		var l: OmniLight3D = f["l"]
-		var n = sin(t * 13.0 + f["seed"]) * 0.5 + sin(t * 61.0 + f["seed"] * 2.0) * 0.5
+		# LOOK2：克制。常态只有 ±8% 上下的亮度毛刺；偶发掉光也只掉到 55%，
+		# 频率压到每盏灯平均十几秒一次。灯罩贴片（fx）的能量跟着同步，
+		# 这样灯管本体和光池一起暗，不会出现"灯亮着但地上没光"的割裂感。
+		var n = sin(t * 9.0 + f["seed"]) * 0.6 + sin(t * 47.0 + f["seed"] * 2.3) * 0.4
 		var dip = 1.0
-		if fk > 0.0 and randf() < fk * 0.012:
-			dip = 0.25
-		l.light_energy = f["base"] * (0.82 + 0.28 * n * (0.4 + fk)) * dip
+		if fk > 0.0 and randf() < fk * 0.003:
+			dip = 0.55
+		var e = f["base"] * (0.92 + 0.16 * n * (0.3 + fk)) * dip
+		l.light_energy = e
+		var fx = f.get("fx")
+		if fx != null and is_instance_valid(fx):
+			fx.visible = l.visible and e > 0.05
+			(fx as MeshInstance3D).material_override.emission_energy_multiplier = 1.9 * (e / maxf(f["base"], 0.01))
 	# Level 3 紫化
 	if lv.def.get("purple", false):
 		var ph = sin(t * 0.2) * 0.5 + 0.5
