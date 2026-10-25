@@ -491,23 +491,11 @@ func _free_tear(t: Tear) -> void:
 	_tears.erase(t)
 
 func _on_player_enter(t: Tear) -> void:
-	# 概率检定：门会"可能"通往别处（wiki: 有概率）。
-	# 算法见 Levels.roll_exit_target：本层每个 noclip 出口各自按 chance 掷骰，
-	# 命中的按 w 加权抽一个；全没中才退到邻接图兜底。
-	# 旧写法只检查第一个 noclip 出口的 chance，L0 的 L0A(0.15)/L974(0.05)
-	# 一旦被抽中就是 100% 成行。
-	var from := str(_def.get("id", ""))
-	var target := t.target
-	var roll := Levels.roll_exit_target(from, "noclip")
-	if int(roll["matched"]) > 0:
-		var picked := str(roll["target"])
-		if picked != "":
-			target = Game.resolve_exit_target(from, {"to": picked})
-		else:
-			var fb := Levels.fallback_targets(from)
-			if not fb.is_empty():
-				target = fb[_rng.randi() % fb.size()]
-	get_tree().call_group("game", "request_travel", target, "noclip")
+	# 概率检定统一放在 main.request_travel 里：本层每个 noclip 出口各自按
+	# chance 掷骰，命中的按 w 加权抽一个，全没中才退到邻接图兜底。
+	# 这里只上报"玩家进了切出点"。之前这里也掷一次，选出的 target 马上被
+	# main 的第二次判定覆盖，白白多消耗一次随机数。
+	get_tree().call_group("game", "request_travel", t.target, "noclip")
 	_vanish_anim(t)
 
 func _physics_process(_delta: float) -> void:
