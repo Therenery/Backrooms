@@ -57,6 +57,11 @@ var _believer_left := 0.0
 var _believer_last_sanity := 0.0
 var _believer_overlay: Control = null
 
+# 笑魇（Entity 3）专用状态
+var _smiler_lit := 0.0      # 被手电直照脸的累计时长
+var _smiler_vanish := 0.0   # 驱笑剂生效后的剩余消失时间
+var _smiler_retreat := 0.0  # 被强光逼退后还没退完的距离
+
 var body_root: Node3D
 var mat: ShaderMaterial = null
 var dead := false
@@ -67,10 +72,15 @@ var _anim_walk := ""
 var _anim_run := ""
 
 const ENTITY_DEFS := {
+	# 笑魇（Entity 3）：黑暗里的反光眼睛与一排尖牙；被光吸引，会追任何
+	# 带光的东西（丢出去的灯优先）。保命法则是「保持对视，慢慢后退」——
+	# 玩家正对它（视线夹角 25° 内、12 米内）时它降到 30% 速度逐渐后退；
+	# 只有猎物背对它、跑动或弄出巨响时才加速扑击。
+	# 直视侵蚀理智没有原文依据（旧版 sanity_aura/sanity_dps 已删）。
+	# 杏仁水炸弹对它无效；对症药是驱笑剂（Object 3）。
 	"smiler": {"name": ["笑魇", "Smiler"], "hp": 30, "dmg": 12, "speed": 2.4, "aggro": 18,
-		"attack_r": 1.6, "behavior": "smiler", "ghost": true, "scale": 1.4, "sanity_aura": 6.0,
-		"sanity_dps": 3.0, "light_lure": true, "wiki": "entity-3", "num": "3",
-		"almond_kill": true, "hostile": true},
+		"attack_r": 1.6, "behavior": "smiler", "ghost": true, "scale": 1.4,
+		"light_lure": true, "wiki": "entity-3", "num": "3", "hostile": true},
 	"deathmoth": {"name": ["死亡飞蛾", "Death Moth"], "hp": 5, "dmg": 6, "speed": 3.0, "aggro": 14,
 		"attack_r": 2.2, "behavior": "moth", "flying": true, "scale": 0.5, "wiki": "entity-4", "num": "4",
 		"light_lure": true, "hostile": true},
@@ -1308,41 +1318,79 @@ func _physics_process(delta: float) -> void:
 				_chase_player(p, speed)
 				_try_attack(p)
 		"smiler":
-			# 维基原文：住暗处、一般不出来；被光源吸引——玩家手电亮着会凑近；
-			# 把手电直直照它脸会激怒它；把亮着的东西扔出去可以把它引开。
-			if p and hostile:
+			# Entity 3 笑魇，按 Wikidot 原文实现：
+			#   被光吸引，会追任何带光的东西（丢出去的灯最优先）；
+			#   保命法则「保持对视，慢慢后退」——玩家视线正对它（夹角 25° 内、
+			#   距离 12 米内）时，它把速度降到 30% 并逐渐后退；
+			#   只有玩家背对它、跑动、或触发 loud 标记（近战命中/爆炸迸溅，
+			#   本工程没有枪械）时，才加速到 1.6 倍扑上来；
+			#   直视侵蚀理智没有原文依据，已删。
+			#   手电直照脸累计 3 秒逼它退开 5 米；
+			#   驱笑剂（Object 3）让它消失 60 秒（见 _repel）；
+			#   杏仁水炸弹对它无效（见 splash_almond）。
+			if _smiler_vanish > 0.0:
+				# 驱笑剂生效中：隐身定住，60 秒后现身
+				_smiler_vanish -= delta
+				_stand_still()
+				velocity.y = 0.0
+				visible = false
+				if _smiler_vanish <= 0.0:
+					visible = true
+			elif p and hostile:
 				var d := _dist(p)
+				# 玩家朝向：水平面上「玩家前方」与「玩家→笑魇」的点积
+				var pf := -p.global_transform.basis.z
+				pf.y = 0.0
+				var to_e := global_position - p.global_position
+				to_e.y = 0.0
+				var facing := 0.0
+				if to_e.length_squared() > 0.0001 and pf.length_squared() > 0.0001:
+					facing = pf.normalized().dot(to_e.normalized())
+				var staring := facing > 0.906 and d < 12.0    # 视线夹角 25° 内
+				var back_turned := facing < -0.34             # 背对：夹角超过 110°
+				var spd2 = p.get("speed2d")
+				var running: bool = spd2 != null and float(spd2) > 4.0   # 走 3.4 / 跑 5.6，>4 算在跑
+				var loud: bool = p.has_meta("loud_until") and Time.get_ticks_msec() < int(p.get_meta("loud_until"))
 				var player_lit := bool(p.get_meta("flash_on", false))
-				var lure_node = _nearest_lit_drop(20.0)
-				if lure_node != null:
-					# 丢出去的光最重要
-					var dl: float = global_position.distance_to(lure_node.global_position)
-					if dl > 1.6:
+				# 强光直照：手电亮着且正对它脸，累计 3 秒 → 退开 5 米
+				if player_lit and staring:
+					_smiler_lit += delta
+					if _smiler_lit >= 3.0:
+						_smiler_lit = 0.0
+						_smiler_retreat = 5.0
+						Game.msg(L.t("smiler_beam"), Color(0.75, 0.85, 1.0))
+				else:
+					_smiler_lit = maxf(0.0, _smiler_lit - delta * 2.0)
+				if back_turned or running or loud:
+					# 逃跑或巨响：加速扑击
+					_chase_player(p, speed * 1.6)
+					_try_attack(p)
+				elif _smiler_retreat > 0.0:
+					# 被强光逼退：全速后退，退够 5 米为止
+					var away := to_e.normalized()
+					velocity.x = away.x * speed
+					velocity.z = away.z * speed
+					rotation.y = lerp_angle(rotation.y, atan2(-away.x, -away.z), 0.1)
+					_smiler_retreat -= speed * delta
+				elif staring:
+					# 保持对视：降到 30% 速度，慢慢向后退
+					var back := to_e.normalized()
+					velocity.x = back.x * speed * 0.3
+					velocity.z = back.z * speed * 0.3
+					rotation.y = lerp_angle(rotation.y, atan2(-back.x, -back.z), 0.1)
+				else:
+					# 没被盯着：被光吸引凑近，黑了就躲回暗处
+					var lure_node = _nearest_lit_drop(20.0)
+					if lure_node != null and global_position.distance_to(lure_node.global_position) > 1.6:
 						_chase_player(lure_node, speed * 1.05)
-					else:
-						_stand_still()
-				elif player_lit and d < 13.0:
-					if p.is_looking_at(global_position, 0.87) and d < 11.0:
-						# 被照脸：激怒
-						_chase_player(p, speed * 1.5)
-						_try_attack(p)
+					elif player_lit and d < 13.0:
+						_chase_player(p, speed * 0.8)
 					elif _is_lit_here():
 						_move_to_dark(delta, speed)
 					else:
-						_chase_player(p, speed * 1.0)
-						_try_attack(p)
-				elif d < 4.5:
-					# 黑暗里靠得太近
-					_chase_player(p, speed * 1.35)
-					_try_attack(p)
-				elif _is_lit_here():
-					_move_to_dark(delta, speed)
-				else:
-					_hide_in_dark(delta)
-				# 直视掉理智
-				if d < float(def.get("sanity_aura", 6)) and p.is_looking_at(global_position, 0.7):
-					Game.add_stat("sanity", -float(def.get("sanity_dps", 3)) * delta * Game.diff_scale_sanity())
+						_hide_in_dark(delta)
 			else:
+				visible = _smiler_vanish <= 0.0
 				_wander(delta, speed * 0.4)
 		"angel":
 			# 暗行者：你看它它不动；你移开视线它接近
@@ -2208,6 +2256,10 @@ func hurt(dmg: float, _from = null) -> void:
 	# 所以直接返回不影响那些行为。
 	if dead or def.get("invulnerable", false):
 		return
+	# 响动标记：玩家打中实体算「弄出巨响」，笑魇（Entity 3）据此扑击。
+	# 本工程没有枪械，loud 动作以近战命中与爆炸迸溅（splash_almond）近似。
+	if _from is Node3D and (_from as Node3D).is_in_group("player"):
+		(_from as Node3D).set_meta("loud_until", Time.get_ticks_msec() + 4000)
 	hp -= dmg
 	if kind == "faceling":
 		provoked = true
@@ -2234,7 +2286,14 @@ func hurt(dmg: float, _from = null) -> void:
 		die()
 
 func splash_almond() -> void:
-	# 杏仁水迸溅：驱散大多数，杀死一部分
+	# 爆炸本身是巨响：给 20 米内的玩家打上 loud 标记（笑魇据此扑击）
+	var near := _nearest_player()
+	if near != null and _dist(near) < 20.0:
+		near.set_meta("loud_until", Time.get_ticks_msec() + 4000)
+	# 笑魇例外：Wikidot 原文没写杏仁水对它有任何作用（对症的是 Object 3
+	# 驱笑剂），所以杏仁水炸弹对它无效，这里直接返回。
+	if kind == "smiler":
+		return
 	if not def.get("hostile", false):
 		return
 	if def.get("almond_kill", false) and randf() < 0.45:
@@ -2258,6 +2317,15 @@ func die() -> void:
 	queue_free()
 
 func _repel(dist: float) -> void:
+	# 驱笑剂（Object 3）：Wikidot 原文——直接接触能让笑魇从视野里消失，
+	# 再没有回来过。游戏里消失 60 秒。调用来源只有两种：
+	# smiler_spray（驱笑剂）传 10.0，灭火器喷脸传 6.0；只认前者。
+	if kind == "smiler" and dist >= 10.0:
+		_smiler_vanish = 60.0
+		_smiler_retreat = 0.0
+		visible = false
+		Game.msg(L.t("smiler_vanish"), Color(0.7, 0.8, 1.0))
+		return
 	# 钉死在原地的实体（窗户、骨盗、派对之主）不吃击退，否则会被杏仁水
 	# 泼到墙外面去。
 	if def.get("static_form", false):

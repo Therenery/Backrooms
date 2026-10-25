@@ -287,6 +287,9 @@ const STRINGS := {
 	"jerry_believer": ["那些话在你脑子里生了根。你成了杰瑞的信徒。", "The words take root in your head. You are a Follower of Jerry now."],
 	"jerry_believer_extend": ["你又凑近听了一遍。信念更坚定了。", "You lean in and listen again. The devotion deepens."],
 	"jerry_come_to": ["你回过神来", "You come back to your senses"],
+	# 笑魇（Entity 3）
+	"smiler_beam": ["那排牙齿在强光下眯了起来，往后缩了缩。", "The row of teeth squints against the beam and pulls back."],
+	"smiler_vanish": ["驱笑剂起效——那排牙齿从视野里融掉了。", "The repellent works — the row of teeth melts out of sight."],
 	"deathmoth_dust": ["尘粉让你咳了起来。", "The dust makes you cough."],
 
 	# 聊天 / 命令
