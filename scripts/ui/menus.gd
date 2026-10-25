@@ -895,6 +895,17 @@ func _show_credits() -> void:
 		"Giant — Quaternius — CC BY 3.0 — https://poly.pizza/m/BldaiPtyJa", 13))
 
 	box.add_child(MenuStyle.make_rule(780))
+	# 设定文本的 CC BY-SA 署名：商业发行的硬性要求（见 NOTICE.md / ATTRIBUTION.md）
+	box.add_child(MenuStyle.make_eyebrow("SETTING TEXT · The Backrooms Wiki"))
+	box.add_child(MenuStyle.make_body(L.t("credits_wiki"), 12, MenuStyle.MUTED))
+	box.add_child(MenuStyle.make_body(
+		"https://backrooms-wiki.wikidot.com/ — CC BY-SA 3.0 — https://creativecommons.org/licenses/by-sa/3.0/", 12, MenuStyle.GOLD_DIM))
+
+	box.add_child(MenuStyle.make_rule(780))
+	box.add_child(MenuStyle.make_eyebrow("PRIVACY"))
+	box.add_child(MenuStyle.make_body(L.t("credits_privacy"), 12, MenuStyle.MUTED))
+
+	box.add_child(MenuStyle.make_rule(780))
 	box.add_child(MenuStyle.make_body(L.t("credits_cc0"), 12, MenuStyle.MUTED))
 	box.add_child(_btn(L.t("back"), _close_credits, 240, "arrow_left"))
 

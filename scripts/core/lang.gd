@@ -24,6 +24,8 @@ const STRINGS := {
 	"credits_icons_detail": ["HUD 状态四条与物品图标共 20 个，均为白色单色图，运行时按物品色染色。", "20 HUD status and item icons, monochrome white, tinted at runtime."],
 	"credits_models": ["3D 模型 · poly.pizza", "3D Models · poly.pizza"],
 	"credits_cc0": ["其余素材（Kenney 界面图标与血条、Poly Haven 贴图与模型）为 CC0，无需署名。", "All other assets (Kenney UI icons and bars, Poly Haven textures and models) are CC0 and require no attribution."],
+	"credits_wiki": ["设定文本改编自 The Backrooms Wiki（Wikidot），原文以 CC BY-SA 3.0 授权，本游戏对设定的改编部分同样以 CC BY-SA 3.0 提供。逐页署名清单见游戏目录下的 ATTRIBUTION.md。", "Setting text adapted from The Backrooms Wiki (Wikidot), originally licensed CC BY-SA 3.0; this game's adaptations are likewise CC BY-SA 3.0. See ATTRIBUTION.md in the game folder for the per-page attribution list."],
+	"credits_privacy": ["隐私说明：本游戏不收集、不上传任何用户数据，没有遥测与在线账号；联机功能为局域网直连，仅在局域网内交换游戏状态。", "Privacy: this game collects and uploads no user data — no telemetry, no online accounts. Multiplayer is direct LAN play, exchanging game state only within your local network."],
 	"back": ["返回", "Back"],
 	"start": ["开始", "Start"],
 	"cancel": ["取消", "Cancel"],

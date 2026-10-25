@@ -47,6 +47,9 @@ Dedicated="*res://scripts/core/dedicated_server.gd"
 [debug]
 
 gdscript/warnings/inference_on_variant=1
+file_logging/enable_file_logging=true
+file_logging/enable_file_logging_pc=true
+file_logging/max_log_files=5
 
 [display]
 
