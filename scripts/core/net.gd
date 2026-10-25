@@ -68,6 +68,9 @@ var _no_reconnect := false
 var _session := 0          # 每次 close_game 自增，用来作废还没落地的重试定时器
 var _next_hb_ms := 0
 var _next_sweep_ms := 0
+var _boot_ms := 0
+var _stats_log := false    # 设了环境变量 BACKROOMS_NET_STATS 就每秒打一行状态
+var _next_stats_ms := 0
 var _last_hello := {}    # peer id -> 上次 hello 的毫秒时间
 var _level_ids := {}     # 关卡白名单缓存
 var _saved := {}         # 服务端：名字 -> 掉线时的位置与层号
@@ -75,6 +78,8 @@ var _lan = null
 var lan_servers := []   # [{name, addr, port, age}] 局域网里发现的主机
 
 func _ready() -> void:
+	_boot_ms = Time.get_ticks_msec()
+	_stats_log = OS.has_environment("BACKROOMS_NET_STATS")
 	multiplayer.peer_connected.connect(_on_peer_connected)
 	multiplayer.peer_disconnected.connect(_on_peer_disconnected)
 	multiplayer.connected_to_server.connect(_on_connected_to_server)
@@ -242,6 +247,23 @@ func _process(_delta: float) -> void:
 	if is_server and now >= _next_sweep_ms:
 		_next_sweep_ms = now + SWEEP_INTERVAL_MS
 		_sweep_peers()
+	if _stats_log and now >= _next_stats_ms:
+		_next_stats_ms = now + 1000
+		_log_stats()
+
+## 诊断日志：长跑测试用，设了环境变量 BACKROOMS_NET_STATS 才输出。
+func _log_stats() -> void:
+	var up := int((Time.get_ticks_msec() - _boot_ms) / 1000)
+	if is_server:
+		var ps := []
+		for id in peers.keys():
+			ps.append("%d:%s@%s/%dms" % [int(id), str(peers[id].get("name", "")),
+				str(peers[id].get("level", "")), int(peers[id].get("ping", 0))])
+		print("[net] stats t=%d peers=%d [%s] hb_sent=%d hb_recv=%d" % [
+			up, peers.size(), ", ".join(ps), hb_sent, hb_recv])
+	else:
+		print("[net] stats t=%d connected=%s peers=%d ping=%dms hb_sent=%d hb_recv=%d" % [
+			up, str(connected), peers.size(), ping_ms, hb_sent, hb_recv])
 
 func _send_hb(now: int) -> void:
 	hb_sent += 1
