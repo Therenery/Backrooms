@@ -666,12 +666,21 @@ const PROP_SCENES := {
 }
 
 ## 尝试用预制场景造道具；没有就返回 null（调用方回退到代码生成）
-## 返回 Node（不限定 Area3D）：carousel 那类纯装饰是 Node3D。
+## PackedScene 必须由静态字典强引用：只靠 load() 的缓存，返回的 Ref
+## 在实例化后就会被释放，下次再 load 会重新解析整份 .tscn（实测 2~5ms）。
+static var _scene_cache := {}
 static func _from_scene(key: String) -> Node:
 	var path := str(PROP_SCENES.get(key, ""))
-	if path == "" or not ResourceLoader.exists(path):
+	if path == "":
 		return null
-	var n = (load(path) as PackedScene).instantiate()
+	if not _scene_cache.has(path):
+		if not ResourceLoader.exists(path):
+			return null
+		var ps := load(path) as PackedScene
+		if ps == null:
+			return null
+		_scene_cache[path] = ps
+	var n = (_scene_cache[path] as PackedScene).instantiate()
 	if n is Node:
 		return n as Node
 	if n != null:
