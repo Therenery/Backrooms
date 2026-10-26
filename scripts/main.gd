@@ -522,7 +522,7 @@ func request_travel(target: String, method := "noclip") -> void:
 			# 走进切出点要有身体反馈：一声 glitch + 一下极短白闪，
 			# 跟着黑屏。之前这里什么都没有，玩家经常不知道自己是怎么切层的。
 			Audio.play_at_player("glitch/glitch_" + str(randi_range(1, 4)), -8.0)
-			get_tree().call_group("hud", "flash", Color(0.95, 1.0, 0.95, 0.9), 0.1)
+			get_tree().call_group("hud", "flash", Color(0.95, 1.0, 0.95, 0.9), 0.08)
 		get_tree().call_group("hud", "fade_out", cb, 0.18 if method == "noclip" else 0.25)
 
 func _on_level_entered(_id: String) -> void:

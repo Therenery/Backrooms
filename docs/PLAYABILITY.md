@@ -42,15 +42,17 @@
   喘息。素材按 heart/beat_1..2、breath/in_1、breath/out_1 清单等另一个
   agent 补齐，缺失时静默。
 - 拾取 toast：屏幕下方"拾取 杏仁水 ×1"，可叠 4 行，2 秒淡出。
-- noclip 切出：glitch 音效 + 0.1 秒白闪，跟黑屏衔接。
+- noclip 切出：glitch 音效 + 0.08 秒白闪，跟黑屏衔接。
 - 低理智后处理 scripts/ui/sanity_fx.gd + .gdshader：UV 波动 + 色差 +
   暗角脉动，理智<40 起效、线性升到上限 0.55（刻意压低不恶心），
   独立 CanvasLayer(1)：3D < post_fx(0) < 本层(1) < HUD(10) < 菜单(100)。
-  开关在暂停菜单底部（"低理智屏幕特效"），存 user://fx.cfg——
-  没放 settings.cfg 是因为 settings.gd 的保存是整文件重写。
+  开关有两处入口，读写同一份 user://fx.cfg：设置页（"低理智屏幕特效"）
+  和暂停菜单底部。不放 settings.cfg 是因为 settings.gd 的保存是整文件重写。
 - 修复：Audio.play_sfx 现已存在（level_indoor 绊线提示音从静默变有声）；
   受击闪红与切层白闪拆成两个节点；按钮 hook 增连 focus_entered，
   键盘导航不再静音；喝水/进食/挥拳/投掷各有音效。
-- BGM：assets/audio 下没有 music 目录，按约定跳过，未用占位音。
-  Music 总线与音量滑块已在 settings.gd:177 接好，素材落位后
-  在 audio.gd 接一条按层切换的通道即可（建议 music/ambient_1..3）。
+- BGM：素材 music/ambient_1..3 三条循环垫乐（清单已登记）。audio.gd
+  新增 play_music()：读层时随 ambience() 换曲，按层 id hash 稳定挑一条
+  （同一层每次同一首），3 秒交叉淡化，音量压在 -14dB 衬在环境底噪底下。
+  走 Music 总线，settings 里的音乐滑块从此接到真声源。素材缺失时静默
+  跳过。探针 tools/accept_bgm_probe.gd 八项检查全过。

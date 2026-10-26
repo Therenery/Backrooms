@@ -189,6 +189,25 @@ func _rebuild(box: VBoxContainer) -> void:
 		Audio.play_ui("switch")
 		Settings.set_val("post_fx", on))
 	box.add_child(pf)
+	# 低理智屏幕特效（UV 波动/色差/暗角脉动）。跟 post_fx 分开两个开关：
+	# post_fx 管画面质感（颗粒/暗角），这个管理智反馈，怕晕的人单独关它。
+	# 持久化在 user://fx.cfg，由 sanity_fx 节点自己管——settings.gd 的
+	# save_cfg 是整文件重写，这里不往 settings.cfg 里塞自建 key。
+	var sf := CheckBox.new()
+	sf.text = L.t("set_sanity_fx")
+	sf.button_pressed = _sanity_fx_enabled()
+	sf.toggled.connect(func(on):
+		Audio.play_ui("switch")
+		var node = get_tree().get_first_node_in_group("sanity_fx")
+		if node != null:
+			node.set_enabled(on)
+			return
+		# 主菜单里还没有 sanity_fx 节点：直接落盘，进游戏后 _ready 会读到。
+		var c := ConfigFile.new()
+		c.load("user://fx.cfg")
+		c.set_value("fx", "sanity_fx", on)
+		c.save("user://fx.cfg"))
+	box.add_child(sf)
 	# 新手引导：关掉以后不再弹三段式引导
 	var tu := CheckBox.new()
 	tu.text = L.t("set_tutorial")
@@ -257,6 +276,14 @@ func _small(t: String) -> Label:
 	l.add_theme_color_override("font_color", MenuStyle.MUTED)
 	l.autowrap_mode = TextServer.AUTOWRAP_WORD
 	return l
+
+## 读 user://fx.cfg 里 sanity_fx 的开关状态。跟 sanity_fx.gd 的
+## _load_enabled 同一份文件，主菜单（还没有 sanity_fx 节点）靠它显示初值。
+func _sanity_fx_enabled() -> bool:
+	var c := ConfigFile.new()
+	if c.load("user://fx.cfg") == OK:
+		return bool(c.get_value("fx", "sanity_fx", true))
+	return true
 
 func _unhandled_input(event: InputEvent) -> void:
 	if capture_action == "":

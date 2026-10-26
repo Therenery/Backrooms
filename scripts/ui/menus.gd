@@ -660,8 +660,8 @@ func _build_pause() -> void:
 	_add_pause_close()
 
 ## 低理智特效开关，挂在暂停面板底部（按钮排之下）。
-## 延迟调用：创建时 sanity_fx 可能还没进树。设置页文件是另一个 agent
-## 在改的，这里借用暂停菜单的空位；持久化由 sanity_fx 自己管（user://fx.cfg）。
+## 延迟调用：创建时 sanity_fx 可能还没进树。设置页里也有同一个开关
+##（settings_ui.gd），两处读写同一份 user://fx.cfg；持久化由 sanity_fx 自己管。
 func _add_sanity_fx_toggle() -> void:
 	var fx := get_tree().get_first_node_in_group("sanity_fx")
 	if fx == null or pause_panel == null:
