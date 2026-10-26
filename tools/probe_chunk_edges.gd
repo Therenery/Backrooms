@@ -8,6 +8,7 @@ extends SceneTree
 
 const Grid := preload("res://scripts/world/chunk/chunk_grid.gd")
 const Gen := preload("res://scripts/world/chunk/chunk_gen.gd")
+const Data := preload("res://scripts/world/chunk/chunk_data.gd")
 
 var done := false
 var fails := 0
@@ -45,6 +46,8 @@ func _process(_delta: float) -> bool:
 	var checked := 0
 	var bad := 0
 	var total_gates := 0
+	var terrain_checks := 0
+	var max_h_diff := 0.0
 	var axis_count := [0, 0]
 	for i in range(cases):
 		h = (h * 1103515245 + 12345) & 0x7FFFFFFF
@@ -76,6 +79,49 @@ func _process(_delta: float) -> bool:
 		var gb: PackedInt32Array = db.boundary_gates[side_b]
 		checked += 1
 		total_gates += ga.size()
+		# 室外层额外核对共享边上的高度场、洞顶与地表类型。
+		# 两块在同一条边上必须采到同一批世界点，任何一个厘米级差异都会露缝。
+		if da.has_terrain() and db.has_terrain():
+			terrain_checks += 1
+			var n: int = Data.TERRAIN_N
+			for k in range(n):
+				var ha: float = 0.0
+				var hb: float = 0.0
+				var ca: float = 0.0
+				var cb: float = 0.0
+				var sa: int = 0
+				var sb: int = 0
+				if axis == 1:
+					# A 的南边界（j=17）与 B 的北边界（j=1）
+					ha = da.terrain[17 * n + k]
+					hb = db.terrain[1 * n + k]
+					sa = da.surface[17 * n + k]
+					sb = db.surface[1 * n + k]
+					if not da.ceil_terrain.is_empty() and not db.ceil_terrain.is_empty():
+						ca = da.ceil_terrain[17 * n + k]
+						cb = db.ceil_terrain[1 * n + k]
+				else:
+					# A 的东边界（i=17）与 B 的西边界（i=1）
+					ha = da.terrain[k * n + 17]
+					hb = db.terrain[k * n + 1]
+					sa = da.surface[k * n + 17]
+					sb = db.surface[k * n + 1]
+					if not da.ceil_terrain.is_empty() and not db.ceil_terrain.is_empty():
+						ca = da.ceil_terrain[k * n + 17]
+						cb = db.ceil_terrain[k * n + 1]
+				var dh := absf(ha - hb)
+				var dc := absf(ca - cb)
+				max_h_diff = maxf(max_h_diff, maxf(dh, dc))
+				if dh > 0.0001 or dc > 0.0001:
+					bad += 1
+					print("  FAIL terrain seam axis=%d (%d,%d) k=%d dh=%.6f dc=%.6f" %
+						[axis, ex, ez, k, dh, dc])
+					break
+				if sa != sb:
+					bad += 1
+					print("  FAIL surface seam axis=%d (%d,%d) k=%d %d vs %d" %
+						[axis, ex, ez, k, sa, sb])
+					break
 		if not _same_gates(ga, gb):
 			bad += 1
 			print("  FAIL gates differ at axis=%d (%d,%d): %s vs %s" %
@@ -115,9 +161,9 @@ func _process(_delta: float) -> bool:
 			print("  FAIL reverse edge mismatch at axis=%d (%d,%d)" % [axis, ex, ez])
 
 	_ok(bad == 0, "%d edges, %d bad" % [checked, bad])
-	print("[edges] level=%s edges=%d axis_ns=%d axis_ew=%d gates=%d avg_gates=%.2f bad=%d" %
+	print("[edges] level=%s edges=%d axis_ns=%d axis_ew=%d gates=%d avg_gates=%.2f terrain=%d max_h_diff=%.6f bad=%d" %
 		[level_id, checked, axis_count[1], axis_count[0], total_gates,
-		float(total_gates) / float(maxi(checked, 1)), bad])
+		float(total_gates) / float(maxi(checked, 1)), terrain_checks, max_h_diff, bad])
 	print("PROBE edges %s" % ("PASS" if fails == 0 else "FAIL"))
 	quit(0 if fails == 0 else 1)
 	return true
