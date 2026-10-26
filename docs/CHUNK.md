@@ -1,6 +1,7 @@
 # 分块无限生成（Chunked Infinite Generation）
 
-> 对象：Level 0「阈限」。本轮把原先「一张 92 m 的图拼贴 3×3、走到边界把人悄悄传回原点」的做法，换成按坐标哈希现场生成的真无限地图。
+> 对象：分块无限生成体系。最初只服务 Level 0「阈限」，现已覆盖 18 个层定义；
+> 下面以 L0 为样板说明哈希、接缝、流式与性能，Layer 1 的生成器与原页依据见 `docs/L1.md`。
 > 所有数字都是本机 headless 实测（Godot 4.7.2-stable mono，Forward+，种子 20261026），复现命令见文末。
 
 ---
@@ -33,10 +34,39 @@ scripts/world/chunk/
   chunk_streamer.gd    流式加载：窗口调度、卸载、对象池、材质、灯光
   structure_placer.gd  地标分布（256 m 区域哈希）
   gen/chunk_indoor.gd  L0 室内迷宫生成器
-  gen/chunk_outdoor.gd 室外生成器接口（本轮只有平地占位）
+  gen/chunk_warehouse.gd  L1 可居区仓库生成器
+  gen/chunk_maze.gd    管道/熄灯/编号之门等迷宫变体
+  gen/chunk_rooms.gd   房间类通用生成器（station/office/hotel…）
+  gen/chunk_outdoor.gd 室外生成器（洞穴/抽象/山巅）
 ```
 
-分层的意义：`chunk_data` 与 `chunk_indoor` 完全不碰引擎节点，所以探针可以在无场景的情况下把 10 000 块跑完（0.605 ms/块），也可以在将来直接丢进线程池。`chunk_streamer` 是唯一把数据变成节点的地方。
+分层的意义：`chunk_data` 与各生成器完全不碰引擎节点，所以探针可以在无场景的情况下把 10 000 块跑完（0.605 ms/块），也可以在将来直接丢进线程池。`chunk_streamer` 是唯一把数据变成节点的地方。
+
+### 覆盖层表
+
+| 层 | 标题 | `chunk_gen` | 套件 | 备注 |
+|---|---|---|---|---|
+| L0 | 阈限 | indoor | — | 分块体系的首个接入层 |
+| L0B | 翻新残局 | maze | l0b | |
+| L1 | 可居区 | warehouse | — | 本轮的仓库生成器，见 `docs/L1.md` |
+| L2 | 管道 | maze | pipes | |
+| L3 | 电站 | rooms | station | |
+| L4 | 空办公室 | rooms | office | |
+| L5 | 恐怖酒店 | rooms | hotel | |
+| L6 | 熄灯 | maze | lightsout | |
+| L8 | 洞穴系统 | outdoor | cave | |
+| L21 | 编号之门 | maze | fourdoors | |
+| L61 | 零食层 | rooms | snack | |
+| L93 | 山巅 | outdoor | mountain | |
+| L232 | 古董店 | rooms | library_antique | |
+| L268 | 浴室 | rooms | bathroom | |
+| L283 | 腐坏之地 | rooms | playland | |
+| L404 | 我亲爱的碎片 | outdoor | abstract | |
+| L601 | 终点 | rooms | library_end | |
+| L906 | 天鹅座档案 | rooms | library_archive | |
+
+未列出的层仍走旧的 `tiled` / 手工生成路径；分块只接管显式写了
+`"gen": "chunk"` 的层定义。
 
 ---
 
