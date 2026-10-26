@@ -24,6 +24,10 @@ const LIGHT_INNER_R := 1
 const DOOR_W := 1.10
 const DOOR_H := 2.18
 const WALL_T := 0.30
+## 分块补给的确定性 uid：第 44 位是分块标记，随后 16+16+12 位依次是
+## 块 x、块 z 与数组下标。动态掉落的 uid 从 1 递增，不会撞上这个区间。
+const CHUNK_UID_BASE := 1 << 44
+const CHUNK_UID_IDX_MASK := 0xFFF
 ## 1=+X 2=-X 16=+Z 32=-Z。墙的顶面被吊顶盖住、底面被地板盖住，
 ## 六面全建等于白扔三分之一的顶点。
 const SIDE_FACES := 1 | 2 | 16 | 32
@@ -1919,11 +1923,26 @@ func _add_stains(holder: Node3D, data, cell: float) -> void:
 func _add_props(holder: Node3D, data, cell: float) -> void:
 	var lid := str(def.get("id", ""))
 	var fixtures := lid == "L0" or lid == "L1"
-	for pd in data.props:
+	var used_fixtures := _fixture_state() if fixtures else {}
+	for i in range(data.props.size()):
+		var pd: Dictionary = data.props[i]
 		var id := str(pd.get("id", ""))
 		var node: Node3D = null
 		if fixtures:
 			node = _make_fixture(id, bool(pd.get("collide", false)))
+			# 容器搜刮过就保持空壳；拿走整件（灭火器）的直接不再生成。
+			# 否则走出卸载半径再回来，柜子会凭空补满。
+			if node != null and bool(node.get("once")):
+				var fuid := _chunk_uid(int(data.cx), int(data.cz), i)
+				if used_fixtures.has(fuid):
+					if bool(node.get("remove_on_take")):
+						node.free()
+						continue
+					node.set("used", true)
+					node.set("enabled", false)
+				else:
+					node.set_meta("fixture_uid", fuid)
+					node.connect("searched", Callable(self, "_on_fixture_searched"))
 		if node == null:
 			if not ModelsDB.has(id):
 				continue
@@ -2094,16 +2113,66 @@ func _make_fixture(id: String, data_collide: bool) -> Node3D:
 	f.build()
 	return f
 
+## 一层一份的动态状态表。uid 里已经带了块坐标，重载同一块时查同一个键。
+## 按层拆开是因为 L0 与 L1 都从 (0,0) 开始，共享一张表会互相误判。
+func _level_state(table: Dictionary) -> Dictionary:
+	var lid := str(def.get("id", ""))
+	var inner = table.get(lid)
+	if inner == null:
+		inner = {}
+		table[lid] = inner
+	return inner
+
+func _loot_state() -> Dictionary:
+	# 不走全局名 Game：--script 工具加载本脚本时全局 autoload 名编译不过，
+	# 与本文件其它地方取 autoload 的方式保持一致。
+	var g := get_node_or_null("/root/Game")
+	if g == null:
+		return {}
+	return _level_state(g.chunk_loot_taken)
+
+func _fixture_state() -> Dictionary:
+	var g := get_node_or_null("/root/Game")
+	if g == null:
+		return {}
+	return _level_state(g.chunk_fixtures_used)
+
+## 块坐标 + 数组下标的纯整数编码。生成器重跑时同一份补给拿到同一个 uid，
+## 所以"已拾取"集合不需要额外记录位置或物品名。
+func _chunk_uid(cx: int, cz: int, idx: int) -> int:
+	var x := (cx + 32768) & 0xFFFF
+	var z := (cz + 32768) & 0xFFFF
+	return CHUNK_UID_BASE | (x << 28) | (z << 12) | (idx & CHUNK_UID_IDX_MASK)
+
+## 拾取回调。动态掉落的 uid 是小编号，不记进分块状态表。
+func mark_loot_taken(uid: int) -> void:
+	if uid < CHUNK_UID_BASE:
+		return
+	_loot_state()[uid] = true
+
+func mark_fixture_used(uid: int) -> void:
+	if uid < CHUNK_UID_BASE:
+		return
+	_fixture_state()[uid] = true
+
+func _on_fixture_searched(uid: int) -> void:
+	mark_fixture_used(uid)
+
 func _add_loot(holder: Node3D, data, cell: float) -> void:
-	for lt in data.loot:
+	var taken := _loot_state()
+	for i in range(data.loot.size()):
+		var lt: Dictionary = data.loot[i]
 		var id := str(lt.get("id", ""))
 		if id == "":
+			continue
+		var uid := _chunk_uid(int(data.cx), int(data.cz), i)
+		if taken.has(uid):
 			continue
 		var lc: Vector2i = lt["cell"]
 		var p := Grid.local_cell_center(lc, def)
 		p += Vector3(float(lt.get("ox", 0)) / 1000.0, 0.0, float(lt.get("oz", 0)) / 1000.0)
 		p.y = float(lt.get("y", 0.055))
-		PickupsScript.spawn(holder, id, int(lt.get("count", 1)), p, {})
+		PickupsScript.spawn(holder, id, int(lt.get("count", 1)), p, {}, uid)
 
 func _add_crafting(holder: Node3D, data, cell: float) -> void:
 	if not data.crafting:
@@ -2125,6 +2194,10 @@ func _add_landmarks(holder: Node3D, data, cell: float) -> void:
 				pc = _computer_proto.duplicate() as Node3D
 			if pc == null:
 				pc = PropsScript.computer("reactos")
+			# 原型在 _warmup() 里被藏起来并停用，duplicate() 会把这两项状态
+			# 一起复制过来。不在这里还原，前哨站的电脑就永远隐身。
+			pc.visible = true
+			pc.process_mode = Node.PROCESS_MODE_INHERIT
 			pc.position = Grid.local_cell_center(lc, def) + Vector3(0.9, 0, -0.9)
 			pc.rotation.y = PI
 			holder.add_child(pc)

@@ -42,6 +42,10 @@ func save_game(player: Node3D) -> bool:
 		"mode": Game.game_mode,
 		"level": Game.level_id,
 		"explored": Game.explored.keys(),
+		# 分块层的动态状态。uid 是 44 位整数，写进 JSON 时用字符串，
+		# 避免别的语言/版本解析成大浮点后丢精度。
+		"chunk_loot_taken": _uid_state_to_json(Game.chunk_loot_taken),
+		"chunk_fixtures_used": _uid_state_to_json(Game.chunk_fixtures_used),
 		"hp": Game.hp, "hunger": Game.hunger, "sanity": Game.sanity,
 		"stamina": Game.stamina, "infection": Game.infection,
 		"pack_worn": Game.pack_worn,
@@ -82,6 +86,33 @@ func delete_save(wname: String) -> void:
 	if FileAccess.file_exists(p):
 		DirAccess.remove_absolute(p)
 
+## 层 id -> { uid: true } 转成层 id -> [uid 字符串]，按 uid 排序保证存档稳定。
+func _uid_state_to_json(table: Dictionary) -> Dictionary:
+	var out := {}
+	for lid in table.keys():
+		var arr: Array = []
+		var inner = table[lid]
+		if typeof(inner) == TYPE_DICTIONARY:
+			for uid in inner.keys():
+				arr.append(str(uid))
+		arr.sort()
+		out[str(lid)] = arr
+	return out
+
+## 旧存档没有这两个字段，读出来就是空表；有一层坏了也不影响其他层。
+func _uid_state_from_json(raw) -> Dictionary:
+	var out := {}
+	if typeof(raw) != TYPE_DICTIONARY:
+		return out
+	for lid in raw.keys():
+		var inner := {}
+		var arr = raw[lid]
+		if typeof(arr) == TYPE_ARRAY:
+			for s in arr:
+				inner[int(s)] = true
+		out[str(lid)] = inner
+	return out
+
 func apply_loaded(data: Dictionary) -> void:
 	Game.world_name = str(data.get("world_name", "world"))
 	Game.world_seed = int(data.get("seed", 0))
@@ -100,6 +131,8 @@ func apply_loaded(data: Dictionary) -> void:
 		for lid in ex:
 			Game.explored[str(lid)] = true
 	Game.explored[Game.level_id] = true
+	Game.chunk_loot_taken = _uid_state_from_json(data.get("chunk_loot_taken", {}))
+	Game.chunk_fixtures_used = _uid_state_from_json(data.get("chunk_fixtures_used", {}))
 	var sp = data.get("spawn")
 	if sp != null and sp.size() == 3:
 		Game.spawn_point = Vector3(sp[0], sp[1], sp[2])

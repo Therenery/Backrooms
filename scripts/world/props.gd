@@ -462,6 +462,9 @@ class WindowEntity extends Prop:
 ## L0 的办公桌椅、饮水机、纸箱、灭火器等都走这一条，避免每个小物件
 ## 都单独写一个内部类。loot 非空时只能翻一次；拿到的物品由 HUD 拾取提示反馈。
 class Fixture extends Prop:
+	## 搜刮成功后把固定件自己的 uid 报出去，分块层据此把「已搜过」写进存档；
+	## 只对 once 的容器发，非 once 的可以反复翻，不该被记住。
+	signal searched(uid: int)
 	var model := ""
 	var shape := "box"
 	var box := Vector3(0.8, 0.9, 0.8)
@@ -530,6 +533,8 @@ class Fixture extends Prop:
 		if once:
 			# 翻过一次就不再显示提示，避免玩家对着空柜子反复按。
 			enabled = false
+			if has_meta("fixture_uid"):
+				searched.emit(int(get_meta("fixture_uid")))
 		if sound != "":
 			au("Audio").play_world(sound, global_position)
 		if remove_on_take:
