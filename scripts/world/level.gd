@@ -749,6 +749,13 @@ func _ceil_material_info() -> Dictionary:
 		return {"id": "concrete_slab_wall_02", "tile_meters": 2.0, "tint": col}
 	if id == "L0B":
 		return {"id": "ceiling_interior", "tile_meters": 2.0, "tint": col}
+	if id in ["L2", "L6"]:
+		# 管道层与熄灯层是混凝土顶板。共享流式器的默认矿棉板太白，
+		# 会把工业层照成办公室；这里按层定义里的 col_ceil 压成深灰。
+		return {"id": "concrete_slab_wall_02", "tile_meters": 2.0, "tint": col}
+	if id == "L21":
+		# 四门房是规则的灰色矿棉板吊顶。
+		return {"id": "ceiling_interior", "tile_meters": 2.4, "tint": col}
 	if id == "L61":
 		return {"id": "ceiling_interior", "tile_meters": 2.0, "tint": col}
 	if id == "L52":
