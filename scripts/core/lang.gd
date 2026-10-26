@@ -358,7 +358,7 @@ const STRINGS := {
 	"jerry_talk_4": ["「会飞、进食、念力……他们说的全是假的。只有杰瑞是真的。」", "\"Flight, feeding, telekinesis… all lies. Only Jerry is real.\""],
 	"jerry_believer": ["成为信徒", "Follower"],
 	"jerry_believer_extend": ["信念加深", "Devotion up"],
-	"jerry_come_to": ["恢复清醒", "Clear-headed"],
+	"jerry_come_to": ["你回过神来", "You snap out of it"],
 	# 笑魇（Entity 3）
 	"smiler_beam": ["笑魇退缩", "Smiler recoils"],
 	"smiler_vanish": ["笑魇消散", "Smiler gone"],
