@@ -2,13 +2,10 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://tordsm6xc8yy"
+uid="uid://c8flpvwb2dsux"
 path="res://.godot/imported/walls__walls__wall_4x4_wallpaper_r.jpg-1794cab0e059c86927a30855bc616137.ctex"
 metadata={
 "vram_texture": false
-}
-generator_parameters={
-"md5": "675b90f896c583280e9f1e6b99c91ffb"
 }
 
 [deps]
@@ -18,15 +15,15 @@ dest_files=["res://.godot/imported/walls__walls__wall_4x4_wallpaper_r.jpg-1794ca
 
 [params]
 
-compress/mode=1
+compress/mode=0
 compress/high_quality=false
-compress/lossy_quality=0.8
+compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0
 compress/hdr_compression=1
 compress/normal_map=0
 compress/channel_pack=0
-mipmaps/generate=true
+mipmaps/generate=false
 mipmaps/limit=-1
 roughness/mode=0
 roughness/src_normal=""

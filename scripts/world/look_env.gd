@@ -55,9 +55,9 @@ const LOOK := {
 	"L8": {"exp": 1.00, "tint": Color(1.00, 0.98, 0.94), "amb_mult": 4.0},
 	"L9": {"exp": 1.05, "tint": Color(0.97, 0.99, 1.04), "amb_mult": 1.50},
 	"L10": {"exp": 0.92, "tint": Color(0.99, 1.00, 0.97)},
-	# L11 冷青：不夜城夜景
-	"L11": {"exp": 0.92, "contrast": 1.05, "sat": 0.90, "tint": Color(0.97, 0.99, 1.04),
-		"ssao": 1.35, "vol": 0.0, "lift": 0.008, "grain": 0.018, "vig": 0.14},
+	# L11 黄昏城市：原页图片是蓝天薄云，街灯与店面灯已经点亮，留一点冷青。
+	"L11": {"exp": 1.04, "contrast": 1.04, "sat": 0.98, "tint": Color(0.98, 0.99, 1.03),
+		"ssao": 1.15, "vol": 0.0, "lift": 0.010, "grain": 0.016, "vig": 0.13},
 	# L37 泳池 / L268 浴室：白瓷砖 + 水面反射
 	"L37": {"ssr": true, "exp": 0.92, "tint": Color(0.97, 1.00, 1.04), "vol": 0.009},
 	"L268": {"ssr": true, "exp": 0.92, "tint": Color(0.97, 1.00, 1.04), "vol": 0.009},
@@ -76,6 +76,33 @@ const BUILDER_LOOK := {
 	"corridor": {"exp": 0.88, "tint": Color(1.00, 1.00, 0.98), "vol": 0.010},
 	"warehouse": {"exp": 0.88, "tint": Color(0.99, 1.00, 0.97), "vol": 0.010},
 }
+
+## L11 的薄云贴图。ProceduralSkyMaterial.sky_cover 需要一张带 alpha 的云图；
+## 这里用固定种子噪声生成一张 RGBA 贴图，alpha 就是云量。
+## 同一云量只生成一次，后续进层直接复用。
+static var _city_cloud_cache := {}
+
+static func _city_cloud_texture(cover: float) -> Texture2D:
+	var key := str(int(clampf(cover, 0.05, 0.95) * 100.0))
+	if _city_cloud_cache.has(key):
+		return _city_cloud_cache[key]
+	var n := FastNoiseLite.new()
+	n.seed = 20261026
+	n.noise_type = FastNoiseLite.TYPE_SIMPLEX
+	n.frequency = 0.010
+	n.fractal_octaves = 4
+	var size := 192
+	var img := Image.create(size, size, false, Image.FORMAT_RGBA8)
+	var lo := 1.0 - clampf(cover, 0.05, 0.95)
+	for y in range(size):
+		for x in range(size):
+			var v := 0.5 + 0.5 * n.get_noise_2d(float(x), float(y))
+			var a := clampf((v - lo) / maxf(cover, 0.01), 0.0, 1.0)
+			a = a * a * (3.0 - 2.0 * a) * 0.85
+			img.set_pixel(x, y, Color(1.0, 1.0, 1.0, a))
+	var tex := ImageTexture.create_from_image(img)
+	_city_cloud_cache[key] = tex
+	return tex
 
 static func make_env(lv: Node3D) -> void:
 	var def: Dictionary = lv.def
@@ -115,12 +142,16 @@ static func make_env(lv: Node3D) -> void:
 			"city":
 				sm.sky_top_color = def.get("sky_top", Color(0.05, 0.07, 0.12))
 				sm.sky_horizon_color = def.get("sky_horizon", Color(0.16, 0.20, 0.30))
-				# 地面半球默认是亮灰，地面板一铺不到边界就会在水平线露出
-				# 一条死白亮带。城市夜景把地面半球压暗，和天空接上。
+				# 原页图片说明是「blue sky streaked with thin clouds」：
+				# ProceduralSkyMaterial 的 sky_cover 要一张带 alpha 的云图，
+				# 用确定性噪声现场生成，云量由层定义的 cloud_cover 控制。
+				sm.sky_cover = _city_cloud_texture(float(def.get("cloud_cover", 0.60)))
+				sm.sky_cover_modulate = def.get("sky_cover_col",
+					Color(0.90, 0.93, 0.96))
 				# 地面半球要和天空地平线接得上，否则远处地面一断，露出的
 				# 是一块死黑，看起来像城市悬在虚空里。
-				sm.ground_bottom_color = Color(0.03, 0.035, 0.05)
-				sm.ground_horizon_color = Color(0.13, 0.16, 0.24)
+				sm.ground_bottom_color = Color(0.20, 0.21, 0.22)
+				sm.ground_horizon_color = Color(0.46, 0.49, 0.52)
 			"suburb":
 				sm.sky_top_color = def.get("sky_top", Color(0.015, 0.02, 0.035))
 				sm.sky_horizon_color = def.get("sky_horizon", Color(0.06, 0.07, 0.11))
@@ -366,8 +397,9 @@ static func _make_sun(lv: Node3D, builder: String, def: Dictionary) -> void:
 			sun.light_color = Color(0.95, 0.94, 0.88)
 			sun.shadow_enabled = Settings.shadows
 		"city":
-			sun.light_energy = float(def.get("sun_e", 0.25))
-			sun.light_color = Color(0.5, 0.6, 0.8)
+			sun.light_energy = float(def.get("sun_e", 0.62))
+			sun.light_color = Color(1.0, 0.92, 0.80)
+			sun.rotation_degrees = Vector3(-24, 38, 0)
 		"suburb":
 			sun.light_energy = float(def.get("sun_e", 0.06))
 			sun.light_color = Color(0.4, 0.5, 0.75)

@@ -36,6 +36,8 @@ const SURF_ABS_C := 8
 const SURF_ASPHALT := 9
 const SURF_SIDEWALK := 10
 const SURF_LAWN := 11
+## L11 城市：广场与楼间铺装。沥青/人行道沿用上面两个值。
+const SURF_PLAZA := 12
 
 var cx := 0
 var cz := 0

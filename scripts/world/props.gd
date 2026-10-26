@@ -479,6 +479,9 @@ class Fixture extends Prop:
 	var solid := false
 	var color := Color(0.5, 0.5, 0.5)
 	var sound := ""
+	## 读完一句话就结束的告示类固定件（广告柱、广告牌、施工围栏、纪念墙）。
+	## 有文案时，interact 会在 HUD 上打一条本地化文本，不消耗、不产物资。
+	var message_key := ""
 	# 同尺寸碰撞盒共享资源。海面上每块都要建几件，BoxShape3D 的分配不值得重复。
 	static var _box_cache := {}
 
@@ -504,7 +507,9 @@ class Fixture extends Prop:
 					Geom.plain_material("l0fix_mop", Color(0.52, 0.42, 0.28), 0.9),
 					Vector3(0.16, 0.62, 0.02)))
 			elif shape == "mailbox" or shape == "gate" or shape == "tap" \
-					or shape == "bin" or shape == "breaker" or shape == "car":
+					or shape == "bin" or shape == "breaker" or shape == "car" \
+					or shape == "ad_pillar" or shape == "billboard" \
+					or shape == "barrier" or shape == "shelf" or shape == "memorial":
 				var mat := Geom.plain_material("l9fix_" + shape, color, 0.82)
 				var b := Geom.Builder.new()
 				b.mat = mat
@@ -549,6 +554,46 @@ class Fixture extends Prop:
 								Vector3(sx + 0.14, 0.62, sz + 0.34))
 					b.box(Vector3(-0.98, 0.34, -2.26), Vector3(0.98, 0.50, -2.14))
 					b.box(Vector3(-0.98, 0.34, 2.14), Vector3(0.98, 0.50, 2.26))
+				elif shape == "ad_pillar":
+					# 广告柱：方形基座 + 柱身 + 三圈海报套。
+					b.box(Vector3(-0.28, 0.0, -0.28), Vector3(0.28, 0.26, 0.28))
+					b.box(Vector3(-0.21, 0.22, -0.21), Vector3(0.21, 3.02, 0.21))
+					for yy in [0.55, 1.48, 2.41]:
+						b.box(Vector3(-0.25, yy, -0.25), Vector3(0.25, yy + 0.56, 0.25))
+					b.box(Vector3(-0.31, 3.02, -0.31), Vector3(0.31, 3.18, 0.31))
+				elif shape == "billboard":
+					# 广告牌：两根立柱 + 面板 + 顶沿。面板朝 -Z。
+					for sx in [-1.20, 1.20]:
+						b.box(Vector3(sx - 0.08, 0.0, -0.08),
+							Vector3(sx + 0.08, 1.46, 0.08))
+					b.box(Vector3(-1.60, 1.46, -0.09), Vector3(1.60, 3.04, 0.10))
+					b.box(Vector3(-1.68, 3.02, -0.12), Vector3(1.68, 3.13, 0.13))
+				elif shape == "barrier":
+					# 施工围栏：两只脚 + 边框 + 五根竖条。
+					for sx in [-1.05, 1.05]:
+						b.box(Vector3(sx - 0.09, 0.0, -0.30),
+							Vector3(sx + 0.09, 0.12, 0.30))
+						b.box(Vector3(sx - 0.05, 0.10, -0.05),
+							Vector3(sx + 0.05, 1.18, 0.05))
+					for yy in [0.16, 1.02]:
+						b.box(Vector3(-1.10, yy, -0.04), Vector3(1.10, yy + 0.10, 0.04))
+					for k in range(5):
+						var px := -0.88 + float(k) * 0.44
+						b.box(Vector3(px - 0.035, 0.26, -0.03),
+							Vector3(px + 0.035, 1.02, 0.03))
+				elif shape == "shelf":
+					# 底商货架：两侧板 + 背板 + 四层搁板。
+					for sx in [-0.96, 0.96]:
+						b.box(Vector3(sx - 0.04, 0.0, -0.30),
+							Vector3(sx + 0.04, 2.00, 0.30))
+					b.box(Vector3(-0.96, 0.0, -0.30), Vector3(0.96, 2.00, -0.26))
+					for yy in [0.08, 0.58, 1.08, 1.58]:
+						b.box(Vector3(-0.96, yy, -0.30), Vector3(0.96, yy + 0.07, 0.30))
+				elif shape == "memorial":
+					# 纪念墙：石座 + 碑面 + 铭牌。
+					b.box(Vector3(-1.40, 0.0, -0.22), Vector3(1.40, 0.18, 0.22))
+					b.box(Vector3(-1.28, 0.18, -0.13), Vector3(1.28, 1.52, 0.13))
+					b.box(Vector3(-0.62, 0.94, -0.16), Vector3(0.62, 1.31, -0.12))
 				else:
 					b.box(Vector3(-0.14, 0.0, -0.14), Vector3(0.14, 0.08, 0.14))
 					b.box(Vector3(-0.045, 0.06, -0.045), Vector3(0.045, 0.86, 0.045))
@@ -715,6 +760,10 @@ class Fixture extends Prop:
 	func interact(p) -> void:
 		if not enabled or (used and once):
 			return
+		if message_key != "":
+			var gm := au("Game")
+			if gm != null:
+				gm.msg(lang_node().t(message_key), Color(0.86, 0.90, 1.0))
 		var took := true
 		if not loot.is_empty():
 			used = true
