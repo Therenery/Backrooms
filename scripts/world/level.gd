@@ -53,6 +53,9 @@ var gen := "handmade"
 ## 分块流式管理器（仅 gen == "chunk" 时存在）
 var chunk_mgr: Node3D = null
 
+## Level 6 听觉导航（仅 L6 挂载）：脚步混响、贴墙摩擦、海浪声指路、幻觉音。
+var l6_audio: Node3D = null
+
 var walk_pts: Array = []
 
 var light_pts: Array = []
@@ -69,10 +72,6 @@ var water_cells: Array = []  # 浅水洄区
 var _tar_pits: Array = []     # L8 焦油坑（Hands of Tar）
 
 var _in_tar_notified := false
-
-var _l6_halluc_timer := 0.0   # L6 听觉幻觉计时
-
-var _l6_halluc_interval := 75.0
 
 var _l5_halluc_timer := 0.0   # L5 酒店幻觉计时
 
@@ -337,6 +336,10 @@ func _exit_tree() -> void:
 		_dummy_light = null
 
 func _ready() -> void:
+	# L6 没有光，导航全靠声音。听觉系统与几何生成方式无关，
+	# 因此放在 chunk 分支之前挂载，截图工具与正常游玩都能用上。
+	if str(def.get("id", "")) == "L6" and not bool(get_meta("is_tile", false)):
+		_setup_l6_audio()
 	if gen == "chunk":
 		# 分块无限层：先同步建好出生点周围 3×3，其余按帧预算补。
 		# 开局补给、合成台、挂墙道具都在各块生成时处理，这里不再补。
@@ -373,6 +376,18 @@ func _ready() -> void:
 # 灯与行走点的刷新。level 只负责把 tick 转发进去。
 
 const ChunkStreamerScript := preload("res://scripts/world/chunk/chunk_streamer.gd")
+const L6AudioScript := preload("res://scripts/world/l6_audio.gd")
+
+## Level 6 的听觉导航节点。必须在层级已入树之后调用：
+## 它会在 setup() 里创建 AudioStreamPlayer3D 并立刻 play()。
+func _setup_l6_audio() -> void:
+	if l6_audio != null:
+		return
+	l6_audio = Node3D.new()
+	l6_audio.name = "L6Audio"
+	l6_audio.set_script(L6AudioScript)
+	add_child(l6_audio)
+	l6_audio.setup(self)
 
 func _setup_chunked() -> void:
 	# Game.spawn_point 的默认值是 Vector3.ZERO，get_spawn() 会优先返回它，
@@ -1595,7 +1610,7 @@ const BARKS := {
 	"L2": ["amb_drag", "amb_scream", "amb_thump"],
 	"L3": ["amb_thump", "amb_drag"],
 	"L5": ["amb_drag", "amb_cry"],
-	"L6": ["amb_scream", "amb_cry"],
+	# L6 的听觉幻觉由 l6_audio.gd 统一调度，避免和这里的文字条重复。
 	"L7": ["amb_cry"],
 	"L8": ["amb_thump", "amb_drag"],
 	"L9": ["amb_phone"],
@@ -2093,9 +2108,6 @@ func _create_tar_pit(pos: Vector3, radius: float) -> void:
 
 func _tick_tar_pits(delta: float) -> void:
 	Mod_runtime._tick_tar_pits(self, delta)
-
-func _tick_lightsout(delta: float) -> void:
-	Mod_runtime._tick_lightsout(self, delta)
 
 func _tick_hotel_halluc(delta: float) -> void:
 	Mod_runtime._tick_hotel_halluc(self, delta)

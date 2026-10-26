@@ -10,7 +10,7 @@ const BARKS := {
 	"L2": ["amb_drag", "amb_scream", "amb_thump"],
 	"L3": ["amb_thump", "amb_drag"],
 	"L5": ["amb_drag", "amb_cry"],
-	"L6": ["amb_scream", "amb_cry"],
+	# L6 的听觉幻觉由 l6_audio.gd 统一调度，避免和这里的文字条重复。
 	"L7": ["amb_cry"],
 	"L8": ["amb_thump", "amb_drag"],
 	"L9": ["amb_phone"],
@@ -37,7 +37,7 @@ static func _process(lv, delta: float) -> void:
 	_tick_sanity(lv, delta)
 	_tick_water_state(lv)
 	_tick_tar_pits(lv, delta)
-	_tick_lightsout(lv, delta)
+	# L6 的幻觉由 l6_audio.gd 每帧自己调度（声音 + 3D 定位）。
 	_tick_hotel_halluc(lv, delta)
 	_tick_travel(lv, delta)
 	_tick_dnight(lv, delta)
@@ -214,6 +214,11 @@ static func _tick_sanity(lv, delta: float) -> void:
 	var dark_factor = 1.35 if mind > 6.0 else 0.85
 	if lv.def.get("no_flash", false):
 		dark_factor = 1.5
+		# L6 的"风声导路"是生存机制：朝声源方向走时理智流失降到 15%。
+		# 不跟声音走会明显掉理智，但跟着海浪声走 2 km 仍然活着到出口。
+		var l6a = lv.get("l6_audio")
+		if l6a != null and bool(l6a.get("on_route")):
+			dark_factor *= float(lv.def.get("wind_relief", 0.15))
 	# 基地/Hub 恢复
 	if drain < 0.0:
 		Game.add_stat("sanity", -drain * 0.75)
@@ -276,59 +281,6 @@ static func _tick_tar_pits(lv, delta: float) -> void:
 	else:
 		lv._in_tar_notified = false
 
-static func _tick_lightsout(lv, delta: float) -> void:
-	if str(lv.def.get("id", "")) != "L6":
-		return
-	lv._l6_halluc_timer += delta
-	if lv._l6_halluc_timer >= lv._l6_halluc_interval:
-		lv._l6_halluc_timer = 0.0
-		lv._l6_halluc_interval = lv.rng.randf_range(60.0, 120.0)
-		var p = lv.get_tree().get_first_node_in_group("player")
-		if p:
-			var angle = lv.rng.randf() * TAU
-			var dist = lv.rng.randf_range(8.0, 15.0)
-			var snd_pos: Vector3 = p.global_position + Vector3(cos(angle) * dist, lv.rng.randf_range(-0.3, 1.2), sin(angle) * dist)
-			var sound_options = [
-				"res://assets/audio/entity/growl_1.ogg",
-				"res://assets/audio/entity/growl_2.ogg",
-				"res://assets/audio/entity/growl_3.ogg",
-				"res://assets/audio/entity/growl_4.ogg",
-				"res://assets/audio/amb/low_1.ogg",
-				"res://assets/audio/amb/low_2.ogg",
-				"res://assets/audio/amb/low_3.ogg",
-				"res://assets/audio/world/creak_1.ogg",
-				"res://assets/audio/world/creak_2.ogg"
-			]
-			var snd_path: String = sound_options[lv.rng.randi() % sound_options.size()]
-			if ResourceLoader.exists(snd_path):
-				var stream = load(snd_path)
-				var p3d = AudioStreamPlayer3D.new()
-				p3d.stream = stream
-				p3d.position = snd_pos
-				p3d.max_distance = 35.0
-				p3d.bus = &"SFX"
-				p3d.volume_db = -4.0
-				lv.add_child(p3d)
-				p3d.play()
-				p3d.finished.connect(func(): p3d.queue_free())
-
-			if lv.rng.randf() < 0.333:
-				var msgs: Array[String] = [
-					"……黑暗中传来了微弱的窸窣爬行声……",
-					"……你听到了沉重而冰冷的呼吸声……",
-					"……有什么东西在走廊尽头窃窃私语……",
-					"……脚步声停在了你的身后……"
-				]
-				var msg_en: Array[String] = [
-					"...Faint scuttling echoes in the dark...",
-					"...You hear cold, heavy breathing nearby...",
-					"...Something is whispering at the end of the hall...",
-					"...Footsteps stopped right behind you..."
-				]
-				var m_idx: int = lv.rng.randi() % msgs.size()
-				var text: String = msgs[m_idx] if Settings.language == "zh" else msg_en[m_idx]
-				Game.msg(text, Color(0.7, 0.75, 0.85, 0.8))
-
 static func _tick_hotel_halluc(lv, delta: float) -> void:
 	if str(lv.def.get("id", "")) != "L5":
 		return
@@ -381,8 +333,17 @@ static func _tick_travel(lv, delta: float) -> void:
 		lv.travel_last_pos = p.global_position
 	var moved: Vector3 = p.global_position - lv.travel_last_pos
 	lv.travel_last_pos = p.global_position
-	# 朝主轴方向行进才计数（Level 9 沿牌/Level 10 沿路/Level 6 听浪；有人反着走也算走了）
-	var toward: float = absf(moved.dot(lv.main_axis))
+	# 朝主轴方向行进才计数（Level 9 沿牌/Level 10 沿路）。
+	# L6 有声源指路，travel.axis/sign 明确给出出口方向（+X），
+	# 只计朝声源方向的位移，玩家走反了不会悄悄“走够”距离。
+	var toward := 0.0
+	match str(tv.get("axis", "")):
+		"x":
+			toward = moved.x * float(tv.get("sign", 1))
+		"z":
+			toward = moved.z * float(tv.get("sign", 1))
+		_:
+			toward = absf(moved.dot(lv.main_axis))
 	if toward > 0.0001 and not p.crouched:
 		lv.travel_progress += toward
 	var need = float(tv.get("meters", 200))
