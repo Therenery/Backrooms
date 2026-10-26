@@ -170,13 +170,19 @@ func _warmup() -> void:
 	var warm_label := PropsScript.make_label3d("Aa 中文 0 ×2", 20, Color.WHITE)
 	if warm_label != null:
 		tmp.add_child(warm_label)
-	# L11 的纸片类补给（便签/纸笔/笔记本）各自要生成一张纸张 PBR 贴图，
-	# 首次约 200ms。把本层所有补给各造一件，贴图与物品模型一次打热。
-	if str(def.get("id", "")) == "L11":
-		for k in ids:
-			if str(k) == "":
-				continue
-			PickupsScript.spawn(tmp, str(k), 1, Vector3.ZERO, {}, -1)
+	# 补给第一次实例化要解析预制场景、物品模型和 Label3D 字体，
+	# 单次实测 200~250ms（L0 的第一份补给落在 512m 外的块里，直接把那一帧顶到 240ms）。
+	# 补给是随机撒的，首次出现可能在任何一块，这里把本层全部补给各造一件打热。
+	var loot_ids: Array = []
+	for _lk in def.get("loot", {}).keys():
+		loot_ids.append(str(_lk))
+	for _lk in def.get("initial_loot", {}).keys():
+		if not loot_ids.has(str(_lk)):
+			loot_ids.append(str(_lk))
+	for k in loot_ids:
+		if str(k) == "":
+			continue
+		PickupsScript.spawn(tmp, str(k), 1, Vector3.ZERO, {}, -1)
 	# 室外层的实体模型/程序化外观第一次 setup 可能要 5~10 ms。
 	# 接入分块后实体按块生成，第一次出现会落在某次建块里，把 p99 顶出去。
 	# 进场时把本层可能出现的实体各实例化一次，把这份开销挪到读层阶段。
@@ -266,6 +272,8 @@ func tick(_delta: float) -> void:
 			var ms := float(Time.get_ticks_usec() - t0) / 1000.0
 			build_times.append(ms)
 			if debug_builds:
+				if ms > 25.0:
+					print("[slow] chunk=%s ms=%.1f data=%.1f" % [str(next), ms, last_data_ms])
 				build_log.append({"c": next, "ms": ms, "data": last_data_ms})
 				if build_log.size() > 256:
 					build_log.pop_front()
@@ -4756,7 +4764,7 @@ func _make_fixture(id: String, data_collide: bool) -> Node3D:
 			f.model = "prop_shelf_steel"
 			f.box = Vector3(1.92, 2.00, 0.64)
 			f.label_key = "interact_shelf"
-			f.inspect_key = "l1_search_shelf"
+			f.msg_key = "l1_search_shelf"
 			f.loot = ["cloth", "plastic", "paper_pen", "wood"]
 			f.once = true
 			f.sound = "world/creak_2"
@@ -4764,7 +4772,7 @@ func _make_fixture(id: String, data_collide: bool) -> Node3D:
 			f.model = "prop_cabinet"
 			f.box = Vector3(0.82, 1.82, 0.64)
 			f.label_key = "interact_locker"
-			f.inspect_key = "l1_search_locker"
+			f.msg_key = "l1_search_locker"
 			f.loot = ["cloth", "paper_pen", "plastic"]
 			f.once = true
 			f.sound = "world/creak_3"
@@ -4772,13 +4780,13 @@ func _make_fixture(id: String, data_collide: bool) -> Node3D:
 			f.model = "prop_bed"
 			f.box = Vector3(1.00, 0.62, 2.00)
 			f.label_key = "interact_bed_look"
-			f.inspect_key = "l1_look_bed"
+			f.msg_key = "l1_look_bed"
 			f.sound = "world/creak_2"
 		"l1_table":
 			f.model = "prop_table_wood"
 			f.box = Vector3(1.30, 0.76, 0.85)
 			f.label_key = "interact_table"
-			f.inspect_key = "l1_search_table"
+			f.msg_key = "l1_search_table"
 			f.loot = ["paper_pen", "sticky_note", "cloth"]
 			f.once = true
 			f.sound = "world/page"
@@ -4786,13 +4794,13 @@ func _make_fixture(id: String, data_collide: bool) -> Node3D:
 			f.model = "prop_whiteboard"
 			f.box = Vector3(1.20, 1.20, 0.16)
 			f.label_key = "interact_notice"
-			f.inspect_key = "l1_read_notice"
+			f.msg_key = "l1_read_notice"
 			f.sound = "world/page"
 		"prop_barrel":
 			f.model = id
 			f.box = Vector3(0.58, 0.88, 0.58)
 			f.label_key = "interact_barrel"
-			f.inspect_key = "l1_search_barrel"
+			f.msg_key = "l1_search_barrel"
 			f.loot = ["water_bottle", "almond", "cloth"]
 			f.once = true
 			f.sound = "world/drop"
@@ -4800,7 +4808,7 @@ func _make_fixture(id: String, data_collide: bool) -> Node3D:
 			f.model = id
 			f.box = Vector3(0.52, 1.00, 0.34)
 			f.label_key = "interact_breaker"
-			f.inspect_key = "l1_search_breaker"
+			f.msg_key = "l1_search_breaker"
 			f.loot = ["electronics", "plastic"]
 			f.once = true
 			f.sound = "world/creak_1"
@@ -4808,7 +4816,7 @@ func _make_fixture(id: String, data_collide: bool) -> Node3D:
 			f.model = id
 			f.box = Vector3(0.55, 0.30, 0.32)
 			f.label_key = "interact_toolbox"
-			f.inspect_key = "l1_search_toolbox"
+			f.msg_key = "l1_search_toolbox"
 			f.loot = ["nails", "wood", "plastic"]
 			f.once = true
 			f.sound = "world/drop"

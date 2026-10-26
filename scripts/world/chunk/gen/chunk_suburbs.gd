@@ -61,8 +61,10 @@ static func build(def: Dictionary, seed: int, cx: int, cz: int) -> Data:
 	return d
 
 static func warmup_ids(_def: Dictionary) -> Array:
-	# 本层全部使用程序化几何，没有 glTF 模型需要预热。
-	return []
+	# 小区的道具都是 ModelsDB 里的程序化模型，但首次 spawn_grounded() 要现场拼几何
+	# 并生成贴图，实测单件 230~250ms。道具是按块撒的，首次出现会把那一帧顶出去，
+	# 这里列全了，让 chunk_streamer._warmup() 在读层阶段就把它们造一遍。
+	return ["l9_car", "l9_mailbox", "l9_trash", "l9_gate", "l9_tap", "l9_breaker"]
 
 ## 数据层保持全开放。真正的阻挡来自房屋、围栏与固定件的碰撞。
 static func _open_everything(d, seed: int, cx: int, cz: int) -> void:
