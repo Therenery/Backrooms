@@ -1076,7 +1076,7 @@ static func sticky_note_prop(text: String) -> Node3D:
 		return cached as Node3D
 	var n := Node3D.new()
 	var paper := box_mesh(Vector3(0.26, 0.26, 0.008),
-		Geom.plain_material("stickypaper", Color(1.0, 0.95, 0.45), 1.0))
+		Geom.paper_material(Color(1.0, 0.95, 0.45), 0.4))
 	n.add_child(paper)
 	var l := make_label3d(text, 24, Color(0.15, 0.12, 0.1))
 	l.position = Vector3(-0.11, 0.1, 0.008)

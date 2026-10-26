@@ -239,10 +239,13 @@ static func _add_loot(d, id: String, cell: Vector2i, count: int, ox: int, oz: in
 	d.loot.append({"id": id, "cell": cell, "count": count, "ox": ox, "oz": oz})
 
 static func _add_light(d, cell: Vector2i, st: Array, color_id: int = 0) -> void:
+	# LOOK5：能量 1.45~1.75 → 3.4~3.9、射程 9.5~12 → 8~9。
+	# 衰减指数提到 1.15 之后，同样的能量在 3 米外只剩三成；
+	# 提高能量并把射程收近，才能在灯下压出一块明确的光池，灯与灯之间暗下去。
 	d.lights.append({
 		"cell": cell,
-		"energy": 1.45 + 0.30 * _randf(st),
-		"range": 9.5 + 2.5 * _randf(st),
+		"energy": 2.2 + 0.3 * _randf(st),
+		"range": 7.6 + 0.8 * _randf(st),
 		"color": color_id,
 		"flicker": _randf(st) < 0.12,
 	})
@@ -522,12 +525,23 @@ static func build(def: Dictionary, seed: int, cx: int, cz: int) -> Data:
 		d.crafting_cell = cc
 		used[cc] = true
 
-	# 9) 灯。地标房间已经放了灯，这里补足普通照明。
-	var light_n := _rangei(st, 3, 5)
-	for _i in range(light_n):
-		var lc := _choose_free(st, used, avoid)
-		_add_light(d, lc, st, 0)
-		used[lc] = true
+	# 9) 灯。4×4 网格（格点 0/2/4/6，间距 8.4 米）+ 每盏 ±1 格抖动。
+	# LOOK5：旧版随机掷 3~5 个格点，一块 33.6 米见方里经常只有两盏，
+	# 走廊中段整段没有灯，地板只能靠环境光发亮——画面看着"没有光源"。
+	# 3×3 网格（间距 12.6 米）实测仍然经常一屏看不到一盏，
+	# 所以加密到 4×4：视野里必定有两三盏灯盘，间距又大于光池直径，
+	# 灯与灯之间照样会暗下去。
+	for gz in range(4):
+		for gx in range(4):
+			var bx: int = gx * 2
+			var bz: int = gz * 2
+			var lc := Vector2i(
+				clampi(bx + _rangei(st, -1, 1), 0, Grid.CHUNK_CELLS - 1),
+				clampi(bz + _rangei(st, -1, 1), 0, Grid.CHUNK_CELLS - 1))
+			if used.has(lc) or avoid.has(lc):
+				lc = Vector2i(bx, bz)
+			_add_light(d, lc, st, 0)
+			used[lc] = true
 
 	# 10) 道具。
 	var prop_n := _rangei(st, 0, 2)

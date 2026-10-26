@@ -152,22 +152,30 @@ static func _tick_warehouse_flicker(lv, delta: float) -> void:
 static func _tick_flicker(lv, _delta: float) -> void:
 	var t: float = Time.get_ticks_msec() / 1000.0
 	var fk = float(lv.def.get("flicker", 0.0))
-	var id = str(lv.def.get("id", ""))
 	for f in lv.flickers:
 		var l: OmniLight3D = f["l"]
-		# LOOK2：克制。常态只有 ±8% 上下的亮度毛刺；偶发掉光也只掉到 55%，
-		# 频率压到每盏灯平均十几秒一次。灯罩贴片（fx）的能量跟着同步，
-		# 这样灯管本体和光池一起暗，不会出现"灯亮着但地上没光"的割裂感。
-		var n = sin(t * 9.0 + f["seed"]) * 0.6 + sin(t * 47.0 + f["seed"] * 2.3) * 0.4
+		# LOOK5：频闪从"两个高频正弦（9 / 47 rad/s）"改成两段低频（0.7Hz / 1.9Hz）。
+		# 47 rad/s 是 7.5 次每秒的持续抖动，正好落在光敏性癫痫最敏感的 3~60Hz 区间，
+		# 而且幅度到 ±16%。现在常态只有 ±5%，相位逐灯随机；
+		# 偶发暗闪从 12 秒一次降到平均三十几秒一次、只掉到 82%。
+		var n = sin(t * 4.4 + f["seed"]) * 0.7 + sin(t * 11.7 + f["seed"] * 2.3) * 0.3
 		var dip = 1.0
-		if fk > 0.0 and randf() < fk * 0.003:
-			dip = 0.55
-		var e = f["base"] * (0.92 + 0.16 * n * (0.3 + fk)) * dip
+		if fk > 0.0 and randf() < fk * 0.0015:
+			dip = 0.82
+		var e = f["base"] * (1.0 + 0.05 * n * (0.4 + fk)) * dip
 		l.light_energy = e
 		var fx = f.get("fx")
 		if fx != null and is_instance_valid(fx):
 			fx.visible = l.visible and e > 0.05
-			(fx as MeshInstance3D).material_override.emission_energy_multiplier = 2.6 * (e / maxf(f["base"], 0.01))
+			# 灯罩和光池同步：漫射罩的自发光按同一个比例缩放。
+			# 分块层把材质当 surface material 挂在网格上（不建 material_override，
+			# 省一次资源分配），所以优先取 f["mat"]。
+			var fmat = f.get("mat")
+			if fmat == null:
+				fmat = (fx as MeshInstance3D).material_override
+			if fmat is StandardMaterial3D:
+				(fmat as StandardMaterial3D).emission_energy_multiplier = \
+					float(f.get("fx_base", 2.2)) * (e / maxf(f["base"], 0.01))
 	# Level 3 紫化
 	if lv.def.get("purple", false):
 		var ph = sin(t * 0.2) * 0.5 + 0.5

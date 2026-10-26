@@ -441,18 +441,35 @@ func _populate(holder: Node3D, data) -> Dictionary:
 		var z := float(i) * cell
 		bb.box(Vector3(0, H - 0.035, z - 0.030), Vector3(S, H - 0.005, z + 0.030))
 
+	# LOOK5 灯盘：壳体（并入龙骨 mesh）+ 深色边框 + 独立漫射罩（自发光）。
+	# 旧版漫射罩顶面与壳体底面完全共面（都从 lp.y+0.010 起），深度测试打架，
+	# 从下面看是一块死白的塑料片，自发光根本看不出。
+	# 现在从上到下：壳体 H-0.055 → 深色边框 H-0.078 → 漫射罩 H-0.100，
+	# 白灯盘外面留一圈 2 厘米的深色铝框，天花板上才认得出这是一盏灯，
+	# 而不是天花板自己发白。
 	var fx_b := Geom.Builder.new()
 	fx_b.mat = _mats["fixture"]
 	fx_b.want_tangents = false
+	var frame_b := Geom.Builder.new()
+	frame_b.mat = _mats["fixture_frame"]
+	frame_b.want_tangents = false
 	for ld in data.lights:
 		var lc: Vector2i = ld["cell"]
 		var lp := Grid.local_cell_center(lc, def)
-		lp.y = H - 0.055
-		bb.box(lp + Vector3(-0.65, 0.010, -0.36), lp + Vector3(0.65, 0.070, 0.36))
-		fx_b.box(lp + Vector3(-0.55, -0.010, -0.28), lp + Vector3(0.55, 0.010, 0.28))
+		lp.y = H
+		# 壳体：1.32×0.68，贴顶
+		bb.box(lp + Vector3(-0.66, -0.055, -0.34), lp + Vector3(0.66, 0.015, 0.34))
+		# 深色铝边框：1.28×0.64，压在壳体下沿
+		frame_b.box(lp + Vector3(-0.64, -0.078, -0.32), lp + Vector3(0.64, -0.052, 0.32))
+		# 两根灯管：各 1.12×0.21，中间留 10 厘米暗缝，缝里露出的是深色边框。
+		# 一整块白色漫射板在天花板上就是一块白塑料；两根管才是荧光灯盘的识别特征。
+		for tz in [-0.155, 0.155]:
+			fx_b.box(lp + Vector3(-0.56, -0.100, tz - 0.105),
+					lp + Vector3(0.56, -0.074, tz + 0.105))
 
 	_add_builder(holder, tb)
 	_add_builder(holder, bb)
+	_add_builder(holder, frame_b)
 	_add_builder(holder, fx_b)
 	# 墙碰撞：整块合成一个三角网格形状，省掉每段墙一个 BoxShape3D。
 	# 一段墙一个盒子时，一块要建 40 多个 CollisionShape3D，光节点创建
@@ -481,7 +498,11 @@ func _populate(holder: Node3D, data) -> Dictionary:
 	for ld in data.lights:
 		var lc2: Vector2i = ld["cell"]
 		var lp2 := Grid.local_cell_center(lc2, def)
-		lp2.y = H - 0.36
+		# 光源放在离地 1.6 米（灯盘下方约 1.4 米）。这是把点光源当"面光源"用：
+		# 贴顶放时，0.3 米外的天花板会吃到平方反比的极端亮度，整片上过曝，
+		# 白灯盘和白天花板糊在一起，看过去就是"一块白塑料"。
+		# 挪到房间中段后，天花板和地面各拿到一半照度，灯盘才是天花板上最亮的东西。
+		lp2.y = maxf(H * 0.5, 1.60)
 		var warm := Color(1.0, 0.95, 0.75)
 		# L1 的顶灯是冷白荧光灯管；其它分块层继续沿用原来的暖色默认值。
 		if str(def.get("id", "")) == "L1":
@@ -490,7 +511,11 @@ func _populate(holder: Node3D, data) -> Dictionary:
 		l.light_color = warm if int(ld.get("color", 0)) == 0 else Color(1.0, 0.25, 0.18)
 		l.light_energy = float(ld.get("energy", 1.6))
 		l.omni_range = float(ld.get("range", 10.5))
-		l.omni_attenuation = 0.60
+		# LOOK5：衰减指数从 0.60 提到 1.15。0.60 的光几乎不随距离衰减，
+		# 一片区域被几盏灯摊成一块均匀的亮板，地上没有光池；
+		# 1.15 接近平方反比，灯下亮、灯之间暗，纵深才读得出来。
+		l.omni_attenuation = 1.15
+		l.light_specular = 0.35
 		l.shadow_enabled = false
 		l.position = lp2
 		holder.add_child(l)
@@ -499,18 +524,22 @@ func _populate(holder: Node3D, data) -> Dictionary:
 			level.lights_all.append(l)
 		var flick := bool(ld.get("flicker", false))
 		if flick:
+			# 闪烁灯盘：只盖住两根灯管，不能铺一整个 1.12×0.52 的白面。
+			# 旧版是一整块平面，正好把两根管和中间的暗缝全糊掉，
+			# 从下面看就是一块不会发光的白板——用户说的"像块白塑料"。
 			var fm := _fixture_material()
-			var fmi2 := MeshInstance3D.new()
-			var pm := PlaneMesh.new()
-			pm.size = Vector2(1.10, 0.56)
-			fmi2.mesh = pm
-			fmi2.material_override = fm
-			fmi2.position = lp2 + Vector3(0, 0.32, 0)
-			fmi2.rotation_degrees = Vector3(180, 0, 0)
+			var fl_b := Geom.Builder.new()
+			fl_b.mat = fm
+			fl_b.want_tangents = false
+			for tz in [-0.155, 0.155]:
+				fl_b.box(Vector3(-0.56, -0.002, tz - 0.105), Vector3(0.56, 0.0, tz + 0.105))
+			var fmi2 := fl_b.build(fm)
+			fmi2.position = Vector3(lp2.x, H - 0.102, lp2.z)
 			fmi2.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			holder.add_child(fmi2)
 			flickers.append({"l": l, "base": l.light_energy,
-				"seed": Grid.hash01(seed, data.cx, data.cz, 0x51F15EED) * 100.0, "fx": fmi2})
+				"seed": Grid.hash01(seed, data.cx, data.cz, 0x51F15EED) * 100.0, "fx": fmi2,
+				"mat": fm, "fx_base": fm.emission_energy_multiplier})
 
 	var open: PackedByteArray = data.cell_open
 	for z in range(Grid.CHUNK_CELLS):
@@ -3436,8 +3465,9 @@ func _pick_tear_target() -> String:
 	return "L1"
 
 func _make_materials() -> void:
-	var wi := {"id": "l0_wallpaper", "tile_meters": 2.0, "tint": Color(1.0, 0.90, 0.62), "normal_scale": 0.55}
-	var fi := {"id": "l0_carpet", "tile_meters": 2.0, "tint": Color(1.0, 0.95, 0.80)}
+	# 默认值只给没有 level 钩子的极端兜底；正常走 level._*_material_info()。
+	var wi := {"id": "l0_wallpaper", "tile_meters": 2.0, "tint": Color(1.00, 0.97, 0.86), "normal_scale": 1.0}
+	var fi := {"id": "l0_carpet", "tile_meters": 2.0, "tint": Color(1.00, 0.98, 0.90), "normal_scale": 1.0}
 	var ci := {"id": "l0_ceiling", "tile_meters": 2.4, "tint": Color(1.0, 0.98, 0.90)}
 	if level != null and level.has_method("_wall_material_info"):
 		wi = level._wall_material_info()
@@ -3464,23 +3494,31 @@ func _make_materials() -> void:
 	_mats["pipe"] = Geom.plain_material("chunk_pipe", Color(0.19, 0.20, 0.21), 0.48)
 	_mats["partition"] = Geom.plain_material("chunk_partition", Color(0.52, 0.45, 0.32), 0.92)
 	_mats["fixture"] = _fixture_material()
+	# 灯盘的深色铝框：白灯盘必须有边框，否则和天花板的白色糊成一片。
+	_mats["fixture_frame"] = Geom.plain_material("chunk_fixture_frame",
+		Color(0.20, 0.195, 0.19), 0.42, 0.55)
 	_mats["stain"] = _stain_material()
 
 func _pbr(info: Dictionary) -> Material:
 	var extra := {}
 	if info.has("normal_scale"):
 		extra["normal_scale"] = info["normal_scale"]
+	if info.has("roughness"):
+		extra["roughness"] = info["roughness"]
 	var tint: Color = info.get("tint", Color.WHITE)
 	return Geom.pbr_texture(str(info.get("id", "concrete_slab_wall_02")),
 		float(info.get("tile_meters", 2.0)), tint, extra)
 
 func _fixture_material() -> StandardMaterial3D:
+	# LOOK5 荧光灯漫射罩：unshaded（不参与光照，永远按自己的亮度出图）+
+	# 自发光 2.2。HDR 值约 3.1，稳过 glow 阈值 1.0，才有灯盘周围的光晕；
+	# 旧版 2.4 全部被 ACES 压到 0.9 上下，看起来就是一块白塑料。
 	var m := StandardMaterial3D.new()
-	m.albedo_color = Color(1.0, 0.95, 0.78)
+	m.albedo_color = Color(0.90, 0.88, 0.82)
 	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	m.emission_enabled = true
-	m.emission = Color(1.0, 0.92, 0.72)
-	m.emission_energy_multiplier = 2.4
+	m.emission = Color(1.0, 0.93, 0.78)
+	m.emission_energy_multiplier = 6.0
 	return m
 
 func _stain_material() -> StandardMaterial3D:
