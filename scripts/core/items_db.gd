@@ -104,8 +104,9 @@ var ITEMS := {
 		"name_zh": "BackOS", "name_en": "BackOS", "num": "",
 		"kind": "device", "shape": "device", "color": Color(0.25, 0.55, 0.75),
 		"stack": 1,
-		"desc_zh": "后室便携式计算机安装的操作系统。",
-		"desc_en": "The operating system installed on portable Backrooms computers.",
+		"desc_zh": "后室便携式计算机安装的操作系统。单独一张盘跑不起来，得装进能开机的机器。",
+		"desc_en": "The operating system on Backrooms portable computers. A disk alone does nothing; it needs a working machine.",
+		"use_msg_key": "use_backos", "use_sfx": "world/page",
 		"is_backrooms": true,
 	},
 	# ---- 现实物品 ----
@@ -177,12 +178,14 @@ var ITEMS := {
 		"kind": "material", "shape": "box", "color": Color(0.55, 0.42, 0.26), "stack": 16,
 		"desc_zh": "从谷仓和棚屋里拆下来的木板。这一层最不缺的就是它。",
 		"desc_en": "Planks pulled from barns and sheds. This level has plenty.",
+		"use_msg_key": "use_wood", "use_sfx": "world/creak_2",
 	},
 	"nails": {
 		"name_zh": "钉子", "name_en": "Nails",
 		"kind": "material", "shape": "can", "color": Color(0.62, 0.62, 0.66), "stack": 32,
 		"desc_zh": "一小盒钉子，谷仓货架上的常客。",
 		"desc_en": "A small box of nails, a staple of every barn shelf.",
+		"use_msg_key": "use_nails", "use_sfx": "world/drop",
 	},
 	"phone": {
 		"name_zh": "手机", "name_en": "Phone",
@@ -326,6 +329,7 @@ var ITEMS := {
 		"kind": "misc", "shape": "box", "color": Color(0.28, 0.20, 0.16), "stack": 1,
 		"desc_zh": "几张卡、一点零钱、一张过期的会员卡。在这里一文不值，可你还是揣着。",
 		"desc_en": "A few cards, some loose change, an expired loyalty card. Worthless down here. You keep it anyway.",
+		"use_msg_key": "use_wallet", "use_sfx": "world/page",
 	},
 	"house_keys": {
 		"name_zh": "家门钥匙", "name_en": "House Keys",

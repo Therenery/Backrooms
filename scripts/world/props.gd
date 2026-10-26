@@ -453,6 +453,87 @@ class WindowEntity extends Prop:
 			au("Game").add_stat("hp", -6.0 * au("Game").diff_scale_dmg())
 			au("Game").msg("!", Color(1, 0.4, 0.4))
 
+## 轻量场景陈设：可查看、可翻找，外观优先用模型库里的真模型。
+## L0 的办公桌椅、饮水机、纸箱、灭火器等都走这一条，避免每个小物件
+## 都单独写一个内部类。loot 非空时只能翻一次；只填 inspect_key 则只是查看。
+class Fixture extends Prop:
+	var model := ""
+	var shape := "box"
+	var box := Vector3(0.8, 0.9, 0.8)
+	var inspect_key := ""
+	var loot: Array = []
+	var loot_n := 1
+	var once := false
+	var used := false
+	var remove_on_take := false
+	var collide := false
+	var color := Color(0.5, 0.5, 0.5)
+	var sound := ""
+	var text_color := Color(0.92, 0.92, 0.85)
+
+	func build() -> void:
+		var attached := false
+		if model != "" and ModelsDB.has(model):
+			var r: Dictionary = ModelsDB.spawn_grounded(model, collide)
+			if r.get("node") != null:
+				add_child(r["node"])
+				attached = true
+		if not attached:
+			if shape == "bucket":
+				var body := MeshInstance3D.new()
+				var cyl := CylinderMesh.new()
+				cyl.top_radius = 0.23
+				cyl.bottom_radius = 0.18
+				cyl.height = 0.36
+				body.mesh = cyl
+				body.material_override = Geom.plain_material("l0fix_bucket", color, 0.62)
+				body.position.y = 0.18
+				add_child(body)
+				add_child(Props.box_mesh(Vector3(0.035, 0.85, 0.035),
+					Geom.plain_material("l0fix_mop", Color(0.52, 0.42, 0.28), 0.9),
+					Vector3(0.16, 0.62, 0.02)))
+			else:
+				add_child(Props.box_mesh(box, Geom.plain_material("l0fix_" + model, color, 0.9),
+					Vector3(0, box.y * 0.5, 0)))
+		var cs := CollisionShape3D.new()
+		var b := BoxShape3D.new()
+		b.size = box + Vector3(0.18, 0.12, 0.18)
+		cs.shape = b
+		cs.position = Vector3(0, box.y * 0.5, 0)
+		add_child(cs)
+		collision_layer = Geom.LAYER_INTERACT
+		collision_mask = 0
+		monitoring = false
+		monitorable = true
+
+	func interact(p) -> void:
+		if not enabled or (used and once):
+			return
+		var took := true
+		if not loot.is_empty():
+			used = true
+			if p != null:
+				var id := str(loot[randi() % loot.size()])
+				took = p.give(id, loot_n) == 0
+		elif once:
+			used = true
+		var gn := au("Game")
+		if not took:
+			# 背包满了：不消耗这次机会，也不把东西弄丢。
+			used = false
+			if gn != null:
+				gn.msg(lang_node().t("inv_full"), Color(1, 0.7, 0.5))
+			return
+		if inspect_key != "" and gn != null:
+			gn.msg(lang_node().t(inspect_key), text_color)
+		if once:
+			# 翻过一次就不再显示提示，避免玩家对着空柜子反复按。
+			enabled = false
+		if sound != "":
+			au("Audio").play_world(sound, global_position)
+		if remove_on_take:
+			queue_free()
+
 ## 容器：冰箱 / 喷泉 / 汽车 / 文件柜
 class ContainerProp extends Prop:
 	var loot_table := []

@@ -44,6 +44,7 @@ func save_game(player: Node3D) -> bool:
 		"explored": Game.explored.keys(),
 		"hp": Game.hp, "hunger": Game.hunger, "sanity": Game.sanity,
 		"stamina": Game.stamina, "infection": Game.infection,
+		"pack_worn": Game.pack_worn,
 		"pos": null, "spawn": null,
 		"inventory": inv,
 		"time": Time.get_unix_time_from_system(),
@@ -91,6 +92,7 @@ func apply_loaded(data: Dictionary) -> void:
 	Game.sanity = float(data.get("sanity", 100.0))
 	Game.stamina = float(data.get("stamina", 100.0))
 	Game.infection = float(data.get("infection", 0.0))
+	Game.pack_worn = bool(data.get("pack_worn", false))
 	Game.explored = {}
 	var ex = data.get("explored", [])
 	if typeof(ex) == TYPE_ARRAY:

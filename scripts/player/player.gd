@@ -24,6 +24,7 @@ const FLY_SPEED := 9.0
 const JUMP_VEL := 4.8
 const INV_MAIN := 27
 const INV_HOT := 9
+const INV_PACK := 9          # 背上双肩包后解锁的扩展格
 
 var inv: Array = []          # 每项 {id, n, meta}
 var hot := 0
@@ -77,7 +78,7 @@ func _ready() -> void:
 	# 注意：这四行必须留在 _ready() 内 —— 我加身体模型时曾把它们误嵌进
 	# _build_body_model() 的函数体，结果 inv 一直是空数组，
 	# give()/inv[27] 全部越界（smoke_play 立刻报 Out of bounds）。
-	for i in range(INV_MAIN + INV_HOT):
+	for i in range(inv_capacity()):
 		inv.append({})
 	if Game.is_creative():
 		flying = true
@@ -154,6 +155,10 @@ func _build_nodes() -> void:
 func slot_idx(i: int) -> int:
 	return i
 
+## 实际可用格子数：基础 36 格，背上双肩包再加 9 格。
+func inv_capacity() -> int:
+	return INV_MAIN + INV_HOT + (INV_PACK if Game.pack_worn else 0)
+
 func current_slot() -> Dictionary:
 	return inv[INV_MAIN + hot]
 
@@ -170,7 +175,7 @@ func _give_impl(id: String, n := 1, meta := {}) -> int:
 	# 返回放不进去的数量
 	var stack := Items.stack_of(id)
 	# 1) 先和已有的同类堆叠（全背包范围）
-	for i in range(INV_MAIN + INV_HOT):
+	for i in range(inv.size()):
 		if inv[i].get("id", "") == id and inv[i]["n"] < stack:
 			var take: int = min(n, stack - inv[i]["n"])
 			inv[i]["n"] += take
@@ -191,6 +196,15 @@ func _give_impl(id: String, n := 1, meta := {}) -> int:
 				return 0
 	# 3) 快捷栏满了再放主背包
 	for i in range(INV_MAIN):
+		if inv[i].is_empty():
+			var take: int = min(n, stack)
+			inv[i] = {"id": id, "n": take, "meta": meta.duplicate()}
+			n -= take
+			if n <= 0:
+				inv_updated()
+				return 0
+	# 4) 主背包也满了才用双肩包扩展格
+	for i in range(INV_MAIN + INV_HOT, inv.size()):
 		if inv[i].is_empty():
 			var take: int = min(n, stack)
 			inv[i] = {"id": id, "n": take, "meta": meta.duplicate()}
@@ -259,7 +273,7 @@ func set_inventory(a: Array) -> void:
 	inv.clear()
 	for s in a:
 		inv.append(s if typeof(s) == TYPE_DICTIONARY else {})
-	while inv.size() < INV_MAIN + INV_HOT:
+	while inv.size() < inv_capacity():
 		inv.append({})
 	inv_updated()
 
@@ -794,10 +808,44 @@ func _use(s: Dictionary) -> void:
 		"tool":
 			_use_tool(s)
 		"device":
-			get_tree().call_group("ui", "open_device", str(d.get("device_os", "pocket")), id)
+			if str(d.get("use_msg_key", "")) != "":
+				_inspect_item(s)
+			else:
+				get_tree().call_group("ui", "open_device", str(d.get("device_os", "pocket")), id)
 		"misc":
 			if str(d.get("placeable", "")) == "crafting_table":
 				_place_table(s)
+			elif id == "backpack":
+				_wear_backpack()
+			elif str(d.get("use_msg_key", "")) != "":
+				_inspect_item(s)
+		"material":
+			if str(d.get("use_msg_key", "")) != "":
+				_inspect_item(s)
+
+## 没有直接消耗效果的物品：使用时给一句定位说明 + 一点手感音。
+## 木料/钉子/BackOS/钱包都走这里，避免"拿起来毫无反应"。
+func _inspect_item(s: Dictionary) -> void:
+	var d := Items.get_def(s["id"])
+	var key := str(d.get("use_msg_key", ""))
+	if key == "":
+		return
+	Game.msg(L.t(key), Color(0.92, 0.92, 0.85))
+	var sfx := str(d.get("use_sfx", ""))
+	if sfx != "":
+		Audio.play_at_player(sfx)
+
+## 双肩包：背上后永久多 9 格，物品本身消耗掉。
+func _wear_backpack() -> void:
+	if Game.pack_worn:
+		Game.msg(L.t("pack_already"), Color(0.9, 0.85, 0.6))
+		return
+	Game.pack_worn = true
+	for i in range(INV_PACK):
+		inv.append({})
+	take_at(INV_MAIN + hot, 1)
+	Audio.play_at_player("world/pickup_1")
+	Game.msg(L.t("pack_worn"), Color(0.8, 1.0, 0.85))
 
 func _use_tool(s: Dictionary) -> void:
 	var id: String = s["id"]
@@ -1032,14 +1080,18 @@ func _place_table(s: Dictionary) -> void:
 	var q := PhysicsRayQueryParameters3D.create(from, to, Geom.LAYER_WORLD, [self])
 	var hit := space.intersect_ray(q)
 	if hit.is_empty():
+		Game.msg(L.t("place_no_room"), Color(1.0, 0.72, 0.5))
 		return
 	var lvl = get_tree().get_first_node_in_group("level")
 	if lvl == null:
+		Game.msg(L.t("place_no_room"), Color(1.0, 0.72, 0.5))
 		return
 	var t := Props.crafting_table()
 	t.position = hit.get("position", to) + Vector3(0, 0.02, 0)
 	lvl.add_child(t)
 	take_at(INV_MAIN + hot, 1)
+	Audio.play_at_player("world/craft")
+	Game.msg(L.t("place_table"), Color(0.85, 1.0, 0.85))
 
 func drop_held() -> void:
 	var s := current_slot()
