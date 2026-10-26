@@ -1,7 +1,8 @@
 # 分块无限生成（Chunked Infinite Generation）
 
-> 对象：分块无限生成体系。最初只服务 Level 0「阈限」，现已覆盖 18 个层定义；
-> 下面以 L0 为样板说明哈希、接缝、流式与性能，Layer 1 的生成器与原页依据见 `docs/L1.md`。
+> 对象：分块无限生成体系。最初只服务 Level 0「阈限」，现已覆盖 19 个层定义；
+> 下面以 L0 为样板说明哈希、接缝、流式与性能，Layer 1 的生成器与原页依据见 `docs/L1.md`，
+> Layer 7 的海洋与游泳见 `docs/L7.md`。
 > 所有数字都是本机 headless 实测（Godot 4.7.2-stable mono，Forward+，种子 20261026），复现命令见文末。
 
 ---
@@ -38,6 +39,7 @@ scripts/world/chunk/
   gen/chunk_maze.gd    管道/熄灯/编号之门等迷宫变体
   gen/chunk_rooms.gd   房间类通用生成器（station/office/hotel…）
   gen/chunk_outdoor.gd 室外生成器（洞穴/抽象/山巅）
+  gen/chunk_ocean.gd   海洋生成器（L7，海床/水面/岛礁地标）
 ```
 
 分层的意义：`chunk_data` 与各生成器完全不碰引擎节点，所以探针可以在无场景的情况下把 10 000 块跑完（0.605 ms/块），也可以在将来直接丢进线程池。`chunk_streamer` 是唯一把数据变成节点的地方。
@@ -54,6 +56,7 @@ scripts/world/chunk/
 | L4 | 空办公室 | rooms | office | |
 | L5 | 恐怖酒店 | rooms | hotel | |
 | L6 | 熄灯 | maze | lightsout | |
+| L7 | 深海恐惧 | ocean | ocean | 海床 + 逐块水面 + 游泳，见 `docs/L7.md` |
 | L8 | 洞穴系统 | outdoor | cave | |
 | L21 | 编号之门 | maze | fourdoors | |
 | L61 | 零食层 | rooms | snack | |
@@ -334,6 +337,13 @@ GODOT="E:/Programz/Godot/Godot_v4.7.2-stable_mono_win64/Godot_v4.7.2-stable_mono
 
 # 连通性（L1）
 "$GODOT" --headless --path . --script res://tools/probe_chunk_connectivity.gd -- --level L1
+
+# 性能 / 确定性 / 接缝 / 连通性 / 互动密度（L7）
+"$GODOT" --headless --path . --script res://tools/probe_chunk_perf.gd -- --level L7
+"$GODOT" --headless --path . --script res://tools/probe_chunk_determinism.gd -- --level L7
+"$GODOT" --headless --path . --script res://tools/probe_chunk_edges.gd -- --level L7
+"$GODOT" --headless --path . --script res://tools/probe_chunk_connectivity.gd -- --level L7
+"$GODOT" --headless --path . --script res://tools/probe_interact_count.gd -- --level L7
 
 # 运行时集成（真建 L0、真走、真卸载）
 "$GODOT" --headless --path . --script res://tools/probe_chunk_live.gd

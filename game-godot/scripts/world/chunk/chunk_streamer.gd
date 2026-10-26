@@ -99,14 +99,15 @@ func setup(lv: Node3D, def_in: Dictionary, seed_in: int) -> void:
 	var kit := str(def.get("outdoor_kit", ""))
 	if kit != "":
 		var d0 = Gen.build(def, seed, 0, 0)
-		if d0.has_terrain():
+		if kit == "ocean":
+			# 入口平台顶面在 water_y + 0.83；玩家原点在脚底，留 7 cm 余量。
+			_spawn.y = float(d0.water_y) + 0.90
+		elif d0.has_terrain():
 			var idx: int = 10 * Data.TERRAIN_N + 10
 			if idx >= 0 and idx < d0.terrain.size():
 				_spawn.y = float(d0.terrain[idx]) + 0.30
-			# 洞穴地下河的水位是全局常数；写进层 meta 后，player 的入水判定
-			# 与理智/游泳逻辑才会生效（level.gd 只给手写层设这个 meta）。
-			if bool(d0.water_on) and level != null:
-				level.set_meta("water_y", float(d0.water_y))
+		if bool(d0.water_on) and level != null:
+			level.set_meta("water_y", float(d0.water_y))
 	_center = Vector2i(0, 0)
 	# 进层时先把出生点周围 3×3 同步建好，保证玩家脚下立刻有地板。
 	# 外圈 16 块随后按帧预算补；这是唯一允许同步建多块的地方。
@@ -620,6 +621,9 @@ func _out_terrain_builders(data, mats: Dictionary, builders: Dictionary,
 	elif str(data.outdoor_kit) == "cave":
 		# 洞穴地板渲染降采样；碰撞由 _out_floor_collision 单独全分辨率生成。
 		sample_step = 2
+	elif str(data.outdoor_kit) == "ocean":
+		# 海床的波长都在 40 m 以上，4.8 m 一格足够；水面网格仍保持 17×17。
+		sample_step = 2
 	var kit := str(data.outdoor_kit)
 
 	# 先算 19×19 的顶点法线。边界样本使用外圈多存的那一圈，
@@ -747,10 +751,23 @@ func _out_surface_mat(kit: String, code: int) -> String:
 					return "wet"
 				_:
 					return "rock"
+		"ocean":
+			match code:
+				Data.SURF_ROCK:
+					return "rock"
+				Data.SURF_SCREE:
+					return "scree"
+				Data.SURF_MOSS:
+					return "moss"
+				_:
+					return "seabed"
 		_:
 			return "rock"
 
 func _out_water(holder: Node3D, data, mats: Dictionary) -> void:
+	if str(data.outdoor_kit) == "ocean":
+		_out_ocean_water(holder, data, mats)
+		return
 	var pm := PlaneMesh.new()
 	pm.size = Vector2(float(data.size), float(data.size))
 	var mi := MeshInstance3D.new()
@@ -759,6 +776,74 @@ func _out_water(holder: Node3D, data, mats: Dictionary) -> void:
 	mi.position = Vector3(float(data.size) * 0.5, float(data.water_y), float(data.size) * 0.5)
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	mi.name = "TerrainWater"
+	holder.add_child(mi)
+
+## L7：水面逐块生成。顶点按海床深度染色，露出水面的顶点 alpha=0，
+## 于是岛屿边缘自然淡出，不需要额外裁剪；相邻块在共享边采同一点，接缝处颜色一致。
+func _out_ocean_water(holder: Node3D, data, mats: Dictionary) -> void:
+	var heights: PackedFloat32Array = data.terrain
+	if heights.is_empty():
+		return
+	var n: int = Data.TERRAIN_N
+	var mesh_n: int = Data.TERRAIN_MESH_N
+	var step: float = float(data.cell) / float(Data.TERRAIN_SUB)
+	var wy := float(data.water_y)
+	var count := mesh_n
+	var verts := PackedVector3Array()
+	var norms := PackedVector3Array()
+	var cols := PackedColorArray()
+	var idx := PackedInt32Array()
+	verts.resize(count * count)
+	norms.resize(count * count)
+	cols.resize(count * count)
+	# 近岸偏青绿，深海偏墨蓝。rgb 是水色，alpha 是覆盖度。
+	var shallow := Color(0.20, 0.52, 0.55)
+	var deep := Color(0.012, 0.075, 0.115)
+	for j in range(count):
+		var z := float(j) * step
+		for i in range(count):
+			var vi := j * count + i
+			verts[vi] = Vector3(float(i) * step, wy, z)
+			norms[vi] = Vector3.UP
+			var h := heights[(j + 1) * n + (i + 1)]
+			var depth := wy - h
+			if depth <= 0.02:
+				cols[vi] = Color(deep.r, deep.g, deep.b, 0.0)
+			else:
+				var t := clampf(depth / 18.0, 0.0, 1.0)
+				var c := shallow.lerp(deep, t)
+				cols[vi] = Color(c.r, c.g, c.b, lerpf(0.34, 0.88, t))
+	for j in range(mesh_n - 1):
+		for i in range(mesh_n - 1):
+			var a := j * count + i
+			var b := j * count + i + 1
+			var c := (j + 1) * count + i
+			var d := (j + 1) * count + i + 1
+			# 整格都在水面之上就不生成。
+			var h00 := heights[(j + 1) * n + (i + 1)]
+			var h10 := heights[(j + 1) * n + (i + 2)]
+			var h01 := heights[(j + 2) * n + (i + 1)]
+			var h11 := heights[(j + 2) * n + (i + 2)]
+			if h00 >= wy and h10 >= wy and h01 >= wy and h11 >= wy:
+				continue
+			idx.append(a); idx.append(c); idx.append(b)
+			idx.append(b); idx.append(c); idx.append(d)
+	if idx.is_empty():
+		return
+	var arr := []
+	arr.resize(Mesh.ARRAY_MAX)
+	arr[Mesh.ARRAY_VERTEX] = verts
+	arr[Mesh.ARRAY_NORMAL] = norms
+	arr[Mesh.ARRAY_COLOR] = cols
+	arr[Mesh.ARRAY_INDEX] = idx
+	var am := ArrayMesh.new()
+	am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	if mats.get("ocean_water", null) != null:
+		am.surface_set_material(0, mats["ocean_water"])
+	var mi := MeshInstance3D.new()
+	mi.name = "OceanWater"
+	mi.mesh = am
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	holder.add_child(mi)
 
 func _out_features(holder: Node3D, data, mats: Dictionary) -> void:
@@ -792,6 +877,20 @@ func _out_features(holder: Node3D, data, mats: Dictionary) -> void:
 				_out_corpse(f, mats, fb)
 			"float_block", "slab", "monolith", "glitch_plane":
 				_out_float_block(holder, f, mats, fb)
+			"ocean_deck":
+				_out_ocean_deck(holder, f, mats, fb)
+			"ocean_ramp":
+				_out_ocean_ramp(holder, f, mats, fb)
+			"wreck":
+				_out_wreck(holder, f, mats, fb)
+			"ruin":
+				_out_ruin(holder, f, mats, fb)
+			"pipes":
+				_out_ocean_pipes(holder, f, mats, fb)
+			"tar_mound":
+				_out_tar_mound(holder, f, mats, fb)
+			"reef":
+				_out_reef(holder, f, mats, fb)
 			"tear":
 				_out_tear(holder, data, f)
 	for key in fb.keys():
@@ -1020,6 +1119,200 @@ func _out_float_block(holder: Node3D, f: Dictionary, mats: Dictionary, fb: Dicti
 	if pos.y < 3.0 and maxf(size.x, maxf(size.y, size.z)) > 2.0:
 		_out_box_body(holder, pos, size, rot.y)
 
+# =====================================================================================
+# L7：入口平台与海底地标
+# =====================================================================================
+
+## 入口平台。Wiki 的入口房间建在吊顶上：这里保留平台 + 支柱 + 顶板，
+## 让玩家从高处跳进海里，也能沿侧面的坡道爬回来。平台顶面 = water_y + 0.825。
+func _out_ocean_deck(holder: Node3D, f: Dictionary, mats: Dictionary, fb: Dictionary) -> void:
+	var pos: Vector3 = f.get("pos", Vector3.ZERO)
+	var size: Vector3 = f.get("size", Vector3(12.0, 0.55, 12.0))
+	var conc := _ob("concrete", mats, fb)
+	var rust := _ob("rust", mats, fb)
+	_add_oriented_box(conc, pos, size, Vector3.ZERO)
+	var roof_y := pos.y + 3.80
+	_add_oriented_box(conc, Vector3(pos.x, roof_y, pos.z),
+		Vector3(size.x, 0.35, size.z), Vector3.ZERO)
+	var post_h := roof_y - pos.y
+	for sx in [-1, 1]:
+		for sz in [-1, 1]:
+			var pp := Vector3(
+				pos.x + float(sx) * (size.x * 0.5 - 0.55),
+				pos.y + post_h * 0.5,
+				pos.z + float(sz) * (size.z * 0.5 - 0.55))
+			_add_oriented_box(rust, pp, Vector3(0.34, post_h, 0.34), Vector3.ZERO)
+	# 背墙留一个门洞，给入口一个明确的正面。
+	var wall_z := pos.z - size.z * 0.5 + 0.15
+	var door_w := 1.7
+	var side_w := (size.x - door_w) * 0.5
+	var wall_c := pos.y + 1.60
+	_add_oriented_box(conc, Vector3(pos.x - door_w * 0.5 - side_w * 0.5, wall_c, wall_z),
+		Vector3(side_w, 3.20, 0.28), Vector3.ZERO)
+	_add_oriented_box(conc, Vector3(pos.x + door_w * 0.5 + side_w * 0.5, wall_c, wall_z),
+		Vector3(side_w, 3.20, 0.28), Vector3.ZERO)
+	_add_oriented_box(conc, Vector3(pos.x, wall_c + 1.60, wall_z),
+		Vector3(door_w, 0.50, 0.28), Vector3.ZERO)
+	# 顶板上的木门：Wiki 的入口从 Level 6 的楼梯间通上来。
+	var wood := _ob("wood", mats, fb)
+	_add_oriented_box(wood, Vector3(pos.x + 2.6, roof_y + 0.20, pos.z - 2.6),
+		Vector3(1.5, 0.10, 1.1), Vector3.ZERO)
+	_out_box_body(holder, pos, size, 0.0)
+	_out_box_body(holder, Vector3(pos.x - door_w * 0.5 - side_w * 0.5, wall_c, wall_z),
+		Vector3(side_w, 3.20, 0.28), 0.0)
+	_out_box_body(holder, Vector3(pos.x + door_w * 0.5 + side_w * 0.5, wall_c, wall_z),
+		Vector3(side_w, 3.20, 0.28), 0.0)
+	for sx in [-1, 1]:
+		for sz in [-1, 1]:
+			var pp2 := Vector3(
+				pos.x + float(sx) * (size.x * 0.5 - 0.55),
+				pos.y + post_h * 0.5,
+				pos.z + float(sz) * (size.z * 0.5 - 0.55))
+			_out_box_body(holder, pp2, Vector3(0.34, post_h, 0.34), 0.0)
+
+## 入水坡道。pos 是坡顶（平台边缘），沿 +X 下坡。
+func _out_ocean_ramp(holder: Node3D, f: Dictionary, mats: Dictionary, fb: Dictionary) -> void:
+	var pos: Vector3 = f.get("pos", Vector3.ZERO)
+	var run := float(f.get("length", 4.8))
+	var drop := float(f.get("drop", 3.4))
+	var width := float(f.get("width", 2.6))
+	var hyp := sqrt(run * run + drop * drop)
+	var ang := atan2(drop, run)
+	var center := Vector3(pos.x + run * 0.5, pos.y - drop * 0.5, pos.z)
+	var rot := Vector3(0.0, 0.0, -ang)
+	var b := _ob("concrete", mats, fb)
+	_add_oriented_box(b, center, Vector3(hyp, 0.20, width), rot)
+	var rust := _ob("rust", mats, fb)
+	for sz in [-1.0, 1.0]:
+		var rp := center + Vector3(0.0, 0.42, float(sz) * (width * 0.5 - 0.08))
+		_add_oriented_box(rust, rp, Vector3(hyp, 0.08, 0.08), rot)
+	_out_rot_box_body(holder, center, Vector3(hyp, 0.20, width), rot)
+
+## 沉船：锈蚀船体 + 舱室 + 倾斜桅杆。位置已经在海床高度上。
+func _out_wreck(holder: Node3D, f: Dictionary, mats: Dictionary, fb: Dictionary) -> void:
+	var pos: Vector3 = f.get("pos", Vector3.ZERO)
+	var yaw := float(f.get("yaw", 0.0))
+	var sv := int(f.get("seed", 0))
+	var rust := _ob("rust", mats, fb)
+	var bx := Vector3(cos(yaw), 0.0, -sin(yaw))
+	var bz := Vector3(sin(yaw), 0.0, cos(yaw))
+	var center := pos + Vector3(0.0, 0.75, 0.0)
+	var tilt := Vector3(0.12, yaw, 0.06)
+	_add_oriented_box(rust, center, Vector3(6.2, 1.2, 2.2), tilt)
+	var cab := center + bx * 0.8 + Vector3(0.0, 0.95, 0.0)
+	_add_oriented_box(rust, cab, Vector3(2.0, 0.9, 1.7), tilt)
+	var mast_a := cab + bz * 0.5 + Vector3(0.0, 0.3, 0.0)
+	var mast_b := mast_a + Vector3(0.35, 3.6, 0.25)
+	_add_pipe_run(rust, mast_a, mast_b, 0.08)
+	for k in range(3):
+		var off := float(k - 1) * 1.6
+		_add_oriented_box(rust, center + bx * off + Vector3(0.0, 0.1, 0.0),
+			Vector3(0.14, 0.26, 2.5), tilt)
+	# 船体旁散落的碎片
+	var rock := _ob("rock", mats, fb)
+	for k in range(3):
+		var rp := pos + bx * (2.8 + Grid.hash01(sv, k, 1, 0x7B01) * 2.4) \
+			+ bz * (Grid.hash01(sv, k, 2, 0x7B02) - 0.5) * 3.0
+		_add_rock(rock, rp + Vector3(0.0, 0.25, 0.0),
+			0.28 + Grid.hash01(sv, k, 3, 0x7B03) * 0.45, sv + k * 11)
+	_out_rot_box_body(holder, center, Vector3(6.2, 1.6, 2.2), Vector3(0.0, yaw, 0.0))
+
+## 废墟：几段断裂的混凝土墙，部分已经倒伏。
+func _out_ruin(holder: Node3D, f: Dictionary, mats: Dictionary, fb: Dictionary) -> void:
+	var pos: Vector3 = f.get("pos", Vector3.ZERO)
+	var yaw := float(f.get("yaw", 0.0))
+	var sv := int(f.get("seed", 0))
+	var conc := _ob("concrete", mats, fb)
+	var bx := Vector3(cos(yaw), 0.0, -sin(yaw))
+	var bz := Vector3(sin(yaw), 0.0, cos(yaw))
+	var walls := [
+		[Vector3(-2.0, 0.0, -1.2), Vector3(3.8, 2.6, 0.34), Vector3(0.03, yaw, 0.01)],
+		[Vector3(2.2, 0.0, 0.4), Vector3(2.8, 1.9, 0.34), Vector3(-0.04, yaw, 0.02)],
+		[Vector3(0.0, 0.0, 2.0), Vector3(3.2, 3.0, 0.34), Vector3(0.02, yaw, -0.03)],
+	]
+	for w in walls:
+		var off: Vector3 = w[0]
+		var sz: Vector3 = w[1]
+		var rot: Vector3 = w[2]
+		var c := pos + bx * off.x + bz * off.z + Vector3(0.0, sz.y * 0.5, 0.0)
+		_add_oriented_box(conc, c, sz, rot)
+		_out_rot_box_body(holder, c, Vector3(sz.x, sz.y, sz.z), Vector3(0.0, yaw, 0.0))
+	_add_oriented_box(conc, pos + bx * 1.2 + Vector3(0.0, 0.18, 0.0),
+		Vector3(2.8, 0.26, 1.6), Vector3(0.22, yaw, 0.08))
+	var rock := _ob("rock", mats, fb)
+	for k in range(4):
+		var rp := pos + bx * (Grid.hash01(sv, k, 4, 0x7C01) - 0.5) * 6.0 \
+			+ bz * (Grid.hash01(sv, k, 5, 0x7C02) - 0.5) * 6.0
+		_add_rock(rock, rp + Vector3(0.0, 0.20, 0.0),
+			0.25 + Grid.hash01(sv, k, 6, 0x7C03) * 0.5, sv + k * 13)
+
+## 暴露的锈蚀管道：三根从海床里斜着伸出。
+func _out_ocean_pipes(holder: Node3D, f: Dictionary, mats: Dictionary, fb: Dictionary) -> void:
+	var pos: Vector3 = f.get("pos", Vector3.ZERO)
+	var yaw := float(f.get("yaw", 0.0))
+	var sv := int(f.get("seed", 0))
+	var rust := _ob("rust", mats, fb)
+	var bx := Vector3(cos(yaw), 0.0, -sin(yaw))
+	var bz := Vector3(sin(yaw), 0.0, cos(yaw))
+	for k in range(3):
+		var base := pos + bx * (float(k) - 1.0) * 0.9 + bz * float(k) * 0.35
+		base.y -= 0.25
+		var top := base + Vector3(
+			(Grid.hash01(sv, k, 7, 0x7D01) - 0.5) * 1.3,
+			2.1 + Grid.hash01(sv, k, 8, 0x7D02) * 2.2,
+			(Grid.hash01(sv, k, 9, 0x7D03) - 0.5) * 1.3)
+		_add_pipe_run(rust, base, top, 0.15 + float(k) * 0.035)
+		_add_oriented_box(rust, top, Vector3(0.5, 0.10, 0.5), Vector3(0.0, yaw, 0.0))
+
+## 焦油堆：Wiki 的黑色冒泡堆积物。粒子只在地标出现，数量很小。
+func _out_tar_mound(holder: Node3D, f: Dictionary, mats: Dictionary, fb: Dictionary) -> void:
+	var pos: Vector3 = f.get("pos", Vector3.ZERO)
+	var radius := float(f.get("radius", 2.2))
+	var sv := int(f.get("seed", 0))
+	var tar := _ob("tar", mats, fb)
+	_add_rock(tar, pos + Vector3(0.0, radius * 0.28, 0.0), radius, sv)
+	for k in range(3):
+		var off := Vector3(
+			(Grid.hash01(sv, k, 10, 0x7E01) - 0.5) * radius * 1.8,
+			0.0,
+			(Grid.hash01(sv, k, 11, 0x7E02) - 0.5) * radius * 1.8)
+		_add_rock(tar, pos + off + Vector3(0.0, radius * 0.16, 0.0),
+			radius * 0.42, sv + k * 7)
+	var p := CPUParticles3D.new()
+	p.amount = 6
+	p.lifetime = 2.4
+	p.emitting = true
+	p.direction = Vector3.UP
+	p.spread = 22.0
+	p.gravity = Vector3(0.0, 0.55, 0.0)
+	p.initial_velocity_min = 0.15
+	p.initial_velocity_max = 0.35
+	p.scale_amount_min = 0.03
+	p.scale_amount_max = 0.07
+	p.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
+	p.emission_sphere_radius = radius * 0.75
+	p.position = pos + Vector3(0.0, 0.45, 0.0)
+	var sm := SphereMesh.new()
+	sm.radius = 0.05
+	sm.height = 0.10
+	p.mesh = sm
+	holder.add_child(p)
+
+## 礁石：一圈不规则岩块，浅水处会露出水面。
+func _out_reef(holder: Node3D, f: Dictionary, mats: Dictionary, fb: Dictionary) -> void:
+	var pos: Vector3 = f.get("pos", Vector3.ZERO)
+	var radius := float(f.get("radius", 2.6))
+	var sv := int(f.get("seed", 0))
+	var rock := _ob("rock", mats, fb)
+	for k in range(6):
+		var ang := TAU * float(k) / 6.0 + Grid.hash01(sv, k, 12, 0x7F01) * 0.5
+		var rr := radius * (0.45 + Grid.hash01(sv, k, 13, 0x7F02) * 0.45)
+		var c := pos + Vector3(cos(ang) * radius * 0.7, rr * 0.35,
+			sin(ang) * radius * 0.7)
+		_add_rock(rock, c, rr, sv + k * 17)
+		if k < 3:
+			_out_sphere_body(holder, c, rr * 0.72)
+
 func _feature_color_key(_kit: String, color: int, emissive: bool) -> String:
 	if emissive:
 		match color % 3:
@@ -1170,6 +1463,19 @@ func _out_sphere_body(holder: Node3D, center: Vector3, radius: float) -> void:
 	body.add_child(cs)
 	holder.add_child(body)
 
+func _out_rot_box_body(holder: Node3D, center: Vector3, size: Vector3, rot: Vector3) -> void:
+	var body := StaticBody3D.new()
+	body.collision_layer = Geom.LAYER_WORLD
+	body.collision_mask = 0
+	body.position = center
+	body.basis = Basis.from_euler(rot)
+	var cs := CollisionShape3D.new()
+	var sh := BoxShape3D.new()
+	sh.size = size
+	cs.shape = sh
+	body.add_child(cs)
+	holder.add_child(body)
+
 # =====================================================================================
 # 程序化构件：斜面盒 / 岩块 / 锥体 / 类
 # =====================================================================================
@@ -1316,6 +1622,26 @@ func _outdoor_materials(kit: String) -> Dictionary:
 		m["emit_red"] = _emissive_material("out_emit_red", Color(1.0, 0.16, 0.24), 1.4)
 		m["emit_cyan"] = _emissive_material("out_emit_cyan", Color(0.18, 0.92, 1.0), 1.4)
 		m["emit_violet"] = _emissive_material("out_emit_violet", Color(0.68, 0.30, 1.0), 1.4)
+	elif kit == "ocean":
+		# 海床用磨砂混凝土的扫描纹理压低亮度，读起来像被水浸透的沙泥。
+		m["seabed"] = Geom.pbr_texture("concrete_floor", 5.0,
+			Color(0.34, 0.33, 0.27), {"normal_scale": 0.9})
+		m["scree"] = Geom.pbr_texture("brushed_concrete_04", 2.2,
+			Color(0.30, 0.29, 0.26), {"normal_scale": 1.15})
+		m["rock"] = Geom.pbr_texture("concrete_slab_wall_02", 3.6,
+			Color(0.27, 0.30, 0.30), {"normal_scale": 1.0})
+		m["moss"] = Geom.pbr_texture("brushed_concrete_04", 2.0,
+			Color(0.18, 0.26, 0.19), {"normal_scale": 1.0})
+		m["concrete"] = Geom.pbr_texture("concrete_slab_wall_02", 3.0,
+			Color(0.40, 0.42, 0.41), {"normal_scale": 1.0})
+		m["rust"] = Geom.plain_material("out_ocean_rust", Color(0.34, 0.17, 0.10), 0.82)
+		m["wood"] = Geom.pbr_texture("wood", 1.6,
+			Color(0.30, 0.22, 0.15), {"normal_scale": 1.0})
+		m["bone"] = Geom.plain_material("out_ocean_bone", Color(0.74, 0.72, 0.63), 0.88)
+		m["tar"] = _tar_material()
+		m["marker_post"] = Geom.plain_material("out_ocean_marker", Color(0.20, 0.20, 0.22), 0.72)
+		m["marker_glow"] = _emissive_material("out_ocean_marker_glow", Color(0.55, 0.85, 1.0), 1.1)
+		m["ocean_water"] = _ocean_water_material()
 	else:
 		# 洞穴用拉丝混凝土的扫描纹理做岩石基底：没有板材接缝，
 		# 三平面投影下读起来像被水磨过的湿润岩层。
@@ -1380,6 +1706,27 @@ func _water_material() -> StandardMaterial3D:
 	m.emission = Color(0.020, 0.070, 0.090)
 	m.emission_energy_multiplier = 0.25
 	_mats["out:water"] = m
+	return m
+
+## L7 的海面：颜色和透明度全部来自顶点色，近岸青绿、深海墨蓝。
+## 材质本身不写死颜色，所有块共用同一份，减少状态切换。
+func _ocean_water_material() -> StandardMaterial3D:
+	if _mats.has("out:ocean_water"):
+		return _mats["out:ocean_water"]
+	var m := StandardMaterial3D.new()
+	m.albedo_color = Color(1.0, 1.0, 1.0, 1.0)
+	m.vertex_color_use_as_albedo = true
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.roughness = 0.08
+	m.metallic = 0.22
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	m.emission_enabled = true
+	m.emission = Color(0.015, 0.055, 0.070)
+	m.emission_energy_multiplier = 0.20
+	m.rim_enabled = true
+	m.rim = 0.22
+	m.rim_tint = 0.45
+	_mats["out:ocean_water"] = m
 	return m
 
 func _tar_material() -> StandardMaterial3D:
@@ -1922,7 +2269,7 @@ func _add_stains(holder: Node3D, data, cell: float) -> void:
 
 func _add_props(holder: Node3D, data, cell: float) -> void:
 	var lid := str(def.get("id", ""))
-	var fixtures := lid == "L0" or lid == "L1"
+	var fixtures := lid == "L0" or lid == "L1" or lid == "L7"
 	var used_fixtures := _fixture_state() if fixtures else {}
 	for i in range(data.props.size()):
 		var pd: Dictionary = data.props[i]
@@ -2108,6 +2455,66 @@ func _make_fixture(id: String, data_collide: bool) -> Node3D:
 			f.loot = ["nails", "wood", "plastic"]
 			f.once = true
 			f.sound = "world/drop"
+		"l7_debris":
+			f.shape = "debris"
+			f.box = Vector3(1.05, 0.42, 0.85)
+			f.color = Color(0.34, 0.24, 0.16)
+			f.label_key = "interact_debris"
+			f.loot = ["cloth", "plastic"]
+			f.once = true
+			f.sound = "world/drop"
+		"l7_buoy":
+			f.shape = "buoy"
+			f.box = Vector3(0.62, 0.88, 0.62)
+			f.color = Color(0.72, 0.30, 0.08)
+			f.label_key = "interact_buoy"
+			f.sound = "world/creak_1"
+		"l7_cable":
+			f.shape = "cable"
+			f.box = Vector3(0.82, 0.34, 0.82)
+			f.color = Color(0.16, 0.15, 0.14)
+			f.label_key = "interact_cable"
+			f.sound = "world/creak_2"
+		"l7_hatch":
+			f.shape = "hatch"
+			f.box = Vector3(0.96, 0.26, 0.96)
+			f.color = Color(0.30, 0.29, 0.26)
+			f.label_key = "interact_hatch"
+			f.loot = ["almond", "water_bottle"]
+			f.once = true
+			f.sound = "world/creak_3"
+		"l7_bones":
+			f.shape = "bones"
+			f.box = Vector3(0.90, 0.40, 0.70)
+			f.color = Color(0.74, 0.71, 0.62)
+			f.label_key = "interact_bones"
+			f.sound = "world/creak_1"
+		"l7_vent":
+			f.shape = "vent"
+			f.box = Vector3(0.70, 0.30, 0.70)
+			f.color = Color(0.12, 0.11, 0.10)
+			f.label_key = "interact_vent"
+			f.sound = "world/drop"
+		"l7_bookcase":
+			f.model = "prop_shelf_metal"
+			f.box = Vector3(0.96, 2.00, 0.32)
+			f.label_key = "interact_bookcase"
+			f.loot = ["paper_pen", "cloth"]
+			f.once = true
+			f.collide = true
+			f.sound = "world/creak_2"
+		"l7_table":
+			f.model = "prop_table_wood"
+			f.box = Vector3(1.30, 0.76, 0.85)
+			f.label_key = "interact_table"
+			f.loot = ["almond", "cloth"]
+			f.once = true
+			f.sound = "world/page"
+		"l7_chair":
+			f.model = "prop_office_chair"
+			f.box = Vector3(0.62, 1.00, 0.62)
+			f.label_key = "interact_chair"
+			f.sound = "world/creak_2"
 		_:
 			return null
 	f.build()

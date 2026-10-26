@@ -46,8 +46,9 @@ const LOOK := {
 	# 雾/辉光/SSAO/颗粒/暗角全部关闭，保证截图与实机都是纯黑；导航交给声音。
 	"L6": {"exp": 0.0, "tint": Color(1.0, 1.0, 1.0), "vol": 0.0, "ssao": 0.0,
 		"glow": 0.0, "lift": 0.0, "grain": 0.0, "vig": 0.0},
-	# L7 海洋：水面反射
-	"L7": {"ssr": true},
+	# L7 海洋：水面反射 + 冷青分级；雾用见下方的 ocean 分支单独加强。
+	"L7": {"ssr": true, "exp": 0.95, "tint": Color(0.92, 0.98, 1.04),
+		"fog_tint": Color(0.55, 0.75, 0.85), "grain": 0.016, "vig": 0.16},
 	"L8": {"exp": 1.00, "tint": Color(1.00, 0.98, 0.94), "amb_mult": 4.0},
 	"L9": {"exp": 0.88, "tint": Color(0.98, 0.99, 1.01)},
 	"L10": {"exp": 0.92, "tint": Color(0.99, 1.00, 0.97)},
@@ -76,6 +77,10 @@ const BUILDER_LOOK := {
 static func make_env(lv: Node3D) -> void:
 	var def: Dictionary = lv.def
 	var builder: String = str(def.get("builder", "maze"))
+	# 有 outdoor_kit 的露天层按 kit 选美术基调。L7 的 builder 仍是旧的 "water"，
+	# 但分块几何实际是 ocean；不按 kit 走会拿到室内水层的雾与天空。
+	if bool(def.get("outdoor", false)) and def.has("outdoor_kit"):
+		builder = str(def.get("outdoor_kit"))
 	# 分块层会把 builder 改成 "chunk"，美术基调仍应按原层型（cave/mountain/abstract）走。
 	var visual_builder := builder
 	if builder == "chunk":
@@ -135,6 +140,13 @@ static func make_env(lv: Node3D) -> void:
 			"cruise":
 				sm.sky_top_color = def.get("sky_top", Color(0.15, 0.28, 0.45))
 				sm.sky_horizon_color = def.get("sky_horizon", Color(0.45, 0.55, 0.65))
+			"ocean":
+				# L7 的“天空”只有一层昏暗的阴天。地平线与雾色接近，
+				# 远处海面能自然融进去，不会在 5×5 窗口边缘露出硬边。
+				sm.sky_top_color = def.get("sky_top", Color(0.10, 0.16, 0.20))
+				sm.sky_horizon_color = def.get("sky_horizon", Color(0.26, 0.33, 0.35))
+				sm.ground_bottom_color = Color(0.02, 0.07, 0.09)
+				sm.ground_horizon_color = Color(0.18, 0.26, 0.28)
 		sky.sky_material = sm
 		env.background_mode = Environment.BG_SKY
 		env.sky = sky
@@ -211,9 +223,16 @@ static func make_env(lv: Node3D) -> void:
 		# 露天层用便宜的深度雾。体积雾的 froxel 开销在户外没有对应的观感收益。
 		env.fog_enabled = true
 		env.fog_light_color = fog_col
-		env.fog_density = clampf(fd * 0.20, 0.0016, 0.0045)
-		env.fog_aerial_perspective = 0.35
-		env.fog_sky_affect = 0.15
+		if visual_builder == "ocean":
+			# 海面需要比普通露天层更厚的空气透视：既能压出深海的距离感，
+			# 也能把 5×5 分块窗口的边缘藏进雾里。
+			env.fog_density = clampf(fd * 0.24, 0.004, 0.014)
+			env.fog_aerial_perspective = 0.55
+			env.fog_sky_affect = 0.45
+		else:
+			env.fog_density = clampf(fd * 0.20, 0.0016, 0.0045)
+			env.fog_aerial_perspective = 0.35
+			env.fog_sky_affect = 0.15
 	elif bool(def.get("no_volfog", false)) or fd <= 0.005:
 		env.fog_enabled = true
 		env.fog_light_color = fog_col
@@ -353,6 +372,12 @@ static func _make_sun(lv: Node3D, builder: String, def: Dictionary) -> void:
 			sun.light_energy = float(def.get("sun_e", 0.55))
 			sun.light_color = Color(1.0, 0.95, 0.85)
 			sun.shadow_enabled = Settings.shadows
+		"ocean":
+			# L7 没有直射烈日，只有被云层磨散的冷光；角度压低，海面高光不会刺眼。
+			sun.light_energy = float(def.get("sun_e", 0.24))
+			sun.light_color = Color(0.76, 0.86, 0.96)
+			sun.rotation_degrees = Vector3(-38, 42, 0)
+			sun.shadow_enabled = false
 	# 只有太阳真能照出影子的层才开阴影（麦田白天、山巅、游轮）。
 	# 不夜城和郊区的"太阳"能量只有 0.06~0.25，本来就是夜色补光，
 	# 开阴影看不出区别，却要多画 145 万个三角形 —— 实测直接砍掉。
