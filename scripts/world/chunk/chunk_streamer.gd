@@ -440,7 +440,7 @@ func _populate(holder: Node3D, data) -> Dictionary:
 	_add_builder(holder, tb)
 	_add_builder(holder, bb)
 	_add_builder(holder, fx_b)
-	# 墙碰撞：整块合成一个三角网格形状，而不是每段墙一个 BoxShape3D。
+	# 墙碰撞：整块合成一个三角网格形状，省掉每段墙一个 BoxShape3D。
 	# 一段墙一个盒子时，一块要建 40 多个 CollisionShape3D，光节点创建
 	# 就吃掉 0.6ms；合并成一个 ConcavePolygonShape3D 后基本归零。
 	# 墙厚 0.3m，玩家胶囊半径 0.32、每物理帧位移 <0.1m，不存在穿透风险。
