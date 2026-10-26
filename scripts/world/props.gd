@@ -503,8 +503,8 @@ class Fixture extends Prop:
 						Vector3(0.16, 0.62, 0.02)))
 				"debris":
 					_build_debris()
-				"buoy":
-					_build_buoy()
+				"rust":
+					_build_rust()
 				"cable":
 					_build_cable()
 				"hatch":
@@ -552,33 +552,15 @@ class Fixture extends Prop:
 		b.box_rot(Vector3(-0.24, 0.14, 0.16), Vector3(0.34, 0.28, 0.26), 0.80)
 		_merged_boxes(b, "debris_wood", color, 0.92)
 
-	## 航标浮筒：橙色球体 + 短杆 + 顶部冷光灯。
-	func _build_buoy() -> void:
-		var body := MeshInstance3D.new()
-		var sm := SphereMesh.new()
-		sm.radius = 0.30
-		sm.height = 0.60
-		body.mesh = sm
-		body.material_override = _l7_mat("buoy_body", color, 0.55)
-		body.position.y = 0.32
-		add_child(body)
-		var pole := MeshInstance3D.new()
-		var cyl := CylinderMesh.new()
-		cyl.top_radius = 0.045
-		cyl.bottom_radius = 0.055
-		cyl.height = 0.52
-		pole.mesh = cyl
-		pole.material_override = _l7_mat("buoy_pole", Color(0.24, 0.24, 0.22), 0.60)
-		pole.position.y = 0.66
-		add_child(pole)
-		var lamp := MeshInstance3D.new()
-		var ls := SphereMesh.new()
-		ls.radius = 0.055
-		ls.height = 0.11
-		lamp.mesh = ls
-		lamp.material_override = _l7_mat("buoy_lamp", Color(0.55, 0.85, 1.0), 0.40, 1.40)
-		lamp.position.y = 0.95
-		add_child(lamp)
+	## 锈蚀铁片：几块弯折的薄板错开叠放，对应原页 Twilight/Abyss 的 loose
+	## scraps of rusted metal。全部并进一个网格，节点数与漂浮木板一致。
+	func _build_rust() -> void:
+		var b := Geom.Builder.new()
+		b.box_rot(Vector3(0.0, 0.06, 0.0), Vector3(0.92, 0.05, 0.64), 0.24)
+		b.box_rot(Vector3(0.08, 0.16, 0.06), Vector3(0.58, 0.04, 0.46), -0.42)
+		b.box_rot(Vector3(-0.20, 0.24, -0.12), Vector3(0.34, 0.09, 0.62), 0.70)
+		b.box_rot(Vector3(0.26, 0.14, 0.18), Vector3(0.68, 0.06, 0.10), 0.12)
+		_merged_boxes(b, "rust_sheet", color, 0.82)
 
 	## 漂浮的缆绳：三圈错开、微微倾斜的黑色线圈。网格资源复用一份。
 	func _build_cable() -> void:

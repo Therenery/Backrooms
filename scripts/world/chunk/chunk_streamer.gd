@@ -2463,12 +2463,12 @@ func _make_fixture(id: String, data_collide: bool) -> Node3D:
 			f.loot = ["cloth", "plastic"]
 			f.once = true
 			f.sound = "world/drop"
-		"l7_buoy":
-			f.shape = "buoy"
-			f.box = Vector3(0.62, 0.88, 0.62)
-			f.color = Color(0.72, 0.30, 0.08)
-			f.label_key = "interact_buoy"
-			f.sound = "world/creak_1"
+		"l7_rust":
+			f.shape = "rust"
+			f.box = Vector3(0.95, 0.30, 0.78)
+			f.color = Color(0.38, 0.20, 0.12)
+			f.label_key = "interact_rust"
+			f.sound = "world/creak_2"
 		"l7_cable":
 			f.shape = "cable"
 			f.box = Vector3(0.82, 0.34, 0.82)

@@ -272,7 +272,7 @@ static func _place_interactables(d, def: Dictionary, cell: float, seed: int,
 		for z in range(3, 6):
 			for x in range(3, 6):
 				used[Vector2i(x, z)] = true
-	var kinds := ["l7_debris", "l7_buoy", "l7_cable", "l7_hatch", "l7_bones", "l7_vent"]
+	var kinds := ["l7_debris", "l7_rust", "l7_cable", "l7_hatch", "l7_bones", "l7_vent"]
 	var made := 0
 	var guard := 0
 	while made < count and guard < 64:
@@ -290,7 +290,7 @@ static func _place_interactables(d, def: Dictionary, cell: float, seed: int,
 		var kind := str(kinds[int((hx >> 8) + made) % kinds.size()])
 		var center := Grid.local_cell_center(cell_pos, {"cell": cell})
 		var gy := Out._height_bilinear(d, center.x, center.z)
-		var floating := kind == "l7_debris" or kind == "l7_buoy" or kind == "l7_cable"
+		var floating := kind == "l7_debris" or kind == "l7_cable"
 		var y := SEA_Y + 0.06 if floating else gy + 0.05
 		if floating and gy > SEA_Y - 0.4:
 			y = gy + 0.35

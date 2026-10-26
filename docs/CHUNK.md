@@ -56,7 +56,7 @@ scripts/world/chunk/
 | L4 | 空办公室 | rooms | office | |
 | L5 | 恐怖酒店 | rooms | hotel | |
 | L6 | 熄灯 | maze | lightsout | |
-| L7 | 深海恐惧 | ocean | ocean | 海床 + 逐块水面 + 游泳，见 `docs/L7.md` |
+| L7 | 深海恐惧 | ocean | ocean | 海床/岛礁 + 逐块水面 + 游泳/屏息/水下低通，见 `docs/L7.md` |
 | L8 | 洞穴系统 | outdoor | cave | |
 | L21 | 编号之门 | maze | fourdoors | |
 | L61 | 零食层 | rooms | snack | |
@@ -70,6 +70,11 @@ scripts/world/chunk/
 
 未列出的层仍走旧的 `tiled` / 手工生成路径；分块只接管显式写了
 `"gen": "chunk"` 的层定义。
+
+L7 的六项验收（2026-10-26，种子 20261026）：建块 **avg 1.96 ms / p99 3.17 ms /
+over25ms 0**（650 块），每块交互 **3.92 件**，确定性 3/3 逐字节一致，
+200 条接缝 `bad=0`，50×50 块 **100% 可达**。海平面固定为 `SEA_Y = 0`，
+水面按块生成；地形与水面在共享边采同一个世界采样点。
 
 ---
 
