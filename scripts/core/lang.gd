@@ -230,6 +230,18 @@ const STRINGS := {
 	"interact_mailbox": ["查看邮箱", "Check the mailbox"],
 	"interact_tap": ["接水", "Use the tap"],
 	"interact_window": ["查看窗户", "Check window"],
+	# L10 麦田
+	"interact_sheaf": ["抽一把麦穗", "Pull a handful of wheat"],
+	"interact_soil": ["翻看泥土", "Check the soil"],
+	"interact_hay": ["翻找草垛", "Search the hay"],
+	"interact_scarecrow": ["查看稻草人", "Check the scarecrow"],
+	"interact_pump": ["压水", "Pump water"],
+	"interact_trough": ["查看水槽", "Check the trough"],
+	"interact_woodpile": ["翻找柴堆", "Search the woodpile"],
+	"interact_nailcrate": ["翻找钉箱", "Search the nail crate"],
+	"l10_msg_worms": ["土里全是蠕虫，别再往下挖", "Worms writhe below. Do not dig deeper."],
+	"l10_msg_sheaf": ["麦粒很硬，但能吃", "The grain is hard, but edible."],
+	"l10_msg_scarecrow": ["衣服里塞的是干草", "The clothes are stuffed with straw."],
 
 	# 物品栏 / 合成
 	"inv_title": ["物品栏", "Inventory"],
