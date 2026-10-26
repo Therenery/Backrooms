@@ -834,8 +834,9 @@ func show_death(cause: String, stats := {}) -> void:
 		lost_lbl.add_theme_color_override("font_color", Color(0.95, 0.62, 0.45))
 		box.add_child(lost_lbl)
 	box.add_child(_spacer(6))
-	# 重生点选择：自设过重生点（睡过床）给两个去向，否则只有"回本层入口"
-	if Game.spawn_point != Vector3.INF:
+	# 重生点选择：只在床位与当前层一致时给两个去向。
+	# 跨层后旧坐标会被 respawn 忽略，继续显示这个按钮等于承诺一个不存在的去向。
+	if Game.spawn_point != Vector3.INF and Game.spawn_level == Game.level_id:
 		box.add_child(_btn(L.t("respawn_spawn"), func():
 			death_panel.visible = false
 			get_tree().call_group("game", "respawn", false)))

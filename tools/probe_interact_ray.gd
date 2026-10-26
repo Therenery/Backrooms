@@ -20,10 +20,14 @@ const SPACING := 6.0
 const PHYSICS_WAIT_FRAMES := 4
 ## 与 player.interact_target() 一致的遮挡层
 const RAY_MASK := 1 | 4 | 8 | 16
+## 对照组的 x 坐标，和正式道具隔开，避免互相遮挡
+const CONTROL_X := -30.0
 
 var frame := 0
 var built := false
 var props: Array = []   # [{"name": String, "node": Node3D}]
+var ctl_empty: Area3D
+var ctl_shaped: Area3D
 
 func _process(_delta: float) -> bool:
 	frame += 1
@@ -76,6 +80,30 @@ func _build() -> void:
 			n.global_position = Vector3(x, 0, 0)
 		props.append({"name": m[0], "node": n})
 		x += SPACING
+	_build_controls()
+
+## 自检对照：空 shape 必须打不中，有 shape 必须命中。
+## 没有这组对照，探针只能证明"当前全部命中"；一旦射线逻辑退化，
+## 整批空碰撞体仍可能全 PASS，P0-1 的盲区就等于没补上。
+func _build_controls() -> void:
+	ctl_empty = _make_control("ProbeControlEmpty", false)
+	ctl_empty.global_position = Vector3(CONTROL_X, EYE, 0)
+	ctl_shaped = _make_control("ProbeControlShaped", true)
+	ctl_shaped.global_position = Vector3(CONTROL_X - SPACING, EYE, 0)
+
+func _make_control(nm: String, with_shape: bool) -> Area3D:
+	var a := Area3D.new()
+	a.name = nm
+	a.collision_layer = 8
+	a.collision_mask = 0
+	var cs := CollisionShape3D.new()
+	if with_shape:
+		var b := BoxShape3D.new()
+		b.size = Vector3(1, 1, 1)
+		cs.shape = b
+	a.add_child(cs)
+	root.add_child(a)
+	return a
 
 ## 找道具自己的第一个碰撞体，返回它在节点局部坐标里的中心（无 shape 返回 null）
 func _shape_center(n: Node) -> Variant:
@@ -93,6 +121,8 @@ func _shape_center(n: Node) -> Variant:
 func _cast_all() -> int:
 	var space := root.world_3d.direct_space_state
 	var fails := 0
+	print("---- self-check ----")
+	var ctl_fails := _check_controls(space)
 	print("---- interact ray probe ----")
 	print("%-16s %-6s %s" % ["prop", "hit", "collider"])
 	for e in props:
@@ -125,11 +155,36 @@ func _cast_all() -> int:
 			fails += 1
 	print("----")
 	print("hit %d/%d" % [props.size() - fails, props.size()])
-	if fails == 0:
+	if fails == 0 and ctl_fails == 0:
 		print("PROBE interact ray PASS")
 	else:
 		print("PROBE interact ray FAILED")
-	return fails
+	return fails + ctl_fails
+
+func _check_controls(space: PhysicsDirectSpaceState3D) -> int:
+	var ctl_fails := 0
+	if ctl_empty == null or ctl_shaped == null:
+		print("controls         NO     (对照节点缺失)")
+		return 1
+	var e := _ray_at(space, ctl_empty.global_position.x)
+	var s := _ray_at(space, ctl_shaped.global_position.x)
+	var empty_ok: bool = e.is_empty()
+	var shaped_ok: bool = not s.is_empty() and s.get("collider") == ctl_shaped
+	print("%-16s %-6s %s" % ["empty-shape ctl", "miss" if empty_ok else "HIT",
+		"空 shape 不应被命中" if empty_ok else "射线打中了空 shape，判定逻辑失效"])
+	print("%-16s %-6s %s" % ["shaped ctl", "hit" if shaped_ok else "MISS",
+		"对照命中" if shaped_ok else "有 shape 却未命中，物理查询异常"])
+	if not empty_ok:
+		ctl_fails += 1
+	if not shaped_ok:
+		ctl_fails += 1
+	return ctl_fails
+
+func _ray_at(space: PhysicsDirectSpaceState3D, x: float) -> Dictionary:
+	var q := PhysicsRayQueryParameters3D.create(Vector3(x, EYE, RAY_FROM_Z),
+		Vector3(x, EYE, RAY_TO_Z), RAY_MASK)
+	q.collide_with_areas = true
+	return space.intersect_ray(q)
 
 ## 命中的碰撞体必须属于本道具实例，避免打到隔壁道具也算过
 func _belongs_to(c: Node, prop: Node) -> bool:

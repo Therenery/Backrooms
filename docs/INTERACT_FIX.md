@@ -20,6 +20,8 @@
 
 `tools/probe_interact_count.gd` 只统计节点是否实现 `ilabel()/interact()`，空 shape 的道具仍然计数成功，整批碰撞体缺失可以报 PASS。新增 `tools/probe_interact_ray.gd`：逐个生成道具实例，按碰撞盒中心对齐玩家眼高，沿 -Z 发物理射线（mask 与 `player.interact_target()` 一致，`collide_with_areas = true`），校验命中节点属于本道具、类型为 Area3D/StaticBody3D、且向上 4 层内能找到交互方法。
 
+探针带一组自检对照：同一次运行里放一个空 shape 的 Area3D 和一个有 BoxShape3D 的 Area3D，要求前者打不中、后者命中。没有这组对照，射线逻辑一旦退化，15 个道具仍可能全部误报 PASS。
+
 覆盖 15 种：bed、computer、vending、shelf、crafting_table、sign、ext_mount、sewer_grate、sewer_ladder、window_entity、fridge、fountain、car、exit_door、passage。
 
 ## P0-2 床位重生点不记层级
@@ -35,6 +37,7 @@
 - 存档写入 `spawn_level`；读档恢复。旧存档缺少该字段时按存档所在层补齐，跨层仍会被判为不匹配。
 - `level.get_spawn()` 与 `ensure_spawn_clear()` 仅在 `spawn_level` 等于本层 id 时采用床位坐标。
 - `main.respawn()` 仅在床位层级等于当前层时回床位，否则走本层入口。
+- 死亡面板只在床位与当前层一致时显示“回到重生点”。跨层后旧坐标会被 respawn 忽略，保留该按钮等于承诺一个不存在的去向。
 
 ## P0-3 合成产物按钮失灵 / 配方子集吞材料
 
@@ -76,11 +79,18 @@
 | 项目 | 命令 | 结果 |
 | --- | --- | --- |
 | 层级冒烟 | `godot --headless --path . --script res://tools/smoke_levels.gd` | `errors: 0` / `SMOKE OK` |
-| 射线探针 | `godot --headless --path . --script res://tools/probe_interact_ray.gd` | `hit 15/15` / `PROBE interact ray PASS` |
+| 射线探针 | `godot --headless --path . --script res://tools/probe_interact_ray.gd` | 自检 `empty-shape miss` / `shaped hit`；`hit 15/15`；`PROBE interact ray PASS` |
 | 交互密度 | `godot --headless --path . --script res://tools/probe_interact_count.gd --level L0` | `total=104 avg_per_chunk=4.16` / `PROBE interact PASS` |
 | 玩法冒烟 | `godot --headless --path . --script res://tools/smoke_play.gd` | `PLAY SMOKE OK` |
 
-另外用临时脚本做过一轮针对性验证（脚本已删除）：配方精确匹配 3 例、床位层级与存档往返 5 项、场景按钮信号 3 项、笔记本路径隔离 1 项、背包满产物落地 4 项、HUD 在 1600x900 与 1280x720 两个画布尺寸下的居中 14 项，全部通过。
+另外用一次性脚本做过针对性验证，共 33 项全部通过：
+
+- 配方精确匹配 4 例：`cloth+cloth+alcohol -> bandage×4`、`alcohol+cloth -> molotov`、`cloth+cloth -> bandage×2`、三材料混搭不再被子集配方截胡。
+- 界面信号 7 项：场景版与生成版的 ResultBtn/OkBtn/CancelBtn 均已连接；笔记本路径随 `Game.world_name` 变化。
+- HUD 12 项：1280x720 与 1600x900 下 Cross、Travel、MsgBox、Title、Sub 的中心都落在预期坐标，holder 尺寸跟随画布。
+- 床位与存档 5 项：床交互写入 `spawn_level`；存档往返保留 `spawn_level`；读档恢复层级；旧存档缺字段时归到存档层。
+- 射线对照 2 项：空 shape 打不中，有 shape 命中。
+- 合成端到端 2 项：UI 从三材料格匹配 `bandage×4`；背包满时剩余产物通过 `spawn_pickup` 落到玩家脚下。
 
 ## 复现提示
 
