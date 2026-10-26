@@ -5,13 +5,14 @@
 
 ## 总览
 
-- 索引键总数：**93**（`audio_manifest.gd` 的 `FILES`，每键在运行时注册为 3 种形式：
-  相对名 / 文件名 / `res://` 路径，故 audio.gd 启动日志显示 279 个索引条目；
+- 索引键总数：**98**（`audio_manifest.gd` 的 `FILES`，每键在运行时注册为 3 种形式：
+  相对名 / 文件名 / `res://` 路径，故 audio.gd 启动日志显示 294 个索引条目；
   历史版本 76 键 × 3 = 228）。
 - 素材目录：`assets/audio/`，全 Ogg Vorbis、44.1 kHz。
 - 清单与文件差集：**空**（2026-10-26 校验，双向 `comm` 均为空）。
-- 新增 17 键全部由 `tools/audio_gen/gen_all.sh` 用 ffmpeg 滤镜本地合成，
-  无第三方素材，CC0（见 CREDITS.md）。
+- 新增 17 键由 `tools/audio_gen/gen_all.sh` 用 ffmpeg 滤镜本地合成；
+  L6 的 5 个听觉导航键由 `tools/audio_gen/gen_l6.py` 用 numpy + ffmpeg 合成。
+  全部无第三方素材，CC0（见 CREDITS.md）。
 
 ## key 一览
 
@@ -52,6 +53,21 @@
 
 规格达标情况：音效全单声道、峰值 ≈ -3 dBFS、最大 14.1 KB（上限 300 KB）；
 音乐全立体声、峰值 ≈ -14 dBFS、最大 524.9 KB（上限 3 MB）。
+
+### Level 6 听觉导航 5 键（`tools/audio_gen/gen_l6.py`）
+
+| key | 时长 | 声道 | 峰值 | 大小 | 内容 |
+| --- | --- | --- | --- | --- | --- |
+| l6/guide_waves | 24.0 s | 1 | -9.3 dB | 205.0 KB | 极轻风压 + 7.5s 周期海浪，loop |
+| l6/wall_friction | 3.0 s | 1 | -8.7 dB | 31.6 KB | 1.6~7.2kHz 高频颗粒 + 5.7/9.3Hz 颤动，loop |
+| l6/scuttle_1 | 0.8 s | 1 | -3.2 dB | 10.7 KB | 16 下细碎敲击，爬行感 |
+| l6/whisper_1 | 3.2 s | 1 | -4.3 dB | 34.6 KB | 三个共振峰（620/1450/2650Hz）+ 音节包络 |
+| l6/scratch_1 | 1.2 s | 1 | -3.5 dB | 12.0 KB | 指甲刮混凝土，两下 |
+
+`l6/guide_waves` 与 `l6/wall_friction` 在运行时由
+`Audio.get_loop_sample()` 置 `loop=true`；交叉淡化把循环接缝抹平。
+L6 的 SFX 短混响由 `Audio.set_l6_room(true)` 临时挂在 SFX 总线上，
+离开层级时移除。素材参数与生成过程见 `docs/MAZE.md` 2.4。
 
 ## 合成方法（可复现）
 
@@ -131,3 +147,7 @@ ffmpeg -f lavfi -i "aevalsrc='${M1_L}|${M1_R}':s=44100:d=122" \
   才能 `load()`。
 - `amb/` 前缀的流由 audio.gd 自动置 `loop=true`；`music/` 的流循环与否
   取决于调用方（素材本身已保证无缝）。
+- `l6/guide_waves`、`l6/wall_friction` 不入 `amb/` 前缀，循环标记由
+  `Audio.get_loop_sample()` 在调用时设置。
+- L6 的 5 个素材重生成：`python tools/audio_gen/gen_l6.py`；
+  随后按上面的清单生成命令刷新 `audio_manifest.gd`。
