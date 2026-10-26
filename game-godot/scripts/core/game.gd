@@ -36,6 +36,7 @@ var world_mode := "survival"   # 世界的模式（客户端加入时同步这�
 var dedicated := false         # 专用服务器模式：本地没有真正的玩家
 var starting_items_given := false   # 初始装备只发一次（重生/读档不重复发）
 var pack_worn := false              # 双肩包已背上：物品栏多 9 格，随存档保存
+var _empty_pool_warned := false     # 随机层池为空只警告一次，避免每帧刷屏
 
 func diff_scale_dmg() -> float:
 	match difficulty:
@@ -127,16 +128,26 @@ func pick_weighted(exits: Array) -> Dictionary:
 			return e
 	return exits[exits.size() - 1]
 
+## 从层池里随机取一层。池子被过滤空时取模会除零，
+## 回退到 L0（唯一保证存在的入口层），并只警告一次。
+func _pick_from_pool(pool: Array) -> String:
+	if pool.is_empty():
+		if not _empty_pool_warned:
+			_empty_pool_warned = true
+			push_warning("[Game] 随机层池为空，回退到 L0")
+		return "L0"
+	return str(pool[randi() % pool.size()])
+
 func resolve_exit_target(from_id: String, ex: Dictionary) -> String:
 	# ANY: Level 11 的 hub 特性；RANDOM: Level ! 的随机；DOORS: Hub 门由交互处理
 	var to := str(ex.get("to", ""))
 	if to == "ANY":
 		var pool := Levels.all_ids(false)
 		pool.erase(from_id)
-		return pool[randi() % pool.size()]
+		return _pick_from_pool(pool)
 	if to == "RANDOM":
 		var pool := Levels.all_ids(true)
 		pool.erase(from_id)
 		pool.erase("LEX")
-		return pool[randi() % pool.size()]
+		return _pick_from_pool(pool)
 	return to

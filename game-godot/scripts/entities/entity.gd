@@ -176,8 +176,10 @@ const ENTITY_DEFS := {
 		"attack_r": 3.5, "behavior": "window", "ghost": true, "scale": 2.0, "wiki": "entity-2", "num": "2",
 		"hostile": true, "sanity_aura": 8.0, "sanity_dps": 2.5, "static_form": true,
 		"invulnerable": true},
+	# 实体潮出自隐藏层 Level !，该层是非正典内容，Wikidot 没有可对应的页面；
+	# 原来填的 level-run 会拼出 404 链接，留空让调用方跳过外链。
 	"horde": {"name": ["实体潮", "The Horde"], "hp": 25, "dmg": 16, "speed": 3.4, "aggro": 200,
-		"attack_r": 1.8, "behavior": "horde", "ghost": true, "scale": 1.8, "wiki": "level-run",
+		"attack_r": 1.8, "behavior": "horde", "ghost": true, "scale": 1.8, "wiki": "",
 		"hostile": true},
 	"hellspawn": {"name": ["地狱爪牙", "Hellspawn"], "hp": 55, "dmg": 20, "speed": 3.6, "aggro": 22,
 		"attack_r": 1.9, "behavior": "chase", "humanoid": true, "scale": 1.15, "wiki": "level-666",
