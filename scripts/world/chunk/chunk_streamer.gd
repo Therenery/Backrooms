@@ -214,7 +214,9 @@ func tick(_delta: float) -> void:
 	_unload_outside(_center)
 	# 远山剪影与风雪跟着玩家平移；它们没有碰撞，也不参与分块卸载。
 	if _far_ridge != null:
-		_far_ridge.global_position = Vector3(p.global_position.x, 0.0, p.global_position.z)
+		# 远山跟着玩家走，也在纵向上跟随。玩家爬到 200 米时，
+		# 固定在地面高度的剪影会掉到视线以下，地平线就断了。
+		_far_ridge.global_position = Vector3(p.global_position.x, p.global_position.y - 60.0, p.global_position.z)
 	if _weather != null:
 		_weather.global_position = Vector3(p.global_position.x, p.global_position.y + 14.0, p.global_position.z)
 	if _ground_skirt != null:
