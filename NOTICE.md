@@ -37,10 +37,14 @@
 
 ## 3. 字体
 
+- Noto Sans SC — SIL Open Font License 1.1（子集化后随包，正文/菜单）
+- Noto Sans Symbols 2 — SIL Open Font License 1.1（子集化后随包，符号兜底）
+- Noto Emoji — SIL Open Font License 1.1（子集化后随包，单色 emoji 兜底）
 - Big Shoulders Display — SIL Open Font License 1.1（可商用、可嵌入）
 - JetBrains Mono — SIL Open Font License 1.1（可商用、可嵌入）
 
 OFL 要求：不得单独售卖字体文件本身；嵌入游戏无额外义务，但建议在致谢里列出。
+许可证原文见 `assets/fonts/licenses/`，字形覆盖与子集化流程见 `docs/FONTS.md`。
 
 ## 4. 名称
 

@@ -488,8 +488,7 @@ func _show_multiplayer() -> void:
 	var my_addr := _small("")
 	my_addr.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	my_addr.custom_minimum_size = Vector2(360, 0)
-	my_addr.text = L.t("mp_my_addrs") + "
-" + _fmt_local(int(port_edit.text))
+	my_addr.text = L.t("mp_my_addrs") + "\n" + _fmt_local(int(port_edit.text))
 	box.add_child(my_addr)
 
 	# ---- 直连 ----

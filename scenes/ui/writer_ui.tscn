@@ -55,7 +55,6 @@ theme_override_font_sizes/font_size = 11
 [node name="LineEdit" type="LineEdit" parent="Panel/VBox" unique_id=2047519549]
 custom_minimum_size = Vector2(0, 34)
 layout_mode = 2
-placeholder_text = "在这里写……"
 max_length = 60
 
 [node name="TextEdit" type="TextEdit" parent="Panel/VBox" unique_id=430945888]
@@ -69,9 +68,7 @@ alignment = 2
 [node name="OkBtn" type="Button" parent="Panel/VBox/Row" unique_id=948625840]
 custom_minimum_size = Vector2(90, 34)
 layout_mode = 2
-text = "确定"
 
 [node name="CancelBtn" type="Button" parent="Panel/VBox/Row" unique_id=1142109647]
 custom_minimum_size = Vector2(90, 34)
 layout_mode = 2
-text = "取消"

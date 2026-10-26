@@ -10,6 +10,10 @@ addons/ziva_agent/**/windows_x86_64/
 # 截图产物
 docs/shots/
 
+# 字体子集化脚本下载的完整源字体（可重新下载，不进仓库）
+/tools/fonts/.cache/
+__pycache__/
+
 # 导出产物：Backrooms.pck 有 1GB，不进仓库
 build/
 # Godot 4.4+ 自动生成的脚本 UID。本工程的 .tscn 都用 path= 引用，

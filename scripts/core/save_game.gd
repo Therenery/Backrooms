@@ -48,6 +48,8 @@ func save_game(player: Node3D) -> bool:
 		"chunk_fixtures_used": _uid_state_to_json(Game.chunk_fixtures_used),
 		"hp": Game.hp, "hunger": Game.hunger, "sanity": Game.sanity,
 		"stamina": Game.stamina, "infection": Game.infection,
+		# 皇家口粮的增益还在倒计时，读档后要继续生效，不能白吃
+		"buff_time": Game.buff_time,
 		"pack_worn": Game.pack_worn,
 		"pos": null, "spawn": null,
 		"inventory": inv,
@@ -124,6 +126,8 @@ func apply_loaded(data: Dictionary) -> void:
 	Game.sanity = float(data.get("sanity", 100.0))
 	Game.stamina = float(data.get("stamina", 100.0))
 	Game.infection = float(data.get("infection", 0.0))
+	# 旧存档没有 buff_time，按 0 处理（没有增益）
+	Game.buff_time = float(data.get("buff_time", 0.0))
 	Game.pack_worn = bool(data.get("pack_worn", false))
 	Game.explored = {}
 	var ex = data.get("explored", [])
