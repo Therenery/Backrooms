@@ -64,6 +64,8 @@ const LEVELS := [
 		"id": "L0", "num": "0", "title_zh": "阈限", "title_en": "Threshold",
 		"net": false, "net_ms": 0,
 		"cls": 1, "builder": "maze", "infinite": true, "wiki": "level-0",
+		# 几何生成方式：坐标哈希分块，真正无限。旧拼贴实现保留为 "tiled" 回退。
+		"gen": "chunk", "chunk_gen": "indoor",
 		"desc_zh": "潮湿地毯、黄色墙纸、荧光灯的嗡鸣。这里不直线工作——你走过的路会在背后改变。",
 		"desc_en": "Damp carpet, yellow wallpaper, fluorescent hum. Non-linear: halls shift behind you.",
 		"size": [22, 22], "cell": 4.2, "wall_h": 3.1, "density": 0.40,

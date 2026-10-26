@@ -44,6 +44,15 @@ var wall_h := 2.8
 
 var builder := "maze"
 
+## 几何生成方式：
+##   "handmade" — 各层手写生成器（默认，原有全部层级）
+##   "tiled"    — 旧无限层：一张 92m 的图拼贴 3×3，走到边界悄悄传回原点
+##   "chunk"    — 新无限层：坐标哈希分块，按玩家位置流式生成，真正无限
+var gen := "handmade"
+
+## 分块流式管理器（仅 gen == "chunk" 时存在）
+var chunk_mgr: Node3D = null
+
 var walk_pts: Array = []
 
 var light_pts: Array = []
@@ -169,6 +178,12 @@ func setup(def_in: Dictionary, seed_in: int) -> void:
 	cell = float(def.get("cell", 4.0))
 	wall_h = float(def.get("wall_h", 2.8))
 	builder = str(def.get("builder", "maze"))
+	# 分块无限层：几何全部由 chunk_streamer 逐块生成，本类只保留环境、
+	# 灯光管理、切出系统等"每层一份"的东西。
+	gen = str(def.get("gen", "tiled" if bool(def.get("infinite", false)) else "handmade"))
+	var chunked := gen == "chunk"
+	if chunked:
+		builder = "chunk"
 	# 拼贴副本：只造几何。环境、灯光、道具、出口都由"本体"那份负责，
 	# 否则 25 块各来一套灯和道具，性能和内存都受不了，光也会叠到过曝。
 	# 用 meta 传标记（不能用 get("_is_tile")：没有这个属性时 get 会直接报错）。
@@ -179,6 +194,8 @@ func setup(def_in: Dictionary, seed_in: int) -> void:
 		_make_env()
 	_pm("env")
 	match builder:
+		"chunk":
+			pass  # 几何交给 chunk_streamer，_ready() 里建
 		"maze", "dark":
 			_gen_maze()
 		"water":
@@ -237,8 +254,12 @@ func setup(def_in: Dictionary, seed_in: int) -> void:
 			_gen_maze()
 
 	_pm("build:" + builder)
-	# 生成器没写 walk_bounds 就按地图矩形算
-	if walk_bounds.size.x <= 0.0 or walk_bounds.size.y <= 0.0:
+	if chunked:
+		# 分块层没有固定地图矩形：把硬夹取范围放到极大，
+		# 否则 player.gd 的 _guard_bounds() 会把玩家拽回 92m 的旧范围。
+		walk_bounds = Rect2(-1.0e7, -1.0e7, 2.0e7, 2.0e7)
+	elif walk_bounds.size.x <= 0.0 or walk_bounds.size.y <= 0.0:
+		# 生成器没写 walk_bounds 就按地图矩形算
 		walk_bounds = Rect2(0.0, 0.0, float(W) * cell, float(H) * cell)
 	set_meta("walk_points", walk_pts)
 	set_meta("light_points", light_pts)
@@ -259,19 +280,20 @@ func setup(def_in: Dictionary, seed_in: int) -> void:
 		return
 
 	# 出入口与基地
-	_place_exits()
-	_pm("exits")
-	if base_rooms.is_empty() and not def.get("bases", []).is_empty():
-		for b in def.get("bases", []):
-			base_rooms.append({"base": b, "cell": _random_walk_far(10.0)})
-	_place_bases()
-	_pm("bases")
-	_place_props_special()
-	_pm("props_special")
-	_place_real_props()
-	_pm("real_props")
-	Geom.build_all_details(self, def, rng)
-	_pm("details")
+	if not chunked:
+		_place_exits()
+		_pm("exits")
+		if base_rooms.is_empty() and not def.get("bases", []).is_empty():
+			for b in def.get("bases", []):
+				base_rooms.append({"base": b, "cell": _random_walk_far(10.0)})
+		_place_bases()
+		_pm("bases")
+		_place_props_special()
+		_pm("props_special")
+		_place_real_props()
+		_pm("real_props")
+		Geom.build_all_details(self, def, rng)
+		_pm("details")
 
 	# 切出点系统
 	noclip_mgr = Node3D.new()
@@ -315,6 +337,11 @@ func _exit_tree() -> void:
 		_dummy_light = null
 
 func _ready() -> void:
+	if gen == "chunk":
+		# 分块无限层：先同步建好出生点周围 3×3，其余按帧预算补。
+		# 开局补给、合成台、挂墙道具都在各块生成时处理，这里不再补。
+		_setup_chunked()
+		return
 	# 无限延伸的层：先把本层几何隐藏掉、改为用"拼贴块"呈现
 	if bool(def.get("infinite", false)):
 		# _setup_infinite() 内部已经做了合成台和兜底地板
@@ -335,6 +362,35 @@ func _ready() -> void:
 	if _scatter_pending:
 		_scatter_pending = false
 		_scatter_initial_loot()
+
+# ---------------- 分块无限（坐标哈希）----------------
+#
+# 与上面的"拼贴"完全不同：没有固定的 92m 图，也没有边界传送。
+# 每一块 33.6m 的几何由 hash(world_seed, cx, cz) 现场算出来，
+# 玩家往任意方向走都不会碰到重复的同一张图。
+#
+# 分块管理器自己挂在层级下，负责：窗口调度、卸载、对象池、
+# 灯与行走点的刷新。level 只负责把 tick 转发进去。
+
+const ChunkStreamerScript := preload("res://scripts/world/chunk/chunk_streamer.gd")
+
+func _setup_chunked() -> void:
+	# Game.spawn_point 的默认值是 Vector3.ZERO，get_spawn() 会优先返回它，
+	# 结果玩家被丢到原点（分块层的原点在出生房间外面）。分块层的落点
+	# 由生成器决定，所以这里把"没设过"的零值清成 INF。
+	if Game.spawn_point == Vector3.ZERO:
+		Game.spawn_point = Vector3.INF
+	chunk_mgr = Node3D.new()
+	chunk_mgr.name = "ChunkStreamer"
+	chunk_mgr.set_script(ChunkStreamerScript)
+	add_child(chunk_mgr)
+	chunk_mgr.setup(self, def, int(rng.seed))
+	player_spawn = chunk_mgr.spawn_point()
+	Game.entry_pos = player_spawn
+	# 灯由各块建好并登记进 lights_all / flickers。这里不能调 _unify_lights()：
+	# 它会按上限 queue_free 掉"多余"的灯，而流式加载随时在增删灯，
+	# 被释放的灯仍留在 lights_all 里，闪烁循环会访问已释放对象。
+	# 亮度上限、阴影开关都在 chunk_streamer 建灯时一次设好。
 
 # ---------------- 无限延伸（区块拼贴）----------------
 #
@@ -2004,6 +2060,8 @@ func _gen_ballpit() -> void:
 func _process(delta: float) -> void:
 	_tick_budget(delta)
 	Mod_runtime._process(self, delta)
+	if chunk_mgr != null:
+		chunk_mgr.tick(delta)
 
 func _tick_blackout(delta: float) -> void:
 	Mod_runtime._tick_blackout(self, delta)
