@@ -31,6 +31,9 @@ var _current_amb_key := ""
 # Level 6：SFX 总线上的短混响。只在 L6 活跃，离开时移除。
 var _l6_reverb: AudioEffectReverb = null
 
+# L7：入水时给 SFX/Ambience 各挂一个低通，模拟水体把高频吃掉。
+var _uw_filters: Dictionary = {}
+
 ## 导出包里的音频清单（由 tools/gen_audio_manifest.gd 生成）。
 ## 导出后的 PCK 里 DirAccess 能进目录、但列不出 .ogg，正式包里 _samples 会是空的，
 ## 一个音效都放不出来。所以正式包必须走这份显式清单，不能再依赖运行时目录扫描。
@@ -204,6 +207,32 @@ func set_l6_room(on: bool) -> void:
 			break
 	_l6_reverb = null
 
+## 入水听感：SFX 与环境底噪各挂一条低通，高频被水体吸收。
+## 只改总线效果，不改音量，出水面时听感能无缝恢复。
+func set_underwater(on: bool) -> void:
+	for bus_name in ["SFX", "Ambience"]:
+		var idx := AudioServer.get_bus_index(bus_name)
+		if idx < 0:
+			continue
+		if on:
+			if _uw_filters.has(bus_name):
+				continue
+			var lp := AudioEffectLowPassFilter.new()
+			lp.cutoff_hz = 560.0
+			lp.resonance = 0.85
+			lp.set_meta("underwater_lp", true)
+			AudioServer.add_bus_effect(idx, lp)
+			_uw_filters[bus_name] = lp
+		else:
+			if not _uw_filters.has(bus_name):
+				continue
+			var eff: AudioEffect = _uw_filters[bus_name]
+			for i in range(AudioServer.get_bus_effect_count(idx)):
+				if AudioServer.get_bus_effect(idx, i) == eff:
+					AudioServer.remove_bus_effect(idx, i)
+					break
+			_uw_filters.erase(bus_name)
+
 ## ------------------------------------------------------------------ 对外接口
 
 ## 走 UI 总线，2D 播放
@@ -369,6 +398,8 @@ func _pick_amb_stream(prefix: String, level_id: String) -> AudioStream:
 ## 仅靠底噪无法表现岩壁反射；这里给 Ambience 与 SFX 总线各挂一个混响，
 ## 离开 L8 时移除。两条总线都走 Master，不会污染 UI 与音乐。
 func _apply_space(def: Dictionary) -> void:
+	# 换层时先摘掉水下低通，避免上一层的听感残留到新层。
+	set_underwater(false)
 	var cave := str(def.get("id", "")) == "L8"
 	_set_bus_reverb("Ambience", cave)
 	_set_bus_reverb("SFX", cave)

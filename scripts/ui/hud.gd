@@ -21,6 +21,10 @@ const HOT_SEL_BORDER := Color(0.66, 0.53, 0.32, 0.72)
 var hp_vig: TextureRect
 var sta_vig: TextureRect
 var hunger_fx: ColorRect
+## L7：入水后的全屏青黑滤镜与屏息倒计时。
+var uw_fx: ColorRect
+var breath_lbl: Label
+var _uw_target := 0.0
 var _body_msg_cd := 0.0
 var hotbar_nodes := []
 var cross: Control
@@ -200,6 +204,7 @@ func _ready() -> void:
 	_build_body_fx()
 	_build_goal()
 	_build_pickup_toasts()
+	_build_breath()
 	_ensure_flash_fx()
 	Game.stat_changed.connect(refresh_status)
 	Game.message.connect(push_msg)
@@ -531,12 +536,56 @@ func _build_body_fx() -> void:
 	hunger_fx.set_anchors_preset(Control.PRESET_FULL_RECT)
 	hunger_fx.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(hunger_fx)
+	# 水下滤镜：整屏青黑色，透明度由玩家脚本按是否入水推动。
+	uw_fx = ColorRect.new()
+	uw_fx.name = "UnderwaterFx"
+	uw_fx.color = Color(0.04, 0.20, 0.24, 0.0)
+	uw_fx.set_anchors_preset(Control.PRESET_FULL_RECT)
+	uw_fx.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(uw_fx)
 	var anchor_node: Node = sanity_fx
 	if anchor_node != null and anchor_node.get_parent() == self:
 		var at := anchor_node.get_index()
 		move_child(hp_vig, at)
 		move_child(sta_vig, at + 1)
 		move_child(hunger_fx, at + 2)
+		move_child(uw_fx, at + 3)
+
+## 屏息倒计时：只在入水时出现，位置在准星下方、不挡交互提示。
+func _build_breath() -> void:
+	if breath_lbl != null and is_instance_valid(breath_lbl):
+		return
+	breath_lbl = Label.new()
+	breath_lbl.name = "BreathLbl"
+	breath_lbl.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	breath_lbl.offset_left = -90.0
+	breath_lbl.offset_top = 96.0
+	breath_lbl.offset_right = 90.0
+	breath_lbl.offset_bottom = 122.0
+	breath_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	breath_lbl.add_theme_font_size_override("font_size", 15)
+	breath_lbl.add_theme_color_override("font_color", Color(0.72, 0.92, 0.96, 0.82))
+	breath_lbl.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.72))
+	breath_lbl.add_theme_constant_override("outline_size", 4)
+	breath_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	breath_lbl.visible = false
+	add_child(breath_lbl)
+
+## 玩家脚本每帧调用：on=true 时压一层青黑；出水面自动淡出。
+func set_underwater(on: bool) -> void:
+	_uw_target = 0.26 if on else 0.0
+
+## 玩家脚本每帧调用：sec 为剩余屏息秒数；active=false 隐藏。
+func set_breath(sec: float, active: bool) -> void:
+	if breath_lbl == null or not is_instance_valid(breath_lbl):
+		return
+	breath_lbl.visible = active
+	if not active:
+		return
+	var t := maxf(sec, 0.0)
+	var m := int(t) / 60
+	var s := int(t) % 60
+	breath_lbl.text = L.tf("hud_breath", ["%02d:%02d" % [m, s]])
 
 ## 目标行：左上角一行小字，说明这一层该往哪走。
 ##
@@ -856,6 +905,12 @@ func _process(delta: float) -> void:
 	var c := sanity_fx.color
 	c.a = lerpf(c.a, target + (0.06 * sin(_t * 2.2) if s < 0.3 else 0.0), delta * 2.0)
 	sanity_fx.color = c
+	# 水下滤镜：入水时淡入，出水面淡出；有一点缓慢起伏，像水面晃动。
+	if uw_fx != null:
+		var uc := uw_fx.color
+		var wob := 0.012 * sin(_t * 1.7) if _uw_target > 0.0 else 0.0
+		uc.a = lerpf(uc.a, clampf(_uw_target + wob, 0.0, 0.4), 1.0 - exp(-3.0 * delta))
+		uw_fx.color = uc
 	if s < 0.25 and randf() < delta * 0.4:
 		push_msg(L.t("sanity_verylow") if s < 0.12 else L.t("sanity_low"), Color(0.6, 0.5, 1.0, 0.8))
 	# 94 颗粒闪

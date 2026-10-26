@@ -1480,6 +1480,9 @@ func world_bounds() -> AABB:
 ## 这一层的"地板高度"，掉到它下面一段就说明掉出世界了
 
 func fall_limit_y() -> float:
+	# L7 的海床在 -26 m，通用 -12 m 会在潜水时把人直接传送回出生点。
+	if bool(def.get("swim", false)):
+		return -40.0
 	return -12.0
 
 ## 把一批 box 请求合成一个带碰撞的 MeshInstance
