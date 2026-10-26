@@ -46,7 +46,7 @@ const LOOK := {
 		"grain": 0.026, "vig": 0.22},
 	# L7 海洋：水面反射
 	"L7": {"ssr": true},
-	"L8": {"exp": 0.88, "tint": Color(1.00, 0.98, 0.94)},
+	"L8": {"exp": 1.00, "tint": Color(1.00, 0.98, 0.94), "amb_mult": 4.0},
 	"L9": {"exp": 0.88, "tint": Color(0.98, 0.99, 1.01)},
 	"L10": {"exp": 0.92, "tint": Color(0.99, 1.00, 0.97)},
 	# L11 冷青：不夜城夜景
@@ -56,7 +56,7 @@ const LOOK := {
 	"L37": {"ssr": true, "exp": 0.92, "tint": Color(0.97, 1.00, 1.04), "vol": 0.009},
 	"L268": {"ssr": true, "exp": 0.92, "tint": Color(0.97, 1.00, 1.04), "vol": 0.009},
 	"L601": {"exp": 0.86, "tint": Color(1.00, 0.98, 0.94)},
-	"L404": {"exp": 0.88, "tint": Color(0.99, 0.99, 1.02)},
+	"L404": {"exp": 0.88, "tint": Color(0.99, 0.99, 1.02), "amb_mult": 1.50},
 }
 
 ## builder 兜底基调。层表 LOOK 里的条目优先于这里。
@@ -74,6 +74,10 @@ const BUILDER_LOOK := {
 static func make_env(lv: Node3D) -> void:
 	var def: Dictionary = lv.def
 	var builder: String = str(def.get("builder", "maze"))
+	# 分块层会把 builder 改成 "chunk"，美术基调仍应按原层型（cave/mountain/abstract）走。
+	var visual_builder := builder
+	if builder == "chunk":
+		visual_builder = str(def.get("outdoor_kit", def.get("builder", "maze")))
 	var env_node := WorldEnvironment.new()
 	var env := Environment.new()
 	env_node.environment = env
@@ -92,7 +96,7 @@ static func make_env(lv: Node3D) -> void:
 	if outdoor:
 		var sky := Sky.new()
 		var sm := ProceduralSkyMaterial.new()
-		match builder:
+		match visual_builder:
 			"field":
 				sm.sky_top_color = def.get("sky_top", Color(0.62, 0.66, 0.70))
 				sm.sky_horizon_color = def.get("sky_horizon", Color(0.80, 0.80, 0.78))
@@ -120,6 +124,12 @@ static func make_env(lv: Node3D) -> void:
 				sm.sky_horizon_color = def.get("sky_horizon", Color(0.55, 0.62, 0.72))
 				sm.ground_bottom_color = Color(0.40, 0.45, 0.50)
 				sm.ground_horizon_color = Color(0.55, 0.60, 0.68)
+			"abstract":
+				# L404 的异常天光：上方暗紫、地平线暗红，和 col_wall / fog 同一套色。
+				sm.sky_top_color = def.get("sky_top", Color(0.10, 0.03, 0.10))
+				sm.sky_horizon_color = def.get("sky_horizon", Color(0.42, 0.06, 0.10))
+				sm.ground_bottom_color = Color(0.05, 0.02, 0.05)
+				sm.ground_horizon_color = Color(0.24, 0.05, 0.08)
 			"cruise":
 				sm.sky_top_color = def.get("sky_top", Color(0.15, 0.28, 0.45))
 				sm.sky_horizon_color = def.get("sky_horizon", Color(0.45, 0.55, 0.65))
@@ -129,11 +139,17 @@ static func make_env(lv: Node3D) -> void:
 	else:
 		env.background_mode = Environment.BG_COLOR
 		env.background_color = fogc
+		# 洞穴没有天空。背景若用雾色会在地形边缘露出一层灰，像露天；
+		# 压暗到接近黑，边缘就融进洞里。
+		if visual_builder == "cave":
+			env.background_color = fogc.darkened(0.62)
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	# 环境光颜色跟着雾色走，但太空站、洞穴这类雾色接近纯黑的层，
 	# 环境光颜色也会被压成黑——那样 ambient 能量调多高都照不亮墙面。
 	# 这里给每个通道一个下限，只影响原本就极暗的层，亮层的配色不变。
 	var amb_col: Color = def.get("amb_col", fogc.lightened(0.30))
+	if visual_builder == "cave" and not def.has("amb_col"):
+		amb_col = Color(0.32, 0.36, 0.40)
 	env.ambient_light_color = Color(maxf(amb_col.r, 0.35), maxf(amb_col.g, 0.35), maxf(amb_col.b, 0.35))
 	# 室内环境光：这是"铺底光"，最可靠的可见度来源。
 	# 实测教训：只靠点光源没用 —— L2 管道层有 82 盏灯、能量 3.84、范围 7.5 米，
@@ -249,14 +265,15 @@ static func make_env(lv: Node3D) -> void:
 	}
 
 	# 环境参数打一行，headless 和正常启动都能看到（也方便对截图）。
-	print("[env] %s tonemap=ACES exp=%.2f ssao=%.2f ssil=%s ssr=%s fog=%s vol=%.4f glow=%.2f/%.2f tint=%s" % [
+	print("[env] %s tonemap=ACES exp=%.2f ssao=%.2f ssil=%s ssr=%s fog=%s vol=%.4f glow=%.2f/%.2f tint=%s amb=%.2f/%s" % [
 		lid, env.tonemap_exposure, env.ssao_intensity, str(env.ssil_enabled), str(env.ssr_enabled),
 		("volumetric" if env.volumetric_fog_enabled else "depth"),
 		(env.volumetric_fog_density if env.volumetric_fog_enabled else env.fog_density),
-		env.glow_intensity, env.glow_hdr_threshold, grade_tint.to_html(false)])
+		env.glow_intensity, env.glow_hdr_threshold, grade_tint.to_html(false),
+		env.ambient_light_energy, env.ambient_light_color.to_html(false)])
 
 	if outdoor:
-		_make_sun(lv, builder, def)
+		_make_sun(lv, visual_builder, def)
 
 ## 用雾色推一个很淡的色偏：先按亮度归一，再往白里拉 85%。
 ## 结果只带一点冷暖，不会把整层染成单色。
@@ -288,6 +305,13 @@ static func _make_sun(lv: Node3D, builder: String, def: Dictionary) -> void:
 			sun.light_energy = float(def.get("sun_e", 0.35))
 			sun.light_color = Color(0.85, 0.90, 1.0)
 			sun.shadow_enabled = Settings.shadows
+		"abstract":
+			# L404 没有真实太阳。给一盏低能量的洋红定向光，把悬浮体块的
+			# 受光面压成同一种病态色，阴影关掉，几何自己制造错位。
+			sun.light_energy = float(def.get("sun_e", 0.55))
+			sun.light_color = Color(1.0, 0.34, 0.46)
+			sun.rotation_degrees = Vector3(-28, 48, 12)
+			sun.shadow_enabled = false
 		"cruise":
 			sun.light_energy = float(def.get("sun_e", 0.55))
 			sun.light_color = Color(1.0, 0.95, 0.85)

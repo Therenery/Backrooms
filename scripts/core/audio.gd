@@ -270,7 +270,9 @@ func ambience(def: Dictionary) -> void:
 	var amb_type: String = str(def.get("amb", "hum")).to_lower().strip_edges()
 	var target_db: float = float(def.get("amb_vol", -12.0))
 	var level_id: String = str(def.get("id", "L0"))
-	
+	# 洞穴混响先挂上，再处理底噪交叉淡化；这样提前 return 也不会漏掉声学环境。
+	_apply_space(def)
+
 	var stream: AudioStream = null
 	var new_key: String = level_id + ":" + amb_type + ":" + str(target_db)
 	if amb_type == "none" or amb_type == "":
@@ -322,6 +324,37 @@ func _pick_amb_stream(prefix: String, level_id: String) -> AudioStream:
 		return null
 	var idx: int = abs(level_id.hash()) % arr.size()
 	return get_sample(str(arr[idx]))
+
+## 洞穴声学。Wiki 的 Level 8 原文写 "Sounds echo louder"，
+## 仅靠底噪无法表现岩壁反射；这里给 Ambience 与 SFX 总线各挂一个混响，
+## 离开 L8 时移除。两条总线都走 Master，不会污染 UI 与音乐。
+func _apply_space(def: Dictionary) -> void:
+	var cave := str(def.get("id", "")) == "L8"
+	_set_bus_reverb("Ambience", cave)
+	_set_bus_reverb("SFX", cave)
+
+func _set_bus_reverb(bus_name: String, on: bool) -> void:
+	var idx := AudioServer.get_bus_index(bus_name)
+	if idx < 0:
+		return
+	var found := -1
+	for i in range(AudioServer.get_bus_effect_count(idx)):
+		var eff := AudioServer.get_bus_effect(idx, i)
+		if eff != null and bool(eff.get_meta("cave_reverb", false)):
+			found = i
+			break
+	if on and found < 0:
+		var rev := AudioEffectReverb.new()
+		rev.room_size = 0.86
+		rev.damping = 0.34
+		rev.spread = 0.75
+		rev.predelay_msec = 26.0
+		rev.wet = 0.34
+		rev.dry = 1.0
+		rev.set_meta("cave_reverb", true)
+		AudioServer.add_bus_effect(idx, rev)
+	elif not on and found >= 0:
+		AudioServer.remove_bus_effect(idx, found)
 
 func _process(delta: float) -> void:
 	if not _amb_fading:
