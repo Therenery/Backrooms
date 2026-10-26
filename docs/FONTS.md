@@ -25,7 +25,9 @@ python tools/fonts/verify_fonts.py
 
 `--source-dir` 需包含完整版 `NotoSansSC-Regular.otf` 与
 `NotoSansSC-Bold.otf`。完整字体不入库（单字重约 16 MB），可从
-Google Fonts / notofonts 获取；本机备份在 `F:/__AI__/_shared/`。
+Google Fonts / notofonts 获取；本机备份是
+`F:/__AI__/_shared/NotoSansSC-*.otf.bak`，复制并去掉 `.bak` 后缀后
+即可直接作为 `--source-dir`。
 
 脚本的取字规则：
 

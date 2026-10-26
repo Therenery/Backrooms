@@ -62,4 +62,5 @@ CATALOG 逻辑名、geom 动态拼路径的 tex_id、gltf/glb 外挂贴图 uri �
 2. **exe 109 MB**：本机只装了 mono 导出模板；项目纯 GDScript，换 non-mono
    模板可省 ~60 MB（需另装模板）。
 3. user_partygoer_0.png 等实体贴图 2K 保留（近景特写，压缩观感优先）。
-4. McpInteractionServer（9090 端口）仍编进正式包，属 dev 面向遗留，发布前可裁。
+4. McpInteractionServer 仍编进正式包，但非调试构建下 `_ready()` 直接停止处理
+   且不监听端口；若要进一步缩包，可在导出前裁掉这个 Autoload。
