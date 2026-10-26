@@ -433,12 +433,10 @@ func _populate(holder: Node3D, data) -> Dictionary:
 		var z := float(i) * cell
 		bb.box(Vector3(0, H - 0.035, z - 0.030), Vector3(S, H - 0.005, z + 0.030))
 
-	# LOOK5 灯盘：壳体（并入龙骨 mesh）+ 深色边框 + 独立漫射罩（自发光）。
-	# 旧版漫射罩顶面与壳体底面完全共面（都从 lp.y+0.010 起），深度测试打架，
-	# 从下面看是一块死白的塑料片，自发光根本看不出。
-	# 现在从上到下：壳体 H-0.055 → 深色边框 H-0.078 → 漫射罩 H-0.100，
-	# 白灯盘外面留一圈 2 厘米的深色铝框，天花板上才认得出这是一盏灯，
-	# 而不是天花板自己发白。
+	# LOOK5 灯盘：浅色铝壳 + 大面积自发光漫射罩 + 一根中缝压条。
+	# 旧版用两根细灯管，远看只剩深色壳体的底边，灯盘像一根黑条。
+	# 现在漫射罩占灯盘底面 90%，从十几米外也是一块亮面；中缝压条保留
+	# 双管灯的识别特征，浅色壳体则把灯盘和天花板区分开。
 	var fx_b := Geom.Builder.new()
 	fx_b.mat = _mats["fixture"]
 	fx_b.want_tangents = false
@@ -449,15 +447,14 @@ func _populate(holder: Node3D, data) -> Dictionary:
 		var lc: Vector2i = ld["cell"]
 		var lp := Grid.local_cell_center(lc, def)
 		lp.y = H
-		# 壳体：1.32×0.68，贴顶
-		bb.box(lp + Vector3(-0.66, -0.055, -0.34), lp + Vector3(0.66, 0.015, 0.34))
-		# 深色铝边框：1.28×0.64，压在壳体下沿
-		frame_b.box(lp + Vector3(-0.64, -0.078, -0.32), lp + Vector3(0.64, -0.052, 0.32))
-		# 两根灯管：各 1.12×0.21，中间留 10 厘米暗缝，缝里露出的是深色边框。
-		# 一整块白色漫射板在天花板上就是一块白塑料；两根管才是荧光灯盘的识别特征。
-		for tz in [-0.155, 0.155]:
-			fx_b.box(lp + Vector3(-0.56, -0.100, tz - 0.105),
-					lp + Vector3(0.56, -0.074, tz + 0.105))
+		# 壳体：1.32×0.68，贴顶，浅灰铝壳。
+		# 壳体走 frame 材质而不是龙骨材质，侧面才不会在远处变成一根黑条。
+		frame_b.box(lp + Vector3(-0.66, -0.040, -0.34), lp + Vector3(0.66, 0.015, 0.34))
+		# 漫射罩：1.24×0.60，比壳体小 4 厘米，露一圈浅色边框
+		fx_b.box(lp + Vector3(-0.62, -0.058, -0.30), lp + Vector3(0.62, -0.038, 0.30))
+		# 中缝压条：2.4 厘米宽，贯穿 1.24 米，暗示两根灯管。
+		# 压条底面必须低于闪烁薄板（H-0.064），否则频闪时会被薄板盖住。
+		frame_b.box(lp + Vector3(-0.62, -0.068, -0.012), lp + Vector3(0.62, -0.036, 0.012))
 
 	_add_builder(holder, tb)
 	_add_builder(holder, bb)
@@ -516,17 +513,15 @@ func _populate(holder: Node3D, data) -> Dictionary:
 			level.lights_all.append(l)
 		var flick := bool(ld.get("flicker", false))
 		if flick:
-			# 闪烁灯盘：只盖住两根灯管，不能铺一整个 1.12×0.52 的白面。
-			# 旧版是一整块平面，正好把两根管和中间的暗缝全糊掉，
-			# 从下面看就是一块不会发光的白板——用户说的"像块白塑料"。
+			# 闪烁灯盘：整块漫射罩下方 2 毫米处再盖一层自发光薄板，
+			# 由 level_runtime 同步调制亮度；中缝压条在两层之下，始终可见。
 			var fm := _fixture_material()
 			var fl_b := Geom.Builder.new()
 			fl_b.mat = fm
 			fl_b.want_tangents = false
-			for tz in [-0.155, 0.155]:
-				fl_b.box(Vector3(-0.56, -0.002, tz - 0.105), Vector3(0.56, 0.0, tz + 0.105))
+			fl_b.box(Vector3(-0.615, -0.064, -0.295), Vector3(0.615, -0.060, 0.295))
 			var fmi2 := fl_b.build(fm)
-			fmi2.position = Vector3(lp2.x, H - 0.102, lp2.z)
+			fmi2.position = Vector3(lp2.x, H, lp2.z)
 			fmi2.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			holder.add_child(fmi2)
 			flickers.append({"l": l, "base": l.light_energy,
@@ -2331,9 +2326,10 @@ func _make_materials() -> void:
 	_mats["pipe"] = Geom.plain_material("chunk_pipe", Color(0.19, 0.20, 0.21), 0.48)
 	_mats["partition"] = Geom.plain_material("chunk_partition", Color(0.52, 0.45, 0.32), 0.92)
 	_mats["fixture"] = _fixture_material()
-	# 灯盘的深色铝框：白灯盘必须有边框，否则和天花板的白色糊成一片。
+	# 灯盘的浅灰铝框：比漫射罩暗一档，足够把灯盘和天花板分开，
+	# 又不会在远处糊成一根黑条。
 	_mats["fixture_frame"] = Geom.plain_material("chunk_fixture_frame",
-		Color(0.20, 0.195, 0.19), 0.42, 0.55)
+		Color(0.62, 0.60, 0.55), 0.55)
 	_mats["stain"] = _stain_material()
 
 func _pbr(info: Dictionary) -> Material:
@@ -2347,15 +2343,15 @@ func _pbr(info: Dictionary) -> Material:
 		float(info.get("tile_meters", 2.0)), tint, extra)
 
 func _fixture_material() -> StandardMaterial3D:
-	# LOOK5 荧光灯漫射罩：unshaded（不参与光照，永远按自己的亮度出图）+
-	# 自发光 2.2。HDR 值约 3.1，稳过 glow 阈值 1.0，才有灯盘周围的光晕；
-	# 旧版 2.4 全部被 ACES 压到 0.9 上下，看起来就是一块白塑料。
+	# LOOK5 荧光灯漫射罩：unshaded + 自发光 3.6。
+	# 漫射罩面积大，3.6 已经能稳定越过 glow 阈值（1.05），
+	# 灯盘周围有一圈柔光，又不会把整块天花板一起点亮。
 	var m := StandardMaterial3D.new()
 	m.albedo_color = Color(0.90, 0.88, 0.82)
 	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	m.emission_enabled = true
-	m.emission = Color(1.0, 0.93, 0.78)
-	m.emission_energy_multiplier = 6.0
+	m.emission = Color(1.0, 0.94, 0.80)
+	m.emission_energy_multiplier = 3.6
 	return m
 
 func _stain_material() -> StandardMaterial3D:

@@ -239,9 +239,9 @@ static func _add_loot(d, id: String, cell: Vector2i, count: int, ox: int, oz: in
 	d.loot.append({"id": id, "cell": cell, "count": count, "ox": ox, "oz": oz})
 
 static func _add_light(d, cell: Vector2i, st: Array, color_id: int = 0) -> void:
-	# LOOK5：能量 1.45~1.75 → 3.4~3.9、射程 9.5~12 → 8~9。
-	# 衰减指数提到 1.15 之后，同样的能量在 3 米外只剩三成；
-	# 提高能量并把射程收近，才能在灯下压出一块明确的光池，灯与灯之间暗下去。
+	# LOOK5：衰减指数 1.15、能量 2.2~2.5、射程 7.6~8.4 米。
+	# 能量再高、射程再远，几盏灯就会把整块区域摊平成一块亮板；
+	# 现在 3 米外只剩约三成照度，灯下有光池，灯与灯之间能暗下去。
 	d.lights.append({
 		"cell": cell,
 		"energy": 2.2 + 0.3 * _randf(st),

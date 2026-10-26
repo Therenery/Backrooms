@@ -258,12 +258,20 @@ def make_paper(size: int) -> None:
     edge = np.minimum(np.minimum(xx, size - 1 - xx), np.minimum(yy, size - 1 - yy))
     edge = np.clip(edge / (size * 0.10), 0.0, 1.0)
     yellow = 1.0 - edge
-    lum = lum * (1.0 - yellow * 0.06)
+    lum = lum * (1.0 - yellow * 0.09)
+
+    # 回收纸的深色纤维点：近看能看出纸浆里的杂质
+    fleck = np.zeros((size, size))
+    for _ in range(int(size * size / 900)):
+        cx = int(rng.integers(0, size))
+        cy = int(rng.integers(0, size))
+        stamp(fleck, cx, cy, rng.uniform(0.4, 0.9), rng.uniform(0.25, 0.55), soft=0.4)
 
     diff = base[None, None, :] * lum[:, :, None]
-    diff[..., 2] *= (1.0 - yellow * 0.14)
+    diff[..., 2] *= (1.0 - yellow * 0.18)
+    diff *= (1.0 - fleck[..., None] * 0.30)
 
-    # 几处咖啡渍 / 指印
+    # 几处咖啡渍 / 指印：污渍中心压暗，边缘留一圈更深的水痕
     stain = np.zeros((size, size))
     for _ in range(4):
         cx = int(rng.integers(0, size))
@@ -271,11 +279,11 @@ def make_paper(size: int) -> None:
         stamp(stain, cx, cy, rng.uniform(size * 0.04, size * 0.10),
               rng.uniform(0.5, 0.9), soft=1.2)
     ring = np.clip(stain - np.roll(np.roll(stain, 2, axis=0), 2, axis=1), 0, 1)
-    diff *= (1.0 - stain[..., None] * 0.10)
-    diff[..., 0] *= (1.0 - ring * 0.10)
-    diff *= (1.0 - ring[..., None] * 0.08)
+    diff *= (1.0 - stain[..., None] * 0.18)
+    diff[..., 0] *= (1.0 - ring * 0.14)
+    diff *= (1.0 - ring[..., None] * 0.10)
 
-    h = fiber * 0.6 + mottle * 0.2
+    h = fiber * 0.6 + mottle * 0.2 + fleck * 0.35
     h = (h - h.min()) / max(h.max() - h.min(), 1e-6)
     rough = 0.90 + (fbm(size, 24, 2, rng) - 0.5) * 0.06
     rough = rough * (1.0 - stain * 0.18)

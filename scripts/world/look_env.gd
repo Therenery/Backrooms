@@ -18,15 +18,16 @@ extends RefCounted
 ## 2026-10-26 LOOK2：新增 fog_tint（雾色温按层定调）与 ssr（湿地/瓷砖层开反射）。
 const LOOK := {
 	# L0 暖黄：潮湿地毯 + 荧光灯管的经典黄。
-	# LOOK5：环境光倍率 0.95 → 0.58。0.95 是一层没有方向的白底光，
-	# 把灯下的光池和灯之间的暗部一起抬平，整层看起来没有照明来源。
-	# 压下去之后曝光补到 1.06，天花板的亮斑和地上的光池才浮得出来。
-	# 体积雾 0.011 → 0.030：二十米外透射只剩 0.55，走廊尽头自然化进黄雾里。
-	"L0": {"exp": 1.02, "contrast": 1.03, "sat": 1.00, "tint": Color(1.00, 1.01, 0.97),
+	# LOOK5：环境光倍率压到 0.44，去掉那层没有方向的铺底光，
+	# 灯下的光池和灯之间的暗部才分得开。
+	# 曝光 1.02 → 0.97、辉光 0.65 → 0.58：灯盘加大后高光更多，
+	# 这两项往下收一档，把超过 0.95 的像素压回 2% 以内。
+	# 体积雾 0.022 + 深度雾 0.006：二十米外透射剩约六成，走廊尽头化进黄雾里。
+	"L0": {"exp": 0.97, "contrast": 1.03, "sat": 1.00, "tint": Color(1.00, 1.01, 0.97),
 		"fog_tint": Color(0.98, 0.92, 0.76), "ssao": 1.40, "vol": 0.022,
 		"vol_len": 64.0, "vol_aniso": 0.25, "vol_amb": 0.15,
 		"depth_fog": true, "depth_fog_d": 0.006,
-		"amb_mult": 0.44, "glow": 0.65, "glow_thr": 1.05,
+		"amb_mult": 0.44, "glow": 0.58, "glow_thr": 1.05,
 		"lift": 0.012, "grain": 0.020, "vig": 0.13},
 	# L1 灰绿：潮湿仓库的混凝土青灰。LOOK3：曝光与环境光同步抬一档。
 	"L1": {"exp": 1.05, "contrast": 1.04, "sat": 0.92, "tint": Color(0.97, 1.00, 0.96),
@@ -249,8 +250,8 @@ static func make_env(lv: Node3D) -> void:
 	env.glow_intensity = float(look.get("glow", 0.40))
 	env.glow_bloom = 0.03
 	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SCREEN
-	# LOOK5：阈值 1.00 → 1.15。灯盘 HDR 5.0 仍然过阈值，
-	# 但被灯照亮的白天花板（约 1.2）会被挡在阈值外，不再跟着一起泛白。
+	# LOOK5：阈值 1.00 → 1.05，灯盘自发光 3.6 仍然过阈值，
+	# 被灯照亮的白天花板会被挡在阈值外，不再跟着一起泛白。
 	env.glow_hdr_threshold = float(look.get("glow_thr", 1.00))
 	env.glow_hdr_scale = 1.0
 	# 只留中高层级的辉光，低层大面积糊光既不好看也费带宽。
