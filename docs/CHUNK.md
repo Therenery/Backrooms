@@ -1,6 +1,6 @@
 # 分块无限生成（Chunked Infinite Generation）
 
-> 对象：分块无限生成体系。最初只服务 Level 0「阈限」，现已覆盖 18 个层定义；
+> 对象：分块无限生成体系。最初只服务 Level 0「阈限」，现已覆盖 19 个层定义；
 > 下面以 L0 为样板说明哈希、接缝、流式与性能，Layer 1 的生成器与原页依据见 `docs/L1.md`。
 > 所有数字都是本机 headless 实测（Godot 4.7.2-stable mono，Forward+，种子 20261026），复现命令见文末。
 
@@ -38,6 +38,7 @@ scripts/world/chunk/
   gen/chunk_maze.gd    管道/熄灯/编号之门等迷宫变体
   gen/chunk_rooms.gd   房间类通用生成器（station/office/hotel…）
   gen/chunk_outdoor.gd 室外生成器（洞穴/抽象/山巅）
+  gen/chunk_suburbs.gd L9 郊区生成器（街道/住宅/院落/地标）
 ```
 
 分层的意义：`chunk_data` 与各生成器完全不碰引擎节点，所以探针可以在无场景的情况下把 10 000 块跑完（0.605 ms/块），也可以在将来直接丢进线程池。`chunk_streamer` 是唯一把数据变成节点的地方。
@@ -55,6 +56,7 @@ scripts/world/chunk/
 | L5 | 恐怖酒店 | rooms | hotel | |
 | L6 | 熄灯 | maze | lightsout | |
 | L8 | 洞穴系统 | outdoor | cave | |
+| L9 | 郊区 | suburbs | — | 街道/可进入住宅，见 `docs/L9.md` |
 | L21 | 编号之门 | maze | fourdoors | |
 | L61 | 零食层 | rooms | snack | |
 | L93 | 山巅 | outdoor | mountain | |
@@ -306,7 +308,8 @@ PROBE outpost_computer PASS
    - 实体标记（`ChunkData.entity`）只有布尔值，没有种类与网络 id，还没有真正生成实体。
 4. **存档只覆盖掉落与容器。** 已捡走的补给、搜刮过的固定容器现在会落盘；开过的门、墙上的记号、掉在地上的动态物品仍不记录，重进同一层会恢复原状。分块地图本身可复现，其余动态状态还没有容器。
 5. **`_tick_flicker` 用全局 `randf()`。** 每帧对上百盏灯取随机数，帧率不同则消耗序列不同。视觉上无感，但严格确定性要求下这是个缺口。
-6. **室外生成器只有平地占位。** `chunk_outdoor.gd` 只保证接口能跑通，没有地形、没有植被、没有天空盒联动。
+6. **L9 郊区是平地。** 草坪用一张平面，街道与房屋全部程序化；没有地形起伏、
+   没有可开合的门扇，街区密度固定为每块两户。
 7. **`chunk_streamer` 与 `PropBatch` 未合并。** 每块 0~2 件道具是独立节点，25 块最多 50 个额外 draw call。当前实测 193~204 draw call，还有余量。
 
 ---

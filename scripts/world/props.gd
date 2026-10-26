@@ -474,6 +474,9 @@ class Fixture extends Prop:
 	var used := false
 	var remove_on_take := false
 	var collide := false
+	## true 时额外生成一个 WORLD 层碰撞盒。分块层的车辆用它挡住玩家，
+	## 小型固定件只保留 INTERACT 层，避免走廊里到处是隐形墙。
+	var solid := false
 	var color := Color(0.5, 0.5, 0.5)
 	var sound := ""
 
@@ -498,6 +501,58 @@ class Fixture extends Prop:
 				add_child(Props.box_mesh(Vector3(0.035, 0.85, 0.035),
 					Geom.plain_material("l0fix_mop", Color(0.52, 0.42, 0.28), 0.9),
 					Vector3(0.16, 0.62, 0.02)))
+			elif shape == "mailbox" or shape == "gate" or shape == "tap" \
+					or shape == "bin" or shape == "breaker" or shape == "car":
+				var mat := Geom.plain_material("l9fix_" + shape, color, 0.82)
+				var b := Geom.Builder.new()
+				b.mat = mat
+				# 纯色材质不需要 UV 与切线；关掉后每件固定件少一半提交开销。
+				b.want_tangents = false
+				b.want_uv = false
+				if shape == "mailbox":
+					b.box(Vector3(-0.045, 0.0, -0.045), Vector3(0.045, 0.98, 0.045))
+					b.box(Vector3(-0.18, 0.98, -0.24), Vector3(0.18, 1.22, 0.24))
+					b.box(Vector3(0.18, 1.06, -0.02), Vector3(0.24, 1.18, 0.02))
+				elif shape == "gate":
+					# 门扇按敞开 90° 摆放，立在围栏缺口一侧，不挡通行。
+					for sx in [-0.82, 0.82]:
+						b.box(Vector3(sx - 0.05, 0.0, -0.03), Vector3(sx + 0.05, 1.02, 0.03))
+					for yy in [0.22, 0.58, 0.94]:
+						b.box(Vector3(-0.86, yy, -0.025), Vector3(0.86, yy + 0.07, 0.025))
+					for k in range(7):
+						var px := -0.78 + float(k) * 0.26
+						b.box(Vector3(px - 0.03, 0.10, -0.02), Vector3(px + 0.03, 0.98, 0.02))
+				elif shape == "bin":
+					# 方形镀锌垃圾桶：四面筒壁 + 桶底 + 斜盖。
+					b.box(Vector3(-0.28, 0.0, -0.28), Vector3(0.28, 0.06, 0.28))
+					b.box(Vector3(-0.28, 0.06, -0.28), Vector3(-0.23, 0.88, 0.28))
+					b.box(Vector3(0.23, 0.06, -0.28), Vector3(0.28, 0.88, 0.28))
+					b.box(Vector3(-0.23, 0.06, -0.28), Vector3(0.23, 0.88, -0.23))
+					b.box(Vector3(-0.23, 0.06, 0.23), Vector3(0.23, 0.88, 0.28))
+					b.box(Vector3(-0.30, 0.88, -0.30), Vector3(0.30, 0.96, 0.30))
+				elif shape == "breaker":
+					b.box(Vector3(-0.27, 0.0, -0.15), Vector3(0.27, 1.00, 0.15))
+					b.box(Vector3(-0.22, 0.10, -0.175), Vector3(0.22, 0.92, -0.145))
+					b.box(Vector3(-0.20, 0.16, -0.19), Vector3(0.20, 0.86, -0.17))
+					b.box(Vector3(-0.045, 1.00, -0.045), Vector3(0.045, 1.85, 0.045))
+					b.box(Vector3(-0.05, 1.72, -0.05), Vector3(0.05, 1.80, 0.05))
+				elif shape == "car":
+					# 低模轿车：车身、车厢、四个轮子、前后保险杠。
+					b.box(Vector3(-0.92, 0.30, -2.18), Vector3(0.92, 0.96, 2.18))
+					b.box(Vector3(-0.78, 0.96, -1.12), Vector3(0.78, 1.48, 1.10))
+					b.box(Vector3(-0.70, 1.02, -1.28), Vector3(0.70, 1.40, -1.04))
+					for sx in [-0.86, 0.86]:
+						for sz in [-1.48, 1.48]:
+							b.box(Vector3(sx - 0.14, 0.0, sz - 0.34),
+								Vector3(sx + 0.14, 0.62, sz + 0.34))
+					b.box(Vector3(-0.98, 0.34, -2.26), Vector3(0.98, 0.50, -2.14))
+					b.box(Vector3(-0.98, 0.34, 2.14), Vector3(0.98, 0.50, 2.26))
+				else:
+					b.box(Vector3(-0.14, 0.0, -0.14), Vector3(0.14, 0.08, 0.14))
+					b.box(Vector3(-0.045, 0.06, -0.045), Vector3(0.045, 0.86, 0.045))
+					b.box(Vector3(0.045, 0.72, -0.035), Vector3(0.30, 0.79, 0.035))
+					b.box(Vector3(-0.09, 0.80, -0.09), Vector3(0.09, 0.86, 0.09))
+				add_child(b.build(mat))
 			else:
 				add_child(Props.box_mesh(box, Geom.plain_material("l0fix_" + model, color, 0.9),
 					Vector3(0, box.y * 0.5, 0)))
@@ -511,6 +566,17 @@ class Fixture extends Prop:
 		collision_mask = 0
 		monitoring = false
 		monitorable = true
+		if solid:
+			var sb := StaticBody3D.new()
+			sb.collision_layer = Geom.LAYER_WORLD
+			sb.collision_mask = 0
+			var scs := CollisionShape3D.new()
+			var sbox := BoxShape3D.new()
+			sbox.size = box
+			scs.shape = sbox
+			scs.position = Vector3(0, box.y * 0.5, 0)
+			sb.add_child(scs)
+			add_child(sb)
 
 	func interact(p) -> void:
 		if not enabled or (used and once):
@@ -618,7 +684,9 @@ class Sign extends Prop:
 	func ilabel(_p) -> String:
 		return (text_zh if au("L").current == "zh" else text_en)
 	func interact(_p) -> void:
-		pass
+		var a = au("Audio")
+		if a != null:
+			a.play_world("world/page", global_position)
 
 # ---------- 工厂 ----------
 

@@ -217,6 +217,8 @@ const STRINGS := {
 	"interact_signs": ["沿指示牌走", "Follow the signs"],
 	"interact_tower": ["爬上水塔", "Climb the water tower"],
 	"interact_gate": ["穿过大门", "Go through the gate"],
+	"interact_mailbox": ["查看邮箱", "Check the mailbox"],
+	"interact_tap": ["接水", "Use the tap"],
 	"interact_window": ["查看窗户", "Check window"],
 
 	# 物品栏 / 合成

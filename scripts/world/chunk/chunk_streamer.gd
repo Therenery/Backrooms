@@ -24,6 +24,8 @@ const LIGHT_INNER_R := 1
 const DOOR_W := 1.10
 const DOOR_H := 2.18
 const WALL_T := 0.30
+## L9 郊区车库宽；与 chunk_suburbs.gd 的 GARAGE_W 保持一致。
+const GARAGE_W := 3.0
 ## 分块补给的确定性 uid：第 44 位是分块标记，随后 16+16+12 位依次是
 ## 块 x、块 z 与数组下标。动态掉落的 uid 从 1 递增，不会撞上这个区间。
 const CHUNK_UID_BASE := 1 << 44
@@ -77,6 +79,9 @@ var _far_ridge: MeshInstance3D = null
 var _weather: CPUParticles3D = null
 ## L404 的无限暗色底板，用来兜住 5×5 窗口之外的地平线。
 var _ground_skirt: MeshInstance3D = null
+var _skirt_y := -1.6
+## L9 的低空雾团，跟着玩家平移。
+var _mist: CPUParticles3D = null
 ## 已经生成过切出点的块，避免卸载重载后同一个洞里反复冒切出点。
 var _out_tear_chunks := {}
 
@@ -224,7 +229,9 @@ func tick(_delta: float) -> void:
 	if _weather != null:
 		_weather.global_position = Vector3(p.global_position.x, p.global_position.y + 14.0, p.global_position.z)
 	if _ground_skirt != null:
-		_ground_skirt.global_position = Vector3(p.global_position.x, -1.6, p.global_position.z)
+		_ground_skirt.global_position = Vector3(p.global_position.x, _skirt_y, p.global_position.z)
+	if _mist != null:
+		_mist.global_position = Vector3(p.global_position.x, p.global_position.y + 1.2, p.global_position.z)
 
 	if not _pending.is_empty():
 		var next: Vector2i = _pending.pop_front()
@@ -524,6 +531,8 @@ func _populate(holder: Node3D, data) -> Dictionary:
 func _populate_outdoor(holder: Node3D, data) -> Dictionary:
 	_pt = Time.get_ticks_usec()
 	var kit := str(data.outdoor_kit)
+	if kit == "suburb":
+		return _populate_suburb(holder, data)
 	var mats := _outdoor_materials(kit)
 	var builders := {}
 	_out_terrain_builders(data, mats, builders, false)
@@ -604,6 +613,587 @@ func _populate_outdoor(holder: Node3D, data) -> Dictionary:
 	var ent := _out_spawn_entity(holder, data, walk)
 	_mark("entity")
 	return {"data": data, "walk": walk, "lights": lights, "flickers": flickers, "entity": ent}
+
+# =====================================================================================
+# L9 郊区：平地 + 街道板 + 可进入的住宅 + 前后院
+# =====================================================================================
+
+## 郊区块的组装顺序与室外层不同：草坪是一整张平面（郊区全平），
+## 街道/人行道/路缘是几块薄板，房屋与围栏按材质合批。这样每块只有
+## 十几个 MeshInstance，不会因为两栋房子变成几百个节点。
+func _populate_suburb(holder: Node3D, data) -> Dictionary:
+	_pt = Time.get_ticks_usec()
+	var mats := _outdoor_materials("suburb")
+	var S := float(data.size)
+
+	var pm := PlaneMesh.new()
+	pm.size = Vector2(S, S)
+	var lawn := MeshInstance3D.new()
+	lawn.mesh = pm
+	lawn.material_override = mats["lawn"]
+	lawn.position = Vector3(S * 0.5, 0.0, S * 0.5)
+	lawn.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	lawn.name = "SuburbLawn"
+	holder.add_child(lawn)
+
+	# 平地碰撞用一个盒子，省掉把 289 个地形四边形塞进凹多边形。
+	var body := StaticBody3D.new()
+	body.collision_layer = Geom.LAYER_WORLD
+	body.collision_mask = 0
+	holder.add_child(body)
+	_add_box_shape(body, Vector3(0.0, -0.40, 0.0), Vector3(S, 0.0, S))
+	_mark("terrain")
+
+	var fb := {}
+	_sub_roads(data, mats, fb)
+	_sub_features(holder, data, mats, fb, body)
+	_mark("features")
+
+	# 只把真正挡人的几何并进碰撞：墙、金属杆件与树干。围栏每段单独建盒子；
+	# 路面/人行道只有几厘米高，合进去会在脚下形成一道小台阶。
+	var collision := PackedVector3Array()
+	for key in fb.keys():
+		var b: Geom.Builder = fb[key]
+		var mi := _add_builder(holder, b)
+		if mi != null:
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+			if key in ["wall", "metal", "bark"]:
+				collision.append_array(b.verts)
+	if not collision.is_empty():
+		var shape := ConcavePolygonShape3D.new()
+		shape.set_faces(collision)
+		var cs := CollisionShape3D.new()
+		cs.shape = shape
+		body.add_child(cs)
+	_mark("collision")
+
+	var lights: Array = []
+	var flickers: Array = []
+	for ld in data.lights:
+		var l := OmniLight3D.new()
+		l.light_color = _out_light_color(int(ld.get("color", 0)))
+		l.light_energy = float(ld.get("energy", 1.0))
+		l.omni_range = float(ld.get("range", 8.0))
+		# 衰减稍陡，光会落在灯下与窗前，不会把整条街摊平。
+		l.omni_attenuation = 0.85
+		l.shadow_enabled = false
+		l.position = ld.get("pos", Vector3.ZERO)
+		holder.add_child(l)
+		lights.append(l)
+		if level != null:
+			level.lights_all.append(l)
+		if bool(ld.get("flicker", false)):
+			flickers.append({
+				"l": l, "base": l.light_energy,
+				"seed": Grid.hash01(seed, data.cx, data.cz, 0x51F15EED) * 100.0,
+				"fx": null,
+			})
+	if level != null:
+		for f in flickers:
+			level.flickers.append(f)
+	_mark("lights")
+
+	_add_props(holder, data, data.cell)
+	_add_loot(holder, data, data.cell)
+	_mark("props")
+
+	var walk := _out_walk_points(holder, data)
+	_mark("walk")
+	return {"data": data, "walk": walk, "lights": lights, "flickers": flickers}
+
+## 四条边的半幅路面 + 人行道 + 路缘石。东/西向铺满整块，
+## 南/北向只铺到人行道内侧，避免四个路口叠面。
+func _sub_roads(data, mats: Dictionary, fb: Dictionary) -> void:
+	var S := float(data.size)
+	var road := 3.5
+	var walk := 1.6
+	var curb := 0.16
+	var rb := _ob("asphalt", mats, fb)
+	var wb := _ob("sidewalk", mats, fb)
+	# 车行道：总高 3 cm，玩家脚底与路面差 3 cm，不会形成台阶感。
+	rb.box(Vector3(0.0, 0.0, 0.0), Vector3(road, 0.03, S), 63)
+	rb.box(Vector3(S - road, 0.0, 0.0), Vector3(S, 0.03, S), 63)
+	rb.box(Vector3(road, 0.0, 0.0), Vector3(S - road, 0.03, road), 63)
+	rb.box(Vector3(road, 0.0, S - road), Vector3(S - road, 0.03, S), 63)
+	# 人行道：7 cm，比路面高 4 cm。路缘石与人行道共用材质，少一个批次。
+	wb.box(Vector3(road, 0.0, 0.0), Vector3(road + walk, 0.07, S), 63)
+	wb.box(Vector3(S - road - walk, 0.0, 0.0), Vector3(S - road, 0.07, S), 63)
+	wb.box(Vector3(road + walk, 0.0, road), Vector3(S - road - walk, 0.07, road + walk), 63)
+	wb.box(Vector3(road + walk, 0.0, S - road - walk), Vector3(S - road - walk, 0.07, S - road), 63)
+	# 路缘只在两个路口之间，转角留出坡口。
+	var a0 := road + walk
+	var a1 := S - road - walk
+	wb.box(Vector3(road - curb * 0.5, 0.0, a0), Vector3(road + curb * 0.5, 0.12, a1), 63)
+	wb.box(Vector3(S - road - curb * 0.5, 0.0, a0), Vector3(S - road + curb * 0.5, 0.12, a1), 63)
+	wb.box(Vector3(a0, 0.0, road - curb * 0.5), Vector3(a1, 0.12, road + curb * 0.5), 63)
+	wb.box(Vector3(a0, 0.0, S - road - curb * 0.5), Vector3(a1, 0.12, S - road + curb * 0.5), 63)
+
+func _sub_features(holder: Node3D, data, mats: Dictionary, fb: Dictionary,
+		body: StaticBody3D) -> void:
+	for f in data.features:
+		var t := str(f.get("type", ""))
+		match t:
+			"streetlamp":
+				_sub_lamp(f, mats, fb)
+			"house":
+				_sub_house(f, mats, fb)
+			"fence":
+				_sub_fence(f, mats, fb, body)
+			"driveway":
+				_sub_slab(f, mats, fb, "sidewalk", float(f.get("w", 2.6)), 0.075)
+			"walk_path":
+				_sub_slab(f, mats, fb, "sidewalk", float(f.get("w", 1.0)), 0.085)
+			"puddle":
+				_sub_puddle(f, mats, fb)
+			"leaves":
+				_sub_leaves(f, mats, fb)
+			"dead_tree":
+				_sub_dead_tree(f, mats, fb)
+			"yard_deco":
+				_sub_yard_deco(f, mats, fb)
+			"playground":
+				_sub_playground(f, mats, fb)
+			"powerline":
+				_sub_powerline(f, mats, fb)
+			"airport_sign":
+				_sub_airport_sign(holder, f, mats, fb)
+			"arrow_sign":
+				_sub_sign(holder, f, "沿箭头走  →  L11", "FOLLOW THE ARROW  →  L11", 2.35)
+			"playground_sign":
+				_sub_sign(holder, f, "游乐场的管道", "Playground tubes", 1.85)
+			"powerline_sign":
+				_sub_sign(holder, f, "电线杆", "Power lines", 1.70)
+
+func _sub_sign(holder: Node3D, f: Dictionary, zh: String, en: String, h: float) -> void:
+	var s = PropsScript.sign(zh, en, h)
+	if s == null:
+		return
+	s.position = f.get("pos", Vector3.ZERO)
+	s.rotation.y = float(f.get("yaw", 0.0))
+	holder.add_child(s)
+
+func _sub_slab(f: Dictionary, mats: Dictionary, fb: Dictionary,
+		key: String, w: float, top: float) -> void:
+	var b := _ob(key, mats, fb)
+	var x := float(f.get("x", 0.0))
+	var z0 := float(f.get("z0", 0.0))
+	var z1 := float(f.get("z1", 0.0))
+	b.box(Vector3(x - w * 0.5, 0.0, minf(z0, z1)),
+		Vector3(x + w * 0.5, top, maxf(z0, z1)), 63)
+
+func _sub_lamp(f: Dictionary, mats: Dictionary, fb: Dictionary) -> void:
+	var pos: Vector3 = f.get("pos", Vector3.ZERO)
+	var dir: Vector2 = f.get("dir", Vector2(-1.0, -1.0))
+	var dir3 := Vector3(dir.x, 0.0, dir.y).normalized()
+	var yaw := atan2(dir3.z, dir3.x)
+	var b := _ob("metal", mats, fb)
+	b.box(pos + Vector3(-0.16, 0.0, -0.16), pos + Vector3(0.16, 0.34, 0.16), 63)
+	b.box(pos + Vector3(-0.065, 0.20, -0.065), pos + Vector3(0.065, 5.10, 0.065), 63)
+	var arm_c := pos + Vector3(0.0, 5.02, 0.0) + dir3 * 0.58
+	_add_oriented_box(b, arm_c, Vector3(1.18, 0.09, 0.11), Vector3(0.0, yaw, 0.0))
+	var head := pos + Vector3(0.0, 5.00, 0.0) + dir3 * 1.14
+	b.box(head + Vector3(-0.30, -0.05, -0.16), head + Vector3(0.30, 0.06, 0.16), 63)
+	if int(f.get("lit", 0)) != 0:
+		var g := _ob("lamp_glow", mats, fb)
+		g.box(head + Vector3(-0.24, -0.085, -0.11), head + Vector3(0.24, -0.045, 0.11), 63)
+
+func _sub_puddle(f: Dictionary, mats: Dictionary, fb: Dictionary) -> void:
+	var pos: Vector3 = f.get("pos", Vector3.ZERO)
+	var r := float(f.get("r", 0.7))
+	_add_disk(_ob("puddle", mats, fb), pos, r, 12)
+
+func _sub_fence(f: Dictionary, mats: Dictionary, fb: Dictionary, body: StaticBody3D) -> void:
+	var x0 := float(f.get("x0", 0.0))
+	var x1 := float(f.get("x1", 0.0))
+	var z := float(f.get("z", 0.0))
+	if x1 - x0 < 0.7:
+		return
+	var b := _ob("wood", mats, fb)
+	# 两道横梁 + 立柱 + 顶压条。竖板条省掉：夜里只看得见轮廓，
+	# 却要为每块多出两百多个盒子和一万个顶点。
+	b.box(Vector3(x0, 0.34, z - 0.035), Vector3(x1, 0.40, z + 0.035), 63)
+	b.box(Vector3(x0, 0.76, z - 0.035), Vector3(x1, 0.82, z + 0.035), 63)
+	var n := maxi(2, int((x1 - x0) / 1.90) + 1)
+	for i in range(n):
+		var px := lerpf(x0, x1, float(i) / float(n - 1))
+		b.box(Vector3(px - 0.065, 0.0, z - 0.065), Vector3(px + 0.065, 1.06, z + 0.065), 63)
+	b.box(Vector3(x0, 0.98, z - 0.045), Vector3(x1, 1.04, z + 0.045), 63)
+	# 围栏碰撞用一个整段盒子，比把横梁三角面塞进凹多边形便宜得多。
+	var cs := CollisionShape3D.new()
+	var sh := BoxShape3D.new()
+	sh.size = Vector3(x1 - x0, 1.06, 0.14)
+	cs.shape = sh
+	cs.position = Vector3((x0 + x1) * 0.5, 0.53, z)
+	body.add_child(cs)
+
+func _sub_leaves(f: Dictionary, mats: Dictionary, fb: Dictionary) -> void:
+	var pos: Vector3 = f.get("pos", Vector3.ZERO)
+	var sv := int(f.get("seed", 0))
+	var b := _ob("leaves", mats, fb)
+	for k in range(3):
+		var ox := (Grid.noise01(sv, k, 1, 0x9E11) - 0.5) * 1.5
+		var oz := (Grid.noise01(sv, k, 2, 0x9E12) - 0.5) * 1.5
+		_add_oriented_box(b, pos + Vector3(ox, 0.004 + float(k) * 0.003, oz),
+			Vector3(0.16 + Grid.noise01(sv, k, 3, 0x9E13) * 0.14, 0.012,
+				0.22 + Grid.noise01(sv, k, 4, 0x9E14) * 0.18),
+			Vector3(0.0, Grid.noise01(sv, k, 5, 0x9E15) * TAU, 0.0))
+
+func _sub_dead_tree(f: Dictionary, mats: Dictionary, fb: Dictionary) -> void:
+	var pos: Vector3 = f.get("pos", Vector3.ZERO)
+	var h := float(f.get("h", 3.2))
+	var sv := int(f.get("seed", 0))
+	var b := _ob("bark", mats, fb)
+	var lean := Vector3(
+		(Grid.noise01(sv, 0, 1, 0xA101) - 0.5) * 0.22,
+		0.0,
+		(Grid.noise01(sv, 0, 2, 0xA102) - 0.5) * 0.22)
+	var th := h * 0.62
+	_add_oriented_box(b, pos + Vector3(0.0, th * 0.5, 0.0),
+		Vector3(0.20, th, 0.20), lean)
+	for k in range(3):
+		var ang := TAU * float(k) / 3.0 + Grid.noise01(sv, k, 3, 0xA103) * 1.1
+		var base := pos + Vector3(0.0, th * (0.55 + 0.12 * float(k)), 0.0)
+		var tip := base + Vector3(cos(ang) * h * 0.30, h * (0.24 + 0.06 * float(k)),
+			sin(ang) * h * 0.30)
+		_add_oriented_box(b, (base + tip) * 0.5,
+			Vector3(0.075, base.distance_to(tip), 0.075),
+			Vector3(sin(ang) * 0.35, ang, -cos(ang) * 0.35))
+
+func _sub_yard_deco(f: Dictionary, mats: Dictionary, fb: Dictionary) -> void:
+	var pos: Vector3 = f.get("pos", Vector3.ZERO)
+	var yaw := float(f.get("yaw", 0.0))
+	var kind := int(f.get("kind", 0))
+	var b := _ob("wood", mats, fb)
+	if kind == 0:
+		_add_oriented_box(b, pos + Vector3(0.0, 0.74, 0.0),
+			Vector3(1.70, 0.09, 0.86), Vector3(0.0, yaw, 0.0))
+		for sx in [-0.62, 0.62]:
+			for sz in [-0.32, 0.32]:
+				var leg := pos + Vector3(sx, 0.36, sz)
+				_add_oriented_box(b, leg, Vector3(0.09, 0.72, 0.09), Vector3(0.0, yaw, 0.0))
+		for sx in [-0.98, 0.98]:
+			_add_oriented_box(b, pos + Vector3(sx, 0.45, 0.0),
+				Vector3(0.38, 0.07, 0.84), Vector3(0.0, yaw, 0.0))
+	else:
+		_add_oriented_box(b, pos + Vector3(0.0, 0.44, 0.0),
+			Vector3(1.60, 0.08, 0.46), Vector3(0.0, yaw, 0.0))
+		_add_oriented_box(b, pos + Vector3(0.0, 0.76, 0.21),
+			Vector3(1.60, 0.42, 0.07), Vector3(-0.12, yaw, 0.0))
+		for sx in [-0.62, 0.62]:
+			_add_oriented_box(b, pos + Vector3(sx, 0.22, 0.0),
+				Vector3(0.08, 0.44, 0.40), Vector3(0.0, yaw, 0.0))
+
+func _sub_playground(f: Dictionary, mats: Dictionary, fb: Dictionary) -> void:
+	var pos: Vector3 = f.get("pos", Vector3.ZERO)
+	var yaw := float(f.get("yaw", 0.0))
+	var metal := _ob("metal", mats, fb)
+	var wood := _ob("wood", mats, fb)
+	# 秋千架：两根 A 字腿 + 横梁 + 两副秋千。
+	for side in [-1.9, 1.9]:
+		var base := pos + Vector3(side, 0.0, 0.0)
+		_add_oriented_box(metal, base + Vector3(0.0, 1.22, 0.0),
+			Vector3(0.10, 2.44, 0.10), Vector3(0.0, yaw, 0.0))
+		_add_oriented_box(metal, base + Vector3(0.0, 1.20, 0.0),
+			Vector3(0.09, 2.40, 0.09), Vector3(0.38, yaw, 0.0))
+	_add_oriented_box(metal, pos + Vector3(0.0, 2.44, 0.0),
+		Vector3(4.00, 0.10, 0.10), Vector3(0.0, yaw, 0.0))
+	for sx in [-0.9, 0.9]:
+		for cz in [-0.22, 0.22]:
+			_add_oriented_box(metal, pos + Vector3(sx + cz, 1.72, 0.0),
+				Vector3(0.025, 1.42, 0.025), Vector3(0.0, yaw, 0.0))
+		_add_oriented_box(wood, pos + Vector3(sx, 0.98, 0.0),
+			Vector3(0.42, 0.06, 0.20), Vector3(0.0, yaw, 0.0))
+	# 滑梯：平台、爬梯、斜板。
+	_add_oriented_box(metal, pos + Vector3(3.0, 1.35, 0.0),
+		Vector3(1.20, 0.10, 1.20), Vector3(0.0, yaw, 0.0))
+	for lx in [2.55, 3.45]:
+		for lz in [-0.5, 0.5]:
+			_add_oriented_box(metal, pos + Vector3(lx, 0.68, lz),
+				Vector3(0.08, 1.36, 0.08), Vector3(0.0, yaw, 0.0))
+	_add_oriented_box(metal, pos + Vector3(3.0, 0.62, -0.9),
+		Vector3(0.72, 0.07, 2.10), Vector3(0.62, yaw, 0.0))
+	for k in range(4):
+		_add_oriented_box(metal, pos + Vector3(3.0, 0.18 + float(k) * 0.30, 0.05),
+			Vector3(0.70, 0.05, 0.05), Vector3(0.0, yaw, 0.0))
+	# 原页提到的游乐管道：六块板围出一段可钻的短管。
+	var tube_c := pos + Vector3(-3.1, 0.98, 1.2)
+	for k in range(6):
+		var ang := TAU * float(k) / 6.0
+		var off := Vector3(cos(ang), sin(ang), 0.0) * 0.86
+		_add_oriented_box(metal, tube_c + off,
+			Vector3(0.08, 0.52, 2.60), Vector3(0.0, yaw, ang + PI * 0.5))
+
+func _sub_powerline(f: Dictionary, mats: Dictionary, fb: Dictionary) -> void:
+	var pos: Vector3 = f.get("pos", Vector3.ZERO)
+	var z0 := float(f.get("z0", 6.0))
+	var z1 := float(f.get("z1", 35.0))
+	var metal := _ob("metal", mats, fb)
+	var wood := _ob("bark", mats, fb)
+	var n := 3
+	for i in range(n):
+		var z := lerpf(z0, z1, float(i) / float(n - 1))
+		_add_oriented_box(wood, Vector3(pos.x, 2.9, z),
+			Vector3(0.22, 5.8, 0.22), Vector3.ZERO)
+		_add_oriented_box(wood, Vector3(pos.x, 5.25, z),
+			Vector3(1.90, 0.14, 0.14), Vector3.ZERO)
+		for dx in [-0.78, 0.0, 0.78]:
+			_add_oriented_box(metal, Vector3(pos.x + dx, 5.38, z),
+				Vector3(0.08, 0.18, 0.08), Vector3.ZERO)
+	for dx in [-0.78, 0.0, 0.78]:
+		_add_oriented_box(metal, Vector3(pos.x + dx, 5.32, (z0 + z1) * 0.5),
+			Vector3(0.035, 0.035, z1 - z0), Vector3.ZERO)
+
+func _sub_airport_sign(holder: Node3D, f: Dictionary, mats: Dictionary, fb: Dictionary) -> void:
+	var pos: Vector3 = f.get("pos", Vector3.ZERO)
+	var yaw := float(f.get("yaw", 0.0))
+	var metal := _ob("metal", mats, fb)
+	var wood := _ob("wood", mats, fb)
+	for dx in [-1.25, 1.25]:
+		_add_oriented_box(metal, pos + Vector3(dx, 1.55, 0.0),
+			Vector3(0.12, 3.10, 0.12), Vector3(0.0, yaw, 0.0))
+	_add_oriented_box(wood, pos + Vector3(0.0, 2.45, 0.0),
+		Vector3(3.30, 1.15, 0.10), Vector3(0.0, yaw, 0.0))
+	var lbl := PropsScript.make_label3d("AIRPORT  →", 56, Color(0.86, 0.90, 0.72))
+	lbl.position = pos + Vector3(0.0, 2.48, -0.09)
+	lbl.rotation.y = yaw + PI
+	holder.add_child(lbl)
+
+## 房子的全部几何。内部按 cut_x / cut_z 分成 2~3 个房间，
+## 每个隔墙留 1 m 门洞；门洞上方补门楣，从街上能看出这是门。
+func _sub_house(f: Dictionary, mats: Dictionary, fb: Dictionary) -> void:
+	var pos: Vector3 = f.get("pos", Vector3.ZERO)
+	var w := float(f.get("w", 8.0))
+	var d := float(f.get("d", 6.4))
+	var H := float(f.get("h", 2.7))
+	var x0 := pos.x
+	var z0 := pos.z
+	var x1 := x0 + w
+	var z1 := z0 + d
+	var T := 0.16
+	var front := int(f.get("front", 0))
+	var style := int(f.get("style", 0))
+	var garage := int(f.get("garage", 0)) != 0
+	var lit := int(f.get("lit", 0)) != 0 and int(f.get("empty", 0)) == 0
+	var main_u := 3.0 if garage else 0.0
+	var door_u := float(f.get("door_u", main_u + w * 0.4))
+	var door_x := x0 + door_u
+	var cut_x := x0 + float(f.get("cut_x", w * 0.55))
+	var cut_z := -1.0
+	var cut_z_local := float(f.get("cut_z", -1.0))
+	if cut_z_local > 0.0:
+		cut_z = z0 + cut_z_local
+	var door_z := z0 + float(f.get("door_z", d * 0.5))
+	var door_x2 := x0 + float(f.get("door_x", main_u + w * 0.4))
+
+	var wall := _ob("wall", mats, fb)
+	var trim := _ob("trim", mats, fb)
+	var roof := _ob("roof", mats, fb)
+	var floor_b := _ob("floor", mats, fb)
+	var wood := _ob("wood", mats, fb)
+	var metal := _ob("metal", mats, fb)
+	var door_b := _ob("door", mats, fb)
+	var furn := _ob("furn", mats, fb)
+
+	# 地板与吊顶。吊顶只留下表面，免得从屋顶看进去是一块实心板。
+	floor_b.box(Vector3(x0 + 0.02, 0.02, z0 + 0.02), Vector3(x1 - 0.02, 0.06, z1 - 0.02), 4)
+	trim.box(Vector3(x0 + T, H - 0.06, z0 + T), Vector3(x1 - T, H, z1 - T), 8)
+
+	# 四面外墙。前墙按 door_u 留 1.1 m 门洞，其余实心。
+	var front_z0 := z0
+	var front_z1 := z0 + T
+	var back_z0 := z1 - T
+	var back_z1 := z1
+	if front == 0:
+		_sub_wall_z(wall, front_z0, front_z1, x0 + T, x1 - T, H,
+			[[door_x - 0.55, door_x + 0.55]])
+		_sub_wall_z(wall, back_z0, back_z1, x0 + T, x1 - T, H, [])
+	else:
+		_sub_wall_z(wall, front_z0, front_z1, x0 + T, x1 - T, H, [])
+		_sub_wall_z(wall, back_z0, back_z1, x0 + T, x1 - T, H,
+			[[door_x - 0.55, door_x + 0.55]])
+	_sub_wall_x(wall, x0, x0 + T, z0 + T, z1 - T, H, [])
+	_sub_wall_x(wall, x1 - T, x1, z0 + T, z1 - T, H, [])
+	# 四个转角柱。前后墙只铺到内墙面，转角会留一个 16 cm 的缺口；
+	# 玩家胶囊挤不过去，但视觉上会看到一条通到屋里的缝。
+	for cx in [x0, x1 - T]:
+		for cz in [z0, z1 - T]:
+			wall.box(Vector3(cx, 0.0, cz), Vector3(cx + T, H, cz + T), SIDE_FACES)
+
+	# 室内隔墙：x 向一道，偶数 style 再补 z 向一道。
+	if cut_x > x0 + main_u + 0.8 and cut_x < x1 - 0.8:
+		_sub_wall_x(wall, cut_x - 0.06, cut_x + 0.06, z0 + T, z1 - T, H,
+			[[door_z - 0.50, door_z + 0.50]], 2.02)
+	if cut_z > z0 + 1.0 and cut_z < z1 - 1.0:
+		_sub_wall_z(wall, cut_z - 0.06, cut_z + 0.06, x0 + T + main_u,
+			x1 - T, H, [[door_x2 - 0.50, door_x2 + 0.50]], 2.02)
+
+	# 门框。前门与室内门只做贴边，不改变通行宽度。
+	_sub_door_frame(trim, door_x, front, z0 if front == 0 else z1, T, 1.10, 2.05)
+	if cut_x > x0 + main_u + 0.8 and cut_x < x1 - 0.8:
+		_sub_door_frame_x(trim, cut_x, door_z, 1.00, 2.02)
+	if cut_z > z0 + 1.0 and cut_z < z1 - 1.0:
+		_sub_door_frame(trim, door_x2, 0, cut_z, 0.06, 1.00, 2.02)
+
+	# 开着的前门。绕铰链转进室内，不做碰撞。
+	var leaf_ang := -1.15 if front == 0 else 1.15
+	var hinge := Vector3(door_x - 0.55, 0.0, (z0 + 0.10) if front == 0 else (z1 - 0.10))
+	var ldir := Vector3(cos(leaf_ang), 0.0, -sin(leaf_ang))
+	_add_oriented_box(door_b, hinge + ldir * 0.52 + Vector3(0.0, 1.02, 0.0),
+		Vector3(1.04, 2.02, 0.05), Vector3(0.0, leaf_ang, 0.0))
+
+	# 车库门：一块卷帘金属板，不做门洞。
+	if garage:
+		var gz0 := z0 - 0.03 if front == 0 else z1 - 0.02
+		var gz1 := z0 + 0.02 if front == 0 else z1 + 0.03
+		metal.box(Vector3(x0 + 0.15, 0.08, gz0), Vector3(x0 + GARAGE_W - 0.15, 2.30, gz1), 63)
+		for k in range(5):
+			var yy := 0.34 + float(k) * 0.40
+			trim.box(Vector3(x0 + 0.18, yy, gz0 - 0.02 if front == 0 else gz0),
+				Vector3(x0 + GARAGE_W - 0.18, yy + 0.035, gz1 + 0.02 if front == 1 else gz1), 63)
+
+	# 窗户：前墙两扇，风格 >=2 时侧墙再一扇。窗是贴面，不切墙。
+	var glass_lit := _ob("glass_lit", mats, fb)
+	var glass_dark := _ob("glass_dark", mats, fb)
+	var glassb := glass_lit if lit else glass_dark
+	var front_plane := z0 - 0.05 if front == 0 else z1 + 0.05
+	var out_sign := -1.0 if front == 0 else 1.0
+	var wx0 := x0 + main_u + 0.45
+	var wx1 := x1 - 0.45
+	for k in range(2):
+		var wx := lerpf(wx0, wx1, 0.20 + 0.58 * float(k))
+		if absf(wx - door_x) < 0.90:
+			wx += 1.20 if wx < door_x else -1.20
+		if wx < wx0 or wx > wx1:
+			continue
+		_sub_window(trim, glassb, Vector3(wx, 1.58, front_plane), true, out_sign)
+	if style >= 2 and not garage:
+		var wz := z0 + d * 0.58
+		_sub_window(trim, glassb, Vector3(x0 - 0.05, 1.58, wz), false, -1.0)
+		_sub_window(trim, glassb, Vector3(x1 + 0.05, 1.58, wz), false, 1.0)
+
+	# 屋顶：人字坡 + 两端山墙。悬挑 0.35 m。
+	var rh := 0.82 + float(style) * 0.07
+	var ov := 0.35
+	var xc := (x0 + x1) * 0.5
+	var ex0 := x0 - ov
+	var ex1 := x1 + ov
+	var ez0 := z0 - ov
+	var ez1 := z1 + ov
+	var nl := Vector3(-rh, (xc - ex0), 0.0).normalized()
+	var nr := Vector3(rh, (ex1 - xc), 0.0).normalized()
+	roof.quad(Vector3(ex0, H, ez0), Vector3(ex0, H, ez1),
+		Vector3(xc, H + rh, ez1), Vector3(xc, H + rh, ez0), nl)
+	roof.quad(Vector3(xc, H + rh, ez0), Vector3(xc, H + rh, ez1),
+		Vector3(ex1, H, ez1), Vector3(ex1, H, ez0), nr)
+	roof.triangle(Vector3(ex0, H, ez0), Vector3(xc, H + rh, ez0),
+		Vector3(ex1, H, ez0), Vector3(0.0, 0.0, -1.0))
+	roof.triangle(Vector3(ex0, H, ez1), Vector3(ex1, H, ez1),
+		Vector3(xc, H + rh, ez1), Vector3(0.0, 0.0, 1.0))
+	if style == 3:
+		wood.box(Vector3(x0 + w * 0.72, H + rh * 0.55, z0 + d * 0.35),
+			Vector3(x0 + w * 0.72 + 0.55, H + rh + 0.65, z0 + d * 0.35 + 0.55), 63)
+
+	# 门廊：两种风格各一半。
+	if style == 0 or style == 2:
+		var pz0 := z0 - 1.35 if front == 0 else z1
+		var pz1 := z0 if front == 0 else z1 + 1.35
+		trim.box(Vector3(door_x - 1.05, 0.0, pz0), Vector3(door_x + 1.05, 0.10, pz1), 63)
+		for px in [door_x - 0.95, door_x + 0.95]:
+			wood.box(Vector3(px - 0.07, 0.0, (pz0 + pz1) * 0.5 - 0.50),
+				Vector3(px + 0.07, 2.18, (pz0 + pz1) * 0.5 + 0.50), 63)
+		trim.box(Vector3(door_x - 1.12, 2.18, (pz0 + pz1) * 0.5 - 0.62),
+			Vector3(door_x + 1.12, 2.28, (pz0 + pz1) * 0.5 + 0.62), 63)
+
+	# 室内陈设：客厅沙发/茶几，卧室床与床头柜，厨房台面。
+	if int(f.get("empty", 0)) == 0:
+		var ix0 := x0 + T + 0.18
+		var ix1 := x1 - T - 0.18
+		var iz0 := z0 + T + 0.18
+		var iz1 := z1 - T - 0.18
+		var room_z1 := (cut_z - 0.10) if cut_z > 0.0 else lerpf(iz0, iz1, 0.55)
+		var front_depth := room_z1 - iz0
+		if front_depth > 2.0:
+			_add_oriented_box(furn, Vector3(lerpf(ix0, ix1, 0.42), 0.40, iz0 + 0.62),
+				Vector3(1.75, 0.72, 0.80), Vector3(0.0, 0.0, 0.0))
+			_add_oriented_box(wood, Vector3(lerpf(ix0, ix1, 0.42), 0.24, iz0 + 1.45),
+				Vector3(0.92, 0.42, 0.56), Vector3(0.0, 0.0, 0.0))
+			_add_oriented_box(glass_dark, Vector3(lerpf(ix0, ix1, 0.42), 0.52, iz0 + 0.10),
+				Vector3(1.10, 0.62, 0.10), Vector3(0.0, 0.0, 0.0))
+		if iz1 - room_z1 > 2.0:
+			_add_oriented_box(furn, Vector3(ix1 - 0.95, 0.30, iz1 - 1.12),
+				Vector3(1.48, 0.52, 1.95), Vector3(0.0, 0.0, 0.0))
+			_add_oriented_box(wood, Vector3(ix1 - 0.95, 0.30, iz1 - 2.28),
+				Vector3(0.52, 0.56, 0.44), Vector3(0.0, 0.0, 0.0))
+		if garage:
+			_add_oriented_box(trim, Vector3(x0 + GARAGE_W + 0.32, 0.46, iz1 - 1.30),
+				Vector3(0.58, 0.88, 2.10), Vector3(0.0, 0.0, 0.0))
+
+func _sub_wall_z(b: Geom.Builder, z0: float, z1: float, x0: float, x1: float,
+		H: float, gaps: Array, lintel := 2.05) -> void:
+	var cur := x0
+	for g in gaps:
+		var a: float = maxf(x0, float(g[0]))
+		var c: float = minf(x1, float(g[1]))
+		if c <= cur:
+			continue
+		if a > cur:
+			b.box(Vector3(cur, 0.0, z0), Vector3(a, H, z1), SIDE_FACES)
+		if lintel < H:
+			b.box(Vector3(a, lintel, z0), Vector3(c, H, z1), SIDE_FACES)
+		cur = maxf(cur, c)
+	if cur < x1:
+		b.box(Vector3(cur, 0.0, z0), Vector3(x1, H, z1), SIDE_FACES)
+
+func _sub_wall_x(b: Geom.Builder, x0: float, x1: float, z0: float, z1: float,
+		H: float, gaps: Array, lintel := 2.05) -> void:
+	var cur := z0
+	for g in gaps:
+		var a: float = maxf(z0, float(g[0]))
+		var c: float = minf(z1, float(g[1]))
+		if c <= cur:
+			continue
+		if a > cur:
+			b.box(Vector3(x0, 0.0, cur), Vector3(x1, H, a), SIDE_FACES)
+		if lintel < H:
+			b.box(Vector3(x0, lintel, a), Vector3(x1, H, c), SIDE_FACES)
+		cur = maxf(cur, c)
+	if cur < z1:
+		b.box(Vector3(x0, 0.0, cur), Vector3(x1, H, z1), SIDE_FACES)
+
+func _sub_door_frame(b: Geom.Builder, door_x: float, front: int, z: float,
+		T: float, width: float, h: float) -> void:
+	var zz := z - 0.05 if front == 0 else z + 0.05
+	var half := width * 0.5 + 0.05
+	b.box(Vector3(door_x - half, 0.0, zz - 0.03), Vector3(door_x - half + 0.06, h + 0.06, zz + 0.03), 63)
+	b.box(Vector3(door_x + half - 0.06, 0.0, zz - 0.03), Vector3(door_x + half, h + 0.06, zz + 0.03), 63)
+	b.box(Vector3(door_x - half, h, zz - 0.03), Vector3(door_x + half, h + 0.06, zz + 0.03), 63)
+
+func _sub_door_frame_x(b: Geom.Builder, door_x: float, door_z: float,
+		width: float, h: float) -> void:
+	var half := width * 0.5 + 0.05
+	b.box(Vector3(door_x - 0.03, 0.0, door_z - half), Vector3(door_x + 0.03, h + 0.06, door_z - half + 0.06), 63)
+	b.box(Vector3(door_x - 0.03, 0.0, door_z + half - 0.06), Vector3(door_x + 0.03, h + 0.06, door_z + half), 63)
+	b.box(Vector3(door_x - 0.03, h, door_z - half), Vector3(door_x + 0.03, h + 0.06, door_z + half), 63)
+
+func _sub_window(trim: Geom.Builder, glassb: Geom.Builder, p: Vector3,
+		along_x: bool, out_sign: float) -> void:
+	var fw := 1.06
+	var fh := 1.16
+	var gt := 0.03
+	if along_x:
+		trim.box(p + Vector3(-fw * 0.5, -fh * 0.5, -0.04),
+			p + Vector3(fw * 0.5, fh * 0.5, 0.04), 63)
+		glassb.box(p + Vector3(-0.44, -0.50, out_sign * 0.045 - gt * 0.5),
+			p + Vector3(0.44, 0.50, out_sign * 0.045 + gt * 0.5), 63)
+		trim.box(p + Vector3(-0.025, -0.50, out_sign * 0.050 - 0.02),
+			p + Vector3(0.025, 0.50, out_sign * 0.050 + 0.02), 63)
+	else:
+		trim.box(p + Vector3(-0.04, -fh * 0.5, -fw * 0.5),
+			p + Vector3(0.04, fh * 0.5, fw * 0.5), 63)
+		glassb.box(p + Vector3(out_sign * 0.045 - gt * 0.5, -0.50, -0.44),
+			p + Vector3(out_sign * 0.045 + gt * 0.5, 0.50, 0.44), 63)
+		trim.box(p + Vector3(out_sign * 0.050 - 0.02, -0.50, -0.025),
+			p + Vector3(out_sign * 0.050 + 0.02, 0.50, 0.025), 63)
 
 func _out_terrain_builders(data, mats: Dictionary, builders: Dictionary,
 		ceiling: bool) -> void:
@@ -747,6 +1337,14 @@ func _out_surface_mat(kit: String, code: int) -> String:
 					return "wet"
 				_:
 					return "rock"
+		"suburb":
+			match code:
+				Data.SURF_ASPHALT:
+					return "asphalt"
+				Data.SURF_SIDEWALK:
+					return "sidewalk"
+				_:
+					return "lawn"
 		_:
 			return "rock"
 
@@ -1074,12 +1672,29 @@ func _out_walk_points(holder: Node3D, data) -> Array:
 		if not data.ceil_terrain.is_empty():
 			if _ceil_h(data, lx, lz) - y < 3.0:
 				continue
+		if kit == "suburb" and _sub_point_blocked(data, lx, lz):
+			continue
 		out.append(holder.position + Vector3(lx, y + 0.24, lz))
 		if out.size() >= 12:
 			break
 	if out.is_empty():
+		if kit == "suburb":
+			return [holder.position + Vector3(cell * 0.6, 0.30, cell * 4.0)]
 		return [holder.position + Vector3(cell * 4.0, _terrain_h(data, cell * 4.0, cell * 4.0) + 0.4, cell * 4.0)]
 	return out
+
+## 郊区的房屋是实心的，行走点不能落在墙里或客厅中央。
+## 只查房屋矩形；围栏太薄，采样点撞上的概率可以忽略。
+func _sub_point_blocked(data, lx: float, lz: float) -> bool:
+	for f in data.features:
+		if str(f.get("type", "")) != "house":
+			continue
+		var p: Vector3 = f.get("pos", Vector3.ZERO)
+		var w := float(f.get("w", 8.0))
+		var d := float(f.get("d", 6.4))
+		if lx > p.x - 0.6 and lx < p.x + w + 0.6 and lz > p.z - 0.6 and lz < p.z + d + 0.6:
+			return true
+	return false
 
 func _out_spawn_entity(holder: Node3D, data, walk: Array) -> Node3D:
 	if not bool(data.entity):
@@ -1316,6 +1931,32 @@ func _outdoor_materials(kit: String) -> Dictionary:
 		m["emit_red"] = _emissive_material("out_emit_red", Color(1.0, 0.16, 0.24), 1.4)
 		m["emit_cyan"] = _emissive_material("out_emit_cyan", Color(0.18, 0.92, 1.0), 1.4)
 		m["emit_violet"] = _emissive_material("out_emit_violet", Color(0.68, 0.30, 1.0), 1.4)
+	elif kit == "suburb":
+		# 郊区：夜里的湿沥青、石质人行道、深绿草坪。草坪用纯色，
+		# 夜里没有可读的草纹，贴图只会变成一片噪点。
+		m["lawn"] = Geom.plain_material("out_sub_lawn", Color(0.34, 0.40, 0.26), 0.98)
+		m["asphalt"] = Geom.pbr_texture("asphalt", 3.6, Color(0.46, 0.48, 0.50),
+			{"normal_scale": 0.9, "roughness": 0.55})
+		m["sidewalk"] = Geom.pbr_texture("concrete", 1.7, Color(0.66, 0.67, 0.66),
+			{"normal_scale": 0.75, "roughness": 0.92})
+		m["wall"] = Geom.pbr_texture("plaster", 2.4, Color(0.76, 0.73, 0.66),
+			{"normal_scale": 0.55, "roughness": 0.96})
+		m["roof"] = Geom.pbr_texture("concrete", 2.2, Color(0.30, 0.29, 0.31),
+			{"normal_scale": 1.0, "roughness": 0.95})
+		m["trim"] = Geom.plain_material("out_sub_trim", Color(0.78, 0.77, 0.71), 0.88)
+		m["door"] = Geom.plain_material("out_sub_door", Color(0.20, 0.14, 0.10), 0.86)
+		m["wood"] = Geom.pbr_texture("wood", 1.5, Color(0.32, 0.26, 0.19),
+			{"normal_scale": 0.8, "roughness": 0.92})
+		m["bark"] = Geom.plain_material("out_sub_bark", Color(0.16, 0.13, 0.10), 0.96)
+		m["furn"] = Geom.plain_material("out_sub_furn", Color(0.17, 0.18, 0.20), 0.94)
+		m["metal"] = Geom.plain_material("out_sub_metal", Color(0.20, 0.22, 0.24), 0.68)
+		m["floor"] = Geom.pbr_texture("wood", 2.0, Color(0.38, 0.30, 0.22),
+			{"normal_scale": 0.8, "roughness": 0.90})
+		m["glass_lit"] = _emissive_material("out_sub_glass_lit", Color(1.0, 0.79, 0.48), 0.85)
+		m["glass_dark"] = _sub_dark_glass()
+		m["lamp_glow"] = _emissive_material("out_sub_lamp", Color(1.0, 0.87, 0.62), 1.1)
+		m["puddle"] = _puddle_material()
+		m["leaves"] = Geom.plain_material("out_sub_leaves", Color(0.25, 0.17, 0.08), 0.95)
 	else:
 		# 洞穴用拉丝混凝土的扫描纹理做岩石基底：没有板材接缝，
 		# 三平面投影下读起来像被水磨过的湿润岩层。
@@ -1363,6 +2004,33 @@ func _ice_material() -> StandardMaterial3D:
 	m.emission = Color(0.20, 0.40, 0.58)
 	m.emission_energy_multiplier = 0.10
 	_mats["out:ice"] = m
+	return m
+
+func _sub_dark_glass() -> StandardMaterial3D:
+	if _mats.has("out:sub_dark_glass"):
+		return _mats["out:sub_dark_glass"]
+	var m := StandardMaterial3D.new()
+	m.albedo_color = Color(0.035, 0.045, 0.065)
+	m.roughness = 0.08
+	m.metallic = 0.45
+	m.emission_enabled = true
+	m.emission = Color(0.05, 0.07, 0.11)
+	m.emission_energy_multiplier = 0.18
+	_mats["out:sub_dark_glass"] = m
+	return m
+
+func _puddle_material() -> StandardMaterial3D:
+	if _mats.has("out:sub_puddle"):
+		return _mats["out:sub_puddle"]
+	var m := StandardMaterial3D.new()
+	m.albedo_color = Color(0.045, 0.055, 0.075, 0.62)
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.roughness = 0.04
+	m.metallic = 0.55
+	m.emission_enabled = true
+	m.emission = Color(0.05, 0.07, 0.11)
+	m.emission_energy_multiplier = 0.35
+	_mats["out:sub_puddle"] = m
 	return m
 
 func _water_material() -> StandardMaterial3D:
@@ -1414,20 +2082,56 @@ func _make_outdoor_extras(kit: String) -> void:
 		_make_snow()
 	elif kit == "abstract":
 		_make_ground_skirt()
+	elif kit == "suburb":
+		# 郊区地面也是平的，5×5 窗口之外用一块深色底板兜住，
+		# 避免雾散开时看到天空直接接在虚空上。
+		_make_ground_skirt(Color(0.045, 0.055, 0.040), -0.06)
+		_make_suburb_mist()
 
-func _make_ground_skirt() -> void:
+func _make_suburb_mist() -> void:
+	if _mist != null:
+		return
+	var p := CPUParticles3D.new()
+	p.name = "SuburbMist"
+	p.amount = 90
+	p.lifetime = 16.0
+	p.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	p.emission_box_extents = Vector3(34.0, 0.7, 34.0)
+	p.direction = Vector3(0.55, 0.02, 0.22)
+	p.spread = 30.0
+	p.gravity = Vector3(0.0, 0.0, 0.0)
+	p.initial_velocity_min = 0.12
+	p.initial_velocity_max = 0.42
+	p.scale_amount_min = 1.6
+	p.scale_amount_max = 3.4
+	var qm := QuadMesh.new()
+	qm.size = Vector2(7.5, 2.6)
+	var sm := StandardMaterial3D.new()
+	sm.albedo_color = Color(0.62, 0.68, 0.74, 0.035)
+	sm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	sm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	sm.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+	sm.cull_mode = BaseMaterial3D.CULL_DISABLED
+	qm.material = sm
+	p.mesh = qm
+	p.position = Vector3(_spawn.x, 1.2, _spawn.z)
+	add_child(p)
+	_mist = p
+
+func _make_ground_skirt(col := Color(0.10, 0.035, 0.055), y := -1.6) -> void:
 	if _ground_skirt != null:
 		return
+	_skirt_y = y
 	var pm := PlaneMesh.new()
 	pm.size = Vector2(4000.0, 4000.0)
 	var m := StandardMaterial3D.new()
-	m.albedo_color = Color(0.10, 0.035, 0.055)
+	m.albedo_color = col
 	m.roughness = 0.96
 	var mi := MeshInstance3D.new()
 	mi.name = "AbstractGroundSkirt"
 	mi.mesh = pm
 	mi.material_override = m
-	mi.position = Vector3(_spawn.x, -1.6, _spawn.z)
+	mi.position = Vector3(_spawn.x, y, _spawn.z)
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(mi)
 	_ground_skirt = mi
@@ -1922,7 +2626,7 @@ func _add_stains(holder: Node3D, data, cell: float) -> void:
 
 func _add_props(holder: Node3D, data, cell: float) -> void:
 	var lid := str(def.get("id", ""))
-	var fixtures := lid == "L0" or lid == "L1"
+	var fixtures := lid == "L0" or lid == "L1" or lid == "L9"
 	var used_fixtures := _fixture_state() if fixtures else {}
 	for i in range(data.props.size()):
 		var pd: Dictionary = data.props[i]
@@ -1951,9 +2655,14 @@ func _add_props(holder: Node3D, data, cell: float) -> void:
 		if node == null:
 			continue
 		var pc: Vector2i = pd["cell"]
-		node.position = Grid.local_cell_center(pc, def)
-		# 室内道具默认贴地；室外的高度场道具由生成器写 y。
-		node.position.y = float(pd.get("y", 0.0))
+		if pd.has("pos"):
+			# 室外道具由生成器写到精确的局部坐标；室内仍用格中心。
+			var pp: Vector3 = pd["pos"]
+			node.position = Vector3(pp.x, float(pd.get("y", pp.y)), pp.z)
+		else:
+			node.position = Grid.local_cell_center(pc, def)
+			# 室内道具默认贴地；室外的高度场道具由生成器写 y。
+			node.position.y = float(pd.get("y", 0.0))
 		node.rotation.y = float(int(pd.get("yaw", 0))) * TAU / 16.0
 		holder.add_child(node)
 
@@ -2108,6 +2817,53 @@ func _make_fixture(id: String, data_collide: bool) -> Node3D:
 			f.loot = ["nails", "wood", "plastic"]
 			f.once = true
 			f.sound = "world/drop"
+		"l9_mailbox":
+			f.shape = "mailbox"
+			f.box = Vector3(0.38, 1.12, 0.40)
+			f.color = Color(0.20, 0.24, 0.20)
+			f.label_key = "interact_mailbox"
+			f.loot = ["paper_pen", "sticky_note", "cloth"]
+			f.once = true
+			f.sound = "world/page"
+		"l9_trash":
+			f.shape = "bin"
+			f.box = Vector3(0.56, 0.96, 0.56)
+			f.color = Color(0.24, 0.25, 0.25)
+			f.label_key = "interact_trash"
+			f.loot = ["cloth", "plastic"]
+			f.once = true
+			f.sound = "world/drop"
+		"l9_gate":
+			f.shape = "gate"
+			f.box = Vector3(1.80, 1.06, 0.14)
+			f.color = Color(0.28, 0.22, 0.15)
+			f.label_key = "interact_gate"
+			f.sound = "world/creak_2"
+		"l9_tap":
+			f.shape = "tap"
+			f.box = Vector3(0.24, 0.96, 0.24)
+			f.color = Color(0.42, 0.45, 0.47)
+			f.label_key = "interact_tap"
+			f.loot = ["water_bottle"]
+			f.sound = "world/drop"
+		"l9_breaker":
+			f.shape = "breaker"
+			f.box = Vector3(0.54, 1.02, 0.30)
+			f.color = Color(0.30, 0.34, 0.32)
+			f.label_key = "interact_breaker"
+			f.loot = ["electronics", "plastic"]
+			f.once = true
+			f.sound = "world/creak_1"
+		"l9_car":
+			f.shape = "car"
+			f.box = Vector3(2.00, 1.55, 4.50)
+			f.color = Color(0.20, 0.21, 0.23)
+			f.label_key = "interact_car"
+			f.loot = ["cloth", "plastic", "electronics"]
+			f.once = true
+			f.collide = true
+			f.solid = true
+			f.sound = "world/creak_2"
 		_:
 			return null
 	f.build()
