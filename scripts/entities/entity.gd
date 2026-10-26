@@ -1521,8 +1521,7 @@ func _physics_process(delta: float) -> void:
 				# 25 米内显示引诱提示（占位音效用文字代替）
 				if _dist(p) < 25.0 and _lure_msg_cd <= 0.0:
 					_lure_msg_cd = 8.0
-					var lure := "黑暗中传来一个熟悉的声音，在叫你的名字……" if L.current == "zh" else "A familiar voice calls your name from the dark..."
-					Game.msg(lure, Color(0.8, 0.75, 0.5))
+					Game.msg(L.t("bonethief_lure"), Color(0.8, 0.75, 0.5))
 				_bt_mimic_tick(delta)
 				# 还没锁定：锁最近的一名玩家（一次只能锁一个人）
 				if _bone_target == null or not is_instance_valid(_bone_target) or bool(_bone_target.get("dead")):
@@ -2653,7 +2652,7 @@ func _faceling_point(p) -> void:
 	if p == null:
 		return
 	if provoked:
-		Game.msg("「" + e_name(kind) + "」" + L.t("faceling_point_angry"), Color(0.85, 0.8, 0.7))
+		Game.msg(L.t("faceling_point_angry"), Color(0.85, 0.8, 0.7))
 		return
 	var best: Node3D = null
 	var bd := 1e9
@@ -2675,13 +2674,13 @@ func _faceling_point(p) -> void:
 					best = n as Node3D
 					is_tear = true
 	if best == null:
-		Game.msg("「" + e_name(kind) + "」" + L.t("faceling_point_none"), Color(0.8, 0.8, 0.78))
+		Game.msg(L.t("faceling_point_none"), Color(0.8, 0.8, 0.78))
 		return
 	var dx: float = best.global_position.x - p.global_position.x
 	var dz: float = best.global_position.z - p.global_position.z
 	var key := "faceling_point_tear" if is_tear else "faceling_point_door"
 	var line := L.tf(key, [L.t(_compass_key(dx, dz)), str(int(round(bd)))])
-	Game.msg("「" + e_name(kind) + "」" + line, Color(0.85, 0.88, 0.8))
+	Game.msg(line, Color(0.85, 0.88, 0.8))
 
 ## 世界方向：北 = -Z，东 = +X。返回 lang.gd 里的方向 key。
 const COMPASS_KEYS := ["dir_n", "dir_ne", "dir_e", "dir_se", "dir_s", "dir_sw", "dir_w", "dir_nw"]
