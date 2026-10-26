@@ -165,6 +165,8 @@ Minecraft 式无障碍选项：默认关闭，开启后屏幕右下角显示「�
 - 渲染在 `scripts/ui/subtitle_hud.gd`，不属于 `hud.gd`：
   右下角、半透明底、每条单行；同一 key 2 秒内重复触发只刷新方向与计时，
   不叠新行；同时最多 3 行，超出的旧行先移除，正常到时的行 3 秒后淡出 0.45 秒。
+  HUD 根节点挂在 CanvasLayer 下，没有可继承的 Control 矩形，所以按视口尺寸
+  显式撑满，窗口缩放时重算；否则尺寸为 0，字幕会被挤到左上角且文字压成 1px。
 - 语言切换时已显示的行会按新语言重画。
 
 ### 覆盖的事件
@@ -192,7 +194,7 @@ L6 的呼吸幻觉**不给**字幕：只是近距离生理声，没有可用的�
 
 ```bash
 godot --headless --path . --script res://tools/probe_subtitles.gd
-# checks: 27 / errors: 0 / PROBE OK
+# checks: 30 / errors: 0 / PROBE OK
 
 godot --headless --path . --script tools/smoke_levels.gd
 # errors: 0 / SMOKE OK

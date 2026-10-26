@@ -122,6 +122,19 @@ func _run() -> void:
 	_expect(hud.last_text() == want3, "最新一行是电话铃：期望「%s」实际「%s」" % [want3, hud.last_text()])
 	print("PASS: 最多 3 行，旧行被顶掉")
 
+	# ---- 5b. 布局：HUD 撑满视口，最新一行在右下角且文字没被压成 1px ----
+	await _frame()
+	await _frame()
+	var vp: Vector2 = hud.get_viewport_rect().size
+	_expect(hud.size.x > 100.0 and hud.size.y > 100.0,
+		"HUD 尺寸非零（实际 %s）" % str(hud.size))
+	var newest: Control = hud.rows[hud.rows.size() - 1]["panel"]
+	_expect(newest.size.x > 20.0 and newest.size.y > 10.0,
+		"字幕行有可见尺寸（实际 %s）" % str(newest.size))
+	_expect(newest.global_position.x + newest.size.x > vp.x * 0.5 and newest.global_position.y > vp.y * 0.5,
+		"最新一行在右下角（位置 %s，视口 %s）" % [str(newest.global_position), str(vp)])
+	print("PASS: HUD 布局在右下角")
+
 	# ---- 6. 语言切换：开关不丢，已显示的行改语言 ----
 	st.set_val("language", "en")
 	lobby.set_language("en")

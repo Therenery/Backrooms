@@ -13,7 +13,10 @@ var _box: VBoxContainer
 
 func _ready() -> void:
 	name = "SubtitleHud"
-	set_anchors_preset(Control.PRESET_FULL_RECT)
+	# CanvasLayer 不是 Control，根节点没有可继承的矩形：直接按视口尺寸摆。
+	# （用全屏 anchors 会在 _ready 里和手动 size 打架，Godot 会警告并覆盖。）
+	_fit_viewport()
+	get_viewport().size_changed.connect(_fit_viewport)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var margin := MarginContainer.new()
 	margin.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -28,6 +31,9 @@ func _ready() -> void:
 	_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_box.add_theme_constant_override("separation", 4)
 	margin.add_child(_box)
+
+func _fit_viewport() -> void:
+	size = get_viewport_rect().size
 
 ## 推入一条字幕。key 用于 2 秒内去重，text 是当前语言的事件名。
 func push(key: String, text: String, arrow: String) -> void:
@@ -80,8 +86,6 @@ func _make_row(key: String, text: String, arrow: String) -> Dictionary:
 	lab.add_theme_constant_override("outline_size", 3)
 	lab.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.75))
 	lab.autowrap_mode = TextServer.AUTOWRAP_OFF
-	lab.clip_text = true
-	lab.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	panel.add_child(lab)
 	_box.add_child(panel)
 	return {"key": key, "panel": panel, "label": lab, "arrow": arrow,
