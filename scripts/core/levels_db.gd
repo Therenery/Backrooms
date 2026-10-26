@@ -277,23 +277,29 @@ const LEVELS := [
 		"id": "L6", "num": "6", "title_zh": "熄灯", "title_en": "Lights Out",
 		"net": false, "net_ms": 0,
 		"cls": -1, "builder": "lightsout", "infinite": true, "ambient_floor": 0.0, "silence": true, "wiki": "level-6",
-		# 两条贯通长走廊 + 极少分叉。Wiki 说带入的光源全部失效；
-		# 用户要求保留手电与少量应急灯，因此这里不再设 no_flash。
+		# Wiki 原文："No light permeates the level, and light sources brought into
+		# the level have no function." 因此本层所有便携光源（手电、打火机、荧光棒、
+		# 手机灯）一律失效，生成器不布任何灯，环境光与背景色压到纯黑。
+		# no_flash 同时让 player.gd 不再消耗手持光源与设备电量。
+		"no_flash": true,
 		"gen": "chunk", "chunk_gen": "maze", "maze_kit": "lightsout",
-		"amb_mult": 0.55,
+		"amb_mult": 0.0,
 		"desc_zh": "纯粹的黑。带入的光源全部失效；没有发现实体，但很少有人走出去。听——海浪声。一直走。",
 		"desc_en": "Pure dark. All light fails here; no entities confirmed, few return. Listen for waves. Keep walking.",
 		"size": [26, 26], "cell": 2.6, "wall_h": 2.35, "density": 0.85,
 		"amb": "none", "amb_vol": -80.0,
 		"col_wall": Color(0.17, 0.18, 0.19), "col_floor": Color(0.12, 0.13, 0.14), "col_ceil": Color(0.09, 0.10, 0.11),
-		"fog": Color(0.02, 0.02, 0.03), "fog_d": 0.22, "ambient": 0.008,
+		"fog": Color(0, 0, 0), "fog_d": 0.0, "ambient": 0.0,
 		"light_chance": 0.0, "light_col": Color(0, 0, 0), "light_e": 0, "flicker": 0.0,
-		"sanity_drain": 1.7, "tear_max": 0, "tear_disabled": true,
+		# 黑暗与死寂的压迫感：不跟风声时理智照常明显下滑；on_route 时
+		# level_runtime._tick_sanity 会乘 wind_relief，2 km 步行仍能活着走到出口。
+		"sanity_drain": 0.55, "wind_relief": 0.15, "tear_max": 0, "tear_disabled": true,
 		"anim": {"freq": 40.0, "wave": 0, "gain": 0.004, "noise": 0.002},
 		"entities": [],
 		"loot": {},
 		"bases": [],
-		"travel": {"to": "L7", "meters": 220, "cue": "waves"},
+		# 海浪声在 +X 方向。travel 只计朝 +X 的位移，声音线索与出口方向一致。
+		"travel": {"to": "L7", "meters": 220, "cue": "waves", "axis": "x", "sign": 1},
 		"exits": [{"to": "L7", "kind": "travel", "w": 1, "chance": 1.0}, {"to": "L61", "kind": "door", "style": "metal", "w": 1, "chance": 0.35}],
 	},
 	{

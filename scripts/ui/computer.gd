@@ -1475,8 +1475,13 @@ func _open_about() -> void:
 func _toggle_phone_light() -> void:
 	var p = get_tree().get_first_node_in_group("player")
 	if p:
+		# L6 等"光源失效"层：手机灯打不开，也不触发任何耗电。
+		if bool(Levels.get_def(Game.level_id).get("no_flash", false)):
+			p.phone_light = false
+			p.hand_light_node.light_energy = 0.0
+			return
 		p.phone_light = not p.phone_light
-		p.hand_light_node.light_energy = 1.1 if p.phone_light and not Levels.get_def(Game.level_id).get("no_flash", false) else 0.0
+		p.hand_light_node.light_energy = 1.1 if p.phone_light else 0.0
 		p.hand_light_node.light_color = Color(0.9, 0.95, 1.0)
 
 func _process(_delta: float) -> void:

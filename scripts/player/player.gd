@@ -317,24 +317,31 @@ func _unhandled_input(event: InputEvent) -> void:
 
 func _process(delta: float) -> void:
 	punch_cd = maxf(0.0, punch_cd - delta)
-	set_meta("flash_on", (flash and flash.visible) or light_charge > 0.0 or phone_light)
-	if light_charge > 0.0:
+	var no_flash_here := _no_flash_here()
+	# L6 等"光源失效"层：不把任何手持光源算作亮着，HUD 也不显示手电图标。
+	set_meta("flash_on", not no_flash_here and ((flash and flash.visible) or light_charge > 0.0 or phone_light))
+	if no_flash_here:
+		# Wiki："light sources brought into the level have no function."
+		# 不扣手持光源时长，也不扣设备电量；现有光直接熄灭，不报错。
+		light_charge = 0.0
+		phone_light = false
+		hand_light_node.light_energy = 0.0
+		if flash.visible:
+			flash.visible = false
+	elif light_charge > 0.0:
 		light_charge -= delta
-		hand_light_node.light_energy = 0.9 if not _no_flash_here() else 0.0
+		hand_light_node.light_energy = 0.9
 		if light_charge <= 0.0:
 			hand_light_node.light_energy = 0.0
-	# 设备电量
-	if phone_light:
+	# 设备电量（只在光真的有效时消耗）
+	if phone_light and not no_flash_here:
 		battery = maxf(0.0, battery - delta * 0.25)
 		if battery <= 0.0:
 			phone_light = false
 			Game.msg(L.t("device_low"), Color(1, 0.7, 0.5))
-	# 手电在 Level 6 无效
-	if _no_flash_here() and flash.visible:
-		flash.visible = false
 	if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and not ui_locked:
 		if Input.is_action_just_pressed("flashlight"):
-			if _no_flash_here():
+			if no_flash_here:
 				pass
 			elif Game.is_spectator():
 				pass
@@ -797,6 +804,9 @@ func _use_tool(s: Dictionary) -> void:
 	var d := Items.get_def(id)
 	var tool: Dictionary = d.get("use_tool", {})
 	if tool.has("hand_light"):
+		# 光源失效层：打火机/荧光棒点不亮，也不消耗物品。
+		if _no_flash_here():
+			return
 		light_charge = float(tool.get("hand_light", 6.0)) * 10.0
 		if tool.get("temp", false):
 			take_at(INV_MAIN + hot, 1)
@@ -1041,7 +1051,7 @@ func drop_held() -> void:
 	# 发光物品扔在地上还是亮着的（引开笑魇的经典操作）
 	var dd: Dictionary = Items.get_def(out["id"])
 	var tool: Dictionary = dd.get("use_tool", {})
-	if tool.has("hand_light"):
+	if tool.has("hand_light") and not _no_flash_here():
 		meta = meta.duplicate()
 		meta["lit"] = true
 	get_tree().call_group("level", "spawn_pickup", out["id"], 1, global_position + get_camera_forward() * 0.8 + Vector3(0, 0.4, 0), meta)

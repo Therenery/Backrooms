@@ -127,8 +127,10 @@ func configure() -> void:
 	l.position.y = top_y + 0.2
 	visual.add_child(l)
 
-	# 发光掉落物（扔出去的打火机/荧光棒）：照亮点，笑魇会被它引走
-	if meta.get("lit", false):
+	# 发光掉落物（扔出去的打火机/荧光棒）：照亮点，笑魇会被它引走。
+	# L6 等"光源失效"层不建这个 OmniLight3D —— Wiki 说带入的光源没有功能。
+	var light_works := not bool(Levels.get_def(Game.level_id).get("no_flash", false))
+	if meta.get("lit", false) and light_works:
 		var glow := OmniLight3D.new()
 		glow.name = "Glow"
 		glow.light_color = Color(1.0, 0.85, 0.6)
