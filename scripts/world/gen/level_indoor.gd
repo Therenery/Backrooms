@@ -80,6 +80,11 @@ static func _gen_maze(lv) -> void:
 	var wall_builder = lv._b("wall")
 	var floor_builder = lv._b("floor")
 	var ceil_builder = lv._b("ceil")
+	# LOOK3：L0 用确定性间距布灯（每 4~6 个可走格点一盏），随机掷点会造成
+	# 有的走廊三步一灯、有的整段黑透。light_every=0 时保持旧的 light_chance 行为。
+	var light_every := int(lv.def.get("light_every", 0))
+	var light_run := 0
+	var light_next := 5
 	for i in range(lv.W):
 		for j in range(lv.H):
 			var c = lv._cell(i, j)
@@ -101,9 +106,18 @@ static func _gen_maze(lv) -> void:
 				wall_builder.box(Vector3(c.x - lv.cell/2 - 0.15, 0, c.z + lv.cell/2 - 0.15),
 					Vector3(c.x + lv.cell/2 + 0.15, lv.wall_h, c.z + lv.cell/2 + 0.15))
 			# 灯光
-			var lc = float(lv.def.get("light_chance", 0.3))
-			if lv.grid[i][j] and lv.rng.randf() < lc:
-				lv._make_light(c + Vector3(0, lv.wall_h - 0.35, 0), false)
+			if light_every > 0:
+				if lv.grid[i][j]:
+					light_run += 1
+					if light_run >= light_next:
+						# 贴顶安装：灯盘壳体上沿顶到天花板，中间不留缝
+						lv._make_light(c + Vector3(0, lv.wall_h - 0.12, 0), false)
+						light_run = 0
+						light_next = light_every - 1 + int(lv.rng.randi() % 3)
+			else:
+				var lc = float(lv.def.get("light_chance", 0.3))
+				if lv.grid[i][j] and lv.rng.randf() < lc:
+					lv._make_light(c + Vector3(0, lv.wall_h - 0.35, 0), false)
 	# 地板/天花整面
 	var tw = lv.W * lv.cell; var th = lv.H * lv.cell
 	floor_builder.box(Vector3(-1, -0.6, -1), Vector3(tw + 1, 0, th + 1), 4 | 8)

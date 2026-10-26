@@ -69,7 +69,10 @@ const LEVELS := [
 		"size": [22, 22], "cell": 4.2, "wall_h": 3.1, "density": 0.40,
 		"col_wall": Color(0.85, 0.80, 0.54), "col_floor": Color(0.75, 0.68, 0.45), "col_ceil": Color(0.89, 0.84, 0.61),
 		"fog": Color(0.78, 0.72, 0.49), "fog_d": 0.030, "ambient": 0.80,
-		"light_chance": 0.35, "light_col": Color(1.0, 0.95, 0.75), "light_e": 1.25, "flicker": 0.35,
+		# LOOK3：确定性布灯（每 4~6 个可走格点一盏），灯更强、衰减更长，
+		# 让墙面和地毯真的被荧光灯染黄。flicker 0.35×0.35 ≈ 12% 灯管闪烁，保持。
+		"light_every": 5, "light_col": Color(1.0, 0.95, 0.75), "light_e": 1.6,
+		"light_range_mult": 1.25, "light_att": 0.6, "flicker": 0.35,
 		"sanity_drain": 1.0, "tear_max": 4, "tear_wall_only": true, "tear_dark_bias": true,
 		# 荧光灯嗡鸣：60Hz 正弦（与 amb/hum_* 的基频对齐，不打架），音量压到很低，
 		# 主体交给素材里的镇流器嘶声。原来是 108Hz 三角波，叠在 900Hz 的旧素材上
@@ -129,6 +132,9 @@ const LEVELS := [
 		"size": [20, 20], "cell": 8.0, "wall_h": 3.3, "density": 0.30,
 		"col_wall": Color(0.60, 0.60, 0.58), "col_floor": Color(0.38, 0.39, 0.40), "col_ceil": Color(0.56, 0.56, 0.55),
 		"fog": Color(0.29, 0.29, 0.28), "fog_d": 0.020, "ambient": 0.62, "ambient_floor": 0.58, "exposure": 1.0,
+		# LOOK3：8 米柱网的仓库，2.2 的统一灯能量上限太暗；放开到 3.4，
+		# 衰减放长，让顶灯真的把水泥地照出青灰。
+		"light_e_max": 3.4, "light_range_mult": 1.15, "light_att": 0.65,
 		"light_chance": 0.18, "light_col": Color(0.85, 0.88, 0.92), "light_e": 4.4, "flicker": 0.14,
 		"sanity_drain": 1.3, "tear_max": 3, "tear_dark_bias": true,
 		"anim": {"freq": 62.0, "wave": 2, "gain": 0.045, "noise": 0.022},
@@ -231,8 +237,10 @@ const LEVELS := [
 		"desc_zh": "1930 年代的无限酒店，干净得不正常。耳语、拍肩、画像里的视线；锅炉房的深处通向下层。",
 		"desc_en": "A 1930s infinite hotel, unnaturally clean. Whispers, shoulder taps, staring paintings; the boiler room leads down.",
 		"size": [24, 24], "cell": 4.0, "wall_h": 3.2, "density": 0.42,
-		"col_wall": Color(0.42, 0.17, 0.16), "col_floor": Color(0.36, 0.13, 0.13), "col_ceil": Color(0.62, 0.58, 0.50),
+		"col_wall": Color(0.62, 0.30, 0.28), "col_floor": Color(0.50, 0.20, 0.18), "col_ceil": Color(0.68, 0.62, 0.52),
 		"fog": Color(0.29, 0.16, 0.14), "fog_d": 0.020, "ambient": 0.65, "ambient_floor": 0.60, "amb_mult": 0.72, "exposure": 1.07,
+		# LOOK3：酒红地毯反照率低，灯能量上限放开，否则大厅一片死黑。
+		"light_e_max": 3.4,
 		"light_chance": 0.40, "light_col": Color(1.0, 0.85, 0.66), "light_e": 3.2, "flicker": 0.22,
 		"sanity_drain": 1.2, "tear_max": 2, "tear_dark_bias": true,
 		"anim": {"freq": 96.0, "wave": 2, "gain": 0.030, "noise": 0.020},

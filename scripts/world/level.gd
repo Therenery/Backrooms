@@ -569,9 +569,9 @@ func _wall_material_info() -> Dictionary:
 		"L974":
 			return {"id": "beige_wall_001", "tile_meters": 2.0, "tint": col}
 		"L0":
-			# L0 黄墙纸。按真实尺寸 2 米一循环，条纹不会被拉成宽条。
-			# 色偏给得很淡：贴图本身就是淡黄，再乘一层饱和黄会变成校车黄。
-			return {"id": "yellow_wallpaper", "tile_meters": 2.0, "tint": Color(0.98, 0.96, 0.87), "normal_scale": 0.35}
+			# L0 黄墙纸（LOOK3）：ambientCG Wallpaper002C（CC0，木屑纸壁纸带霉斑）。
+			# 纸质细纹理 + 墙脚霉斑都烤在贴图里，tint 只负责把米白推成病态单黄。
+			return {"id": "l0_wallpaper", "tile_meters": 2.0, "tint": Color(1.00, 0.90, 0.62), "normal_scale": 0.55}
 		"LEX":
 			# 废弃层才用真的破墙纸
 			return {"id": "decrepit_wallpaper", "tile_meters": 2.0, "tint": col}
@@ -629,10 +629,10 @@ func _floor_material_info() -> Dictionary:
 		"L974":
 			return {"id": "caban", "tile_meters": 2.0, "tint": col, "kind": "carpet_pink"}
 		"L0", "L26":
-			# L0 潮湿地毯。dirty_carpet 本身太黑（平均亮度 0.22），
-			# 铺满整层后地面是一块黑洞。换人字纹羊毛毯压成米黄，
-			# 既有绒毛细节，也能接住灯光。
-			return {"id": "poly_wool_herringbone", "tile_meters": 2.0, "tint": Color(1.00, 0.93, 0.70), "kind": "carpet_l0"}
+			# L0 潮湿地毯（LOOK3）：ambientCG Carpet011（CC0，浅黄圈绒毯）。
+			# 贴图本身已经是脏黄棕，tint 只轻微压黄；纤维法线明显，
+			# 潮湿感交给 detail_builder 的 stain_damp 水渍贴片（更低粗糙度）。
+			return {"id": "l0_carpet", "tile_meters": 2.0, "tint": Color(1.00, 0.95, 0.80), "kind": "carpet_l0"}
 		"L4":
 			# L4 办公地毯（灰蓝调，靠 tint 压成冷灰）
 			return {"id": "poly_wool_herringbone", "tile_meters": 2.0, "tint": col, "kind": "carpet_office"}
@@ -640,10 +640,10 @@ func _floor_material_info() -> Dictionary:
 			# L3 车站办公区/站台人字纹地毯
 			return {"id": "poly_wool_herringbone", "tile_meters": 2.0, "tint": col, "kind": "carpet_office"}
 		"L5":
-			# L5 旅馆地毯。caban 原图平均色是橙棕 (206,102,4)，
-			# 再乘暗红定义色会烧成荧光红。改用深色地毯乘暗红，
-			# 出来是压得住灯光的酒红。
-			return {"id": "dirty_carpet", "tile_meters": 2.0, "tint": Color(0.38, 0.19, 0.18), "kind": "carpet_hotel"}
+			# L5 旅馆地毯（LOOK3）：dirty_carpet 的线性亮度只有 0.029（sRGB 0.186），
+			# 乘暗红 tint 后地板反照率 ≈0.008，怎么打光都是纯黑。
+			# 换 l0_carpet（线性 0.37）乘深酒红——材质亮了，颜色照样压得住。
+			return {"id": "l0_carpet", "tile_meters": 2.0, "tint": Color(0.42, 0.16, 0.14), "kind": "carpet_hotel"}
 		"L1", "L33", "L810":
 			# 车库拉毛水泥地面
 			return {"id": "brushed_concrete_04", "tile_meters": 2.0, "tint": col, "kind": "concrete_garage"}
@@ -684,6 +684,11 @@ func _ceil_material_info() -> Dictionary:
 	var col: Color = def.get("col_ceil", Color(0.8, 0.8, 0.7))
 	if builder in ["city", "suburb", "field"]:
 		return {"id": "concrete_slab_wall_02", "tile_meters": 2.0, "tint": col}
+	if id == "L0":
+		# LOOK3：办公室矿棉吸音板（ambientCG OfficeCeiling003，CC0）。
+		# 贴图本色接近纯白，tint 给一点点黄让它待在荧光灯的光色里；
+		# 板缝由 CeilingTGrid 浅灰白细龙骨来画（0.6×0.6m 一格）。
+		return {"id": "l0_ceiling", "tile_meters": 2.4, "tint": Color(1.00, 0.98, 0.90)}
 	if id == "L0A":
 		return {"id": "concrete_slab_wall_02", "tile_meters": 2.0, "tint": col}
 	if id == "L0B":
@@ -911,10 +916,15 @@ func _make_light(pos: Vector3, strong_safe := false) -> OmniLight3D:
 	# 包括生成器直接 new 出来的那些（吊灯、街灯、机柜指示灯）。
 	var l := OmniLight3D.new()
 	l.light_color = def.get("light_col", Color(1, 0.95, 0.8))
-	l.light_energy = float(def.get("light_e", 2.0)) * (1.6 if strong_safe else 1.0) \
-		* float(def.get("light_mult", 1.0))
+	# 能量在创建时就按层上限收口：闪烁循环会拿创建时的能量当 base
+	# 反复覆写（见 level_runtime._tick_flicker），只靠 _unify_lights 压
+	# 会出现"闪烁灯比常亮灯亮一倍"的打架。
+	var emax := float(def.get("light_e_max", LIGHT_ENERGY_MAX))
+	l.light_energy = minf(float(def.get("light_e", 2.0)) * (1.6 if strong_safe else 1.0) \
+		* float(def.get("light_mult", 1.0)), emax)
 	l.omni_range = cell * (2.2 if not strong_safe else 2.6) * float(def.get("light_range_mult", 1.0))
-	l.omni_attenuation = 0.9
+	# 衰减指数：值越小光扔得越远。L0 用 0.6 的长衰减，让墙面和地毯真的被染黄。
+	l.omni_attenuation = float(def.get("light_att", 0.9))
 	l.position = pos
 	add_child(l)
 	light_pts.append(pos)
@@ -929,20 +939,23 @@ func _make_light(pos: Vector3, strong_safe := false) -> OmniLight3D:
 	if fk > 0.0 and not bool(get_meta("is_tile", false)) and rng.randf() < clampf(fk, 0.0, 1.0) * 0.35:
 		var f := {"l": l, "base": l.light_energy, "seed": rng.randf() * 100.0}
 		if not bool(def.get("outdoor", false)):
+			# LOOK3：闪烁灯罩贴片。原来是黑底白边的小条，画面里像一条黑胶带；
+			# 现在是灯盘漫射罩同款（1.14×0.56 亮面板，自发光 2.6），
+			# 盖住两根灯管，闪烁时整个灯盘一起暗下去。
 			var fx := MeshInstance3D.new()
 			var pm := PlaneMesh.new()
-			pm.size = Vector2(1.2, 0.26)
+			pm.size = Vector2(1.14, 0.56)
 			var fm := StandardMaterial3D.new()
 			fm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 			fm.cull_mode = BaseMaterial3D.CULL_DISABLED
-			fm.albedo_color = Color(0.05, 0.05, 0.05)
+			fm.albedo_color = l.light_color
 			fm.emission_enabled = true
 			fm.emission = l.light_color
-			fm.emission_energy_multiplier = 1.9
+			fm.emission_energy_multiplier = 2.6
 			pm.material = fm
 			fx.mesh = pm
 			fx.material_override = fm
-			fx.position = l.position + Vector3(0, -0.05, 0)
+			fx.position = l.position + Vector3(0, -0.045, 0)
 			fx.rotation_degrees = Vector3(180, 0, 0)
 			fx.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			fx.name = "FlickerDiffuser"
@@ -1009,9 +1022,12 @@ func _unify_lights() -> void:
 			l.light_color = FLUOR_COLOR
 
 	# 2) 能量：超过上限的压到上限，弱的保持原样（暗层本来就该暗）
+	# LOOK3：上限可用层定义覆盖。L1 车库 8 米柱网、L5 旅馆大堂，
+	# 2.2 的统一上限把灯压得太暗，允许它们给到 3.4。
+	var emax := float(def.get("light_e_max", LIGHT_ENERGY_MAX))
 	for l: OmniLight3D in all:
-		if l.light_energy > LIGHT_ENERGY_MAX:
-			l.light_energy = LIGHT_ENERGY_MAX
+		if l.light_energy > emax:
+			l.light_energy = emax
 
 	# 3) 数量：随机留一批，空间上还是均匀的（按生成顺序砍会在某一侧砍秃）
 	var cap := int(def.get("light_cap", LIGHT_CAP_OUTDOOR if bool(def.get("outdoor", false)) else LIGHT_CAP_INDOOR))
@@ -1224,9 +1240,16 @@ func _wallpaper_trim(col: Color) -> void:
 	var outlet_b := Geom.Builder.new()
 	outlet_b.mat = Geom.plain_material("outlet", Color(0.62, 0.62, 0.58), 0.6)
 	outlet_b.use_col = false
+	# LOOK3：墙脚霉斑与水渍竖痕。老壁纸吸潮先从墙脚烂起——
+	# 用深暗的破壁纸贴片贴着墙脚走，每隔几面墙一条，高度带随机。
+	var grime_b := Geom.Builder.new()
+	grime_b.mat = _pbr("decrepit_wallpaper", 1.2, Color(0.46, 0.41, 0.30))
+	grime_b.use_col = false
+	var streak_b := Geom.Builder.new()
+	streak_b.mat = _pbr("decrepit_wallpaper", 1.5, Color(0.62, 0.56, 0.42))
+	streak_b.use_col = false
 	
 	var th := 0.12 # 踢脚线高度
-	var td := 0.04 # 踢脚线厚度
 	var ch := 0.08 # 顶角线高度
 	var wh := float(def.get("wall_h", 2.8))
 	var inf := bool(def.get("infinite", false))
@@ -1235,31 +1258,50 @@ func _wallpaper_trim(col: Color) -> void:
 		for j in range(H):
 			if not grid[i][j]: continue
 			var c := _cell(i, j)
-			
+			# 墙厚 0.3m，墙面（本格可见面）在 ±cell/2 往内 0.15m 处。
+			# 上一轮 trim 写在 c.x±cell/2 平面上，整条踢脚线埋在墙体里没画出来。
+			var x_w := c.x - cell/2 + 0.15  # 西墙可见面
+			var x_e := c.x + cell/2 - 0.15  # 东墙可见面
+			var z_n := c.z - cell/2 + 0.15  # 北墙可见面
+			var z_s := c.z + cell/2 - 0.15  # 南墙可见面
+			var gh := 0.26 + 0.06 * float((i * 7 + j * 13) % 4)  # 霉斑高度带随机
+
 			if (not inf or i > 0) and _wall_between(i, j, i - 1, j) and not door_info.has(_wk(i, j, i - 1, j)):
-				b.box(Vector3(c.x - cell/2, 0, c.z - cell/2), Vector3(c.x - cell/2 + td, th, c.z + cell/2))
-				b.box(Vector3(c.x - cell/2, wh - ch, c.z - cell/2), Vector3(c.x - cell/2 + td, wh, c.z + cell/2))
-				if j % 4 == 0: outlet_b.box(Vector3(c.x - cell/2, 0.3, c.z - 0.1), Vector3(c.x - cell/2 + 0.02, 0.45, c.z + 0.1))
-			
+				b.box(Vector3(x_w - 0.01, 0, c.z - cell/2), Vector3(x_w + 0.03, th, c.z + cell/2))
+				b.box(Vector3(x_w - 0.01, wh - ch, c.z - cell/2), Vector3(x_w + 0.03, wh, c.z + cell/2))
+				if j % 4 == 0: outlet_b.box(Vector3(x_w - 0.005, 0.3, c.z - 0.1), Vector3(x_w + 0.025, 0.45, c.z + 0.1))
+				if (i + j) % 3 == 0: grime_b.box(Vector3(x_w - 0.005, 0, c.z - 0.55), Vector3(x_w + 0.015, gh, c.z + 0.55))
+				if (i * 3 + j) % 11 == 0: streak_b.box(Vector3(x_w - 0.005, 0, c.z - 0.22), Vector3(x_w + 0.012, 1.6, c.z + 0.22))
+
 			if (not inf or i < W - 1) and _wall_between(i, j, i + 1, j) and not door_info.has(_wk(i, j, i + 1, j)):
-				b.box(Vector3(c.x + cell/2 - td, 0, c.z - cell/2), Vector3(c.x + cell/2, th, c.z + cell/2))
-				b.box(Vector3(c.x + cell/2 - td, wh - ch, c.z - cell/2), Vector3(c.x + cell/2, wh, c.z + cell/2))
-				if j % 5 == 0: outlet_b.box(Vector3(c.x + cell/2 - 0.02, 0.3, c.z - 0.1), Vector3(c.x + cell/2, 0.45, c.z + 0.1))
-			
+				b.box(Vector3(x_e - 0.03, 0, c.z - cell/2), Vector3(x_e + 0.01, th, c.z + cell/2))
+				b.box(Vector3(x_e - 0.03, wh - ch, c.z - cell/2), Vector3(x_e + 0.01, wh, c.z + cell/2))
+				if j % 5 == 0: outlet_b.box(Vector3(x_e - 0.025, 0.3, c.z - 0.1), Vector3(x_e + 0.005, 0.45, c.z + 0.1))
+				if (i + j) % 3 == 0: grime_b.box(Vector3(x_e - 0.015, 0, c.z - 0.55), Vector3(x_e + 0.005, gh, c.z + 0.55))
+				if (i * 3 + j) % 11 == 0: streak_b.box(Vector3(x_e - 0.012, 0, c.z - 0.22), Vector3(x_e + 0.005, 1.6, c.z + 0.22))
+
 			if (not inf or j > 0) and _wall_between(i, j, i, j - 1) and not door_info.has(_wk(i, j, i, j - 1)):
-				b.box(Vector3(c.x - cell/2, 0, c.z - cell/2), Vector3(c.x + cell/2, th, c.z - cell/2 + td))
-				b.box(Vector3(c.x - cell/2, wh - ch, c.z - cell/2), Vector3(c.x + cell/2, wh, c.z - cell/2 + td))
-				if i % 4 == 0: outlet_b.box(Vector3(c.x - 0.1, 0.3, c.z - cell/2), Vector3(c.x + 0.1, 0.45, c.z - cell/2 + 0.02))
-			
+				b.box(Vector3(c.x - cell/2, 0, z_n - 0.01), Vector3(c.x + cell/2, th, z_n + 0.03))
+				b.box(Vector3(c.x - cell/2, wh - ch, z_n - 0.01), Vector3(c.x + cell/2, wh, z_n + 0.03))
+				if i % 4 == 0: outlet_b.box(Vector3(c.x - 0.1, 0.3, z_n - 0.005), Vector3(c.x + 0.1, 0.45, z_n + 0.025))
+				if (i + j) % 3 == 0: grime_b.box(Vector3(c.x - 0.55, 0, z_n - 0.005), Vector3(c.x + 0.55, gh, z_n + 0.015))
+				if (i * 2 + j * 5) % 11 == 0: streak_b.box(Vector3(c.x - 0.22, 0, z_n - 0.005), Vector3(c.x + 0.22, 1.6, z_n + 0.012))
+
 			if (not inf or j < H - 1) and _wall_between(i, j, i, j + 1) and not door_info.has(_wk(i, j, i, j + 1)):
-				b.box(Vector3(c.x - cell/2, 0, c.z + cell/2 - td), Vector3(c.x + cell/2, th, c.z + cell/2))
-				b.box(Vector3(c.x - cell/2, wh - ch, c.z + cell/2 - td), Vector3(c.x + cell/2, wh, c.z + cell/2))
-				if i % 5 == 0: outlet_b.box(Vector3(c.x - 0.1, 0.3, c.z + cell/2 - 0.02), Vector3(c.x + 0.1, 0.45, c.z + cell/2))
+				b.box(Vector3(c.x - cell/2, 0, z_s - 0.03), Vector3(c.x + cell/2, th, z_s + 0.01))
+				b.box(Vector3(c.x - cell/2, wh - ch, z_s - 0.03), Vector3(c.x + cell/2, wh, z_s + 0.01))
+				if i % 5 == 0: outlet_b.box(Vector3(c.x - 0.1, 0.3, z_s - 0.025), Vector3(c.x + 0.1, 0.45, z_s + 0.005))
+				if (i + j) % 3 == 0: grime_b.box(Vector3(c.x - 0.55, 0, z_s - 0.015), Vector3(c.x + 0.55, gh, z_s + 0.005))
+				if (i * 2 + j * 5) % 11 == 0: streak_b.box(Vector3(c.x - 0.22, 0, z_s - 0.012), Vector3(c.x + 0.22, 1.6, z_s + 0.005))
 				
 	if not b.is_empty():
 		add_child(b.build(b.mat))
 	if not outlet_b.is_empty():
 		add_child(outlet_b.build(outlet_b.mat))
+	if not grime_b.is_empty():
+		add_child(grime_b.build(grime_b.mat))
+	if not streak_b.is_empty():
+		add_child(streak_b.build(streak_b.mat))
 
 func _server_racks() -> void:
 	var bm2 := Geom.plain_material("rack", Color(0.12, 0.13, 0.16), 0.5)
