@@ -1,28 +1,53 @@
-# Backrooms
+# The Backrooms
 
-**当前主工程：[game-godot/](game-godot)——Godot 4 完整游戏《The Backrooms》**。
-用 Godot 4.3+ 打开 `game-godot/project.godot`，F5 运行。玩法、层级、键位、联机说明见
-[game-godot/README.md](game-godot/README.md)。
+Godot 4.7 主工程在 [game-godot/](game-godot)。浏览器原型存档在 [game/](game/)，仅供对照。
 
-以切入、切出为主题：随机生成又随机消失的 z-fighting 明灭墙是主要交通工具；黑屏一下
-换层，不玩密室逃脱那套。层级规则、实体与物品忠于英文 Backrooms Wiki（Wikidot）。
-收录 0–11、37、94、Hub、Fun、! 共 17 个层级；含理智/生命/饱食/感染、合成系统
-（杏仁水炸弹）、交易与冲压币、多操作系统电脑与手持设备（可在游戏里查 Wiki）、
-中英双语、键位/亮度设置、难度与生存/创造/观察者模式、单机终端命令、直连式联机。
+## 现状
 
----
+- **36 个层级**，其中 **18 个已接入分块无限生成**：L0、L0B、L1、L2、L3、L4、L5、L6、L6.1、L8、L21、L93、L232、L268、L283、L404、L601、L906
+- 分块按坐标哈希生成，同一坐标永远得到同一块，走动范围不限
+- 已有系统：理智 / 生命 / 饱食 / 感染、合成、交易、联机、可选字幕、多档存档
+- 中英双语，界面语言可切
 
-<details>
-<summary>旧的浏览器原型（game/，Three.js，仅存档参考）</summary>
+## 运行
 
-一个以第一人称探索、切入和切出为核心的浏览器游戏原型，用 Three.js 渲染场景。
+1. 装 **Godot 4.7**（mono 版）
+2. 用编辑器打开 `game-godot/project.godot`，按 F5
 
-```bash
-cd game
-npm ci
-npm run dev
-```
+> **注意：仓库里没有 `game-godot/assets/models/` 和 `game-godot/assets/textures/`。**
+> 这两目录合计约 640MB，因为 GitHub 单文件 100MB 限制没有入库。缺失时的表现是：
+> 模型类陈设退化成纯色方块，贴图回退成运行时生成的噪声。
+> 只做代码审查不受影响；要实际跑画面需要自备资源，或等后续接 Git LFS。
 
-该原型有 17 个层级场景变体，但不含合成、联机、命令、操作系统仿真等系统；Godot 版
-已在其调研基础上重写。逐层 Wiki 核对记录见 [game/WIKI_AUDIT.md](game/WIKI_AUDIT.md)。
-</details>
+## 目录
+
+| 路径 | 内容 |
+|---|---|
+| `game-godot/` | Godot 主工程 |
+| `game-godot/scripts/world/chunk/` | 分块生成核心：坐标哈希、块数据、流式器、各层生成器 |
+| `game-godot/docs/` | 架构与实测文档，见下 |
+| `game-godot/tools/` | 无头探针与截图脚本 |
+| `game/` | 旧的 Three.js 浏览器原型，不再维护 |
+
+## 文档
+
+- [game-godot/docs/CHUNK.md](game-godot/docs/CHUNK.md) —— 分块架构、哈希、接缝、实测表
+- [game-godot/docs/ROOMS.md](game-godot/docs/ROOMS.md) —— 房间类层级骨架
+- [game-godot/docs/MAZE.md](game-godot/docs/MAZE.md) —— 迷宫类层级骨架
+- [game-godot/docs/OUTDOOR.md](game-godot/docs/OUTDOOR.md) —— 室外地形与洞穴
+- [game-godot/docs/L1.md](game-godot/docs/L1.md) —— L1 可居区
+- [game-godot/docs/AUDIO.md](game-godot/docs/AUDIO.md) —— 音频与字幕
+- [game-godot/docs/INTERACT_FIX.md](game-godot/docs/INTERACT_FIX.md) —— 交互缺陷根因记录
+- [game-godot/docs/COPY_TONE.md](game-godot/docs/COPY_TONE.md) —— 文案规范与改写对照
+
+## 设计取向
+
+- 层级设定以英文 Backrooms Wiki（Wikidot）原页为准
+- 无限层用分块程序化生成，有限层做成独立小场景
+- 系统提示只报结果，不写文学描写
+
+## 已知缺失
+
+- `assets/models`、`assets/textures` 未入库
+- 剩余 18 层未接分块（多数是有限层或单体场景）
+- 联机：后加入的客户端拿不到历史拾取集合，容器搜刮状态不广播
