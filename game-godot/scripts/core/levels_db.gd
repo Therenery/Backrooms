@@ -378,6 +378,10 @@ const LEVELS := [
 		"id": "L9", "num": "9", "title_zh": "郊区", "title_en": "The Suburbs",
 		"net": true, "net_ms": 1800,
 		"cls": 5, "builder": "suburb", "ssao_i": 1.1, "no_ceil": true, "halluc": true, "wiki": "level-9",
+		# 分块无限郊区：街道沿块边界铺开，房屋可进入。
+		"gen": "chunk", "chunk_gen": "suburbs", "outdoor_kit": "suburb", "outdoor": true,
+		"sky_top": Color(0.012, 0.016, 0.030), "sky_horizon": Color(0.055, 0.065, 0.100),
+		"sun_e": 0.05,
 		"desc_zh": "永夜的郊区。跟着带箭头的街牌走，一百到两百英里——游戏里按比例缩短了。",
 		"desc_en": "Evernight suburbs. Follow the arrowed street signs a hundred miles — compressed in-game.",
 		"size": [26, 26], "cell": 5.2, "wall_h": 2.2, "density": 0.5,
