@@ -65,6 +65,9 @@ const SALT_LOOT := 0x5C3B8D21
 
 static func build(def: Dictionary, seed: int, cx: int, cz: int) -> Data:
 	var cell := Grid.cell_size(def)
+	_reset_caches()
+	_prepare_lattice(seed, cell, cx, cz)
+	_prepare_pond(seed, cell, cx, cz)
 	var d = Data.new(cx, cz, seed, cell, float(def.get("wall_h", 2.4)))
 	d.outdoor_kit = "field"
 	d.water_on = true
@@ -109,6 +112,29 @@ static func _world_z(cz: int, j: int, cell: float) -> float:
 # =====================================================================================
 
 ## 二维值噪声。格点哈希全部走 Grid.noise01，纯整数、跨平台一致。
+##
+## 一块 41.6 m 只跨 1~2 个 76 m 噪声格，19×19 个采样点反复查同一批角点。
+## 每个 build() 开头把 3×3 个角点算进一个 PackedFloat32Array，
+## 采样时直接下标取值：361 个点从 1444 次哈希降到 9 次。
+static var _lat := PackedFloat32Array()
+static var _lat_x0 := 0
+static var _lat_z0 := 0
+static var _lat_on := false
+
+static func _reset_caches() -> void:
+	_lat_on = false
+	_pond_on = false
+
+static func _prepare_lattice(seed: int, cell: float, cx: int, cz: int) -> void:
+	# 采样点覆盖 [-1, 17] 个细分段；噪声格取这些点的最小整数格。
+	_lat_x0 = floori(_world_x(cx, 0, cell) / 76.0)
+	_lat_z0 = floori(_world_z(cz, 0, cell) / 76.0)
+	_lat.resize(9)
+	for j in range(3):
+		for i in range(3):
+			_lat[j * 3 + i] = Grid.noise01(seed, _lat_x0 + i, _lat_z0 + j, SALT_H1)
+	_lat_on = true
+
 static func _vnoise(seed: int, x: float, z: float, scale: float, salt: int) -> float:
 	var fx := x / scale
 	var fz := z / scale
@@ -118,10 +144,23 @@ static func _vnoise(seed: int, x: float, z: float, scale: float, salt: int) -> f
 	var tz := fz - float(iz)
 	tx = tx * tx * (3.0 - 2.0 * tx)
 	tz = tz * tz * (3.0 - 2.0 * tz)
-	var a := Grid.noise01(seed, ix, iz, salt)
-	var b := Grid.noise01(seed, ix + 1, iz, salt)
-	var c := Grid.noise01(seed, ix, iz + 1, salt)
-	var e := Grid.noise01(seed, ix + 1, iz + 1, salt)
+	var a: float
+	var b: float
+	var c: float
+	var e: float
+	var bx := ix - _lat_x0
+	var bz := iz - _lat_z0
+	if _lat_on and salt == SALT_H1 and scale == 76.0 \
+			and bx >= 0 and bx <= 1 and bz >= 0 and bz <= 1:
+		a = _lat[bz * 3 + bx]
+		b = _lat[bz * 3 + bx + 1]
+		c = _lat[(bz + 1) * 3 + bx]
+		e = _lat[(bz + 1) * 3 + bx + 1]
+	else:
+		a = Grid.noise01(seed, ix, iz, salt)
+		b = Grid.noise01(seed, ix + 1, iz, salt)
+		c = Grid.noise01(seed, ix, iz + 1, salt)
+		e = Grid.noise01(seed, ix + 1, iz + 1, salt)
 	return lerpf(lerpf(a, b, tx), lerpf(c, e, tx), tz)
 
 ## 最近的灌溉渠中心线（世界 x）。周期 = 三块宽，相位落在块中心附近。
@@ -134,7 +173,66 @@ static func _channel_line(wx: float, cell: float) -> float:
 
 ## 独立水塘的下切量。按世界网格找最近的九个塘，取最深的一个。
 ## 每个塘的半径、深度、中心都从同一个 hash 的位段里取，不再额外哈希。
+## 一块 41.6 m 只碰 2×2 个 96 m 格，向外各扩一格就是 4×4；
+## 每块先把真正压到这块的塘筛成一张短表（通常 0~2 个），
+## 361 个采样点只遍历这张表，不再逐格判存在。
+static var _pond_n := 0
+static var _pond_cx := PackedFloat32Array()
+static var _pond_cz := PackedFloat32Array()
+static var _pond_rad := PackedFloat32Array()
+static var _pond_dep := PackedFloat32Array()
+static var _pond_on := false
+
+static func _prepare_pond(seed: int, cell: float, cx: int, cz: int) -> void:
+	var wx0 := _world_x(cx, 0, cell)
+	var wx1 := _world_x(cx, N - 1, cell)
+	var wz0 := _world_z(cz, 0, cell)
+	var wz1 := _world_z(cz, N - 1, cell)
+	var gx0 := floori(wx0 / POND_CELL) - 1
+	var gz0 := floori(wz0 / POND_CELL) - 1
+	_pond_n = 0
+	_pond_cx.resize(16)
+	_pond_cz.resize(16)
+	_pond_rad.resize(16)
+	_pond_dep.resize(16)
+	for j in range(4):
+		for i in range(4):
+			var h := Grid.noise_u32(seed, gx0 + i, gz0 + j, SALT_POND)
+			if int(h % 100) >= POND_CHANCE:
+				continue
+			var px := (float(gx0 + i) + 0.16 + float((h >> 8) & 0xFF) / 255.0 * 0.68) * POND_CELL
+			var pz := (float(gz0 + j) + 0.16 + float((h >> 16) & 0xFF) / 255.0 * 0.68) * POND_CELL
+			var r := 8.0 + float((h >> 4) & 0x0F) * 0.60
+			if px + r < wx0 or px - r > wx1 or pz + r < wz0 or pz - r > wz1:
+				continue
+			_pond_cx[_pond_n] = px
+			_pond_cz[_pond_n] = pz
+			_pond_rad[_pond_n] = r
+			_pond_dep[_pond_n] = 0.95 + float((h >> 20) & 0x0F) * 0.045
+			_pond_n += 1
+	_pond_on = true
+
 static func _pond_carve(seed: int, wx: float, wz: float) -> float:
+	if not _pond_on:
+		return _pond_carve_scan(seed, wx, wz)
+	var best := 0.0
+	for k in range(_pond_n):
+		var r := _pond_rad[k]
+		var dx := wx - _pond_cx[k]
+		if dx >= r or dx <= -r:
+			continue
+		var dz := wz - _pond_cz[k]
+		if dz >= r or dz <= -r:
+			continue
+		var d2 := dx * dx + dz * dz
+		if d2 >= r * r:
+			continue
+		var t := 1.0 - sqrt(d2) / r
+		best = maxf(best, _pond_dep[k] * t * t)
+	return best
+
+## 没有预计算表时的直算路径（探针直接调 _height 时用）。
+static func _pond_carve_scan(seed: int, wx: float, wz: float) -> float:
 	var gx := floori(wx / POND_CELL)
 	var gz := floori(wz / POND_CELL)
 	# 塘半径最大 17 米，只有离格边 17 米以内的方向才需要查邻格。
@@ -209,10 +307,15 @@ static func _surface_at(h: float, lx: float, lz: float, plots: Array, farm: Rect
 		return Data.SURF_FIELD_WATERBED
 	if h < WATER_Y + 0.50:
 		return Data.SURF_FIELD_DIRT
+	# 直接比较坐标：Rect2.has_point 每次都要先造一个 Vector2，
+	# 一块 361 个点 × 4 块地，光临时对象就一千多个。
 	for r in plots:
-		if (r as Rect2).has_point(Vector2(lx, lz)):
+		var rr: Rect2 = r
+		if lx >= rr.position.x and lx < rr.position.x + rr.size.x \
+				and lz >= rr.position.y and lz < rr.position.y + rr.size.y:
 			return Data.SURF_FIELD_SOIL
-	if farm.size.x > 0.0 and farm.has_point(Vector2(lx, lz)):
+	if farm.size.x > 0.0 and lx >= farm.position.x and lx < farm.position.x + farm.size.x \
+			and lz >= farm.position.y and lz < farm.position.y + farm.size.y:
 		return Data.SURF_FIELD_YARD
 	return Data.SURF_FIELD_GRASS
 

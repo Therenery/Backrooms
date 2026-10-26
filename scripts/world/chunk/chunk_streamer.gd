@@ -67,6 +67,8 @@ func prof_report() -> String:
 var _center := Vector2i(1 << 30, 1 << 30)
 var _pending: Array[Vector2i] = []
 var _mats := {}
+## 水面 PlaneMesh 按块宽缓存；L10 每块 41.6 m，整层只建一次。
+var _water_plane_cache := {}
 var _spawn := Vector3.ZERO
 var _tear_nests := {}
 var _frame := 0
@@ -1213,13 +1215,21 @@ func _field_crops(holder: Node3D, data, _mats: Dictionary, plots: Array) -> void
 		if not groups.has(k):
 			groups[k] = []
 		(groups[k] as Array).append(f)
+	# 灌溉渠整块只有一条，四块耕地共用，查一次就够。
+	var ch_x := -1.0e9
+	var ch_w := 0.0
+	for cf in data.features:
+		if str(cf.get("type", "")) == "channel":
+			ch_x = float(cf.get("x", 0.0))
+			ch_w = float(cf.get("w", 2.0))
+			break
 	for kind in groups.keys():
 		var arr: Array = groups[kind]
-		var origins: Array = []
-		var rots: Array = []
-		var scales: Array = []
+		var origins := PackedVector3Array()
+		var rots := PackedFloat32Array()
+		var scales := PackedVector2Array()
 		for f in arr:
-			_field_crop_collect(f, data, origins, rots, scales)
+			_field_crop_collect(f, data, origins, rots, scales, ch_x, ch_w)
 		if origins.is_empty():
 			continue
 		var mm := MultiMesh.new()
@@ -1238,7 +1248,9 @@ func _field_crops(holder: Node3D, data, _mats: Dictionary, plots: Array) -> void
 		mmi.name = "WheatPlot"
 		holder.add_child(mmi)
 
-func _field_crop_collect(f: Dictionary, data, origins: Array, rots: Array, scales: Array) -> void:
+func _field_crop_collect(f: Dictionary, data, origins: PackedVector3Array,
+		rots: PackedFloat32Array, scales: PackedVector2Array,
+		ch_x: float, ch_w: float) -> void:
 	var x0 := float(f.get("x0", 0.0))
 	var z0 := float(f.get("z0", 0.0))
 	var x1 := float(f.get("x1", x0 + 8.0))
@@ -1266,29 +1278,47 @@ func _field_crop_collect(f: Dictionary, data, origins: Array, rots: Array, scale
 		count = nx * nz
 	if count <= 0:
 		return
-	var ch_x := -1.0e9
-	var ch_w := 0.0
-	for cf in data.features:
-		if str(cf.get("type", "")) == "channel":
-			ch_x = float(cf.get("x", 0.0))
-			ch_w = float(cf.get("w", 2.0))
-			break
 	var hh := 0.58
+	# 五路抖动都走 Grid.noise_u32 的同一套整数雪崩。把 seed 项提到循环外、
+	# 每个实例只算一次 (ix, iz) 公共项，剩下五段雪崩直接展开。
+	# 逐位结果与 Grid.noise01(sv, ix, iz, salt) 完全一致（同一公式、同一掩码）。
+	var hs := (sv * 1274126177) & 0xFFFFFFFF
 	for iz in range(nz):
 		for ix in range(nx):
 			var lx := x0 + (float(ix) + 0.5) * (plant_sp if row == 0 else row_sp)
 			var lz := z0 + (float(iz) + 0.5) * (row_sp if row == 0 else plant_sp)
-			lx += (Grid.noise01(sv, ix, iz, 0xB101) - 0.5) * 0.28
-			lz += (Grid.noise01(sv, ix, iz, 0xB102) - 0.5) * 0.28
+			var hb := (hs ^ (ix * 374761393) ^ (iz * 668265263)) & 0xFFFFFFFF
+			var h1 := (hb ^ 0xB101) & 0xFFFFFFFF
+			h1 = (h1 ^ (h1 >> 13)) & 0xFFFFFFFF
+			h1 = (h1 * 1274126177) & 0xFFFFFFFF
+			h1 = (h1 ^ (h1 >> 16)) & 0xFFFFFFFF
+			var h2 := (hb ^ 0xB102) & 0xFFFFFFFF
+			h2 = (h2 ^ (h2 >> 13)) & 0xFFFFFFFF
+			h2 = (h2 * 1274126177) & 0xFFFFFFFF
+			h2 = (h2 ^ (h2 >> 16)) & 0xFFFFFFFF
+			lx += (float(h1 & 0xFFFFFF) / 16777216.0 - 0.5) * 0.28
+			lz += (float(h2 & 0xFFFFFF) / 16777216.0 - 0.5) * 0.28
 			if absf(lx - ch_x) < ch_w * 0.5 + 0.30:
 				continue
 			var y := _terrain_h(data, lx, lz)
 			if y < float(data.water_y) + 0.18:
 				continue
-			var sc := 0.88 + Grid.noise01(sv, ix, iz, 0xB103) * 0.24
-			var sy := 0.92 + Grid.noise01(sv, ix, iz, 0xB104) * 0.18
+			var h3 := (hb ^ 0xB103) & 0xFFFFFFFF
+			h3 = (h3 ^ (h3 >> 13)) & 0xFFFFFFFF
+			h3 = (h3 * 1274126177) & 0xFFFFFFFF
+			h3 = (h3 ^ (h3 >> 16)) & 0xFFFFFFFF
+			var h4 := (hb ^ 0xB104) & 0xFFFFFFFF
+			h4 = (h4 ^ (h4 >> 13)) & 0xFFFFFFFF
+			h4 = (h4 * 1274126177) & 0xFFFFFFFF
+			h4 = (h4 ^ (h4 >> 16)) & 0xFFFFFFFF
+			var h5 := (hb ^ 0xB105) & 0xFFFFFFFF
+			h5 = (h5 ^ (h5 >> 13)) & 0xFFFFFFFF
+			h5 = (h5 * 1274126177) & 0xFFFFFFFF
+			h5 = (h5 ^ (h5 >> 16)) & 0xFFFFFFFF
+			var sc := 0.88 + float(h3 & 0xFFFFFF) / 16777216.0 * 0.24
+			var sy := 0.92 + float(h4 & 0xFFFFFF) / 16777216.0 * 0.18
 			var ang := (PI * 0.5 if row == 1 else 0.0) \
-				+ (Grid.noise01(sv, ix, iz, 0xB105) - 0.5) * 0.16
+				+ (float(h5 & 0xFFFFFF) / 16777216.0 - 0.5) * 0.16
 			origins.append(Vector3(lx, y + hh * sy - 0.02, lz))
 			rots.append(ang)
 			scales.append(Vector2(sc, sy))
@@ -1874,14 +1904,16 @@ func _out_terrain_builders(data, mats: Dictionary, builders: Dictionary,
 		sample_step = 2
 	var kit := str(data.outdoor_kit)
 
-	# 先算 19×19 的顶点法线。边界样本使用外圈多存的那一圈，
+	# 先算顶点法线。边界样本使用外圈多存的那一圈，
 	# 相邻块共享边两侧用同一批世界高度，法线不会在接缝处翻折。
+	# 只算网格真正会用到的采样点：field 的渲染步长是 2，9×9 就够，
+	# 原实现把 19×19 全算了一遍，其中 280 个点没有任何四边形读取。
 	var normals := PackedVector3Array()
 	normals.resize(n * n)
-	for j in range(n):
+	for j in range(mesh_lo, mesh_hi + 1, sample_step):
 		var jl := maxi(j - 1, 0)
 		var jr := mini(j + 1, n - 1)
-		for i in range(n):
+		for i in range(mesh_lo, mesh_hi + 1, sample_step):
 			var il := maxi(i - 1, 0)
 			var ir := mini(i + 1, n - 1)
 			var dx := (heights[j * n + ir] - heights[j * n + il]) / (float(ir - il) * step)
@@ -1970,16 +2002,35 @@ func _out_avg_surface(data, i: int, j: int) -> int:
 	var d := int(data.surface[(j + 1) * n + i + 1])
 	# 麦田的五种地表是相邻的枚举值，取平均会把耕地和草地混成泥地。
 	# 这里按多数票决定一个四边形用哪种材质，田边才是清楚的界线。
+	# 四个值直接比较，按首次出现顺序、严格大于才换人：与原来
+	# 「Dictionary 计数 + keys() 插入序」的结果逐位一致，但不再每格
+	# 分配一个字典（一块 64 个四边形）。
 	if str(data.outdoor_kit) == "field":
-		var cnt := {}
-		for code in [a, b, c, d]:
-			cnt[code] = int(cnt.get(code, 0)) + 1
 		var best := a
-		var best_n := 0
-		for code in cnt.keys():
-			if int(cnt[code]) > best_n:
-				best_n = int(cnt[code])
-				best = int(code)
+		var best_n := 1
+		if b == a:
+			best_n += 1
+		if c == a:
+			best_n += 1
+		if d == a:
+			best_n += 1
+		if b != a:
+			var nb := 1
+			if c == b:
+				nb += 1
+			if d == b:
+				nb += 1
+			if nb > best_n:
+				best_n = nb
+				best = b
+		if c != a and c != b:
+			var nc := 1
+			if d == c:
+				nc += 1
+			if nc > best_n:
+				best_n = nc
+				best = c
+		# d 若是第四个不同的值，计数只有 1，不可能严格大于 best_n。
 		return best
 	return int((a + b + c + d) / 4)
 
@@ -2048,8 +2099,13 @@ func _out_water(holder: Node3D, data, mats: Dictionary) -> void:
 	if str(data.outdoor_kit) == "ocean":
 		_out_ocean_water(holder, data, mats)
 		return
-	var pm := PlaneMesh.new()
-	pm.size = Vector2(float(data.size), float(data.size))
+	# 同一层每块的水面尺寸完全相同，PlaneMesh 只建一次。
+	var key := float(data.size)
+	var pm: PlaneMesh = _water_plane_cache.get(key)
+	if pm == null:
+		pm = PlaneMesh.new()
+		pm.size = Vector2(float(data.size), float(data.size))
+		_water_plane_cache[key] = pm
 	var mi := MeshInstance3D.new()
 	mi.mesh = pm
 	mi.material_override = mats.get("water", null)
@@ -2819,26 +2875,37 @@ func _add_oriented_box(b: Geom.Builder, center: Vector3, size: Vector3, rot: Vec
 	b.quad(p000, p100, p110, p010, -nz)
 
 ## 不规则八面体岩块：六个轴点带确定性抖动，八个三角面。
+## 六个轴点的四路抖动共用同一个 (sv, k) 公共项，盐与 z 都是连续值，
+## 内联成一次小循环；输出与 Grid.noise01 逐位一致。
+const _ROCK_FACES := [0, 2, 4, 2, 1, 4, 1, 3, 4, 3, 0, 4,
+	2, 0, 5, 1, 2, 5, 3, 1, 5, 0, 3, 5]
+
 func _add_rock(b: Geom.Builder, center: Vector3, radius: float, sv: int) -> void:
-	var pts: Array = []
+	var pts := PackedVector3Array()
+	pts.resize(6)
+	var hs := (sv * 1274126177) & 0xFFFFFFFF
+	var vals := PackedFloat32Array()
+	vals.resize(4)
 	for k in range(6):
 		var dir := Vector3.RIGHT if k == 0 else (Vector3.LEFT if k == 1 else
 			(Vector3.UP if k == 2 else (Vector3.DOWN if k == 3 else
 			(Vector3.BACK if k == 4 else Vector3.FORWARD))))
-		var r := radius * (0.72 + 0.56 * Grid.noise01(sv, k, 1, 0x6B01))
-		var off := Vector3(
-			(Grid.noise01(sv, k, 2, 0x6B02) - 0.5) * radius * 0.35,
-			(Grid.noise01(sv, k, 3, 0x6B03) - 0.5) * radius * 0.35,
-			(Grid.noise01(sv, k, 4, 0x6B04) - 0.5) * radius * 0.35)
-		pts.append(center + dir * r + off)
-	var faces := [
-		[0, 2, 4], [2, 1, 4], [1, 3, 4], [3, 0, 4],
-		[2, 0, 5], [1, 2, 5], [3, 1, 5], [0, 3, 5],
-	]
-	for f in faces:
-		var a: Vector3 = pts[f[0]]
-		var c: Vector3 = pts[f[1]]
-		var d: Vector3 = pts[f[2]]
+		var hb := (hs ^ (k * 374761393)) & 0xFFFFFFFF
+		for s in range(4):
+			var h := (hb ^ ((1 + s) * 668265263) ^ (0x6B01 + s)) & 0xFFFFFFFF
+			h = (h ^ (h >> 13)) & 0xFFFFFFFF
+			h = (h * 1274126177) & 0xFFFFFFFF
+			h = (h ^ (h >> 16)) & 0xFFFFFFFF
+			vals[s] = float(h & 0xFFFFFF) / 16777216.0
+		var r := radius * (0.72 + 0.56 * float(vals[0]))
+		pts[k] = center + dir * r + Vector3(
+			(float(vals[1]) - 0.5) * radius * 0.35,
+			(float(vals[2]) - 0.5) * radius * 0.35,
+			(float(vals[3]) - 0.5) * radius * 0.35)
+	for q in range(0, 24, 3):
+		var a: Vector3 = pts[_ROCK_FACES[q]]
+		var c: Vector3 = pts[_ROCK_FACES[q + 1]]
+		var d: Vector3 = pts[_ROCK_FACES[q + 2]]
 		var n := (c - a).cross(d - a).normalized()
 		if n.dot((a + c + d) / 3.0 - center) < 0.0:
 			var tmp := c

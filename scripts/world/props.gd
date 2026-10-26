@@ -483,8 +483,25 @@ class Fixture extends Prop:
 	var msg_key := ""
 	# 同尺寸碰撞盒共享资源。海面上每块都要建几件，BoxShape3D 的分配不值得重复。
 	static var _box_cache := {}
+	# 纯程序化固定件的视觉子树缓存。几何与 ArrayMesh 只建一次，之后每块
+	# 只新建 MeshInstance 并指向同一份 Mesh 资源，画面完全一致。
+	static var _visual_cache := {}
+	const _CACHED_SHAPES := ["sheaf", "soilmound", "haybale", "scarecrow",
+		"pump", "trough", "woodpile", "gate"]
 
 	func build() -> void:
+		var cacheable := model == "" and shape in _CACHED_SHAPES
+		var vkey := "%s|%s|%s" % [shape, color.to_html(false), str(box)]
+		var vis = _visual_cache.get(vkey) if cacheable else null
+		if vis != null:
+			for item in vis:
+				var mi := MeshInstance3D.new()
+				mi.mesh = item[0]
+				mi.position = item[1]
+				mi.material_override = item[2]
+				add_child(mi)
+			_finish_build()
+			return
 		var attached := false
 		if model != "" and ModelsDB.has(model):
 			var r: Dictionary = ModelsDB.spawn_grounded(model, collide)
@@ -642,6 +659,21 @@ class Fixture extends Prop:
 			else:
 				add_child(Props.box_mesh(box, Geom.plain_material("l0fix_" + model, color, 0.9),
 					Vector3(0, box.y * 0.5, 0)))
+		if cacheable:
+			_visual_cache[vkey] = _snapshot_visual()
+		_finish_build()
+
+	## 把视觉子树（直接 MeshInstance 子节点）压成 [mesh, position, material]。
+	## 只缓存纯程序化、每件都一模一样的形状；带模型或随机细节的不进这里。
+	func _snapshot_visual() -> Array:
+		var out: Array = []
+		for c in get_children():
+			if c is MeshInstance3D:
+				var mi: MeshInstance3D = c
+				out.append([mi.mesh, mi.position, mi.material_override])
+		return out
+
+	func _finish_build() -> void:
 		var cs := CollisionShape3D.new()
 		cs.shape = _box_shared(box + Vector3(0.18, 0.12, 0.18))
 		cs.position = Vector3(0, box.y * 0.5, 0)
