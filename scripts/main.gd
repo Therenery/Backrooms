@@ -828,9 +828,9 @@ func loot_taken(uid: int) -> void:
 func remove_loot(uid: int) -> void:
 	if level == null:
 		return
-	for c in level.get_children():
-		if c.has_meta("loot_uid") and int(c.get_meta("loot_uid")) == uid:
-			c.queue_free()
+	# 具体查找交给 level：分块层的掉落埋在 ChunkStreamer 子树里，
+	# 在 main 这层只扫直接子节点会永远找不到。
+	level.remove_loot(uid)
 
 func _refresh_avatars() -> void:
 	if level == null:

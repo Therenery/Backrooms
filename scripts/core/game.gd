@@ -14,6 +14,10 @@ var difficulty := "normal"     # peaceful|easy|normal|hard
 var game_mode := "survival"    # survival|creative|spectator
 var level_id := "L0"
 var explored := {}             # 到过的层 id -> true（跨会话随存档持久化）
+## 分块层的动态状态：层 id -> { uid: true }。uid 由块坐标 + 数组下标确定，
+## 所以重进同一块能认出"这瓶水已经捡过了"。
+var chunk_loot_taken := {}
+var chunk_fixtures_used := {}
 var entry_pos := Vector3.ZERO  # 当前层的进入点（重生用）
 var spawn_point := Vector3.ZERO # 玩家设定过的重生点（床位）
 var spawn_level := ""           # 该重生点所在的层级（空 = 没有/未知），跨层时据此判断坐标是否仍有效
@@ -75,6 +79,8 @@ func new_world(seed: int, diff: String, mode: String, wname := "") -> void:
 	world_name = wname if wname != "" else str(seed)
 	level_id = "L0"
 	explored = {}
+	chunk_loot_taken = {}
+	chunk_fixtures_used = {}
 	hp = 100.0; hunger = 100.0; sanity = 100.0; stamina = 100.0
 	buff_time = 0.0; infection = 0.0; presses = 0
 	spawn_point = Vector3.INF

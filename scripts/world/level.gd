@@ -1809,6 +1809,21 @@ func client_spawn_entity(net_id: int, kind2: String, pos: Vector3) -> void:
 func client_spawn_loot(uid: int, id2: String, n: int, pos: Vector3, meta: Dictionary) -> void:
 	Mod_place.client_spawn_loot(self, uid, id2, n, pos, meta)
 
+## 删除一个掉落物。分块层的掉落挂在 ChunkStreamer 的块节点下面，
+## 按 level 直接子节点扫会漏掉，所以这里递归整棵子树。
+## 同时把 uid 记进分块状态：这块卸载再回来时不会再生成同一份补给。
+func remove_loot(uid: int) -> void:
+	if chunk_mgr != null and chunk_mgr.has_method("mark_loot_taken"):
+		chunk_mgr.mark_loot_taken(uid)
+	_remove_loot_recursive(self, uid)
+
+func _remove_loot_recursive(node: Node, uid: int) -> void:
+	for c in node.get_children():
+		if c.has_meta("loot_uid") and int(c.get_meta("loot_uid")) == uid:
+			c.queue_free()
+			continue
+		_remove_loot_recursive(c, uid)
+
 func nearest_tear(pos: Vector3, max_d := 40.0):
 	return Mod_place.nearest_tear(self, pos, max_d)
 

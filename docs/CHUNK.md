@@ -200,9 +200,17 @@ unreachable_chunks=0
 `tools/probe_chunk_perf.gd` 模拟沿 x 轴走 5 km（2 m/帧，约 120 m/s，远快于正常行走）：
 
 ```
-walk=5000m  frames=2500  avg=0.455ms  p50=0.045ms  p99=4.164ms  max=8.328ms  over25ms=0
-chunk_build n=745  avg=1.84ms  p99=4.80ms  max=8.06ms
-peak_nodes=837  max_active=25  final_active=25
+walk=5000m  frames=2500  avg=0.503ms  p50=0.040ms  p99=3.927ms  max=5.640ms  over25ms=0
+chunk_build n=745  avg=1.98ms  p99=3.92ms  max=4.92ms
+peak_nodes=1331  max_active=25  final_active=25
+```
+
+L1 同条件（`--level L1`）：
+
+```
+walk=5000m  frames=2500  avg=0.611ms  p50=0.046ms  p99=5.949ms  max=9.163ms  over25ms=0
+chunk_build n=625  avg=2.77ms  p99=6.25ms  max=7.24ms
+peak_nodes=2216  max_active=25  final_active=25
 ```
 
 分项（745 块累计）：`data=422.8ms`、`mesh=393.1ms`、`walls=304.4ms`、`landmark=70.1ms`、`stains=39.7ms`、`lights=35.6ms`、`floor=31.6ms`、`props=25.4ms`、`loot=24.3ms`、`ceil=10.9ms`。
@@ -220,6 +228,48 @@ peak_nodes=837  max_active=25  final_active=25
 - 只有内圈 3×3 的灯 `visible = true`，外圈保持熄灭；停电事件（`level.blackout`）时全灭。这个逻辑每帧只扫 25 个键。
 - `level.walk_pts` / `level.light_pts` / meta 里的 `walk_points` / `light_points` 每 6 帧最多重建一次。实体与补给每 7~9 秒才用一次这些数组，晚几帧无影响；每帧重建 1600 个点会白烧近 1 ms。
 - 重建时按块坐标排序。Dictionary 的键顺序取决于插入顺序，也就是建块顺序，而建块顺序取决于帧调度；联机两端必须拿到同一份数组。
+
+### 掉落与容器的持久化（P1-9）
+
+块卸载再加载会重跑生成器，原来会把已经捡走的补给和搜刮过的柜子原样再摆一遍。现在的做法：
+
+- **确定性 uid**：`1 << 44 | ((cx+32768) & 0xFFFF) << 28 | ((cz+32768) & 0xFFFF) << 12 | idx`。第 44 位是分块标记，随后 16+16 位是块坐标，低 12 位是 `data.loot` / `data.props` 的数组下标。整个值小于 2⁴⁵，JSON 数字不会丢精度；动态掉落 uid 从 1 开始，不会撞车。
+- **状态表**：`Game.chunk_loot_taken` / `Game.chunk_fixtures_used` 按层 id 分开存 `{ uid: true }`。L0 与 L1 的 (0,0) 都从同一个 uid 区间开始，不分层会互相误判。
+- **建块时跳过**：`_add_loot` 遇到已拾取的 uid 直接不生成；`_add_props` 遇到已搜刮的容器只建空壳（`used=true, enabled=false`），拿走整件的（灭火器）不再生成。容器第一次搜刮成功时通过 `Fixture.searched(uid)` 信号写状态。
+- **删除递归**：`level.remove_loot(uid)` 遍历整棵子树，能覆盖 `ChunkStreamer -> Chunk_x_z -> Pickup`；`main.remove_loot` 只做转发。`Net._loot_in_reach` 同样改成递归查找，联机校验才能看到块内的掉落。
+- **存档**：`save_game.gd` 把两张表写成 `层 id -> [uid 字符串]`（排序后写入），读档时还原；旧存档没有这两个字段时按空表处理。
+- **联机**：拾取后 `pickup._collect -> Game.loot_taken -> Net._loot_gone` 的现有链路不变，只是服务端校验与客户端删除现在都能找到块内掉落；收到 RPC 的一端也会 `mark_loot_taken`，当前已加载的块不会残留。
+
+实测（`tools/probe_loot_persist.gd`，25 块，每块最多模拟拾取 2 件并搜刮 1 个容器）：
+
+```
+块坐标      拾取前   拾取后   重载后   容器
+(0,0)          16      14      14   有
+(-1,1)          1       0       0   有
+totals: pre=21 picked=7 reload=14
+PROBE loot_persist PASS
+```
+
+### 原型复用陷阱（前哨电脑）
+
+`_warmup()` 留了一份 `_computer_proto` 给前哨的 `duplicate()`，但原型被设成 `visible=false`、`process_mode=DISABLED`。`duplicate()` 会连这两项状态一起复制，所以 `_add_landmarks()` 必须在挂进树之前还原 `visible=true` 与 `PROCESS_MODE_INHERIT`，否则前哨的电脑永远看不见。
+
+第二个坑是重复装配：`Node.duplicate()` 复制 metadata，**不复制脚本成员变量**。`computer.gd` 用 `visual_source` meta 做“已装配”标记，副本进入场景树时直接返回；否则每次 duplicate 都会再挂一份 `user_crt` 模型，同位置叠 2~3 层。
+
+缩放只保留一套：`ModelsDB.SCALE_FIX["user_crt"] = 17.454`（目标宽 38 cm），`computer.gd` 不再乘 0.42；模型缺失时才保留场景里的程序化方块。
+
+实测（`tools/probe_outpost_computer.gd`）：
+
+```
+ok   prototype stays hidden/disabled
+ok   meg_outpost chunk found at (12, -11)
+ok   computer visible / processing
+ok   visual source = user:user_crt
+ok   model holder count = 1
+ok   screen width = 0.380m
+ok   screen height = 0.435m
+PROBE outpost_computer PASS
+```
 
 ---
 
@@ -248,13 +298,13 @@ peak_nodes=837  max_active=25  final_active=25
 
 按影响排序：
 
-1. **1080p / 60 fps 没有可信数据。** 工程视口固定 1280×720（`stretch=canvas_items`），`--resolution` 只改窗口不改 3D 渲染目标。要验证必须先把 `content_scale_size` 改成 1920×1080 再测。本轮只给出脚本侧耗时（帧均 0.455 ms、峰值 8.33 ms），GPU 侧未测。
+1. **1080p / 60 fps 没有可信数据。** 工程视口固定 1280×720（`stretch=canvas_items`），`--resolution` 只改窗口不改 3D 渲染目标。要验证必须先把 `content_scale_size` 改成 1920×1080 再测。本轮只给出脚本侧耗时（L0 帧均 0.503 ms、峰值 5.64 ms；L1 帧均 0.611 ms、峰值 9.16 ms），GPU 侧未测。
 2. **`_recenter` 同步建 9 块。** 传送/读档时会有一帧 9 块的构建（约 17 ms 脚本侧）。正常行走不会触发，但这是已知的长帧来源。
-3. **联机尚未打通。** 分块生成是 `(seed, cx, cz)` 的纯函数，理论上两端不需要传地图；但现有的 `Net` 层假设「一个层只有一个节点、掉落物是层的直接子节点」：
-   - 掉落物现在挂在块节点下，`Net._loot_in_reach` 和 `main.remove_loot` 扫的是 `level.get_children()`，会扫不到。
-   - `loot_uid` 是每层从 1 开始的顺序号，建块顺序不同会导致两端 uid 不同。
+3. **联机仍未完全打通。** 掉落查找、确定性 uid、拾取广播已经补齐（见 8 节），剩下的缺口：
+   - 后加入的客户端不会收到「之前已经捡走」的历史集合，只会从自己的存档/内存状态出发。
+   - 容器搜刮状态只写本地 `Game.chunk_fixtures_used`，没有广播给其他端。
    - 实体标记（`ChunkData.entity`）只有布尔值，没有种类与网络 id，还没有真正生成实体。
-4. **存档没有块级状态。** 已捡走的补给、开过的门、墙上的记号都不落盘；重进同一层会重新生成。分块地图本身可复现，动态状态不行。
+4. **存档只覆盖掉落与容器。** 已捡走的补给、搜刮过的固定容器现在会落盘；开过的门、墙上的记号、掉在地上的动态物品仍不记录，重进同一层会恢复原状。分块地图本身可复现，其余动态状态还没有容器。
 5. **`_tick_flicker` 用全局 `randf()`。** 每帧对上百盏灯取随机数，帧率不同则消耗序列不同。视觉上无感，但严格确定性要求下这是个缺口。
 6. **室外生成器只有平地占位。** `chunk_outdoor.gd` 只保证接口能跑通，没有地形、没有植被、没有天空盒联动。
 7. **`chunk_streamer` 与 `PropBatch` 未合并。** 每块 0~2 件道具是独立节点，25 块最多 50 个额外 draw call。当前实测 193~204 draw call，还有余量。
@@ -278,11 +328,21 @@ GODOT="E:/Programz/Godot/Godot_v4.7.2-stable_mono_win64/Godot_v4.7.2-stable_mono
 # 连通性（50×50 块 / 160 000 格）
 "$GODOT" --headless --path . --script res://tools/probe_chunk_connectivity.gd
 
-# 性能（走 5 km）
-"$GODOT" --headless --path . --script res://tools/probe_chunk_perf.gd
+# 性能（走 5 km，可加 --level L1）
+"$GODOT" --headless --path . --script res://tools/probe_chunk_perf.gd -- --level L0
+"$GODOT" --headless --path . --script res://tools/probe_chunk_perf.gd -- --level L1
+
+# 连通性（L1）
+"$GODOT" --headless --path . --script res://tools/probe_chunk_connectivity.gd -- --level L1
 
 # 运行时集成（真建 L0、真走、真卸载）
 "$GODOT" --headless --path . --script res://tools/probe_chunk_live.gd
+
+# 补给/容器持久化（25 块，拾取 → 卸载 → 重建）
+"$GODOT" --headless --path . --script res://tools/probe_loot_persist.gd
+
+# 前哨电脑可见性与缩放
+"$GODOT" --headless --path . --script res://tools/probe_outpost_computer.gd
 
 # 全层冒烟（36 层）
 "$GODOT" --headless --path . --script res://tools/smoke_levels.gd

@@ -11,18 +11,19 @@ extends Area3D
 const ModelsDB := preload("res://scripts/world/models.gd")
 
 var os_name := "reactos"   # reactos / free95 / haiku / kolibri / classic / freedos
-## CRT 模型实测 2.17 米，真实的桌面 CRT 约 0.9 米宽 -> 缩到 0.42
-const CRT_SCALE := 0.42
 
 func _ready() -> void:
-	if not ModelsDB.has("user_crt"):
+	# duplicate() 会复制 metadata（脚本变量不会），所以用 visual_source 判断
+	# 是否已经装配过。不判断的话，前哨每 duplicate 一次就多叠一层同位置的模型。
+	if str(get_meta("visual_source", "")) != "":
 		return
-	var r: Dictionary = ModelsDB.spawn("user_crt")
-	var nd = r.get("node")
-	if nd == null:
+	# 缩放由 ModelsDB 的 SCALE_FIX 统一给出。这里再乘一次会把 17.454 覆盖成
+	# 0.42，屏幕只剩 9 毫米宽；模型缺失时才留在场景里的程序化外观。
+	var r: Dictionary = ModelsDB.spawn_grounded("user_crt", false)
+	var n = r.get("node")
+	if n == null:
+		_keep_procedural_model()
 		return
-	var n := nd as Node3D
-	n.scale = Vector3.ONE * CRT_SCALE
 	# 把程序化外观收起来（保留碰撞体 —— 它在场景里是独立的 CollisionShape3D）
 	for c in get_children():
 		if c is MeshInstance3D:
@@ -30,6 +31,11 @@ func _ready() -> void:
 	add_child(n)
 	# 记一下来源，方便自检
 	set_meta("visual_source", "user:user_crt")
+
+## 模型库缺失时的回退：场景里的方块外观原样保留，不再套任何缩放。
+## 两套缩放混用正是 9 毫米电脑的根因，所以回退分支独立出来、什么都不改。
+func _keep_procedural_model() -> void:
+	set_meta("visual_source", "procedural")
 
 func ilabel(_p) -> String:
 	return L.t("interact_terminal") if os_name == "freedos" else L.t("interact_computer")

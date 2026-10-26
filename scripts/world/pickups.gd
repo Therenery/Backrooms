@@ -15,12 +15,16 @@ const PickupScript := preload("res://scripts/world/pickup.gd")
 ## 兼容旧引用：`Pickups.Pickup` 仍然可用（指向独立脚本）
 const Pickup := PickupScript
 
-static func spawn(parent: Node3D, id: String, n: int, pos: Vector3, meta := {}) -> void:
+## uid >= 0 时写进 loot_uid，拾取后靠它把「已经捡过」写进存档并同步给联机端。
+static func spawn(parent: Node3D, id: String, n: int, pos: Vector3, meta := {}, uid := -1) -> Node:
 	# 用预制场景实例化，而不是从脚本 new 再手捏内部节点
 	var p: Node = PickupScene.instantiate()
 	p.set("item_id", id)
 	p.set("count", n)
 	p.set("meta", meta)
+	if uid >= 0:
+		p.set_meta("loot_uid", uid)
 	p.position = pos
 	parent.add_child(p)
 	p.call("build")
+	return p
