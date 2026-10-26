@@ -112,12 +112,16 @@ const LEVELS := [
 		"id": "L0B", "num": "0.2", "title_zh": "翻新残局", "title_en": "Remodeled Mess",
 		"net": true, "net_ms": 15,
 		"cls": 3, "builder": "maze", "remodel": true, "infinite": true, "wiki": "level-0-2",
+		# 与 L0 同源的房间迷宫，骨架在 chunk_maze.gd 里按 l0b 重写。
+		# 更破败、更暗、实体更多：环路 +10%，灯 2~3 盏、闪烁 35%，破墙 5~9 段。
+		"gen": "chunk", "chunk_gen": "maze", "maze_kit": "l0b",
 		"desc_zh": "Level 0 的翻新版：干燥红地毯、刷白的墙面、稳定工作的 Wi-Fi 和插座。整洁只是表面——被触碰过的地方会迅速剥落崩坏。偶尔能找到还在运转的卫生间。",
 		"desc_en": "A remodeled Level 0: dry red carpet, freshly painted white walls, working Wi-Fi and outlets. Skin-deep neatness that crumbles on interaction. Occasional functioning bathrooms.",
 		"size": [22, 22], "cell": 4.2, "wall_h": 3.1, "density": 0.40,
 		"col_wall": Color(0.76, 0.76, 0.76), "col_floor": Color(0.72, 0.16, 0.18), "col_ceil": Color(0.72, 0.72, 0.72),
-		"fog": Color(0.55, 0.55, 0.55), "fog_d": 0.015, "ambient": 0.46, "exposure": 0.69,
-		"light_chance": 0.40, "light_col": Color(1.0, 1.0, 0.98), "light_e": 1.95, "flicker": 0.05,
+		"fog": Color(0.55, 0.55, 0.55), "fog_d": 0.015, "ambient": 0.46, "amb_mult": 0.75,
+		"exposure": 0.80,
+		"light_chance": 0.30, "light_col": Color(1.0, 1.0, 0.98), "light_e": 1.60, "flicker": 0.35,
 		"sanity_drain": 0.8, "tear_max": 3, "tear_wall_only": true, "tear_dark_bias": false,
 		"anim": {"freq": 120.0, "wave": 0, "gain": 0.012, "noise": 0.008},
 		"entities": [{"kind": "wretch", "chance": 0.02}, {"kind": "duller", "chance": 0.02}],
@@ -164,7 +168,10 @@ const LEVELS := [
 	{
 		"id": "L2", "num": "2", "title_zh": "管道", "title_en": "Abandoned Utility Halls",
 		"net": true, "net_ms": 350,
-		"cls": 2, "builder": "pipes", "infinite": true, "no_volfog": true, "ssao_i": 0.9, "exposure": 0.80, "wiki": "level-2",
+		"cls": 2, "builder": "pipes", "infinite": true, "no_volfog": true, "ssao_i": 0.9, "exposure": 0.85, "wiki": "level-2",
+		# 1 格宽维修走廊 + 45 度阶梯斜廊 + 机器湾。串联电路按块分区停电。
+		"gen": "chunk", "chunk_gen": "maze", "maze_kit": "pipes",
+		"amb_mult": 0.90,
 		"desc_zh": "闷热的维修走廊，机器与管线。最常见的出口是通往 Level 1、3、4 的未上锁的门。",
 		"desc_en": "Sweltering utility halls of machinery and pipes. Exits: unlocked doors to Levels 1, 3, 4.",
 		"size": [26, 26], "cell": 2.9, "wall_h": 2.4, "density": 0.52,
@@ -269,13 +276,17 @@ const LEVELS := [
 	{
 		"id": "L6", "num": "6", "title_zh": "熄灯", "title_en": "Lights Out",
 		"net": false, "net_ms": 0,
-		"cls": -1, "builder": "lightsout", "infinite": true, "ambient_floor": 0.0, "no_flash": true, "silence": true, "wiki": "level-6",
+		"cls": -1, "builder": "lightsout", "infinite": true, "ambient_floor": 0.0, "silence": true, "wiki": "level-6",
+		# 两条贯通长走廊 + 极少分叉。Wiki 说带入的光源全部失效；
+		# 用户要求保留手电与少量应急灯，因此这里不再设 no_flash。
+		"gen": "chunk", "chunk_gen": "maze", "maze_kit": "lightsout",
+		"amb_mult": 0.55,
 		"desc_zh": "纯粹的黑。带入的光源全部失效；没有发现实体，但很少有人走出去。听——海浪声。一直走。",
 		"desc_en": "Pure dark. All light fails here; no entities confirmed, few return. Listen for waves. Keep walking.",
 		"size": [26, 26], "cell": 2.6, "wall_h": 2.35, "density": 0.85,
 		"amb": "none", "amb_vol": -80.0,
 		"col_wall": Color(0.17, 0.18, 0.19), "col_floor": Color(0.12, 0.13, 0.14), "col_ceil": Color(0.09, 0.10, 0.11),
-		"fog": Color(0.02, 0.02, 0.03), "fog_d": 0.22, "ambient": 0.015,
+		"fog": Color(0.02, 0.02, 0.03), "fog_d": 0.22, "ambient": 0.008,
 		"light_chance": 0.0, "light_col": Color(0, 0, 0), "light_e": 0, "flicker": 0.0,
 		"sanity_drain": 1.7, "tear_max": 0, "tear_disabled": true,
 		"anim": {"freq": 40.0, "wave": 0, "gain": 0.004, "noise": 0.002},
@@ -725,6 +736,9 @@ const LEVELS := [
 		"id": "L21", "num": "21", "title_zh": "编号之门", "title_en": "Numbered Doors",
 		"net": false, "net_ms": 0,
 		"cls": 1, "builder": "fourdoors", "infinite": true, "wiki": "level-21",
+		# 四门房间网格：走廊钉在局部 x=0/4、z=0/4，每个房间四条边各一个拱门。
+		"gen": "chunk", "chunk_gen": "maze", "maze_kit": "fourdoors",
+		"amb_mult": 1.0, "exposure": 1.0,
 		"desc_zh": "四条极长的走廊在中心交汇成一个小广场。广场上摆放着椅子与指路牌，而四条延伸向无尽的长廊两侧，等距排布着数不尽的神秘编号之门。",
 		"desc_en": "Four immense hallways meet at a central square furnished with chairs and signs. Inscrutable numbered doors line the corridors into the endless distance.",
 		"size": [48, 48], "cell": 3.5, "wall_h": 3.0, "density": 0.0,

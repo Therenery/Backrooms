@@ -153,9 +153,19 @@ static func execute(tree: SceneTree, w_root: Window, is_scene_mode := false) -> 
 		var level: Node3D = null
 		var build_ok := false
 		level = LevelScript.new() as Node3D
-		w_root.add_child(level)
+		# 必须先 setup 再入树：level._ready() 会读 gen 决定走分块流式还是固定地图，
+		# 先 add_child 的话 _ready 看到的还是空 def，分块层就永远拿不到 chunk_mgr，
+		# 截出来只有雾和背景色。主游戏 _load_level() 也是这个顺序。
 		level.setup(def, world_seed)
+		w_root.add_child(level)
 		build_ok = true
+
+		# 分块层的流式器只在场景里有 player 时才补外圈（它按玩家坐标算窗口）。
+		# 截图工具没有玩家，只 setup 的话永远停在出生 3×3，相机稍微朝外就拍到虚空。
+		# 这里直接同步预建 7×7，不伪造 player 节点——noclip 等系统会把它当真玩家调方法。
+		var is_chunk := str(def.get("gen", "")) == "chunk"
+		if is_chunk and level.chunk_mgr != null:
+			level.chunk_mgr.prewarm(Vector2i.ZERO, 3)
 
 		if not build_ok or level == null:
 			print("[SHOT ERROR] %s 生成失败" % id)
@@ -179,15 +189,39 @@ static func execute(tree: SceneTree, w_root: Window, is_scene_mode := false) -> 
 		var is_inf := bool(def.get("infinite", false))
 		var w_bound: float = float(level.get("W")) * float(level.get("cell"))
 		var h_bound: float = float(level.get("H")) * float(level.get("cell"))
+		# 分块层的 W/H 只是旧的地图层尺寸，跟实际已建范围无关。
+		# view_lo/hi 用活动块的实际包围盒，cam_lo/hi 再收一圈给相机选点。
+		var view_lo := Vector2.ZERO
+		var view_hi := Vector2(w_bound, h_bound)
+		var cam_lo := Vector2.ZERO
+		var cam_hi := Vector2(w_bound, h_bound)
+		if is_chunk:
+			var cs := float(level.get("cell")) * 8.0
+			var keys: Array = level.chunk_mgr.active.keys()
+			if not keys.is_empty():
+				var k0: Vector2i = keys[0]
+				var mn := k0
+				var mx := k0
+				for kk in keys:
+					var kv: Vector2i = kk
+					mn = Vector2i(mini(mn.x, kv.x), mini(mn.y, kv.y))
+					mx = Vector2i(maxi(mx.x, kv.x), maxi(mx.y, kv.y))
+				view_lo = Vector2(mn.x, mn.y) * cs
+				view_hi = Vector2(mx.x + 1, mx.y + 1) * cs
+			# 相机只在内圈 3×3（块 -1..1）里选，离外圈至少一整块，
+			# 这样 16m 视线不会越出已建区域。
+			cam_lo = Vector2(-cs, -cs)
+			cam_hi = Vector2(cs * 2.0, cs * 2.0)
 		var pts: Array = level.walk_pts
 		if pts.is_empty():
 			pts = [spawn]
-		elif is_inf and w_bound > 0.0 and h_bound > 0.0:
-			# 无限层级：相机位置必须距离 chunk 边界至少 2.5 个格子，避免拍到单 chunk 边缘虚空露馅
+		elif (is_inf or is_chunk) and cam_hi.x > cam_lo.x and cam_hi.y > cam_lo.y:
+			# 相机位置必须离已建边界至少 2.5 个格子，避免拍到边缘虚空露馅
 			var margin := float(level.get("cell")) * 2.5
 			var filtered_pts: Array = []
 			for p in pts:
-				if p.x >= margin and p.x <= w_bound - margin and p.z >= margin and p.z <= h_bound - margin:
+				if p.x >= cam_lo.x + margin and p.x <= cam_hi.x - margin \
+						and p.z >= cam_lo.y + margin and p.z <= cam_hi.y - margin:
 					filtered_pts.append(p)
 			if not filtered_pts.is_empty():
 				pts = filtered_pts
@@ -239,10 +273,13 @@ static func execute(tree: SceneTree, w_root: Window, is_scene_mode := false) -> 
 				var vis := 16.0
 				if not hit.is_empty():
 					var hit_p: Vector3 = hit["position"]
-					if is_inf and (hit_p.x <= 0.3 or hit_p.x >= w_bound - 0.3 or hit_p.z <= 0.3 or hit_p.z >= h_bound - 0.3):
+					if is_inf and _outside_xz(hit_p, view_lo, view_hi, 0.3):
 						vis = -1.0
 					else:
 						vis = cand_pos.distance_to(hit_p)
+				elif is_chunk:
+					# 分块层的空射线表示走廊通到已建区域深处，按有效视线处理。
+					vis = 16.0
 				elif is_inf:
 					vis = -1.0
 				if vis > max_vis + 0.1:
@@ -269,8 +306,9 @@ static func execute(tree: SceneTree, w_root: Window, is_scene_mode := false) -> 
 					blocked = true
 					break
 
-			if not blocked and is_inf:
-				# 无限层：确认视锥正前方打到的是内部墙体，绝不能穿出 chunk 边界到虚空
+			if not blocked and is_inf and not is_chunk:
+				# 打一块一块拼贴的无限层：确认视锥正前方打到的是内部墙体，
+				# 绝不能穿出 chunk 边界到虚空。分块层已由上面的选点范围保证不越界。
 				for yaw_offset in [0.0, -0.42, 0.42]:
 					var test_dir := dir_picked.rotated(Vector3.UP, yaw_offset)
 					var q_inf := PhysicsRayQueryParameters3D.create(cand_pos, cand_pos + test_dir * 28.0, Geom.LAYER_WORLD)
@@ -279,7 +317,7 @@ static func execute(tree: SceneTree, w_root: Window, is_scene_mode := false) -> 
 						blocked = true
 						break
 					var hp: Vector3 = hit_inf["position"]
-					if hp.x <= 0.5 or hp.x >= w_bound - 0.5 or hp.z <= 0.5 or hp.z >= h_bound - 0.5:
+					if _outside_xz(hp, view_lo, view_hi, 0.5):
 						blocked = true
 						break
 			if not blocked:
@@ -312,6 +350,9 @@ static func execute(tree: SceneTree, w_root: Window, is_scene_mode := false) -> 
 
 		cam.global_position = chosen_pos
 		cam.look_at(chosen_pos + chosen_dir, Vector3.UP)
+		print("[SHOT] %s 相机 pos=(%.2f, %.2f, %.2f) dir=(%.3f, %.3f, %.3f)" % [
+			id, chosen_pos.x, chosen_pos.y, chosen_pos.z,
+			chosen_dir.x, chosen_dir.y, chosen_dir.z])
 
 		# 规则 6：隐藏 HUD 和标题字幕
 		if not with_hud:
@@ -368,3 +409,7 @@ static func execute(tree: SceneTree, w_root: Window, is_scene_mode := false) -> 
 
 	cam.queue_free()
 	tree.quit(0)
+
+## 点是否落在世界 XZ 矩形外（留 pad 的边界余量）。
+static func _outside_xz(p: Vector3, lo: Vector2, hi: Vector2, pad: float) -> bool:
+	return p.x <= lo.x + pad or p.x >= hi.x - pad or p.z <= lo.y + pad or p.z >= hi.y - pad
