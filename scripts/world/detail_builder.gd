@@ -473,7 +473,7 @@ static func _build_clutter(level: Node3D, segments: Array, walk_pts: Array, buil
 	# 2. 纸团与散落文件 (BoxMesh MultiMesh)
 	var paper_mesh := BoxMesh.new()
 	paper_mesh.size = Vector3(0.24, 0.004, 0.32) # A4 纸张尺寸
-	var paper_mat := _get_mat("clutter_paper", Color(0.88, 0.86, 0.82), 0.9)
+	var paper_mat := Geom.paper_material(Color(0.96, 0.94, 0.88), 0.5)
 	paper_mesh.material = paper_mat
 	var paper_mm := MultiMeshInstance3D.new()
 	paper_mm.multimesh = MultiMesh.new()

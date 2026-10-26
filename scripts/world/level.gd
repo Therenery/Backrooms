@@ -613,10 +613,18 @@ func _b(role: String) -> Geom.Builder:
 			b.mat = _pbr(winfo["id"], winfo["tile_meters"], winfo["tint"], wextra)
 		"floor":
 			var finfo := _floor_material_info()
-			b.mat = _pbr(finfo["id"], finfo["tile_meters"], finfo["tint"])
+			var fextra := {}
+			if finfo.has("normal_scale"):
+				fextra["normal_scale"] = finfo["normal_scale"]
+			if finfo.has("roughness"):
+				fextra["roughness"] = finfo["roughness"]
+			b.mat = _pbr(finfo["id"], finfo["tile_meters"], finfo["tint"], fextra)
 		"ceil":
 			var cinfo := _ceil_material_info()
-			b.mat = _pbr(cinfo["id"], cinfo["tile_meters"], cinfo["tint"])
+			var cextra := {}
+			if cinfo.has("normal_scale"):
+				cextra["normal_scale"] = cinfo["normal_scale"]
+			b.mat = _pbr(cinfo["id"], cinfo["tile_meters"], cinfo["tint"], cextra)
 		_:
 			b.mat = Geom.plain_material("x", Color(0.5, 0.5, 0.5))
 	return b
@@ -640,9 +648,11 @@ func _wall_material_info() -> Dictionary:
 		"L974":
 			return {"id": "beige_wall_001", "tile_meters": 2.0, "tint": col}
 		"L0":
-			# L0 黄墙纸（LOOK3）：ambientCG Wallpaper002C（CC0，木屑纸壁纸带霉斑）。
-			# 纸质细纹理 + 墙脚霉斑都烤在贴图里，tint 只负责把米白推成病态单黄。
-			return {"id": "l0_wallpaper", "tile_meters": 2.0, "tint": Color(1.00, 0.90, 0.62), "normal_scale": 0.55}
+			# L0 黄墙纸（LOOK5）：程序化木屑纸，2 米一循环（4.2 米一面墙 → 2 次，
+			# 3.1 米墙高 → 1.5 次），贴图 x=0 带一条纸卷拼缝。
+			# 旧版用 ambientCG 的霉斑壁纸，2 米一铺把大块霉斑叠成了迷彩；
+			# 新贴图本身已经是单黄，tint 只做极轻的暖化，避免二次上色发橙。
+			return {"id": "l0_wallpaper", "tile_meters": 2.0, "tint": Color(1.00, 0.97, 0.86), "normal_scale": 1.0}
 		"LEX":
 			# 废弃层才用真的破墙纸
 			return {"id": "decrepit_wallpaper", "tile_meters": 2.0, "tint": col}
@@ -700,10 +710,12 @@ func _floor_material_info() -> Dictionary:
 		"L974":
 			return {"id": "caban", "tile_meters": 2.0, "tint": col, "kind": "carpet_pink"}
 		"L0", "L26":
-			# L0 潮湿地毯（LOOK3）：ambientCG Carpet011（CC0，浅黄圈绒毯）。
-			# 贴图本身已经是脏黄棕，tint 只轻微压黄；纤维法线明显，
-			# 潮湿感交给 detail_builder 的 stain_damp 水渍贴片（更低粗糙度）。
-			return {"id": "l0_carpet", "tile_meters": 2.0, "tint": Color(1.00, 0.95, 0.80), "kind": "carpet_l0"}
+			# L0 潮湿地毯（LOOK5）：程序化圈绒，2 米一循环（纤维约 3~6 毫米）。
+			# 旧版 Carpet011 在 2 米平铺下只剩均匀金色噪点，像砂纸；
+			# 新贴图带绒圈起伏、踩踏磨损和几块局部更深的水渍，
+			# ARM 通道里水渍处粗糙度 0.55、干处 0.95，湿面才有反光。
+			return {"id": "l0_carpet", "tile_meters": 2.0, "tint": Color(1.00, 0.98, 0.90),
+				"kind": "carpet_l0", "normal_scale": 1.0}
 		"L4":
 			# L4 办公地毯（灰蓝调，靠 tint 压成冷灰）
 			return {"id": "poly_wool_herringbone", "tile_meters": 2.0, "tint": col, "kind": "carpet_office"}

@@ -1398,6 +1398,18 @@ static func pbr(kind: String, base: Color, seed := 1, uv := 0.0) -> Material:
 	_mat_cache[key] = m
 	return m
 
+## 纸张材质（便签、散落文件、纸片道具、告示）。
+## 贴图是程序化的：纸纤维 + 边缘泛黄 + 几处咖啡渍，ARM 里脏处粗糙度略低。
+## 0.6 米一循环（一张 A4 只铺到贴图的一小块），法线压到 0.35——纸面起伏要细，
+## 放大到 1 米以上就成了皮革。tint 给纸张兑色（便签的淡黄、复印纸的冷白）。
+static func paper_material(tint := Color.WHITE, tile_meters := 0.6) -> StandardMaterial3D:
+	var m := pbr_texture("l0_paper", tile_meters, tint,
+		{"normal_scale": 0.35, "roughness": 1.0, "metallic": 0.0})
+	# 纸张是电介质，千万别沾金属反射；顺带把高光压窄一点，别像塑料片。
+	m.metallic = 0.0
+	m.metallic_specular = 0.25
+	return m
+
 static var _surf_shader_res: Shader
 static var _flat_normal_tex: ImageTexture
 static var _flat_white_tex: ImageTexture

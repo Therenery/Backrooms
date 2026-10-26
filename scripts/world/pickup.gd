@@ -106,7 +106,13 @@ func configure() -> void:
 		mat.emission_enabled = true
 		mat.emission = col
 		mat.emission_energy_multiplier = 0.35
-	mi.material_override = mat
+	if shape == "flat":
+		# LOOK5：纸片类掉落物（便签、纸笔、笔记本）改走纸张 PBR。
+		# 原来是一块纯色盒子，白纸在灯光下没有任何纹理，远看就是一张白纸。
+		# 纸张贴图自带纤维、边缘泛黄和几处水渍，tint 沿用物品定义色。
+		mi.material_override = Geom.paper_material(col, 0.4)
+	else:
+		mi.material_override = mat
 	visual.add_child(mi)
 
 	# 随便给个水平朝向，看着像随手放的

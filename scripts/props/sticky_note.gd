@@ -9,6 +9,14 @@ extends Node3D
 
 var note_text := ""
 
+func _ready() -> void:
+	# LOOK5：纸片从纯色块改成有纤维/污渍的纸张材质。
+	# 场景里那层 albedo_color 是设计稿给的颜色，保留成 tint 乘到纸纹上，
+	# 避免整张纸在灯光下是一条平涂色块（远看就是一张白纸）。
+	var paper := get_node_or_null("Paper") as MeshInstance3D
+	if paper != null:
+		paper.material_override = Geom.paper_material(Color(1.0, 0.95, 0.45), 0.4)
+
 func apply_text(t: String) -> void:
 	note_text = t
 	var l := get_node_or_null("NameLabel") as Label3D
