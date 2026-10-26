@@ -658,7 +658,7 @@ static func _build_mountain(d, def: Dictionary, seed: int, cx: int, cz: int) -> 
 			"color": _rangei(st, 0, 1),
 			"seed": _rnd(st) & 0xFFFF,
 		})
-		if _chance(st, 0.35):
+		if _chance(st, 0.30):
 			d.entity = true
 			d.entity_cell = Vector2i(
 				clampi(int(lx5 / cell), 0, 7), clampi(int(lz5 / cell), 0, 7))
