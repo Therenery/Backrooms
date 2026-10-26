@@ -1504,6 +1504,9 @@ class Builder:
 	## false = 跳过 generate_tangents()，用 ArrayMesh 直接提交（快 5 倍）。
 	## 只在材质确定是世界三平面投影时才可以关。
 	var want_tangents := true
+	## 世界三平面材质与纯色材质不需要 UV。关掉后 quad/triangle 省掉
+	## 每个顶点两次分支与一次 Vector2 乘法；室外地形每块三千多个顶点时很明显。
+	var want_uv := true
 
 	func quad(a: Vector3, b: Vector3, c: Vector3, d: Vector3, n: Vector3) -> void:
 		# abcd 逆时针（从法线侧看）。
@@ -1527,25 +1530,87 @@ class Builder:
 			if use_col:
 				cols.append(base_col * (1.0 - vert_hash * randf()))
 			# 每个面的 UV 按该面的实际世界尺寸计算（米）
-			if ny > 0.5:
-				uvs.append(Vector2(v.x, v.z) * uv_scale)
-			elif nx > 0.5:
-				uvs.append(Vector2(v.z, v.y) * uv_scale)
-			else:
-				uvs.append(Vector2(v.x, v.y) * uv_scale)
+			if want_uv:
+				if ny > 0.5:
+					uvs.append(Vector2(v.x, v.z) * uv_scale)
+				elif nx > 0.5:
+					uvs.append(Vector2(v.z, v.y) * uv_scale)
+				else:
+					uvs.append(Vector2(v.x, v.y) * uv_scale)
 
 	func triangle(a: Vector3, b: Vector3, c: Vector3, n: Vector3) -> void:
-		for v in [a, b, c]:
-			verts.append(v)
-			norms.append(n)
-			if use_col:
-				cols.append(base_col * (1.0 - vert_hash * randf()))
+		# 三个顶点直接展开，避免每个三角面 new 一个临时数组。
+		verts.append(a)
+		norms.append(n)
+		if use_col:
+			cols.append(base_col * (1.0 - vert_hash * randf()))
+		if want_uv:
 			if absf(n.y) > 0.5:
-				uvs.append(Vector2(v.x, v.z) * uv_scale)
+				uvs.append(Vector2(a.x, a.z) * uv_scale)
 			elif absf(n.x) > 0.5:
-				uvs.append(Vector2(v.z, v.y) * uv_scale)
+				uvs.append(Vector2(a.z, a.y) * uv_scale)
 			else:
-				uvs.append(Vector2(v.x, v.y) * uv_scale)
+				uvs.append(Vector2(a.x, a.y) * uv_scale)
+		verts.append(b)
+		norms.append(n)
+		if use_col:
+			cols.append(base_col * (1.0 - vert_hash * randf()))
+		if want_uv:
+			if absf(n.y) > 0.5:
+				uvs.append(Vector2(b.x, b.z) * uv_scale)
+			elif absf(n.x) > 0.5:
+				uvs.append(Vector2(b.z, b.y) * uv_scale)
+			else:
+				uvs.append(Vector2(b.x, b.y) * uv_scale)
+		verts.append(c)
+		norms.append(n)
+		if use_col:
+			cols.append(base_col * (1.0 - vert_hash * randf()))
+		if want_uv:
+			if absf(n.y) > 0.5:
+				uvs.append(Vector2(c.x, c.z) * uv_scale)
+			elif absf(n.x) > 0.5:
+				uvs.append(Vector2(c.z, c.y) * uv_scale)
+			else:
+				uvs.append(Vector2(c.x, c.y) * uv_scale)
+
+	## 每个顶点带独立法线的三角形。地形高度场用得到：一个网格面里
+	## 三个顶点的法线各不相同，否则 1.5 米级的地形会变成硬折面的低模。
+	func tri_n(a: Vector3, b: Vector3, c: Vector3,
+			na: Vector3, nb: Vector3, nc: Vector3) -> void:
+		verts.append(a)
+		norms.append(na)
+		if use_col:
+			cols.append(base_col * (1.0 - vert_hash * randf()))
+		if want_uv:
+			if absf(na.y) > 0.5:
+				uvs.append(Vector2(a.x, a.z) * uv_scale)
+			elif absf(na.x) > 0.5:
+				uvs.append(Vector2(a.z, a.y) * uv_scale)
+			else:
+				uvs.append(Vector2(a.x, a.y) * uv_scale)
+		verts.append(b)
+		norms.append(nb)
+		if use_col:
+			cols.append(base_col * (1.0 - vert_hash * randf()))
+		if want_uv:
+			if absf(nb.y) > 0.5:
+				uvs.append(Vector2(b.x, b.z) * uv_scale)
+			elif absf(nb.x) > 0.5:
+				uvs.append(Vector2(b.z, b.y) * uv_scale)
+			else:
+				uvs.append(Vector2(b.x, b.y) * uv_scale)
+		verts.append(c)
+		norms.append(nc)
+		if use_col:
+			cols.append(base_col * (1.0 - vert_hash * randf()))
+		if want_uv:
+			if absf(nc.y) > 0.5:
+				uvs.append(Vector2(c.x, c.z) * uv_scale)
+			elif absf(nc.x) > 0.5:
+				uvs.append(Vector2(c.z, c.y) * uv_scale)
+			else:
+				uvs.append(Vector2(c.x, c.y) * uv_scale)
 
 	func box(minb: Vector3, maxb: Vector3, faces := 63) -> void:
 		var x0 := minb.x; var y0 := minb.y; var z0 := minb.z
@@ -1578,7 +1643,8 @@ class Builder:
 			arr.resize(Mesh.ARRAY_MAX)
 			arr[Mesh.ARRAY_VERTEX] = verts
 			arr[Mesh.ARRAY_NORMAL] = norms
-			arr[Mesh.ARRAY_TEX_UV] = uvs
+			if want_uv:
+				arr[Mesh.ARRAY_TEX_UV] = uvs
 			var am := ArrayMesh.new()
 			am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
 			if node_mat:
@@ -1593,7 +1659,8 @@ class Builder:
 			st.set_normal(norms[i])
 			if use_col:
 				st.set_color(cols[i])
-			st.set_uv(uvs[i])
+			if want_uv:
+				st.set_uv(uvs[i])
 			st.add_vertex(verts[i])
 		if node_mat:
 			st.set_material(node_mat)
@@ -1602,7 +1669,8 @@ class Builder:
 		# TANGENT 才能正确重建切线空间。SurfaceTool 不会自动生成它，
 		# 缺切线时 Godot 的着色会退化 —— 表现就是"墙发黑、怎么加灯都不亮"。
 		# 有 UV 才能生成切线，所以这行要放在设完 UV 之后、commit 之前。
-		st.generate_tangents()
+		if want_uv:
+			st.generate_tangents()
 		mi.mesh = st.commit()
 		return mi
 

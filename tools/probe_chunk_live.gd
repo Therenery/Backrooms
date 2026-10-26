@@ -25,15 +25,34 @@ func _ok(cond: bool, msg: String) -> void:
 		print("  FAIL ", msg)
 		_fails += 1
 
+func _print_slow(cm, tag: String) -> void:
+	var parts: Array = []
+	for e in cm.build_log:
+		var ms := float(e.get("ms", 0.0))
+		if ms <= 8.0:
+			continue
+		var c: Vector2i = e.get("c", Vector2i.ZERO)
+		parts.append("(%d,%d)=%.1fms/data%.1f" % [c.x, c.y, ms, float(e.get("data", 0.0))])
+		if parts.size() >= 12:
+			break
+	if not parts.is_empty():
+		print("  slow[%s]: %s" % [tag, " ".join(parts)])
+
 func _process(_delta: float) -> bool:
 	if _stage == 0:
 		_stage = 1
 		var lv_db = root.get_node_or_null("Levels")
-		_def = lv_db.get_def("L0")
+		var uargs := OS.get_cmdline_user_args()
+		var level_id := "L0"
+		var ui := uargs.find("--level")
+		if ui >= 0 and ui + 1 < uargs.size():
+			level_id = str(uargs[ui + 1])
+		_def = lv_db.get_def(level_id)
 		_lv = Node3D.new()
 		_lv.set_script(load("res://scripts/world/level.gd"))
 		_lv.setup(_def, 20261026)          # 先 setup 再入树，和 main.gd 的顺序一致
 		root.add_child(_lv)
+		print("  seed = %d" % int(_lv.rng.seed))
 		_player = Node3D.new()
 		_player.name = "ProbePlayer"
 		# 假玩家要满足各处对 "player" 组节点的属性/方法假设，
@@ -58,12 +77,17 @@ func is_looking_at(_p: Vector3, _dot := 0.0) -> bool:
 		var cm = _lv.chunk_mgr
 		_ok(cm != null, "chunk_mgr created")
 		if cm != null:
+			cm.debug_builds = true
 			_ok(cm.active_count() == 9, "initial 3x3 = %d" % cm.active_count())
-			_ok(_lv.walk_pts.size() >= 64 * 9, "walk_pts = %d" % _lv.walk_pts.size())
-			_ok(_lv.lights_all.size() >= 27, "lights = %d" % _lv.lights_all.size())
+			# 室外层的漫步点按可走地表抽样，每块最多 12 个；室内仍按 64 格全铺。
+			var outdoor := str(_def.get("outdoor_kit", "")) != ""
+			var min_walk := 9 if outdoor else 64 * 9
+			_ok(_lv.walk_pts.size() >= min_walk, "walk_pts = %d" % _lv.walk_pts.size())
+			if not outdoor:
+				_ok(_lv.lights_all.size() >= 27, "lights = %d" % _lv.lights_all.size())
 			_peak_nodes = cm.node_count()
 		# 出生点必须站得住：脚下有地板，周围不是墙
-		_ok(_lv.get_spawn().distance_to(Vector3.ZERO) < 60.0,
+		_ok(_lv.get_spawn().distance_to(Vector3.ZERO) < 60.0 or str(_def.get("outdoor_kit", "")) != "",
 			"spawn = %s" % str(_lv.get_spawn()))
 		return false
 
@@ -86,6 +110,7 @@ func is_looking_at(_p: Vector3, _dot := 0.0) -> bool:
 			s += "%.1f " % float(t[i])
 		print("  first builds: ", s)
 		print("  prof: ", cm.prof_report())
+		_print_slow(cm, "init")
 		# 预热结束：清空统计，只测"资产已就绪"时的稳定耗时
 		cm.build_times.clear()
 		cm.prof.clear()
@@ -108,6 +133,7 @@ func is_looking_at(_p: Vector3, _dot := 0.0) -> bool:
 		print("  walk build n=%d avg=%.2fms p99=%.2fms max=%.2fms" %
 			[int(st2["n"]), float(st2["avg"]), float(st2["p99"]), float(st2["max"])])
 		print("  walk prof: ", cm.prof_report())
+		_print_slow(cm, "walk")
 		# 重复构建同一坐标必须一致
 		var c := Grid.world_to_chunk(_player.global_position, _def)
 		var a = Gen.build(_def, int(_lv.rng.seed), c.x, c.y)

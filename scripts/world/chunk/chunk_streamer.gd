@@ -8,6 +8,7 @@ extends Node3D
 ## 因此这一层可以同时服务室内与室外生成器。
 
 const Grid := preload("res://scripts/world/chunk/chunk_grid.gd")
+const Data := preload("res://scripts/world/chunk/chunk_data.gd")
 const Gen := preload("res://scripts/world/chunk/chunk_gen.gd")
 const Geom := preload("res://scripts/world/geom.gd")
 const ModelsDB := preload("res://scripts/world/models.gd")
@@ -34,6 +35,10 @@ var seed := 0
 var active := {}
 var pool: Array = []
 var build_times: Array = []
+## 最近 256 次逐帧建块记录，供性能探针定位慢块。只在探针里读。
+var build_log: Array = []
+var debug_builds := false
+var last_data_ms := 0.0
 var max_nodes := 0
 
 ## 分项耗时（毫秒，累计）。只用于调优和 docs/CHUNK.md 的实测数据。
@@ -63,6 +68,14 @@ var _points_dirty := false
 var _computer_proto: Node3D = null
 var _pts_wait := 0
 
+## 室外专用的常驻节点：远山剪影与风雪，只在对应 kit 下创建。
+var _far_ridge: MeshInstance3D = null
+var _weather: CPUParticles3D = null
+## L404 的无限暗色底板，用来兜住 5×5 窗口之外的地平线。
+var _ground_skirt: MeshInstance3D = null
+## 已经生成过切出点的块，避免卸载重载后同一个洞里反复冒切出点。
+var _out_tear_chunks := {}
+
 ## 行走点/灯位重建的最小间隔（帧）。建块频繁时每帧重建 1600 个点
 ## 会白烧近 1ms；实体与补给每 7~9 秒才用一次这些数组，晚几帧无所谓。
 const POINTS_REBUILD_FRAMES := 6
@@ -77,6 +90,19 @@ func setup(lv: Node3D, def_in: Dictionary, seed_in: int) -> void:
 	seed = seed_in
 	_make_materials()
 	_spawn = Grid.cell_center(Vector2i(4, 4), def) + Vector3(0.0, 0.2, 0.0)
+	# 室外地形有高度：出生点必须落在 (0,0) 块中心格的实际地面上。
+	# 这里只多建一次数据（约 0.3~1 ms），换来玩家不会卡在岩石里或悬在半空。
+	var kit := str(def.get("outdoor_kit", ""))
+	if kit != "":
+		var d0 = Gen.build(def, seed, 0, 0)
+		if d0.has_terrain():
+			var idx: int = 10 * Data.TERRAIN_N + 10
+			if idx >= 0 and idx < d0.terrain.size():
+				_spawn.y = float(d0.terrain[idx]) + 0.30
+			# 洞穴地下河的水位是全局常数；写进层 meta 后，player 的入水判定
+			# 与理智/游泳逻辑才会生效（level.gd 只给手写层设这个 meta）。
+			if bool(d0.water_on) and level != null:
+				level.set_meta("water_y", float(d0.water_y))
 	_center = Vector2i(0, 0)
 	# 进层时先把出生点周围 3×3 同步建好，保证玩家脚下立刻有地板。
 	# 外圈 16 块随后按帧预算补；这是唯一允许同步建多块的地方。
@@ -86,6 +112,7 @@ func setup(lv: Node3D, def_in: Dictionary, seed_in: int) -> void:
 	_queue_window(_center)
 	_refresh_points()
 	_refresh_light_visibility()
+	_make_outdoor_extras(kit)
 	_warmup()
 	print("[chunk] initial 3x3 built: chunks=%d nodes=%d" % [active.size(), node_count()])
 
@@ -122,6 +149,28 @@ func _warmup() -> void:
 			add_child(_computer_proto)
 			_computer_proto.visible = false
 			_computer_proto.process_mode = Node.PROCESS_MODE_DISABLED
+	# 室外层的实体模型/程序化外观第一次 setup 可能要 5~10 ms。
+	# 接入分块后实体按块生成，第一次出现会落在某次建块里，把 p99 顶出去。
+	# 进场时把本层可能出现的实体各实例化一次，把这份开销挪到读层阶段。
+	var kit := str(def.get("outdoor_kit", ""))
+	if kit != "":
+		var seen_kinds := {}
+		var kinds: Array = []
+		for ed in def.get("entities", []):
+			kinds.append(str(ed.get("kind", "")))
+		if kit == "mountain":
+			kinds.append("dog")
+		for k in kinds:
+			var ks := str(k)
+			if ks == "" or seen_kinds.has(ks):
+				continue
+			if EntityScene.get_def(ks).is_empty():
+				continue
+			seen_kinds[ks] = true
+			var pre = EntityScene.new()
+			pre.setup(ks, def)
+			tmp.add_child(pre)
+			n += 1
 	tmp.queue_free()
 	print("[chunk] warmup %d models in %.0fms" % [n, float(Time.get_ticks_usec() - t0) / 1000.0])
 
@@ -130,6 +179,21 @@ func spawn_point() -> Vector3:
 
 func active_count() -> int:
 	return active.size()
+
+## 主动块内的地表高度（世界坐标）。截图工具用它把相机压到地面之上，
+## 避免山坡把镜头吞进岩体。找不到活动块时返回 -1e9。
+func ground_height(wx: float, wz: float) -> float:
+	var c := Grid.world_to_chunk(Vector3(wx, 0.0, wz), def)
+	if not active.has(c):
+		return -1.0e9
+	var info: Dictionary = active[c]
+	var data = info.get("data")
+	if data == null or not data.has_terrain():
+		return -1.0e9
+	var s := float(data.size)
+	var lx := wx - float(c.x) * s
+	var lz := wz - float(c.y) * s
+	return _terrain_h(data, lx, lz)
 
 func tick(_delta: float) -> void:
 	if level == null:
@@ -148,6 +212,15 @@ func tick(_delta: float) -> void:
 	# 卸载必须每帧都跑：一次只卸 3 块，跨块那一帧没卸完的要在后续帧补上，
 	# 否则玩家一直走就会越积越多（实测能涨到 300 多块）。
 	_unload_outside(_center)
+	# 远山剪影与风雪跟着玩家平移；它们没有碰撞，也不参与分块卸载。
+	if _far_ridge != null:
+		# 远山跟着玩家走，也在纵向上跟随。玩家爬到 200 米时，
+		# 固定在地面高度的剪影会掉到视线以下，地平线就断了。
+		_far_ridge.global_position = Vector3(p.global_position.x, p.global_position.y - 60.0, p.global_position.z)
+	if _weather != null:
+		_weather.global_position = Vector3(p.global_position.x, p.global_position.y + 14.0, p.global_position.z)
+	if _ground_skirt != null:
+		_ground_skirt.global_position = Vector3(p.global_position.x, -1.6, p.global_position.z)
 
 	if not _pending.is_empty():
 		var next: Vector2i = _pending.pop_front()
@@ -156,6 +229,10 @@ func tick(_delta: float) -> void:
 			_build_chunk(next)
 			var ms := float(Time.get_ticks_usec() - t0) / 1000.0
 			build_times.append(ms)
+			if debug_builds:
+				build_log.append({"c": next, "ms": ms, "data": last_data_ms})
+				if build_log.size() > 256:
+					build_log.pop_front()
 	# 卸载和建块都会改动行走点/灯位。统一在帧末重建一次，
 	# 避免一次卸载 5 块时重复做 5 次 O(块数×64) 的扫描。
 	if _points_dirty:
@@ -229,6 +306,10 @@ func _unload_outside(center: Vector2i) -> void:
 	drop.sort_custom(func(a, b):
 		return _dist2(a, center) > _dist2(b, center))
 	var budget := MAX_UNLOAD_PER_TICK
+	# 室外块带地形网格、碰撞与构件，一次 free 三块会让紧随其后的建块
+	# 被分配器拖慢到 8~10 ms。室外改成每帧只卸一块，窗口推进速度足够。
+	if str(def.get("outdoor_kit", "")) != "":
+		budget = 1
 	# 安全阀：万一帧率极低或玩家瞬移，活动块堆到超过上限就必须一次清干净，
 	# 宁可掉一帧也不能让内存无限涨。
 	if active.size() - drop.size() > MAX_ACTIVE:
@@ -270,7 +351,9 @@ func _build_chunk(c: Vector2i) -> void:
 		return
 	var t0 := Time.get_ticks_usec()
 	var data = Gen.build(def, seed, c.x, c.y)
-	prof["data"] = float(prof.get("data", 0.0)) + float(Time.get_ticks_usec() - t0) / 1000.0
+	var data_ms := float(Time.get_ticks_usec() - t0) / 1000.0
+	last_data_ms = data_ms
+	prof["data"] = float(prof.get("data", 0.0)) + data_ms
 	var holder: Node3D
 	if pool.is_empty():
 		holder = Node3D.new()
@@ -290,6 +373,8 @@ func _build_chunk(c: Vector2i) -> void:
 		level.set_meta("chunk_active", active.size())
 
 func _populate(holder: Node3D, data) -> Dictionary:
+	if data.has_terrain():
+		return _populate_outdoor(holder, data)
 	_pt = Time.get_ticks_usec()
 	var S: float = float(data.size)
 	var H: float = float(data.height)
@@ -357,7 +442,7 @@ func _populate(holder: Node3D, data) -> Dictionary:
 	_add_builder(holder, tb)
 	_add_builder(holder, bb)
 	_add_builder(holder, fx_b)
-	# 墙碰撞：整块合成一个三角网格形状，而不是每段墙一个 BoxShape3D。
+	# 墙碰撞：整块合成一个三角网格形状，省掉每段墙一个 BoxShape3D。
 	# 一段墙一个盒子时，一块要建 40 多个 CollisionShape3D，光节点创建
 	# 就吃掉 0.6ms；合并成一个 ConcavePolygonShape3D 后基本归零。
 	# 墙厚 0.3m，玩家胶囊半径 0.32、每物理帧位移 <0.1m，不存在穿透风险。
@@ -423,6 +508,988 @@ func _populate(holder: Node3D, data) -> Dictionary:
 	_mark("lights")
 
 	return {"data": data, "walk": walk, "lights": lights, "flickers": flickers}
+
+# =====================================================================================
+# 室外层：高度场 -> 网格 / 碰撞 / 地貌构件
+# =====================================================================================
+
+func _populate_outdoor(holder: Node3D, data) -> Dictionary:
+	_pt = Time.get_ticks_usec()
+	var kit := str(data.outdoor_kit)
+	var mats := _outdoor_materials(kit)
+	var builders := {}
+	_out_terrain_builders(data, mats, builders, false)
+	var ceil_builders := {}
+	if not data.ceil_terrain.is_empty():
+		_out_terrain_builders(data, mats, ceil_builders, true)
+	# 地形碰撞只取地板。洞顶在头顶 3 米以上，玩家跳不上去，
+	# 把顶棚几千个三角形塞进 ConcavePolygonShape3D 纯属浪费。
+	var collision := PackedVector3Array()
+	if kit == "cave":
+		# 洞穴地板渲染用 8×8（3.1 米一格），碰撞仍按 19×19 全分辨率重建，
+		# 保住手感，又不让 256 个四边形占满建块预算。
+		collision = _out_floor_collision(data)
+	else:
+		for key in builders.keys():
+			collision.append_array((builders[key] as Geom.Builder).verts)
+	for key in builders.keys():
+		var b: Geom.Builder = builders[key]
+		var mi := _add_builder(holder, b)
+		if mi != null:
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	for key in ceil_builders.keys():
+		var cb: Geom.Builder = ceil_builders[key]
+		var cmi := _add_builder(holder, cb)
+		if cmi != null:
+			cmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	_mark("terrain")
+
+	if not collision.is_empty():
+		var body := StaticBody3D.new()
+		body.collision_layer = Geom.LAYER_WORLD
+		body.collision_mask = 0
+		holder.add_child(body)
+		var shape := ConcavePolygonShape3D.new()
+		shape.set_faces(collision)
+		var cs := CollisionShape3D.new()
+		cs.shape = shape
+		body.add_child(cs)
+	_mark("collision")
+
+	if bool(data.water_on):
+		_out_water(holder, data, mats)
+	_mark("water")
+
+	_out_features(holder, data, mats)
+	_mark("features")
+
+	var lights: Array = []
+	var flickers: Array = []
+	for ld in data.lights:
+		var l := OmniLight3D.new()
+		l.light_color = _out_light_color(int(ld.get("color", 0)))
+		l.light_energy = float(ld.get("energy", 1.0))
+		l.omni_range = float(ld.get("range", 8.0))
+		l.omni_attenuation = 0.72
+		l.shadow_enabled = false
+		l.position = ld.get("pos", Vector3.ZERO)
+		holder.add_child(l)
+		lights.append(l)
+		if level != null:
+			level.lights_all.append(l)
+		if bool(ld.get("flicker", false)):
+			flickers.append({
+				"l": l, "base": l.light_energy,
+				"seed": Grid.hash01(seed, data.cx, data.cz, 0x51F15EED) * 100.0,
+				"fx": null,
+			})
+	if level != null:
+		for f in flickers:
+			level.flickers.append(f)
+	_mark("lights")
+
+	_add_props(holder, data, data.cell)
+	_add_loot(holder, data, data.cell)
+	_mark("props")
+
+	var walk := _out_walk_points(holder, data)
+	var ent := _out_spawn_entity(holder, data, walk)
+	_mark("entity")
+	return {"data": data, "walk": walk, "lights": lights, "flickers": flickers, "entity": ent}
+
+func _out_terrain_builders(data, mats: Dictionary, builders: Dictionary,
+		ceiling: bool) -> void:
+	var heights: PackedFloat32Array = data.ceil_terrain if ceiling else data.terrain
+	if heights.is_empty():
+		return
+	var n: int = Data.TERRAIN_N
+	var step: float = float(data.cell) / float(Data.TERRAIN_SUB)
+	var mesh_lo: int = 1
+	var mesh_hi: int = Data.TERRAIN_MESH_N
+	var sample_step: int = 1
+	if ceiling:
+		sample_step = 2
+	elif str(data.outdoor_kit) == "cave":
+		# 洞穴地板渲染降采样；碰撞由 _out_floor_collision 单独全分辨率生成。
+		sample_step = 2
+	var kit := str(data.outdoor_kit)
+
+	# 先算 19×19 的顶点法线。边界样本使用外圈多存的那一圈，
+	# 相邻块共享边两侧用同一批世界高度，法线不会在接缝处翻折。
+	var normals := PackedVector3Array()
+	normals.resize(n * n)
+	for j in range(n):
+		var jl := maxi(j - 1, 0)
+		var jr := mini(j + 1, n - 1)
+		for i in range(n):
+			var il := maxi(i - 1, 0)
+			var ir := mini(i + 1, n - 1)
+			var dx := (heights[j * n + ir] - heights[j * n + il]) / (float(ir - il) * step)
+			var dz := (heights[jr * n + i] - heights[jl * n + i]) / (float(jr - jl) * step)
+			var nr := Vector3(-dx, 1.0, -dz).normalized()
+			if ceiling:
+				nr = -nr
+			normals[j * n + i] = nr
+
+	for j in range(mesh_lo, mesh_hi, sample_step):
+		var j1 := mini(j + sample_step, mesh_hi)
+		for i in range(mesh_lo, mesh_hi, sample_step):
+			var i1 := mini(i + sample_step, mesh_hi)
+			if i1 <= i or j1 <= j:
+				continue
+			# 洞顶只在离地板足够高的地方生成；岩壁处让地板自然升到洞顶。
+			if ceiling:
+				var min_gap := 1.0e9
+				for jj in [j, j1]:
+					for ii in [i, i1]:
+						var idx0: int = int(jj) * n + int(ii)
+						min_gap = minf(min_gap, heights[idx0] - data.terrain[idx0])
+				if min_gap < 0.35:
+					continue
+
+			var key := "ceil" if ceiling else _out_surface_mat(kit, _out_avg_surface(data, i, j))
+			var b: Geom.Builder = builders.get(key)
+			if b == null:
+				b = Geom.Builder.new()
+				b.mat = mats.get(key, mats.values()[0])
+				b.want_tangents = false
+				b.want_uv = false
+				builders[key] = b
+
+			var x0 := float(i - 1) * step
+			var x1 := float(i1 - 1) * step
+			var z0 := float(j - 1) * step
+			var z1 := float(j1 - 1) * step
+			var p00 := Vector3(x0, heights[j * n + i], z0)
+			var p10 := Vector3(x1, heights[j * n + i1], z0)
+			var p01 := Vector3(x0, heights[j1 * n + i], z1)
+			var p11 := Vector3(x1, heights[j1 * n + i1], z1)
+			var n00 := normals[j * n + i]
+			var n10 := normals[j * n + i1]
+			var n01 := normals[j1 * n + i]
+			var n11 := normals[j1 * n + i1]
+
+			if ceiling:
+				b.tri_n(p00, p10, p01, n00, n10, n01)
+				b.tri_n(p10, p11, p01, n10, n11, n01)
+			else:
+				b.tri_n(p00, p01, p10, n00, n01, n10)
+				b.tri_n(p10, p01, p11, n10, n01, n11)
+	return
+
+## 洞穴地板碰撞：按 19×19 全分辨率重建，只写三角形顶点。
+## 渲染网格可以降采样，碰撞不能；否则玩家会在碎石坡上浮起或陷进去。
+func _out_floor_collision(data) -> PackedVector3Array:
+	var faces := PackedVector3Array()
+	var h: PackedFloat32Array = data.terrain
+	var n: int = Data.TERRAIN_N
+	var step: float = float(data.cell) / float(Data.TERRAIN_SUB)
+	for j in range(1, Data.TERRAIN_MESH_N):
+		var j1 := j + 1
+		for i in range(1, Data.TERRAIN_MESH_N):
+			var i1 := i + 1
+			var x0 := float(i - 1) * step
+			var x1 := float(i1 - 1) * step
+			var z0 := float(j - 1) * step
+			var z1 := float(j1 - 1) * step
+			var p00 := Vector3(x0, h[j * n + i], z0)
+			var p10 := Vector3(x1, h[j * n + i1], z0)
+			var p01 := Vector3(x0, h[j1 * n + i], z1)
+			var p11 := Vector3(x1, h[j1 * n + i1], z1)
+			faces.append(p00); faces.append(p01); faces.append(p10)
+			faces.append(p10); faces.append(p01); faces.append(p11)
+	return faces
+
+func _out_avg_surface(data, i: int, j: int) -> int:
+	if data.surface.is_empty():
+		return Data.SURF_ROCK
+	var n: int = Data.TERRAIN_N
+	var sum := 0
+	sum += int(data.surface[j * n + i])
+	sum += int(data.surface[j * n + i + 1])
+	sum += int(data.surface[(j + 1) * n + i])
+	sum += int(data.surface[(j + 1) * n + i + 1])
+	return int(sum / 4)
+
+func _out_surface_mat(kit: String, code: int) -> String:
+	match kit:
+		"mountain":
+			match code:
+				Data.SURF_SNOW:
+					return "snow"
+				Data.SURF_ICE:
+					return "ice"
+				Data.SURF_SCREE:
+					return "scree"
+				_:
+					return "rock"
+		"abstract":
+			match code:
+				Data.SURF_ABS_B:
+					return "abs_b"
+				Data.SURF_ABS_C:
+					return "abs_c"
+				_:
+					return "abs_a"
+		"cave":
+			match code:
+				Data.SURF_MOSS:
+					return "moss"
+				Data.SURF_WATERBED:
+					return "wet"
+				_:
+					return "rock"
+		_:
+			return "rock"
+
+func _out_water(holder: Node3D, data, mats: Dictionary) -> void:
+	var pm := PlaneMesh.new()
+	pm.size = Vector2(float(data.size), float(data.size))
+	var mi := MeshInstance3D.new()
+	mi.mesh = pm
+	mi.material_override = mats.get("water", null)
+	mi.position = Vector3(float(data.size) * 0.5, float(data.water_y), float(data.size) * 0.5)
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.name = "TerrainWater"
+	holder.add_child(mi)
+
+func _out_features(holder: Node3D, data, mats: Dictionary) -> void:
+	var fb := {}
+	for f in data.features:
+		var t := str(f.get("type", ""))
+		match t:
+			"rockwall":
+				_out_rockwall(holder, f, mats, fb)
+			"boulder":
+				_out_boulder(holder, f, mats, fb)
+			"rubble":
+				_out_rubble(data, f, mats, fb)
+			"stalactite", "stalagmite", "column":
+				_out_spike(f, mats, fb)
+			"fungus":
+				_out_fungus(f, mats, fb)
+			"bone":
+				_out_bone(f, mats, fb)
+			"tar_pool":
+				_out_tar_pool(f, mats, fb)
+			"marker":
+				_out_marker(f, mats, fb)
+			"tree":
+				_out_tree(holder, f, mats, fb)
+			"ice_shard":
+				_out_ice_shard(f, mats, fb)
+			"tent":
+				_out_tent(holder, f, mats, fb)
+			"corpse":
+				_out_corpse(f, mats, fb)
+			"float_block", "slab", "monolith", "glitch_plane":
+				_out_float_block(holder, f, mats, fb)
+			"tear":
+				_out_tear(holder, data, f)
+	for key in fb.keys():
+		var mi := _add_builder(holder, fb[key])
+		if mi != null:
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+
+func _ob(key: String, mats: Dictionary, fb: Dictionary) -> Geom.Builder:
+	var b: Geom.Builder = fb.get(key)
+	if b != null:
+		return b
+	b = Geom.Builder.new()
+	b.mat = mats.get(key, mats.values()[0])
+	b.want_tangents = false
+	b.want_uv = false
+	fb[key] = b
+	return b
+
+func _out_rockwall(holder: Node3D, f: Dictionary, mats: Dictionary, fb: Dictionary) -> void:
+	var pos: Vector3 = f.get("pos", Vector3.ZERO)
+	var size: Vector3 = f.get("size", Vector3(2, 3, 2))
+	var sv := int(f.get("seed", 0))
+	var b := _ob("rock", mats, fb)
+	var center := pos + Vector3(0, size.y * 0.5, 0)
+	var rad := clampf(minf(size.x, size.z) * 0.52, 0.7, 3.2)
+	var levels := maxi(2, int(ceil(size.y / (rad * 1.35))))
+	# 一整块盒子读起来像建筑。改成上下叠起来的几团不规则岩块，
+	# 碰撞用同样位置的球形近似，玩家不会撞到看不见的直角边。
+	var body := StaticBody3D.new()
+	body.collision_layer = Geom.LAYER_WORLD
+	body.collision_mask = 0
+	holder.add_child(body)
+	for k in range(levels):
+		var yy := pos.y + rad * (0.55 + float(k) * 1.05)
+		if yy > pos.y + size.y + rad * 0.5:
+			break
+		var ox := (Grid.noise01(sv, k, 3, 0x51A1) - 0.5) * size.x * 0.45
+		var oz := (Grid.noise01(sv, k, 4, 0x51A2) - 0.5) * size.z * 0.45
+		var rr := rad * (0.82 + 0.35 * Grid.noise01(sv, k, 5, 0x51A3))
+		var rp := Vector3(center.x + ox, yy, center.z + oz)
+		_add_rock(b, rp, rr, sv + k * 13)
+		if k == 0 or k == levels - 1:
+			var side := Vector3(
+				(Grid.noise01(sv, k, 6, 0x51A4) - 0.5) * size.x * 0.8,
+				0.0,
+				(Grid.noise01(sv, k, 7, 0x51A5) - 0.5) * size.z * 0.8)
+			_add_rock(b, rp + side, rr * 0.70, sv + k * 17 + 5)
+		var cs := CollisionShape3D.new()
+		var sh := SphereShape3D.new()
+		sh.radius = rr * 0.90
+		cs.shape = sh
+		cs.position = rp
+		body.add_child(cs)
+
+func _out_boulder(holder: Node3D, f: Dictionary, mats: Dictionary, fb: Dictionary) -> void:
+	var pos: Vector3 = f.get("pos", Vector3.ZERO)
+	var r := float(f.get("radius", 0.6))
+	var sv := int(f.get("seed", 0))
+	var b := _ob("rock", mats, fb)
+	_add_rock(b, pos, r, sv)
+	_add_rock(b, pos + Vector3(r * 0.45, -r * 0.2, r * 0.2), r * 0.62, sv + 7)
+	if not bool(f.get("float", false)) and r > 1.05:
+		_out_sphere_body(holder, pos + Vector3(0, r * 0.35, 0), r * 0.72)
+
+func _out_rubble(data, f: Dictionary, mats: Dictionary, fb: Dictionary) -> void:
+	var pos: Vector3 = f.get("pos", Vector3.ZERO)
+	var radius := float(f.get("radius", 2.0))
+	var count := int(f.get("count", 8))
+	var sv := int(f.get("seed", 0))
+	var b := _ob("rock", mats, fb)
+	for k in range(count):
+		var ang := TAU * float(k) / float(maxi(count, 1)) + Grid.noise01(sv, k, 1, 0x7A11) * 1.7
+		var rr := radius * (0.12 + 0.85 * Grid.noise01(sv, k, 2, 0x7A12))
+		var lx := pos.x + cos(ang) * rr
+		var lz := pos.z + sin(ang) * rr
+		var gy := _terrain_h(data, lx, lz)
+		var pr := 0.14 + 0.55 * Grid.noise01(sv, k, 3, 0x7A13)
+		_add_rock(b, Vector3(lx, gy - pr * 0.25, lz), pr, sv + k * 5)
+	# 两三块塌下来的平整石板。
+	for k in range(2):
+		var lx2 := pos.x + (Grid.noise01(sv, k, 4, 0x7A14) - 0.5) * radius * 1.4
+		var lz2 := pos.z + (Grid.noise01(sv, k, 5, 0x7A15) - 0.5) * radius * 1.4
+		var gy2 := _terrain_h(data, lx2, lz2)
+		_add_oriented_box(b, Vector3(lx2, gy2 + 0.10, lz2),
+			Vector3(0.8 + 1.4 * Grid.noise01(sv, k, 6, 0x7A16), 0.14,
+				0.5 + 1.1 * Grid.noise01(sv, k, 7, 0x7A17)),
+			Vector3(0.0, Grid.noise01(sv, k, 8, 0x7A18) * TAU, 0.0))
+
+func _out_spike(f: Dictionary, mats: Dictionary, fb: Dictionary) -> void:
+	var t := str(f.get("type", "stalagmite"))
+	var pos: Vector3 = f.get("pos", Vector3.ZERO)
+	var h := float(f.get("height", 1.0))
+	var r := float(f.get("radius", 0.2))
+	var sv := int(f.get("seed", 0))
+	var b := _ob("rock", mats, fb)
+	var tip := pos + Vector3(0, -h, 0) if t == "stalactite" else pos + Vector3(0, h, 0)
+	_add_cone(b, pos, tip, r, 7)
+	if t == "column":
+		_add_cone(b, tip, pos, r * 0.8, 7)
+
+func _out_fungus(f: Dictionary, mats: Dictionary, fb: Dictionary) -> void:
+	var pos: Vector3 = f.get("pos", Vector3.ZERO)
+	var r := float(f.get("radius", 0.3))
+	var count := int(f.get("count", 3))
+	var sv := int(f.get("seed", 0))
+	var b := _ob("fungus", mats, fb)
+	for k in range(count):
+		var ox := (Grid.noise01(sv, k, 1, 0x8B01) - 0.5) * r * 3.0
+		var oz := (Grid.noise01(sv, k, 2, 0x8B02) - 0.5) * r * 3.0
+		var rr := r * (0.35 + 0.65 * Grid.noise01(sv, k, 3, 0x8B03))
+		var p := pos + Vector3(ox, rr * 0.7, oz)
+		_add_octa(b, p, rr, sv + k * 11)
+
+func _out_bone(f: Dictionary, mats: Dictionary, fb: Dictionary) -> void:
+	var pos: Vector3 = f.get("pos", Vector3.ZERO)
+	var yaw := float(f.get("yaw", 0.0))
+	var sv := int(f.get("seed", 0))
+	var b := _ob("bone", mats, fb)
+	for k in range(4):
+		var ang := yaw + float(k) * 0.8
+		var off := Vector3(cos(ang), 0.0, sin(ang)) * (0.18 + 0.22 * Grid.noise01(sv, k, 1, 0x9C01))
+		_add_oriented_box(b, pos + off + Vector3(0, 0.05, 0),
+			Vector3(0.055, 0.05, 0.30 + 0.26 * Grid.noise01(sv, k, 2, 0x9C02)),
+			Vector3(0.0, ang, 0.0))
+
+func _out_tar_pool(f: Dictionary, mats: Dictionary, fb: Dictionary) -> void:
+	var pos: Vector3 = f.get("pos", Vector3.ZERO)
+	var r := float(f.get("radius", 1.6))
+	var sv := int(f.get("seed", 0))
+	var b := _ob("tar", mats, fb)
+	_add_disk(b, pos, r, 14)
+	var rock := _ob("rock", mats, fb)
+	for k in range(5):
+		var ang := TAU * float(k) / 5.0
+		_add_rock(rock, pos + Vector3(cos(ang) * r * 0.95, 0.05, sin(ang) * r * 0.95),
+			0.10 + 0.14 * Grid.noise01(sv, k, 1, 0xAD01), sv + k)
+
+func _out_marker(f: Dictionary, mats: Dictionary, fb: Dictionary) -> void:
+	var pos: Vector3 = f.get("pos", Vector3.ZERO)
+	var b := _ob("marker_post", mats, fb)
+	_add_oriented_box(b, pos + Vector3(0, 1.05, 0), Vector3(0.11, 2.1, 0.11), Vector3.ZERO)
+	_add_oriented_box(b, pos + Vector3(0.16, 1.92, 0), Vector3(0.34, 0.06, 0.06), Vector3(0, 0, -0.5))
+	var g := _ob("marker_glow", mats, fb)
+	_add_oriented_box(g, pos + Vector3(0, 1.72, 0.07), Vector3(0.52, 0.30, 0.05), Vector3.ZERO)
+
+func _out_tree(holder: Node3D, f: Dictionary, mats: Dictionary, fb: Dictionary) -> void:
+	var pos: Vector3 = f.get("pos", Vector3.ZERO)
+	var h := float(f.get("height", 3.6))
+	var species := int(f.get("species", 0))
+	var sv := int(f.get("seed", 0))
+	var trunk := _ob("trunk", mats, fb)
+	var th := h * 0.52
+	_add_oriented_box(trunk, pos + Vector3(0, th * 0.5, 0), Vector3(0.16 + h * 0.012, th, 0.16 + h * 0.012), Vector3.ZERO)
+	var leaf := _ob("leaf%d" % (species % 4), mats, fb)
+	match species % 4:
+		3:
+			# 白冷杉：三层锥形树冠。
+			for k in range(3):
+				var base := pos + Vector3(0, th + h * (0.10 + 0.19 * float(k)), 0)
+				var rr := h * (0.26 - 0.055 * float(k))
+				_add_cone(leaf, base, base + Vector3(0, h * 0.30, 0), rr, 7)
+		2:
+			# 亚马逊玫瑰木：高瘦的深绿冠。
+			_add_octa(leaf, pos + Vector3(0, th + h * 0.34, 0), h * 0.24, sv)
+			_add_octa(leaf, pos + Vector3(h * 0.07, th + h * 0.48, 0), h * 0.18, sv + 3)
+		_:
+			# 银桦 / 红橡：两三团不规则树冠。
+			_add_octa(leaf, pos + Vector3(0, th + h * 0.28, 0), h * 0.30, sv)
+			_add_octa(leaf, pos + Vector3(h * 0.12, th + h * 0.44, -h * 0.05), h * 0.22, sv + 3)
+			if species % 4 == 1:
+				_add_octa(leaf, pos + Vector3(-h * 0.10, th + h * 0.40, h * 0.08), h * 0.20, sv + 7)
+	if h > 3.4:
+		_out_box_body(holder, pos + Vector3(0, th * 0.5, 0), Vector3(0.26, th, 0.26), 0.0)
+
+func _out_ice_shard(f: Dictionary, mats: Dictionary, fb: Dictionary) -> void:
+	var pos: Vector3 = f.get("pos", Vector3.ZERO)
+	var h := float(f.get("height", 1.4))
+	var r := float(f.get("radius", 0.3))
+	var sv := int(f.get("seed", 0))
+	var b := _ob("ice", mats, fb)
+	_add_cone(b, pos, pos + Vector3(0, h, 0), r, 5)
+	_add_cone(b, pos + Vector3(r * 0.6, 0, r * 0.2), pos + Vector3(r * 0.6, h * 0.62, r * 0.2), r * 0.55, 5)
+	_add_rock(_ob("rock", mats, fb), pos + Vector3(0, 0.04, 0), r * 0.9, sv)
+
+func _out_tent(holder: Node3D, f: Dictionary, mats: Dictionary, fb: Dictionary) -> void:
+	var pos: Vector3 = f.get("pos", Vector3.ZERO)
+	var yaw := float(f.get("yaw", 0.0))
+	var color := int(f.get("color", 0))
+	var key := "tent_red" if color == 0 else "tent_yellow"
+	var b := _ob(key, mats, fb)
+	_add_tent(b, pos, yaw)
+	var tarp := _ob("tent_tarp", mats, fb)
+	_add_oriented_box(tarp, pos + Vector3(0, 0.03, 0), Vector3(2.9, 0.05, 3.5), Vector3(0, yaw, 0))
+	_out_box_body(holder, pos + Vector3(0, 0.78, 0), Vector3(2.5, 1.56, 3.2), yaw)
+
+func _out_corpse(f: Dictionary, mats: Dictionary, fb: Dictionary) -> void:
+	var pos: Vector3 = f.get("pos", Vector3.ZERO)
+	var yaw := float(f.get("yaw", 0.0))
+	var sv := int(f.get("seed", 0))
+	var b := _ob("corpse", mats, fb)
+	var rot := Vector3(0, yaw, 0)
+	var basis := Basis.from_euler(rot)
+	_add_oriented_box(b, pos + basis * Vector3(0, 0.14, 0), Vector3(0.56, 0.24, 1.10), rot)
+	_add_octa(b, pos + basis * Vector3(0, 0.18, -0.66), 0.20, sv)
+	_add_oriented_box(b, pos + basis * Vector3(0.36, 0.08, -0.10), Vector3(0.16, 0.14, 0.58), rot)
+	_add_oriented_box(b, pos + basis * Vector3(-0.34, 0.06, 0.12), Vector3(0.15, 0.12, 0.62), rot)
+	_add_oriented_box(b, pos + basis * Vector3(0.16, 0.07, 0.72), Vector3(0.14, 0.12, 0.64), rot)
+	_add_oriented_box(b, pos + basis * Vector3(-0.18, 0.06, 0.76), Vector3(0.14, 0.12, 0.60), rot)
+	# 一半埋进雪里：脚边一圈雪堆。
+	var snow := _ob("snow", mats, fb)
+	_add_octa(snow, pos + basis * Vector3(0, 0.03, 0.25), 0.75, sv + 5)
+
+func _out_float_block(holder: Node3D, f: Dictionary, mats: Dictionary, fb: Dictionary) -> void:
+	var pos: Vector3 = f.get("pos", Vector3.ZERO)
+	var size: Vector3 = f.get("size", Vector3(2, 1, 2))
+	var rot: Vector3 = f.get("rot", Vector3.ZERO)
+	var color := int(f.get("color", 0))
+	var emissive := bool(f.get("emissive", false))
+	var key := _feature_color_key(str("abstract"), color, emissive)
+	var b := _ob(key, mats, fb)
+	_add_oriented_box(b, pos, size, rot)
+	# 坏渲染的感觉：错位叠一层更薄的同色块。
+	if bool(f.get("emissive", false)):
+		_add_oriented_box(b, pos + Vector3(0.05, 0.02, -0.04),
+			size * Vector3(1.01, 0.35, 1.01), rot + Vector3(0.02, 0.0, 0.01))
+	if pos.y < 3.0 and maxf(size.x, maxf(size.y, size.z)) > 2.0:
+		_out_box_body(holder, pos, size, rot.y)
+
+func _feature_color_key(_kit: String, color: int, emissive: bool) -> String:
+	if emissive:
+		match color % 3:
+			1:
+				return "emit_cyan"
+			2:
+				return "emit_violet"
+			_:
+				return "emit_red"
+	match color % 3:
+		1:
+			return "abs_b"
+		2:
+			return "abs_c"
+		_:
+			return "abs_a"
+
+func _out_tear(holder: Node3D, data, f: Dictionary) -> void:
+	if level == null or level.get("noclip_mgr") == null:
+		return
+	var key := "%d,%d" % [data.cx, data.cz]
+	if _out_tear_chunks.has(key):
+		return
+	_out_tear_chunks[key] = true
+	var pos: Vector3 = f.get("pos", Vector3.ZERO)
+	var normal: Vector3 = f.get("normal", Vector3.UP)
+	var surf := str(f.get("surface", "floor"))
+	level.noclip_mgr.spawn_tear(holder.position + pos, normal, _pick_tear_target(), surf)
+
+func _out_walk_points(holder: Node3D, data) -> Array:
+	var out: Array = []
+	var cell := float(data.cell)
+	var kit := str(data.outdoor_kit)
+	# 7 与 64 互质，按固定步长跳着扫，12 个点就能散在整块里。
+	# 之前先把 64 格全扫一遍再抽样，白算五十多个格点的坡度。
+	var start := int(Grid.noise_u32(data.cx, data.cz, 0, 0x5EED) % 64)
+	for n in range(64):
+		var idx := (start + n * 7) % 64
+		var z := idx >> 3
+		var x := idx & 7
+		var lx := (float(x) + 0.5) * cell
+		var lz := (float(z) + 0.5) * cell
+		var y := _terrain_h(data, lx, lz)
+		var slope := _terrain_slope(data, lx, lz)
+		var max_slope := 0.62
+		if kit == "cave":
+			max_slope = 0.82
+		elif kit == "abstract":
+			max_slope = 0.95
+		if slope > max_slope:
+			continue
+		if not data.ceil_terrain.is_empty():
+			if _ceil_h(data, lx, lz) - y < 3.0:
+				continue
+		out.append(holder.position + Vector3(lx, y + 0.24, lz))
+		if out.size() >= 12:
+			break
+	if out.is_empty():
+		return [holder.position + Vector3(cell * 4.0, _terrain_h(data, cell * 4.0, cell * 4.0) + 0.4, cell * 4.0)]
+	return out
+
+func _out_spawn_entity(holder: Node3D, data, walk: Array) -> Node3D:
+	if not bool(data.entity):
+		return null
+	var kind := str(data.entity_kind)
+	if kind == "" or level == null:
+		return null
+	var game := get_node_or_null("/root/Game")
+	if game != null and str(game.get("difficulty")) == "peaceful":
+		return null
+	if EntityScene.get_def(kind).is_empty():
+		return null
+	if level.get("entities") == null:
+		return null
+	if (level.entities as Array).size() >= 7:
+		return null
+	if walk.is_empty():
+		return null
+	var pick: Vector3 = walk[0]
+	var ec: Vector2i = data.entity_cell
+	if ec.x >= 0 and ec.y >= 0 and ec.x < Grid.CHUNK_CELLS and ec.y < Grid.CHUNK_CELLS:
+		var lx := (float(ec.x) + 0.5) * float(data.cell)
+		var lz := (float(ec.y) + 0.5) * float(data.cell)
+		pick = holder.position + Vector3(lx, _terrain_h(data, lx, lz) + 0.3, lz)
+	var p = _player()
+	if p != null and p.global_position.distance_to(pick) < 30.0:
+		return null
+	var e = EntityScene.new()
+	e.setup(kind, level.def)
+	e.position = pick - holder.position
+	holder.add_child(e)
+	(level.entities as Array).append(e)
+	return e
+
+func _terrain_h(data, lx: float, lz: float) -> float:
+	return _grid_sample(data.terrain, data.cell, lx, lz)
+
+func _ceil_h(data, lx: float, lz: float) -> float:
+	if data.ceil_terrain.is_empty():
+		return _terrain_h(data, lx, lz) + 5.0
+	return _grid_sample(data.ceil_terrain, data.cell, lx, lz)
+
+func _terrain_slope(data, lx: float, lz: float) -> float:
+	var step := float(data.cell) / float(Data.TERRAIN_SUB)
+	var dx := (_terrain_h(data, lx + step, lz) - _terrain_h(data, lx - step, lz)) / (2.0 * step)
+	var dz := (_terrain_h(data, lx, lz + step) - _terrain_h(data, lx, lz - step)) / (2.0 * step)
+	return sqrt(dx * dx + dz * dz)
+
+func _grid_sample(arr: PackedFloat32Array, cell: float, lx: float, lz: float) -> float:
+	if arr.is_empty():
+		return 0.0
+	var n: int = Data.TERRAIN_N
+	var step := cell / float(Data.TERRAIN_SUB)
+	var fx := lx / step + 1.0
+	var fz := lz / step + 1.0
+	var i0 := clampi(floori(fx), 0, n - 2)
+	var j0 := clampi(floori(fz), 0, n - 2)
+	var tx := clampf(fx - float(i0), 0.0, 1.0)
+	var tz := clampf(fz - float(j0), 0.0, 1.0)
+	var a := arr[j0 * n + i0]
+	var b := arr[j0 * n + i0 + 1]
+	var c := arr[(j0 + 1) * n + i0]
+	var e := arr[(j0 + 1) * n + i0 + 1]
+	return lerpf(lerpf(a, b, tx), lerpf(c, e, tx), tz)
+
+func _out_box_body(holder: Node3D, center: Vector3, size: Vector3, yaw: float) -> void:
+	var body := StaticBody3D.new()
+	body.collision_layer = Geom.LAYER_WORLD
+	body.collision_mask = 0
+	body.position = center
+	body.rotation.y = yaw
+	var cs := CollisionShape3D.new()
+	var sh := BoxShape3D.new()
+	sh.size = size
+	cs.shape = sh
+	body.add_child(cs)
+	holder.add_child(body)
+
+func _out_sphere_body(holder: Node3D, center: Vector3, radius: float) -> void:
+	var body := StaticBody3D.new()
+	body.collision_layer = Geom.LAYER_WORLD
+	body.collision_mask = 0
+	body.position = center
+	var cs := CollisionShape3D.new()
+	var sh := SphereShape3D.new()
+	sh.radius = radius
+	cs.shape = sh
+	body.add_child(cs)
+	holder.add_child(body)
+
+# =====================================================================================
+# 程序化构件：斜面盒 / 岩块 / 锥体 / 类
+# =====================================================================================
+
+func _add_oriented_box(b: Geom.Builder, center: Vector3, size: Vector3, rot: Vector3) -> void:
+	var basis := Basis.from_euler(rot)
+	var hx := basis.x * (size.x * 0.5)
+	var hy := basis.y * (size.y * 0.5)
+	var hz := basis.z * (size.z * 0.5)
+	var p000 := center - hx - hy - hz
+	var p100 := center + hx - hy - hz
+	var p010 := center - hx + hy - hz
+	var p110 := center + hx + hy - hz
+	var p001 := center - hx - hy + hz
+	var p101 := center + hx - hy + hz
+	var p011 := center - hx + hy + hz
+	var p111 := center + hx + hy + hz
+	var nx := basis.x
+	var ny := basis.y
+	var nz := basis.z
+	b.quad(p100, p101, p111, p110, nx)
+	b.quad(p001, p000, p010, p011, -nx)
+	b.quad(p010, p110, p111, p011, ny)
+	b.quad(p001, p101, p100, p000, -ny)
+	b.quad(p101, p001, p011, p111, nz)
+	b.quad(p000, p100, p110, p010, -nz)
+
+## 不规则八面体岩块：六个轴点带确定性抖动，八个三角面。
+func _add_rock(b: Geom.Builder, center: Vector3, radius: float, sv: int) -> void:
+	var pts: Array = []
+	for k in range(6):
+		var dir := Vector3.RIGHT if k == 0 else (Vector3.LEFT if k == 1 else
+			(Vector3.UP if k == 2 else (Vector3.DOWN if k == 3 else
+			(Vector3.BACK if k == 4 else Vector3.FORWARD))))
+		var r := radius * (0.72 + 0.56 * Grid.noise01(sv, k, 1, 0x6B01))
+		var off := Vector3(
+			(Grid.noise01(sv, k, 2, 0x6B02) - 0.5) * radius * 0.35,
+			(Grid.noise01(sv, k, 3, 0x6B03) - 0.5) * radius * 0.35,
+			(Grid.noise01(sv, k, 4, 0x6B04) - 0.5) * radius * 0.35)
+		pts.append(center + dir * r + off)
+	var faces := [
+		[0, 2, 4], [2, 1, 4], [1, 3, 4], [3, 0, 4],
+		[2, 0, 5], [1, 2, 5], [3, 1, 5], [0, 3, 5],
+	]
+	for f in faces:
+		var a: Vector3 = pts[f[0]]
+		var c: Vector3 = pts[f[1]]
+		var d: Vector3 = pts[f[2]]
+		var n := (c - a).cross(d - a).normalized()
+		if n.dot((a + c + d) / 3.0 - center) < 0.0:
+			var tmp := c
+			c = d
+			d = tmp
+			n = -n
+		b.triangle(a, c, d, n)
+
+func _add_octa(b: Geom.Builder, center: Vector3, radius: float, sv: int) -> void:
+	_add_rock(b, center, radius, sv)
+
+func _add_cone(b: Geom.Builder, base: Vector3, tip: Vector3, radius: float, sides: int) -> void:
+	var axis := (tip - base)
+	if axis.length() < 0.001:
+		return
+	axis = axis.normalized()
+	var up := Vector3.UP if absf(axis.y) < 0.92 else Vector3.RIGHT
+	var u := axis.cross(up).normalized()
+	var v := axis.cross(u).normalized()
+	var ring: Array = []
+	for k in range(sides):
+		var ang := TAU * float(k) / float(sides)
+		ring.append(base + u * cos(ang) * radius + v * sin(ang) * radius)
+	for k in range(sides):
+		var a: Vector3 = ring[k]
+		var c: Vector3 = ring[(k + 1) % sides]
+		var n := (c - a).cross(tip - a).normalized()
+		if n.dot((a + c) * 0.5 - base) < 0.0:
+			var tmp := a
+			a = c
+			c = tmp
+			n = -n
+		b.triangle(a, c, tip, n)
+
+func _add_disk(b: Geom.Builder, center: Vector3, radius: float, sides: int) -> void:
+	var ring: Array = []
+	for k in range(sides):
+		var ang := TAU * float(k) / float(sides)
+		ring.append(center + Vector3(cos(ang) * radius, 0.0, sin(ang) * radius))
+	for k in range(sides):
+		var a: Vector3 = ring[k]
+		var c: Vector3 = ring[(k + 1) % sides]
+		b.triangle(center, c, a, Vector3.UP)
+
+func _add_tent(b: Geom.Builder, pos: Vector3, yaw: float) -> void:
+	var basis := Basis.from_euler(Vector3(0, yaw, 0))
+	var ax := basis.x * 1.15
+	var az := basis.z * 1.55
+	var up := basis.y * 1.55
+	var bl := pos - ax - az
+	var br := pos + ax - az
+	var fl := pos - ax + az
+	var fr := pos + ax + az
+	var rl := pos + up - az
+	var rr := pos + up + az
+	var left_n := basis * Vector3(-0.72, 0.69, 0.0)
+	var right_n := basis * Vector3(0.72, 0.69, 0.0)
+	b.quad(bl, fl, rr, rl, left_n)
+	b.quad(fr, br, rl, rr, right_n)
+	b.triangle(bl, rl, br, -basis.z)
+	b.triangle(fl, fr, rr, basis.z)
+
+# =====================================================================================
+# 室外材质 / 灯光 / 天气 / 远山
+# =====================================================================================
+
+func _outdoor_materials(kit: String) -> Dictionary:
+	var ck := "out:" + kit
+	if _mats.has(ck):
+		return _mats[ck]
+	var m := {}
+	if kit == "mountain":
+		m["rock"] = Geom.pbr_texture("concrete_slab_wall_02", 3.6,
+			Color(0.36, 0.38, 0.41), {"normal_scale": 1.0})
+		m["snow"] = Geom.pbr_texture("brushed_concrete_04", 2.8,
+			Color(0.93, 0.96, 1.0), {"normal_scale": 0.60})
+		m["scree"] = Geom.pbr_texture("concrete_slab_wall_02", 1.8,
+			Color(0.30, 0.29, 0.27), {"normal_scale": 1.2})
+		m["ice"] = _ice_material()
+		m["trunk"] = Geom.plain_material("out_mtn_trunk", Color(0.24, 0.18, 0.13), 0.92)
+		m["leaf0"] = Geom.plain_material("out_leaf_birch", Color(0.62, 0.72, 0.44), 0.88)
+		m["leaf1"] = Geom.plain_material("out_leaf_oak", Color(0.33, 0.20, 0.14), 0.90)
+		m["leaf2"] = Geom.plain_material("out_leaf_rosewood", Color(0.13, 0.24, 0.15), 0.90)
+		m["leaf3"] = Geom.plain_material("out_leaf_spruce", Color(0.16, 0.26, 0.24), 0.92)
+		m["tent_red"] = Geom.plain_material("out_tent_red", Color(0.56, 0.12, 0.10), 0.86)
+		m["tent_yellow"] = Geom.plain_material("out_tent_yellow", Color(0.70, 0.52, 0.12), 0.86)
+		m["tent_tarp"] = Geom.plain_material("out_tent_tarp", Color(0.16, 0.15, 0.13), 0.95)
+		m["corpse"] = Geom.plain_material("out_corpse", Color(0.42, 0.44, 0.48), 0.92)
+	elif kit == "abstract":
+		var cf: Color = def.get("col_floor", Color(0.18, 0.16, 0.22))
+		var cw: Color = def.get("col_wall", Color(0.65, 0.15, 0.18))
+		var cc: Color = def.get("col_ceil", Color(0.24, 0.12, 0.20))
+		m["abs_a"] = Geom.plain_material("out_abs_a", cf.darkened(0.06), 0.58)
+		m["abs_b"] = Geom.plain_material("out_abs_b", cw, 0.52)
+		m["abs_c"] = Geom.plain_material("out_abs_c", cc.lightened(0.16), 0.55)
+		m["emit_red"] = _emissive_material("out_emit_red", Color(1.0, 0.16, 0.24), 1.4)
+		m["emit_cyan"] = _emissive_material("out_emit_cyan", Color(0.18, 0.92, 1.0), 1.4)
+		m["emit_violet"] = _emissive_material("out_emit_violet", Color(0.68, 0.30, 1.0), 1.4)
+	else:
+		# 洞穴用拉丝混凝土的扫描纹理做岩石基底：没有板材接缝，
+		# 三平面投影下读起来像被水磨过的湿润岩层。
+		m["rock"] = Geom.pbr_texture("brushed_concrete_04", 3.2,
+			Color(0.42, 0.40, 0.37), {"normal_scale": 1.25})
+		m["ceil"] = Geom.pbr_texture("brushed_concrete_04", 3.8,
+			Color(0.30, 0.29, 0.27), {"normal_scale": 1.0})
+		# 洞顶只从下往上看。顶棚网格的绕序在粗采样后容易和法线相反，
+		# 关掉背面剔除，保证玩家永远看得到头顶的岩层。
+		(m["ceil"] as StandardMaterial3D).cull_mode = BaseMaterial3D.CULL_DISABLED
+		m["moss"] = Geom.pbr_texture("brushed_concrete_04", 2.0,
+			Color(0.20, 0.30, 0.16), {"normal_scale": 1.0})
+		m["wet"] = Geom.pbr_texture("brushed_concrete_04", 2.4,
+			Color(0.24, 0.27, 0.26), {"normal_scale": 0.55})
+		m["bone"] = Geom.plain_material("out_bone", Color(0.78, 0.75, 0.64), 0.86)
+		m["fungus"] = _emissive_material("out_fungus", Color(0.30, 0.95, 0.78), 1.1)
+		m["tar"] = _tar_material()
+		m["water"] = _water_material()
+		m["marker_post"] = Geom.plain_material("out_marker_post", Color(0.20, 0.20, 0.22), 0.70)
+		m["marker_glow"] = _emissive_material("out_marker_glow", Color(0.62, 0.85, 1.0), 1.2)
+	_mats[ck] = m
+	return m
+
+func _emissive_material(key: String, col: Color, energy: float) -> StandardMaterial3D:
+	var k := "emit:" + key
+	if _mats.has(k):
+		return _mats[k]
+	var m := StandardMaterial3D.new()
+	m.albedo_color = col
+	m.roughness = 0.42
+	m.emission_enabled = true
+	m.emission = col
+	m.emission_energy_multiplier = energy
+	_mats[k] = m
+	return m
+
+func _ice_material() -> StandardMaterial3D:
+	if _mats.has("out:ice"):
+		return _mats["out:ice"]
+	var m := StandardMaterial3D.new()
+	m.albedo_color = Color(0.52, 0.70, 0.88)
+	m.roughness = 0.12
+	m.metallic = 0.18
+	m.emission_enabled = true
+	m.emission = Color(0.20, 0.40, 0.58)
+	m.emission_energy_multiplier = 0.10
+	_mats["out:ice"] = m
+	return m
+
+func _water_material() -> StandardMaterial3D:
+	if _mats.has("out:water"):
+		return _mats["out:water"]
+	var m := StandardMaterial3D.new()
+	m.albedo_color = Color(0.080, 0.190, 0.210, 0.55)
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.roughness = 0.06
+	m.metallic = 0.18
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	# 极弱的水下荧光：让暗河在洞穴里能自己浮出一条边，
+	# 不依赖玩家手电或偶然靠近的菌光。
+	m.emission_enabled = true
+	m.emission = Color(0.020, 0.070, 0.090)
+	m.emission_energy_multiplier = 0.25
+	_mats["out:water"] = m
+	return m
+
+func _tar_material() -> StandardMaterial3D:
+	if _mats.has("out:tar"):
+		return _mats["out:tar"]
+	var m := StandardMaterial3D.new()
+	m.albedo_color = Color(0.016, 0.012, 0.010)
+	m.roughness = 0.10
+	m.metallic = 0.35
+	m.emission_enabled = true
+	m.emission = Color(0.30, 0.07, 0.012)
+	m.emission_energy_multiplier = 0.30
+	_mats["out:tar"] = m
+	return m
+
+func _out_light_color(code: int) -> Color:
+	match code:
+		1:
+			return Color(0.68, 0.84, 1.0)
+		2:
+			return Color(1.0, 0.24, 0.30)
+		3:
+			return Color(0.24, 0.94, 1.0)
+		4:
+			return Color(0.72, 0.36, 1.0)
+		_:
+			return Color(1.0, 0.95, 0.78)
+
+func _make_outdoor_extras(kit: String) -> void:
+	if kit == "mountain":
+		_make_far_ridge()
+		_make_snow()
+	elif kit == "abstract":
+		_make_ground_skirt()
+
+func _make_ground_skirt() -> void:
+	if _ground_skirt != null:
+		return
+	var pm := PlaneMesh.new()
+	pm.size = Vector2(4000.0, 4000.0)
+	var m := StandardMaterial3D.new()
+	m.albedo_color = Color(0.10, 0.035, 0.055)
+	m.roughness = 0.96
+	var mi := MeshInstance3D.new()
+	mi.name = "AbstractGroundSkirt"
+	mi.mesh = pm
+	mi.material_override = m
+	mi.position = Vector3(_spawn.x, -1.6, _spawn.z)
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mi)
+	_ground_skirt = mi
+
+func _make_far_ridge() -> void:
+	if _far_ridge != null:
+		return
+	var b := Geom.Builder.new()
+	b.want_tangents = false
+	b.want_uv = false
+	var m := StandardMaterial3D.new()
+	m.albedo_color = Color(0.28, 0.33, 0.40)
+	m.roughness = 1.0
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	b.mat = m
+	var segs := 96
+	var radius := 360.0
+	var bottom := -180.0
+	var tops: Array = []
+	for i in range(segs + 1):
+		var ang := TAU * float(i) / float(segs)
+		# 只用于远景剪影，不参与数据哈希，sin 组合足够。
+		var v := sin(ang * 3.0 + 0.7) * 0.5 + sin(ang * 7.0 + 1.9) * 0.30
+		v += sin(ang * 13.0 + 0.3) * 0.18 + sin(ang * 23.0 + 2.2) * 0.08
+		tops.append(52.0 + 180.0 * (0.5 + 0.5 * v))
+	for i in range(segs):
+		var a0 := TAU * float(i) / float(segs)
+		var a1 := TAU * float(i + 1) / float(segs)
+		var p00 := Vector3(cos(a0) * radius, bottom, sin(a0) * radius)
+		var p10 := Vector3(cos(a1) * radius, bottom, sin(a1) * radius)
+		var p01 := Vector3(cos(a0) * radius, float(tops[i]), sin(a0) * radius)
+		var p11 := Vector3(cos(a1) * radius, float(tops[i + 1]), sin(a1) * radius)
+		var mid := (a0 + a1) * 0.5
+		b.quad(p00, p01, p11, p10, -Vector3(cos(mid), 0.0, sin(mid)))
+	var mi := b.build(m)
+	mi.name = "FarRidge"
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mi)
+	_far_ridge = mi
+	_far_ridge.global_position = Vector3(_spawn.x, 0.0, _spawn.z)
+
+func _make_snow() -> void:
+	if _weather != null:
+		return
+	var p := CPUParticles3D.new()
+	p.name = "SummitSnow"
+	p.amount = 420
+	p.lifetime = 3.5
+	p.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	p.emission_box_extents = Vector3(34.0, 12.0, 34.0)
+	p.direction = Vector3(-1.1, -0.75, 0.3)
+	p.spread = 18.0
+	p.gravity = Vector3(0.0, -9.8, 0.0)
+	p.initial_velocity_min = 10.0
+	p.initial_velocity_max = 19.0
+	p.scale_amount_min = 0.6
+	p.scale_amount_max = 1.4
+	var qm := QuadMesh.new()
+	qm.size = Vector2(0.11, 0.11)
+	var sm := StandardMaterial3D.new()
+	sm.albedo_color = Color(0.92, 0.96, 1.0, 0.85)
+	sm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	sm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	sm.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+	sm.cull_mode = BaseMaterial3D.CULL_DISABLED
+	qm.material = sm
+	p.mesh = qm
+	p.position = Vector3(_spawn.x, _spawn.y + 14.0, _spawn.z)
+	add_child(p)
+	_weather = p
 
 func _add_builder(holder: Node3D, b: Geom.Builder) -> MeshInstance3D:
 	if b.is_empty():
@@ -667,7 +1734,8 @@ func _add_props(holder: Node3D, data, cell: float) -> void:
 			continue
 		var pc: Vector2i = pd["cell"]
 		node.position = Grid.local_cell_center(pc, def)
-		node.position.y = 0.0
+		# 室内道具默认贴地；室外的高度场道具由生成器写 y。
+		node.position.y = float(pd.get("y", 0.0))
 		node.rotation.y = float(int(pd.get("yaw", 0))) * TAU / 16.0
 		holder.add_child(node)
 
@@ -678,7 +1746,8 @@ func _add_loot(holder: Node3D, data, cell: float) -> void:
 			continue
 		var lc: Vector2i = lt["cell"]
 		var p := Grid.local_cell_center(lc, def)
-		p += Vector3(float(lt.get("ox", 0)) / 1000.0, 0.055, float(lt.get("oz", 0)) / 1000.0)
+		p += Vector3(float(lt.get("ox", 0)) / 1000.0, 0.0, float(lt.get("oz", 0)) / 1000.0)
+		p.y = float(lt.get("y", 0.055))
 		PickupsScript.spawn(holder, id, int(lt.get("count", 1)), p, {})
 
 func _add_crafting(holder: Node3D, data, cell: float) -> void:
@@ -825,8 +1894,12 @@ func _refresh_light_visibility() -> void:
 	for c in active.keys():
 		var v: Vector2i = c
 		var d := maxi(absi(v.x - _center.x), absi(v.y - _center.y))
-		var inner := d <= LIGHT_INNER_R
 		var info: Dictionary = active[v]
+		var info_data = info.get("data")
+		var outdoor: bool = info_data != null and info_data.has_terrain()
+		# 室外层的雾和地形本身就挡住了远处的灯；全部 25 块都点亮更自然，
+		# 也避免洞穴里走到外圈突然一片死黑。
+		var inner := d <= (WINDOW_R if outdoor else LIGHT_INNER_R)
 		for l in info.get("lights", []):
 			if is_instance_valid(l):
 				(l as OmniLight3D).visible = inner and not blackout

@@ -181,6 +181,9 @@ static func execute(tree: SceneTree, w_root: Window, is_scene_mode := false) -> 
 		var space := level.get_world_3d().direct_space_state
 		var spawn: Vector3 = level.get_spawn()
 		var cam_y: float = spawn.y + 1.65
+		# 室外地形有高低差：相机眼高必须跟着每个漫步点自己的地面走，
+		# 否则半山腰的采样点会被放到出生点的绝对高度上。
+		var use_point_y := is_chunk and str(def.get("outdoor_kit", "")) != ""
 
 		var rng := RandomNumberGenerator.new()
 		rng.seed = world_seed + hash(id)
@@ -232,7 +235,8 @@ static func execute(tree: SceneTree, w_root: Window, is_scene_mode := false) -> 
 
 		for s_idx in range(0, pts.size(), stride):
 			var p: Vector3 = pts[s_idx]
-			var origin := Vector3(p.x, cam_y, p.z)
+			var eye_y := p.y + 1.65 if use_point_y else cam_y
+			var origin := Vector3(p.x, eye_y, p.z)
 			var min_c := 2.0
 			for k in range(8):
 				var ang: float = k * TAU / 8.0
@@ -253,12 +257,15 @@ static func execute(tree: SceneTree, w_root: Window, is_scene_mode := false) -> 
 		var chosen_pos := Vector3.ZERO
 		var chosen_dir := Vector3.FORWARD
 		var valid_shot := false
-		var fallback_pos := Vector3(best_candidates[0].x, cam_y, best_candidates[0].z)
+		var fallback_pos := Vector3(best_candidates[0].x,
+			best_candidates[0].y + 1.65 if use_point_y else cam_y,
+			best_candidates[0].z)
 		var fallback_dir := Vector3.FORWARD
 
 		for attempt in range(20):
 			var cand_pt: Vector3 = best_candidates[rng.randi() % best_candidates.size()]
-			var cand_pos := Vector3(cand_pt.x, cam_y, cand_pt.z)
+			var cand_pos := Vector3(cand_pt.x,
+				cand_pt.y + 1.65 if use_point_y else cam_y, cand_pt.z)
 
 			# 向 8 个方向各打 12 米射线，选能看到最远的方向
 			var angle_jitter: float = rng.randf_range(-0.12, 0.12)
@@ -320,6 +327,12 @@ static func execute(tree: SceneTree, w_root: Window, is_scene_mode := false) -> 
 					if _outside_xz(hp, view_lo, view_hi, 0.5):
 						blocked = true
 						break
+			# 山巅层要求相机头顶是开阔天空。否则很容易选到一个岩檐/岩体
+			# 底下的点，拍出来是一块黑顶加一条天光，完全看不出山脊。
+			if not blocked and str(def.get("outdoor_kit", "")) == "mountain":
+				var q_sky := PhysicsRayQueryParameters3D.create(cand_pos, cand_pos + Vector3(0, 40.0, 0), Geom.LAYER_WORLD)
+				if not space.intersect_ray(q_sky).is_empty():
+					blocked = true
 			if not blocked:
 				chosen_pos = cand_pos
 				chosen_dir = dir_picked
@@ -347,6 +360,13 @@ static func execute(tree: SceneTree, w_root: Window, is_scene_mode := false) -> 
 			var ceil_y: float = hit_up["position"].y
 			if ceil_y - 0.25 < chosen_pos.y:
 				chosen_pos.y = maxf(ceil_y - 0.25, 0.6)
+
+		# 室外地形有高低差：相机眼高必须落在最终选点的实际地面上。
+		# 选点后可能被 1.5 米后拉，x/z 变了，原 walk_pt 的高度就不作数。
+		if use_point_y and level.chunk_mgr != null and level.chunk_mgr.has_method("ground_height"):
+			var gh: float = level.chunk_mgr.ground_height(chosen_pos.x, chosen_pos.z)
+			if gh > -1.0e8:
+				chosen_pos.y = maxf(chosen_pos.y, gh + 1.65)
 
 		cam.global_position = chosen_pos
 		cam.look_at(chosen_pos + chosen_dir, Vector3.UP)

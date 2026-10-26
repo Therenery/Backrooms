@@ -14,6 +14,25 @@ extends RefCounted
 
 const Grid := preload("res://scripts/world/chunk/chunk_grid.gd")
 
+## 室外地形采样网格。每块 8 格，每格横向再分 2 段，所以边界内部有
+## 16 段 = 17 个网格采样点；数组再向四周各多存一圈（-1 与 17），
+## 一共 19×19。外圈只用于边界法线，相邻块在同一世界采样点上算出
+## 完全相同的值，接缝法线才不会在边界处突然翻折。
+const TERRAIN_N := 19
+const TERRAIN_MESH_N := 17
+const TERRAIN_SUB := 2
+
+## 地表类型。生成器按世界坐标分类，流式器据此选材质。
+const SURF_ROCK := 0
+const SURF_SNOW := 1
+const SURF_ICE := 2
+const SURF_SCREE := 3
+const SURF_MOSS := 4
+const SURF_WATERBED := 5
+const SURF_ABS_A := 6
+const SURF_ABS_B := 7
+const SURF_ABS_C := 8
+
 var cx := 0
 var cz := 0
 var seed := 0
@@ -35,6 +54,29 @@ var lights: Array = []
 var structures: Array = []
 var loot: Array = []
 var landmarks: Array = []
+
+## ---- 室外地形 ----
+## terrain / ceil_terrain 都是 TERRAIN_N² 的绝对世界高度（米）。
+## 索引 = j * TERRAIN_N + i，i/j = 0..18 对应局部细采样 -1..17。
+## 细采样间距 = cell / TERRAIN_SUB。
+## ceil_terrain 为空表示露天地形；非空表示有顶的洞穴。
+var terrain := PackedFloat32Array()
+var ceil_terrain := PackedFloat32Array()
+## TERRAIN_N² 的地表类型，取值见 SURF_*。
+var surface := PackedByteArray()
+## 室外子类型：cave / mountain / abstract / hills。
+var outdoor_kit := ""
+## 静止水面高度（绝对世界 Y）。water_on=false 时忽略。
+var water_on := false
+var water_y := 0.0
+## 室外构件。每条是一个字典，type 决定流式器怎么建：
+##   stalactite / stalagmite / boulder / rockwall / rubble / fungus / bone
+##   tree / tent / corpse / ice_shard
+##   float_block / slab / monolith / glitch_plane
+##   tear
+var features: Array = []
+## 室外实体标记；kind 为空时不生成。
+var entity_kind := ""
 
 var crafting := false
 var crafting_cell := Vector2i(-1, -1)
@@ -77,6 +119,31 @@ func set_open(c: Vector2i, v: bool) -> void:
 	if c.x < 0 or c.y < 0 or c.x >= Grid.CHUNK_CELLS or c.y >= Grid.CHUNK_CELLS:
 		return
 	cell_open[c.y * Grid.CHUNK_CELLS + c.x] = 1 if v else 0
+
+func has_terrain() -> bool:
+	return not terrain.is_empty()
+
+## 细采样 (i, j) 的局部世界偏移。i/j 取 0..18，对应 -1..17 个细分段。
+func terrain_local(i: int, j: int) -> Vector3:
+	var step := cell / float(TERRAIN_SUB)
+	return Vector3(float(i - 1) * step, 0.0, float(j - 1) * step)
+
+func terrain_at(i: int, j: int) -> float:
+	if i < 0 or j < 0 or i >= TERRAIN_N or j >= TERRAIN_N:
+		return 0.0
+	return terrain[j * TERRAIN_N + i]
+
+func ceil_at(i: int, j: int) -> float:
+	if i < 0 or j < 0 or i >= TERRAIN_N or j >= TERRAIN_N:
+		return 0.0
+	return ceil_terrain[j * TERRAIN_N + i]
+
+func surface_at(i: int, j: int) -> int:
+	if i < 0 or j < 0 or i >= TERRAIN_N or j >= TERRAIN_N:
+		return SURF_ROCK
+	if surface.is_empty():
+		return SURF_ROCK
+	return surface[j * TERRAIN_N + i]
 
 func has_wall_h(x: int, z: int) -> bool:
 	if x < 0 or x >= Grid.CHUNK_CELLS or z < 0 or z > Grid.CHUNK_CELLS:
@@ -217,11 +284,64 @@ func _region_of(d: Dictionary) -> Vector2i:
 		return v
 	return Vector2i.ZERO
 
+func _val_encode(v) -> String:
+	if v is float:
+		return str(int(round(float(v) * 100.0)))
+	if v is Vector3:
+		var p: Vector3 = v
+		return "%d,%d,%d" % [int(round(p.x * 100.0)), int(round(p.y * 100.0)), int(round(p.z * 100.0))]
+	if v is Vector2:
+		var q: Vector2 = v
+		return "%d,%d" % [int(round(q.x * 100.0)), int(round(q.y * 100.0))]
+	if v is Array:
+		var out := "["
+		for e in v:
+			out += _val_encode(e) + ","
+		return out + "]"
+	if v is Dictionary:
+		var d: Dictionary = v
+		var ks: Array = d.keys()
+		ks.sort()
+		var out2 := "{"
+		for k in ks:
+			out2 += str(k) + ":" + _val_encode(d[k]) + ";"
+		return out2 + "}"
+	return str(v)
+
+## 地貌构件的稳定编码。键排序后逐项写，避免 Dictionary 插入顺序影响签名。
+func _feature_encode(f) -> String:
+	if not (f is Dictionary):
+		return str(f) + ";"
+	var d: Dictionary = f
+	var ks: Array = d.keys()
+	ks.sort()
+	var s := ""
+	for k in ks:
+		s += str(k) + ":" + _val_encode(d[k]) + ";"
+	return s + "|"
+
 func _encode(include_coords: bool) -> String:
 	var s := "CH1|"
 	if include_coords:
 		s += "%d|%d|%d|" % [cx, cz, seed]
 	s += "%d|%d|" % [int(round(cell * 1000.0)), int(round(height * 1000.0))]
+	# 室外层：把高度场、地表类型与地貌构件一起写进字节表示。
+	# 量化到厘米，同一次运行内两次构建的浮点位模式一致，字节比较仍然有效。
+	if has_terrain():
+		s += "T%s|%d|%d|" % [outdoor_kit, 1 if water_on else 0, int(round(water_y * 100.0))]
+		for v in terrain:
+			s += "%d," % int(round(v * 100.0))
+		s += "|"
+		for v in ceil_terrain:
+			s += "%d," % int(round(v * 100.0))
+		s += "|"
+		for b in surface:
+			s += "%d" % int(b)
+		s += "|"
+		for f in features:
+			s += _feature_encode(f)
+		s += "|"
+		s += "EK" + entity_kind + "|"
 	for b in cell_open:
 		s += "1" if b != 0 else "0"
 	s += "|"
@@ -290,6 +410,29 @@ func layout_string() -> String:
 ## "同一张迷宫图重复出现"这种真正的问题掩盖掉。
 func layout_signature() -> String:
 	var s := "%d|%d|" % [int(round(cell * 1000.0)), int(round(height * 1000.0))]
+	if has_terrain():
+		# 高度场是连续噪声，直接拼字符串会让 2000 块签名变成几 MB。
+		# 这里用两路 32 位 FNV 直接混入厘米量化值，避免每块分配三千个字符串。
+		var h1 := 0x811C9DC5
+		var h2 := 0x9E3779B9
+		for v in terrain:
+			var q := int(round(v * 100.0))
+			h1 = ((h1 ^ q) * 0x01000193) & 0xFFFFFFFF
+			h2 = ((h2 ^ q) * 0x01000193) & 0xFFFFFFFF
+			h2 = ((h2 << 5) | (h2 >> 27)) & 0xFFFFFFFF
+		for v in ceil_terrain:
+			var q2 := int(round(v * 100.0))
+			h1 = ((h1 ^ q2) * 0x01000193) & 0xFFFFFFFF
+			h2 = ((h2 ^ q2) * 0x01000193) & 0xFFFFFFFF
+			h2 = ((h2 << 5) | (h2 >> 27)) & 0xFFFFFFFF
+		for b in surface:
+			h1 = ((h1 ^ int(b)) * 0x01000193) & 0xFFFFFFFF
+			h2 = ((h2 ^ int(b)) * 0x01000193) & 0xFFFFFFFF
+		s += "G%08x%08x|%s|%d|%d|" % [Grid.mix32(h1), Grid.mix32(h2),
+			outdoor_kit, 1 if water_on else 0, int(round(water_y * 100.0))]
+		for f in features:
+			s += _feature_encode(f)
+		s = Grid.hash_string64(s) + "|"
 	for b in cell_open:
 		s += "1" if b != 0 else "0"
 	s += "|"

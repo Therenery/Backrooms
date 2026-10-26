@@ -16,11 +16,18 @@ func _process(_delta: float) -> bool:
 		print("PROBE determinism FAIL: Levels autoload missing")
 		quit(1)
 		return true
-	var def: Dictionary = lv_db.get_def("L0")
+	# 支持指定层（默认 L0，保持原有行为）。
+	var uargs := OS.get_cmdline_user_args()
+	var level_id := "L0"
+	var ui := uargs.find("--level")
+	if ui >= 0 and ui + 1 < uargs.size():
+		level_id = str(uargs[ui + 1])
+	var def: Dictionary = lv_db.get_def(level_id)
 	if def.is_empty():
-		print("PROBE determinism FAIL: L0 def missing")
+		print("PROBE determinism FAIL: %s def missing" % level_id)
 		quit(1)
 		return true
+	print("[determinism] level=%s" % level_id)
 	var ok := true
 	var coords: Array = [Vector2i(0, 0), Vector2i(3, -2), Vector2i(-17, 41)]
 	for c: Vector2i in coords:
