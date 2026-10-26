@@ -203,27 +203,31 @@ func _tick_halluc(p: Node3D, delta: float) -> void:
 	var roll := _rng.randi() % 5
 	match roll:
 		0:
-			_play_at("l6/scuttle_1", p, 4.0, 11.0, 0.15, 0.9, -11.0, 0.92, 1.12)
+			_play_at("l6/scuttle_1", p, 4.0, 11.0, 0.15, 0.9, -11.0, 0.92, 1.12, "sub_scuttle")
 		1:
+			# 呼吸幻觉不给字幕：没有任何方位信息，只是近距离的生理声。
 			_play_at("breath/out_1", p, 2.5, 6.0, 1.3, 1.7, -16.0, 0.78, 0.92)
 		2:
-			_play_at("l6/whisper_1", p, 4.0, 10.0, 1.3, 1.7, -15.0, 0.92, 1.02)
+			_play_at("l6/whisper_1", p, 4.0, 10.0, 1.3, 1.7, -15.0, 0.92, 1.02, "sub_whisper")
 		3:
-			_play_at("l6/scratch_1", p, 3.0, 7.0, 0.7, 1.3, -13.0, 0.88, 1.05)
+			_play_at("l6/scratch_1", p, 3.0, 7.0, 0.7, 1.3, -13.0, 0.88, 1.05, "sub_scratch")
 		_:
 			var step_key := "entity/step_%d" % (1 + _rng.randi() % 3)
-			_play_at(step_key, p, 9.0, 16.0, 0.15, 0.5, -21.0, 0.78, 0.96)
+			_play_at(step_key, p, 9.0, 16.0, 0.15, 0.5, -21.0, 0.78, 0.96, "sub_steps")
 	# 幻觉偶尔给一点理智压力，但不足以单独把玩家耗死。
 	if _rng.randf() < 0.35:
 		Game.add_stat("sanity", -0.5)
 
 func _play_at(key: String, p: Node3D, dmin: float, dmax: float,
-		ymin: float, ymax: float, vol: float, pmin: float, pmax: float) -> void:
+		ymin: float, ymax: float, vol: float, pmin: float, pmax: float,
+		sub_key := "") -> void:
 	var ang := _rng.randf() * TAU
 	var dist := _rng.randf_range(dmin, dmax)
 	var pos := p.global_position + Vector3(cos(ang) * dist, 0.0, sin(ang) * dist)
 	pos.y = p.global_position.y + _rng.randf_range(ymin, ymax)
 	Audio.play_world(key, pos, vol, _rng.randf_range(pmin, pmax))
+	if sub_key != "":
+		SubtitleFeed.say(sub_key, pos)
 
 func _warn_once(key: String) -> void:
 	if _warned_streams.has(key):
