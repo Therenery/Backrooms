@@ -132,14 +132,17 @@ const LEVELS := [
 	{
 		"id": "L1", "num": "1", "title_zh": "可居区", "title_en": "The Habitable Zone",
 		"net": true, "net_ms": 120,
-		"cls": 1, "builder": "garage", "wiki": "level-1",
+		"cls": 1, "builder": "garage", "infinite": true, "wiki": "level-1",
+		# 原页的低天花仓库：8×8 格、每格 5 米，一块 40 米。
+		# 比 L0 的 4.2 米格更宽，才能放下货架排、隔板生活区和整跨空仓库。
+		"gen": "chunk", "chunk_gen": "warehouse",
 		"gar_col_step": 3, "gar_cars": 0.5, "gar_zone": "blue",
 		"desc_zh": "水泥 halls 与停车场。头顶管道会响；这里有 M.E.G. 阿尔法基地、商人之堡和汤姆餐馆。",
 		"desc_en": "Concrete halls and parking decks. Pipes knock overhead. Home to Base Alpha, Trader's Keep and Tom's Diner.",
-		"size": [20, 20], "cell": 8.0, "wall_h": 3.3, "density": 0.30,
+		"size": [20, 20], "cell": 5.0, "wall_h": 3.3, "density": 0.35,
 		"col_wall": Color(0.60, 0.60, 0.58), "col_floor": Color(0.38, 0.39, 0.40), "col_ceil": Color(0.56, 0.56, 0.55),
 		"fog": Color(0.29, 0.29, 0.28), "fog_d": 0.020, "ambient": 0.62, "ambient_floor": 0.58, "exposure": 1.0,
-		# LOOK3：8 米柱网的仓库，2.2 的统一灯能量上限太暗；放开到 3.4，
+		# LOOK3：统一灯能量上限 2.2 对仓库太空旷；放开到 3.4，
 		# 衰减放长，让顶灯真的把水泥地照出青灰。
 		"light_e_max": 3.4, "light_range_mult": 1.15, "light_att": 0.65,
 		"light_chance": 0.18, "light_col": Color(0.85, 0.88, 0.92), "light_e": 4.4, "flicker": 0.14,

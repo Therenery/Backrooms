@@ -470,8 +470,12 @@ func _populate(holder: Node3D, data) -> Dictionary:
 		var lc2: Vector2i = ld["cell"]
 		var lp2 := Grid.local_cell_center(lc2, def)
 		lp2.y = H - 0.36
+		var warm := Color(1.0, 0.95, 0.75)
+		# L1 的顶灯是冷白荧光灯管；其它分块层继续沿用原来的暖色默认值。
+		if str(def.get("id", "")) == "L1":
+			warm = def.get("light_col", warm)
 		var l := OmniLight3D.new()
-		l.light_color = Color(1.0, 0.95, 0.75) if int(ld.get("color", 0)) == 0 else Color(1.0, 0.25, 0.18)
+		l.light_color = warm if int(ld.get("color", 0)) == 0 else Color(1.0, 0.25, 0.18)
 		l.light_energy = float(ld.get("energy", 1.6))
 		l.omni_range = float(ld.get("range", 10.5))
 		l.omni_attenuation = 0.60
@@ -1652,6 +1656,19 @@ func _add_door_leaf(parent: Node3D, hinge: Vector3, along_x: bool, open_ratio: f
 
 func _build_structures(wb: Geom.Builder, tb: Geom.Builder,
 		holder: Node3D, data, cell: float, H: float) -> void:
+	var steel := Geom.Builder.new()
+	steel.mat = _mats["steel"]
+	steel.want_tangents = false
+	var card := Geom.Builder.new()
+	card.mat = _mats["cardboard"]
+	card.want_tangents = false
+	var pipe := Geom.Builder.new()
+	pipe.mat = _mats["pipe"]
+	pipe.want_tangents = false
+	var part := Geom.Builder.new()
+	part.mat = _mats["partition"]
+	part.want_tangents = false
+	var blockers: Array = []
 	for st in data.structures:
 		var kind := str(st.get("type", ""))
 		if kind == "pillar":
@@ -1699,6 +1716,182 @@ func _build_structures(wb: Geom.Builder, tb: Geom.Builder,
 			hb.want_tangents = false
 			hb.box(Vector3(hx - 0.72, H - 0.030, hz - 0.55), Vector3(hx + 0.72, H - 0.008, hz + 0.55))
 			_add_builder(holder, hb)
+		elif kind == "rack":
+			_build_rack(steel, card, st, cell, blockers)
+		elif kind == "partition":
+			_build_partition(part, st, cell, blockers)
+		elif kind == "pipe":
+			_build_pipe(pipe, st, cell, H)
+	_add_builder(holder, steel)
+	_add_builder(holder, card)
+	_add_builder(holder, part)
+	_add_builder(holder, pipe)
+	if not blockers.is_empty():
+		var body := StaticBody3D.new()
+		body.collision_layer = Geom.LAYER_WORLD
+		body.collision_mask = 0
+		holder.add_child(body)
+		for b in blockers:
+			var cs := CollisionShape3D.new()
+			var sh := BoxShape3D.new()
+			sh.size = b["size"]
+			cs.shape = sh
+			cs.position = b["center"]
+			body.add_child(cs)
+
+## 仓储货架。每格一组：4 根立柱 + 3 层板 + 顶梁；value=1 时板上再放
+## 2~4 个纸箱。碰撞只用一个整组盒子，玩家不会卡进层板缝里。
+func _build_rack(steel: Geom.Builder, card: Geom.Builder,
+		st: Dictionary, cell: float, blockers: Array) -> void:
+	var gx := int(st.get("x", 0))
+	var gz := int(st.get("z", 0))
+	var axis := int(st.get("axis", 0))
+	var cx := (float(gx) + 0.5) * cell
+	var cz := (float(gz) + 0.5) * cell
+	var half_l := 0.95
+	var half_d := 0.30
+	var x0 := cx - half_l
+	var x1 := cx + half_l
+	var z0 := cz - half_d
+	var z1 := cz + half_d
+	if axis == 1:
+		x0 = cx - half_d
+		x1 = cx + half_d
+		z0 = cz - half_l
+		z1 = cz + half_l
+	for ux in [x0, x1]:
+		for uz in [z0, z1]:
+			# 立柱的顶面贴着层板、底面踩在地上，省掉上下两面。
+			steel.box(Vector3(ux - 0.035, 0.0, uz - 0.035),
+				Vector3(ux + 0.035, 2.0, uz + 0.035), SIDE_FACES)
+	for yy in [0.16, 0.86, 1.56]:
+		steel.box(Vector3(x0 - 0.02, yy, z0 - 0.02),
+			Vector3(x1 + 0.02, yy + 0.04, z1 + 0.02))
+	steel.box(Vector3(x0 - 0.02, 1.96, z0 - 0.02),
+		Vector3(x1 + 0.02, 2.0, z1 + 0.02), SIDE_FACES)
+	blockers.append({
+		"center": Vector3(cx, 1.0, cz),
+		"size": Vector3(x1 - x0 + 0.08, 2.0, z1 - z0 + 0.08),
+	})
+	if int(st.get("value", 0)) == 1:
+		var h := Grid.hash_u32(seed, gx, gz, 0x51A3C0DE)
+		var n := 2 + int(h % 3)
+		for k in range(n):
+			var t := -0.62 + 0.62 * float(k % 3)
+			var yy2 := 0.90 if (k & 1) == 0 else 1.60
+			var bx := cx
+			var bz := cz
+			if axis == 0:
+				bx = cx + t
+			else:
+				bz = cz + t
+			card.box(Vector3(bx - 0.22, yy2, bz - 0.19),
+				Vector3(bx + 0.22, yy2 + 0.28, bz + 0.19))
+
+## 生活区隔板。板长 3 米、在单元格里偏向一侧，留出约 2 米通行口；
+## 整格封死会让数据层连通的区域在物理上走不过去。
+func _build_partition(part: Geom.Builder, st: Dictionary, cell: float, blockers: Array) -> void:
+	var gx := int(st.get("x", 0))
+	var gz := int(st.get("z", 0))
+	var axis := int(st.get("axis", 0))
+	var h := 1.85 + 0.25 * float(int(st.get("value", 0)))
+	var cx := (float(gx) + 0.5) * cell
+	var cz := (float(gz) + 0.5) * cell
+	var off := -0.55
+	var half_l := 1.50
+	var half_t := 0.035
+	var x0 := cx - half_l + off
+	var x1 := cx + half_l + off
+	var z0 := cz - half_t
+	var z1 := cz + half_t
+	if axis == 1:
+		x0 = cx - half_t
+		x1 = cx + half_t
+		z0 = cz - half_l + off
+		z1 = cz + half_l + off
+	part.box(Vector3(x0, 0.0, z0), Vector3(x1, h, z1))
+	part.box(Vector3(x0 - 0.02, h, z0 - 0.02), Vector3(x1 + 0.02, h + 0.08, z1 + 0.02))
+	if axis == 0:
+		part.box(Vector3(x0 - 0.04, 0.0, z0 - 0.04), Vector3(x0 + 0.04, h + 0.10, z1 + 0.04))
+		part.box(Vector3(x1 - 0.04, 0.0, z0 - 0.04), Vector3(x1 + 0.04, h + 0.10, z1 + 0.04))
+	else:
+		part.box(Vector3(x0 - 0.04, 0.0, z0 - 0.04), Vector3(x1 + 0.04, h + 0.10, z0 + 0.04))
+		part.box(Vector3(x0 - 0.04, 0.0, z1 - 0.04), Vector3(x1 + 0.04, h + 0.10, z1 + 0.04))
+	blockers.append({
+		"center": Vector3((x0 + x1) * 0.5, h * 0.5, (z0 + z1) * 0.5),
+		"size": Vector3(x1 - x0, h, z1 - z0),
+	})
+
+## 天花管线。轴 0 沿 x、轴 1 沿 z；每格一段，段端微微重叠，
+## 相邻块在接缝处不会露出一条黑缝。
+func _build_pipe(pipe: Geom.Builder, st: Dictionary, cell: float, H: float) -> void:
+	var gx := int(st.get("x", 0))
+	var gz := int(st.get("z", 0))
+	var axis := int(st.get("axis", 0))
+	var v := int(st.get("value", 0))
+	var x0 := float(gx) * cell - 0.02
+	var x1 := float(gx + 1) * cell + 0.02
+	var z0 := float(gz) * cell - 0.02
+	var z1 := float(gz + 1) * cell + 0.02
+	var cx := (float(gx) + 0.5) * cell
+	var cz := (float(gz) + 0.5) * cell
+	if axis == 0:
+		if v == 0:
+			_add_pipe_run(pipe, Vector3(x0, H - 0.30, cz - 0.10),
+				Vector3(x1, H - 0.30, cz - 0.10), 0.055)
+			_add_pipe_run(pipe, Vector3(x0, H - 0.40, cz + 0.12),
+				Vector3(x1, H - 0.40, cz + 0.12), 0.045)
+		elif v == 1:
+			pipe.box(Vector3(x0, H - 0.52, cz - 0.23),
+				Vector3(x1, H - 0.22, cz + 0.23))
+			pipe.box(Vector3(x0, H - 0.56, cz - 0.26),
+				Vector3(x1, H - 0.52, cz + 0.26))
+		else:
+			pipe.box(Vector3(x0, H - 0.35, cz - 0.17),
+				Vector3(x1, H - 0.31, cz + 0.17))
+			pipe.box(Vector3(x0, H - 0.40, cz - 0.19),
+				Vector3(x1, H - 0.31, cz - 0.17))
+			pipe.box(Vector3(x0, H - 0.40, cz + 0.17),
+				Vector3(x1, H - 0.31, cz + 0.19))
+	else:
+		if v == 0:
+			_add_pipe_run(pipe, Vector3(cx - 0.10, H - 0.30, z0),
+				Vector3(cx - 0.10, H - 0.30, z1), 0.055)
+			_add_pipe_run(pipe, Vector3(cx + 0.12, H - 0.40, z0),
+				Vector3(cx + 0.12, H - 0.40, z1), 0.045)
+		elif v == 1:
+			pipe.box(Vector3(cx - 0.23, H - 0.52, z0),
+				Vector3(cx + 0.23, H - 0.22, z1))
+			pipe.box(Vector3(cx - 0.26, H - 0.56, z0),
+				Vector3(cx + 0.26, H - 0.52, z1))
+		else:
+			pipe.box(Vector3(cx - 0.17, H - 0.35, z0),
+				Vector3(cx + 0.17, H - 0.31, z1))
+			pipe.box(Vector3(cx - 0.19, H - 0.40, z0),
+				Vector3(cx - 0.17, H - 0.31, z1))
+			pipe.box(Vector3(cx + 0.17, H - 0.40, z0),
+				Vector3(cx + 0.19, H - 0.31, z1))
+
+## 八棱柱管道。5 米一段、8 个侧面，近看有圆形高光，远看只多出几十个
+## 三角形；比方盒更像原页里那种暴露的金属管。
+func _add_pipe_run(b: Geom.Builder, a: Vector3, c: Vector3, radius: float) -> void:
+	var axis := (c - a)
+	if axis.length_squared() < 0.000001:
+		return
+	axis = axis.normalized()
+	var up := Vector3.UP if absf(axis.y) < 0.9 else Vector3.RIGHT
+	var u := axis.cross(up).normalized()
+	var v := axis.cross(u).normalized()
+	var sides := 8
+	for k in range(sides):
+		var a0 := TAU * float(k) / float(sides)
+		var a1 := TAU * float(k + 1) / float(sides)
+		var n0 := u * cos(a0) + v * sin(a0)
+		var n1 := u * cos(a1) + v * sin(a1)
+		b.quad(a + n0 * radius, a + n1 * radius, c + n1 * radius, c + n0 * radius,
+			(n0 + n1).normalized())
+	# 段端不封口：管线沿世界坐标连续，相邻格/相邻块都重叠 40mm，
+	# 端面永远埋在下一段里，画出来也看不见。
 
 func _add_stains(holder: Node3D, data, cell: float) -> void:
 	var n := 5 + int(Grid.hash_u32(seed, data.cx, data.cz, 0x51A1F00D) % 4)
@@ -1724,12 +1917,13 @@ func _add_stains(holder: Node3D, data, cell: float) -> void:
 	holder.add_child(mmi)
 
 func _add_props(holder: Node3D, data, cell: float) -> void:
-	var l0 := str(def.get("id", "")) == "L0"
+	var lid := str(def.get("id", ""))
+	var fixtures := lid == "L0" or lid == "L1"
 	for pd in data.props:
 		var id := str(pd.get("id", ""))
 		var node: Node3D = null
-		if l0:
-			node = _make_l0_fixture(id, bool(pd.get("collide", false)))
+		if fixtures:
+			node = _make_fixture(id, bool(pd.get("collide", false)))
 		if node == null:
 			if not ModelsDB.has(id):
 				continue
@@ -1744,10 +1938,10 @@ func _add_props(holder: Node3D, data, cell: float) -> void:
 		node.rotation.y = float(int(pd.get("yaw", 0))) * TAU / 16.0
 		holder.add_child(node)
 
-## L0 的静态陈设不再是纯装饰：办公桌、饮水机、纸箱、灭火器都接上
-## ilabel()/interact()。映射只对 L0 生效，其他分块层的 props 保持原样。
-## 返回 null 表示这个 id 不归这里管，走原来的纯模型路径。
-func _make_l0_fixture(id: String, data_collide: bool) -> Node3D:
+## L0/L1 的静态陈设不再只是装饰：办公桌、饮水机、纸箱、货架、配电箱
+## 都接上 ilabel()/interact()。映射只对这两层生效，其他分块层的 props
+## 保持原样。返回 null 表示这个 id 不归这里管，走原来的纯模型路径。
+func _make_fixture(id: String, data_collide: bool) -> Node3D:
 	var f = PropsScript.Fixture.new()
 	f.collide = data_collide
 	match id:
@@ -1801,6 +1995,7 @@ func _make_l0_fixture(id: String, data_collide: bool) -> Node3D:
 			f.box = Vector3(0.50, 1.00, 0.50)
 			f.label_key = "interact_chair"
 			f.inspect_key = "l0_look_chair"
+			f.sound = "world/creak_2"
 		"plant":
 			f.model = id
 			f.box = Vector3(0.55, 1.10, 0.55)
@@ -1847,6 +2042,66 @@ func _make_l0_fixture(id: String, data_collide: bool) -> Node3D:
 			f.loot = ["cloth"]
 			f.once = true
 			f.sound = "world/drop"
+		"l1_shelf":
+			f.model = "prop_shelf_steel"
+			f.box = Vector3(1.92, 2.00, 0.64)
+			f.label_key = "interact_shelf"
+			f.inspect_key = "l1_search_shelf"
+			f.loot = ["cloth", "plastic", "paper_pen", "wood"]
+			f.once = true
+			f.sound = "world/creak_2"
+		"l1_locker":
+			f.model = "prop_cabinet"
+			f.box = Vector3(0.82, 1.82, 0.64)
+			f.label_key = "interact_locker"
+			f.inspect_key = "l1_search_locker"
+			f.loot = ["cloth", "paper_pen", "plastic"]
+			f.once = true
+			f.sound = "world/creak_3"
+		"l1_bed":
+			f.model = "prop_bed"
+			f.box = Vector3(1.00, 0.62, 2.00)
+			f.label_key = "interact_bed_look"
+			f.inspect_key = "l1_look_bed"
+			f.sound = "world/creak_2"
+		"l1_table":
+			f.model = "prop_table_wood"
+			f.box = Vector3(1.30, 0.76, 0.85)
+			f.label_key = "interact_table"
+			f.inspect_key = "l1_search_table"
+			f.loot = ["paper_pen", "sticky_note", "cloth"]
+			f.once = true
+			f.sound = "world/page"
+		"l1_notice":
+			f.model = "prop_whiteboard"
+			f.box = Vector3(1.20, 1.20, 0.16)
+			f.label_key = "interact_notice"
+			f.inspect_key = "l1_read_notice"
+			f.sound = "world/page"
+		"prop_barrel":
+			f.model = id
+			f.box = Vector3(0.58, 0.88, 0.58)
+			f.label_key = "interact_barrel"
+			f.inspect_key = "l1_search_barrel"
+			f.loot = ["water_bottle", "almond", "cloth"]
+			f.once = true
+			f.sound = "world/drop"
+		"power_box":
+			f.model = id
+			f.box = Vector3(0.52, 1.00, 0.34)
+			f.label_key = "interact_breaker"
+			f.inspect_key = "l1_search_breaker"
+			f.loot = ["electronics", "plastic"]
+			f.once = true
+			f.sound = "world/creak_1"
+		"prop_toolbox_metal":
+			f.model = id
+			f.box = Vector3(0.55, 0.30, 0.32)
+			f.label_key = "interact_toolbox"
+			f.inspect_key = "l1_search_toolbox"
+			f.loot = ["nails", "wood", "plastic"]
+			f.once = true
+			f.sound = "world/drop"
 		_:
 			return null
 	f.build()
@@ -1888,7 +2143,35 @@ func _add_landmarks(holder: Node3D, data, cell: float) -> void:
 			holder.add_child(pc)
 		elif kind == "tear_nest":
 			_spawn_nest_tear(holder, data, lm)
+		elif kind.begins_with("exit_door:"):
+			_spawn_exit_door(holder, data, kind, lc)
 	# 地标补给/合成台已经写进 data.loot / data.crafting，不在这里重复。
+
+## 墙体上的跨层门。生成器只挑「北墙或西墙仍在」的格子，所以这里按同一条
+## 边把门扇贴到室内一侧；东/南墙由邻块渲染，贴上去会悬空。
+func _spawn_exit_door(holder: Node3D, data, kind: String, lc: Vector2i) -> void:
+	var parts := kind.split(":")
+	var to := "L2"
+	var style := "metal"
+	if parts.size() > 1 and parts[1] != "":
+		to = parts[1]
+	if parts.size() > 2 and parts[2] != "":
+		style = parts[2]
+	var rng := RandomNumberGenerator.new()
+	rng.seed = int(Grid.hash_u32(seed, data.cx * 131 + lc.x,
+		data.cz * 131 + lc.y, 0x5EEDD00D))
+	var door: Area3D = PropsScript.exit_door(style, to, rng)
+	var pos := Grid.local_cell_center(lc, def)
+	var rot := 0.0
+	if data.has_wall_h(lc.x, lc.y):
+		pos.z = float(lc.y) * float(data.cell) + WALL_T * 0.5 + 0.10
+	else:
+		pos.x = float(lc.x) * float(data.cell) + WALL_T * 0.5 + 0.10
+		rot = PI * 0.5
+	# 门扇的碰撞体本身是 World 层；Area 只负责交互探测。
+	door.position = pos
+	door.rotation.y = rot
+	holder.add_child(door)
 
 func _spawn_nest_tear(holder: Node3D, data, lm: Dictionary) -> void:
 	if level == null or level.get("noclip_mgr") == null:
@@ -1942,10 +2225,21 @@ func _make_materials() -> void:
 	_mats["wall"] = _pbr(wi)
 	_mats["floor"] = _pbr(fi)
 	_mats["ceil"] = _pbr(ci)
-	_mats["trim"] = Geom.plain_material("chunk_trim_l0", Color(0.30, 0.27, 0.22), 0.86, 0.0)
-	_mats["beam"] = Geom.plain_material("chunk_beam_l0", Color(0.66, 0.64, 0.58), 0.92)
-	_mats["door"] = Geom.plain_material("chunk_door_l0", Color(0.34, 0.23, 0.14), 0.72)
+	if str(def.get("id", "")) == "L1":
+		# 可居区是仓库：踢脚、龙骨、门扇都偏冷灰的镀锌钢，不用 L0 的
+		# 暖木色。地面与墙仍由 level.gd 的材质钩子给。
+		_mats["trim"] = Geom.plain_material("chunk_trim_l1", Color(0.27, 0.28, 0.29), 0.80)
+		_mats["beam"] = Geom.plain_material("chunk_beam_l1", Color(0.38, 0.40, 0.42), 0.66)
+		_mats["door"] = Geom.plain_material("chunk_door_l1", Color(0.28, 0.30, 0.32), 0.58)
+	else:
+		_mats["trim"] = Geom.plain_material("chunk_trim_l0", Color(0.30, 0.27, 0.22), 0.86, 0.0)
+		_mats["beam"] = Geom.plain_material("chunk_beam_l0", Color(0.66, 0.64, 0.58), 0.92)
+		_mats["door"] = Geom.plain_material("chunk_door_l0", Color(0.34, 0.23, 0.14), 0.72)
 	_mats["hole"] = Geom.plain_material("chunk_hole_l0", Color(0.025, 0.022, 0.018), 0.98)
+	_mats["steel"] = Geom.plain_material("chunk_steel", Color(0.33, 0.35, 0.37), 0.55)
+	_mats["cardboard"] = Geom.plain_material("chunk_cardboard", Color(0.42, 0.30, 0.17), 0.95)
+	_mats["pipe"] = Geom.plain_material("chunk_pipe", Color(0.19, 0.20, 0.21), 0.48)
+	_mats["partition"] = Geom.plain_material("chunk_partition", Color(0.52, 0.45, 0.32), 0.92)
 	_mats["fixture"] = _fixture_material()
 	_mats["stain"] = _stain_material()
 
