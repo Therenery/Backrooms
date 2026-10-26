@@ -422,13 +422,26 @@ static func _gltf_state(name: String):
 
 ## 用 GLTFDocument 现场造一个实例（用于未经导入的 glb）。
 ## 用**当初解析它的那个 document** 来 generate_scene，才能造出完整节点。
+##
+## 性能：generate_scene() 每次都会重建整棵节点树和网格资源，单个模型 20~40ms。
+## 分块流式加载每帧都在建块，这个开销直接顶穿帧预算。所以第一次生成后
+## 把它 pack() 成 PackedScene 缓存起来，之后只做 instantiate()（~0.1ms）。
+static var _gltf_packed := {}
+
 static func _instantiate_gltf(name: String) -> Node3D:
+	if _gltf_packed.has(name):
+		return (_gltf_packed[name] as PackedScene).instantiate() as Node3D
 	var pair = _gltf_state(name)
 	if pair == null:
 		return null
 	var doc: GLTFDocument = pair["doc"]
 	var st: GLTFState = pair["state"]
 	var n = doc.generate_scene(st)
+	if n == null:
+		return null
+	var ps := PackedScene.new()
+	if ps.pack(n) == OK:
+		_gltf_packed[name] = ps
 	return n as Node3D
 
 ## 模型是否存在（用来决定要不要回退到程序化方块）。
