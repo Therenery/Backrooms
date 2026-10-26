@@ -6,7 +6,7 @@ extends SceneTree
 ##   2. 重复率：2000 块布局签名去重；
 ##   3. 接缝：200 条随机接缝，两侧门洞/墙体/可达性/反向边一致；
 ##   4. 连通性：50×50 块（最多 160000 格）从 (0,0) 中心洪泛；
-##   5. L6 额外：环境光能量、出生 3×3 灯数、no_flash 状态。
+##   5. L6 额外：no_flash、纯黑环境（曝光/背景/雾/环境光）、灯数。
 ##
 ## 用法：
 ##   godot --headless --path . --script res://tools/probe_maze_all.gd
@@ -262,7 +262,9 @@ func _check_l6_dark(def: Dictionary) -> bool:
 	var energy := maxf(amb, floor_amb) * mult
 	print("  dark no_flash=%s ambient=%.4f (amb=%.3f floor=%.3f mult=%.2f)" % [
 		str(no_flash), energy, amb, floor_amb, mult])
-	var ok := (not no_flash) and energy < 0.02
+	# Wiki："No light permeates the level, and light sources brought into the
+	# level have no function." no_flash 必须为 true，环境光必须为 0。
+	var ok := no_flash and energy <= 0.0001
 
 	# 真建一次 L6，读环境与出生 3×3 的灯数。
 	var lv: Node3D = null
@@ -274,19 +276,36 @@ func _check_l6_dark(def: Dictionary) -> bool:
 		root.add_child(lv)
 		if lv.get("env") != null:
 			var env: Environment = lv.env
-			var fog_d := env.volumetric_fog_density if env.volumetric_fog_enabled else env.fog_density
-			print("  dark env ambient_energy=%.5f bg=%s fog=%.4f ssil=%s" % [
-				env.ambient_light_energy, env.background_color.to_html(false), fog_d,
-				str(env.ssil_enabled)])
-			if env.ambient_light_energy >= 0.02:
+			print("  dark env ambient_energy=%.5f exposure=%.2f bg=%s glow=%s fog=%s ssao=%s" % [
+				env.ambient_light_energy, env.tonemap_exposure,
+				env.background_color.to_html(false), str(env.glow_enabled),
+				str(env.fog_enabled), str(env.ssao_enabled)])
+			if env.ambient_light_energy > 0.0001:
 				ok = false
+			if env.tonemap_exposure > 0.001:
+				ok = false
+			if env.background_color.r > 0.0 or env.background_color.g > 0.0 or env.background_color.b > 0.0:
+				ok = false
+			if env.glow_enabled or env.fog_enabled or env.volumetric_fog_enabled or env.ssao_enabled:
+				ok = false
+		if lv.get("l6_audio") != null:
+			var l6a = lv.l6_audio
+			var guide_ok: bool = l6a.guide != null and l6a.guide.stream != null
+			var fric_ok: bool = l6a.friction != null and l6a.friction.stream != null
+			print("  dark l6_audio guide=%s friction=%s" % [str(guide_ok), str(fric_ok)])
+			if not guide_ok or not fric_ok:
+				ok = false
+		else:
+			print("  dark l6_audio missing")
+			ok = false
 		if lv.get("chunk_mgr") != null:
 			var mgr = lv.chunk_mgr
+			mgr.prewarm(Vector2i.ZERO, 3)
 			var n := 0
 			for c in mgr.active.keys():
 				var info: Dictionary = mgr.active[c]
 				n += (info.get("lights", []) as Array).size()
-			print("  dark initial_3x3_lights=%d active_chunks=%d" % [n, mgr.active.size()])
+			print("  dark active_7x7_lights=%d active_chunks=%d" % [n, mgr.active.size()])
 			if n != 0:
 				ok = false
 		lv.queue_free()
