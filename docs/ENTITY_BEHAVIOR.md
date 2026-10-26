@@ -35,7 +35,9 @@
 - 杏仁水炸弹对它无效：`splash_almond()` 对笑魇直接返回（原文对症药是 Object 3）。
 - 旧版「直视侵蚀理智」（sanity_aura / sanity_dps）已删，无原文依据。
 
-## 探针验证（tools/probe_entity37.gd，跑完已删）
+## 探针验证
+
+### 首轮（tools/probe_entity37.gd，跑完已删）
 
 假玩家 + 空旷地板，headless 驱动两实体逐条打印，11 项全部符合预期，无脚本错误：
 
@@ -56,6 +58,37 @@
 10) 再摸延长: 剩余=90.0 秒（期望 90）
 11) 状态结束: sanity=40.0 → 25.0（期望 25.0） 信徒解除=true 描边已摘=true
 ```
+
+### 复跑（2026-10-26，tools/probe_entity37_rerun.gd，跑完已删）
+
+在含 c6836fb（结束提示改为「你回过神来」）的 HEAD 上复跑，11 项全部通过。
+探针修了两处自身的测量误差：强光测试前清掉 loud 残留（否则笑魇先扑 3.5 秒），
+后退位移从 retreat 变正后才起测（否则循环在 retreat=0 时提前 break）。
+
+```
+0) 消息信号连接数=1 L.current=en
+=== Entity 3 笑魇 ===
+1) 正对 stare: 速度倍率=0.30（期望 0.30）绝对速度=0.72 后退方向 dot=0.99
+2) 背对+跑动: 速度倍率=1.60（期望 1.60）靠近玩家=0.126 米/2帧 朝向玩家 dot=-0.93
+3) loud 标记: 速度倍率=1.60（期望 1.60）
+4) 强光触发: 用时=3.02 秒（期望≈3.0）
+   强光后退: 触发后累计位移=4.96 米（期望≈5.0）剩余 retreat=-0.00 用时=2.07 秒
+5) 杏仁水炸弹: 还活着=true vanish=0.0 visible=true（期望 true / 0.0 / true，即无效）
+6) 驱笑剂: vanish=60.0（期望 60.0）visible=false（期望 false）
+   计时走完后: visible=true（期望 true，60 秒后现身）
+=== Entity 7 杰瑞 ===
+7) 摸杰瑞: 台词弹出=true 信徒激活=true 剩余=89.9 秒 HUD 描边已挂=true
+    已捕获消息=["Smiler recoils", "Smiler gone", "「Jerry」\"You look tired. Jerry has been watching you all along, child.\"", "Follower"]
+8) 理智抵消: 50.0 -> 49.7 补回后=50.00（期望 50.00）
+9) 跑速夹取: 5.04（期望≈5.04 = 5.6*0.9）
+10) 再摸延长: 剩余=89.9 秒（期望 90）
+11) 状态结束: sanity=50.0 -> 35.0（期望 -15）信徒解除=true 描边已摘=true 提示弹出=true
+    结束时消息=[…, "Follower", "「Jerry」\"Trust not the notes on the walls…\"", "Devotion up", "You snap out of it"]
+PROBE_DONE
+```
+
+注：复跑时用户的设置是英文（L.current=en），所以消息显示英文；中文 key
+（jerry_talk_1..4 / jerry_believer / jerry_come_to 等）在 lang.gd 里成对存在。
 
 # Entity 67 派对客（本轮新增）
 
