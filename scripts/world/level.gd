@@ -1604,23 +1604,6 @@ var _wh_flicker_dur := 0.0
 
 var _wh_flickering := false
 
-var amb_bark_t := 12.0
-
-const BARKS := {
-	"L2": ["amb_drag", "amb_scream", "amb_thump"],
-	"L3": ["amb_thump", "amb_drag"],
-	"L5": ["amb_drag", "amb_cry"],
-	# L6 的听觉幻觉由 l6_audio.gd 统一调度，避免和这里的文字条重复。
-	"L7": ["amb_cry"],
-	"L8": ["amb_thump", "amb_drag"],
-	"L9": ["amb_phone"],
-	"L11": ["amb_phone", "amb_thump"],
-	"L93": ["amb_cry", "amb_drag"],
-	"L666": ["amb_scream", "amb_thump"],
-	"L404": ["amb_cry", "amb_thump"],
-	"L601": ["amb_drag"],
-}
-
 var _sanity_cd := 0.0
 
 var _projectiles: Array = []
@@ -2091,9 +2074,6 @@ func _tick_blackout(delta: float) -> void:
 
 func _tick_warehouse_flicker(delta: float) -> void:
 	Mod_runtime._tick_warehouse_flicker(self, delta)
-
-func _tick_ambient_bark(delta: float) -> void:
-	Mod_runtime._tick_ambient_bark(self, delta)
 
 func _tick_flicker(_delta: float) -> void:
 	Mod_runtime._tick_flicker(self, _delta)

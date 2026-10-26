@@ -790,19 +790,38 @@ func _use(s: Dictionary) -> void:
 			# 咕咚声先于提示文字：耳朵先确认"喝下去了"
 			Audio.play_at_player("player/drink")
 			var use: Dictionary = d.get("use", {})
+			var drink_keys := {
+				"almond": "drank_almond",
+				"super_almond": "drank_super",
+				"water_bottle": "drank_water",
+				"lucky_soy": "drank_lucky",
+				"cashew": "drank_cashew",
+				"liquid_pain": "drank_pain",
+			}
+			var dkey := str(drink_keys.get(id, ""))
+			if dkey != "":
+				var dcol := Color(0.8, 1.0, 0.8)
+				if id == "liquid_pain":
+					dcol = Color(1, 0.4, 0.4)
+				elif id == "cashew":
+					dcol = Color(1, 0.7, 0.4)
+				Game.msg(L.t(dkey), dcol)
 			if id == "cashew":
-				Game.msg(L.t("drank_cashew"), Color(1, 0.7, 0.4))
 				_attract_lure(float(use.get("lure", 40.0)))
-			elif id == "liquid_pain":
-				Game.msg(L.t("drank_pain"), Color(1, 0.4, 0.4))
-			else:
-				Game.msg(L.t("drank_almond") if id == "almond" else L.t("drank_super"), Color(0.8, 1.0, 0.8))
 			_apply_use(use)
 			take_at(INV_MAIN + hot, 1)
 		"food":
 			var use2: Dictionary = d.get("use", {})
 			Audio.play_at_player("player/eat")
-			Game.msg(L.t("ate_royal") if id == "royal" else (L.t("bandaged") if id == "bandage" else L.t("ate_food")), Color(0.9, 1.0, 0.85))
+			var food_keys := {
+				"royal": "ate_royal",
+				"ration": "ate_food",
+				"bandage": "bandaged",
+				"warpberries": "ate_berries",
+			}
+			var fkey := str(food_keys.get(id, ""))
+			if fkey != "":
+				Game.msg(L.t(fkey), Color(0.9, 1.0, 0.85))
 			_apply_use(use2)
 			take_at(INV_MAIN + hot, 1)
 		"tool":

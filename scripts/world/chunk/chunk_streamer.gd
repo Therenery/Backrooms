@@ -1755,7 +1755,6 @@ func _make_l0_fixture(id: String, data_collide: bool) -> Node3D:
 			f.model = id
 			f.box = Vector3(0.40, 1.11, 0.40)
 			f.label_key = "interact_fountain"
-			f.inspect_key = "l0_search_cooler"
 			f.loot = ["almond", "water_bottle"]
 			f.once = true
 			f.sound = "world/drop"
@@ -1763,7 +1762,6 @@ func _make_l0_fixture(id: String, data_collide: bool) -> Node3D:
 			f.model = id
 			f.box = Vector3(0.96, 2.00, 0.32)
 			f.label_key = "interact_shelf"
-			f.inspect_key = "l0_search_shelf"
 			f.loot = ["cloth", "plastic", "paper_pen"]
 			f.once = true
 			f.sound = "world/creak_2"
@@ -1771,7 +1769,6 @@ func _make_l0_fixture(id: String, data_collide: bool) -> Node3D:
 			f.model = id
 			f.box = Vector3(0.80, 0.70, 0.80)
 			f.label_key = "interact_crate"
-			f.inspect_key = "l0_search_crate"
 			f.loot = ["wood", "nails", "wood", "nails", "cloth"]
 			f.once = true
 			f.sound = "world/creak_3"
@@ -1779,7 +1776,6 @@ func _make_l0_fixture(id: String, data_collide: bool) -> Node3D:
 			f.model = id
 			f.box = Vector3(0.50, 0.50, 0.50)
 			f.label_key = "interact_box"
-			f.inspect_key = "l0_search_box"
 			f.loot = ["paper_pen", "sticky_note", "cloth"]
 			f.once = true
 			f.sound = "world/page"
@@ -1787,7 +1783,6 @@ func _make_l0_fixture(id: String, data_collide: bool) -> Node3D:
 			f.model = id
 			f.box = Vector3(0.40, 0.70, 0.40)
 			f.label_key = "interact_trash"
-			f.inspect_key = "l0_search_trash"
 			f.loot = ["cloth", "plastic"]
 			f.once = true
 			f.sound = "world/drop"
@@ -1795,22 +1790,18 @@ func _make_l0_fixture(id: String, data_collide: bool) -> Node3D:
 			f.model = id
 			f.box = Vector3(0.60, 0.92, 0.60)
 			f.label_key = "interact_wet_floor"
-			f.inspect_key = "l0_look_wet_floor"
 		"prop_chair_school":
 			f.model = id
 			f.box = Vector3(0.50, 1.00, 0.50)
 			f.label_key = "interact_chair"
-			f.inspect_key = "l0_look_chair"
 		"plant":
 			f.model = id
 			f.box = Vector3(0.55, 1.10, 0.55)
 			f.label_key = "interact_plant"
-			f.inspect_key = "l0_look_plant"
 		"l0_desk":
 			f.model = "prop_desk_metal"
 			f.box = Vector3(1.50, 0.78, 0.85)
 			f.label_key = "interact_desk"
-			f.inspect_key = "l0_search_desk"
 			f.loot = ["paper_pen", "sticky_note", "cloth"]
 			f.once = true
 			f.collide = true
@@ -1819,12 +1810,10 @@ func _make_l0_fixture(id: String, data_collide: bool) -> Node3D:
 			f.model = "prop_office_chair"
 			f.box = Vector3(0.62, 1.00, 0.62)
 			f.label_key = "interact_chair"
-			f.inspect_key = "l0_look_office_chair"
 		"l0_cabinet":
 			f.model = "prop_cabinet"
 			f.box = Vector3(0.80, 1.82, 0.62)
 			f.label_key = "interact_cabinet"
-			f.inspect_key = "l0_search_cabinet"
 			f.loot = ["paper_pen", "sticky_note", "cloth"]
 			f.once = true
 			f.collide = true
@@ -1833,7 +1822,6 @@ func _make_l0_fixture(id: String, data_collide: bool) -> Node3D:
 			f.model = "prop_extinguisher_kr"
 			f.box = Vector3(0.30, 0.62, 0.30)
 			f.label_key = "interact_ext"
-			f.inspect_key = "l0_take_ext"
 			f.loot = ["fire_ext"]
 			f.once = true
 			f.remove_on_take = true
@@ -1843,7 +1831,6 @@ func _make_l0_fixture(id: String, data_collide: bool) -> Node3D:
 			f.color = Color(0.48, 0.50, 0.52)
 			f.box = Vector3(0.48, 0.90, 0.48)
 			f.label_key = "interact_mop"
-			f.inspect_key = "l0_search_mop"
 			f.loot = ["cloth"]
 			f.once = true
 			f.sound = "world/drop"

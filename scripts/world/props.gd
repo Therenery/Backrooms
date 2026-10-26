@@ -317,7 +317,6 @@ class Vending extends Prop:
 			return
 		cooldown = 90.0
 		p.give("almond", 1)
-		au("Game").msg(lang_node().t("drank_almond") if false else au("Items").display_name("almond") + " +1", Color(0.8, 1.0, 0.8))
 
 ## 货架（Level 11 商店）：无人注视时补满
 class Shelf extends Prop:
@@ -461,12 +460,11 @@ class WindowEntity extends Prop:
 
 ## 轻量场景陈设：可查看、可翻找，外观优先用模型库里的真模型。
 ## L0 的办公桌椅、饮水机、纸箱、灭火器等都走这一条，避免每个小物件
-## 都单独写一个内部类。loot 非空时只能翻一次；只填 inspect_key 则只是查看。
+## 都单独写一个内部类。loot 非空时只能翻一次；拿到的物品由 HUD 拾取提示反馈。
 class Fixture extends Prop:
 	var model := ""
 	var shape := "box"
 	var box := Vector3(0.8, 0.9, 0.8)
-	var inspect_key := ""
 	var loot: Array = []
 	var loot_n := 1
 	var once := false
@@ -475,7 +473,6 @@ class Fixture extends Prop:
 	var collide := false
 	var color := Color(0.5, 0.5, 0.5)
 	var sound := ""
-	var text_color := Color(0.92, 0.92, 0.85)
 
 	func build() -> void:
 		var attached := false
@@ -530,8 +527,6 @@ class Fixture extends Prop:
 			if gn != null:
 				gn.msg(lang_node().t("inv_full"), Color(1, 0.7, 0.5))
 			return
-		if inspect_key != "" and gn != null:
-			gn.msg(lang_node().t(inspect_key), text_color)
 		if once:
 			# 翻过一次就不再显示提示，避免玩家对着空柜子反复按。
 			enabled = false
@@ -1019,7 +1014,6 @@ class ExtMount extends Prop:
 		if p:
 			var left: int = p.give("fire_ext", 1)
 			if left <= 0:
-				au("Game").msg(lang_node().t("ext_wall_take"), Color(1, 0.8, 0.6))
 				queue_free()
 			else:
 				au("Game").msg(lang_node().t("inv_full"), Color(1, 0.8, 0.6))
