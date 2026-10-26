@@ -192,7 +192,7 @@ static func _tick_flicker(lv, _delta: float) -> void:
 		var fx = f.get("fx")
 		if fx != null and is_instance_valid(fx):
 			fx.visible = l.visible and e > 0.05
-			(fx as MeshInstance3D).material_override.emission_energy_multiplier = 1.9 * (e / maxf(f["base"], 0.01))
+			(fx as MeshInstance3D).material_override.emission_energy_multiplier = 2.6 * (e / maxf(f["base"], 0.01))
 	# Level 3 紫化
 	if lv.def.get("purple", false):
 		var ph = sin(t * 0.2) * 0.5 + 0.5

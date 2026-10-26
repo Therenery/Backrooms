@@ -17,13 +17,18 @@ extends RefCounted
 ##   ssr 屏幕空间反射 | glow 辉光强度
 ## 2026-10-26 LOOK2：新增 fog_tint（雾色温按层定调）与 ssr（湿地/瓷砖层开反射）。
 const LOOK := {
-	# L0 暖黄：潮湿地毯 + 荧光灯管的经典黄
-	"L0": {"exp": 0.82, "contrast": 1.04, "sat": 0.90, "tint": Color(1.00, 1.01, 0.97),
-		"fog_tint": Color(0.98, 0.92, 0.76), "ssao": 1.40, "vol": 0.010,
-		"lift": 0.012, "grain": 0.020, "vig": 0.16},
-	# L1 灰绿：潮湿仓库的混凝土青灰
-	"L1": {"exp": 0.88, "contrast": 1.05, "sat": 0.92, "tint": Color(0.97, 1.00, 0.96),
+	# L0 暖黄：潮湿地毯 + 荧光灯管的经典黄。
+	# LOOK3 回炉：上一轮把整层压成了暗棕（天花板 lum 0.21，应亮米白）。
+	# 实测目标：天花板 ≥0.55、墙面病态单黄 ≥0.50、地毯 ≈0.40。
+	# 曝光 0.82→1.08，环境光倍率提到 1.05（maze 默认 0.55 是 L0 发暗的主因）。
+	"L0": {"exp": 1.00, "contrast": 1.03, "sat": 0.95, "tint": Color(1.00, 1.01, 0.97),
+		"fog_tint": Color(0.98, 0.92, 0.76), "ssao": 1.40, "vol": 0.011,
+		"amb_mult": 0.95, "glow": 0.55,
+		"lift": 0.012, "grain": 0.020, "vig": 0.13},
+	# L1 灰绿：潮湿仓库的混凝土青灰。LOOK3：曝光与环境光同步抬一档。
+	"L1": {"exp": 1.05, "contrast": 1.04, "sat": 0.92, "tint": Color(0.97, 1.00, 0.96),
 		"fog_tint": Color(0.64, 0.70, 0.64), "ssao": 1.45, "vol": 0.012,
+		"amb_mult": 1.15, "glow": 0.45,
 		"lift": 0.010, "grain": 0.020, "vig": 0.17, "ssr": true},
 	"L2": {"exp": 0.86, "tint": Color(1.01, 0.99, 0.95), "fog_tint": Color(0.55, 0.50, 0.44),
 		"vol": 0.012, "ssao": 1.50, "grain": 0.022, "vig": 0.18},
@@ -32,8 +37,10 @@ const LOOK := {
 		"ssr": true, "grain": 0.020, "vig": 0.16},
 	"L4": {"exp": 0.90, "tint": Color(0.99, 1.00, 1.02), "ssao": 1.35, "vol": 0.008},
 	# L5 暖酒红：旅馆地毯与壁灯。SSIL 关闭（昏暗层收益低，1080p 实测省 ~2ms）
-	"L5": {"exp": 0.84, "contrast": 1.05, "sat": 0.88, "tint": Color(1.03, 1.00, 0.96),
+	# LOOK3：酒红地毯反照率只有 ~0.15，环境光倍率给到 1.15 才能压住死黑。
+	"L5": {"exp": 1.05, "contrast": 1.04, "sat": 0.88, "tint": Color(1.03, 1.00, 0.96),
 		"fog_tint": Color(0.72, 0.55, 0.48), "ssao": 1.45, "vol": 0.008, "ssil": false,
+		"amb_mult": 1.45, "glow": 0.45,
 		"lift": 0.010, "grain": 0.022, "vig": 0.18},
 	"L6": {"exp": 0.74, "tint": Color(0.99, 0.99, 1.00), "vol": 0.014, "ssao": 1.55,
 		"grain": 0.026, "vig": 0.22},
@@ -76,6 +83,12 @@ static func make_env(lv: Node3D) -> void:
 	var lid := str(def.get("id", ""))
 	var fogc: Color = def.get("fog", Color(0.2, 0.2, 0.2))
 	var outdoor: bool = def.get("outdoor", false)
+	# ---- 画面基调：层表 > builder 表 > 雾色推断 ----
+	# 注意 duplicate()：const 字典是只读的，直接 get 出来写键会崩（L5 实测踩坑）。
+	# LOOK3：look 的解析提前到环境光之前——层表现在还能覆盖 amb_mult 等灯光参数。
+	var look: Dictionary = BUILDER_LOOK.get(builder, {}).duplicate()
+	for k in LOOK.get(lid, {}):
+		look[k] = LOOK[lid][k]
 	if outdoor:
 		var sky := Sky.new()
 		var sm := ProceduralSkyMaterial.new()
@@ -130,13 +143,11 @@ static func make_env(lv: Node3D) -> void:
 	var amb_base := float(def.get("ambient", 0.3))
 	var amb_floor := float(def.get("ambient_floor", 0.48))
 	var amb_mult := float(def.get("amb_mult", 1.0 if outdoor else (0.75 if builder == "garage" else (0.70 if builder == "office" else 0.55))))
+	# LOOK3：层表可以覆盖环境光倍率。L0 的暗棕就是 0.55 的 maze 默认值压出来的。
+	if look.has("amb_mult"):
+		amb_mult = float(look["amb_mult"])
 	env.ambient_light_energy = maxf(amb_base, amb_floor) * amb_mult
 
-	# ---- 画面基调：层表 > builder 表 > 雾色推断 ----
-	# 注意 duplicate()：const 字典是只读的，直接 get 出来写键会崩（L5 实测踩坑）。
-	var look: Dictionary = BUILDER_LOOK.get(builder, {}).duplicate()
-	for k in LOOK.get(lid, {}):
-		look[k] = LOOK[lid][k]
 	var grade_tint: Color = look.get("tint", _fog_tint(fogc))
 	var grade_exp := float(look.get("exp", def.get("exposure", 0.95)))
 	var grade_contrast := float(look.get("contrast", 1.04))

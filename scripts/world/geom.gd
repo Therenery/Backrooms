@@ -1258,7 +1258,7 @@ static var _pbr_tex_cache := {}
 ## 必须全局缓存复用同一个 id + tile_meters + tint，禁止每面墙 new 一个材质。
 ## 贴图按类别分目录存放，这里按顺序找。根目录优先，兼容早期只铺在根下的那批。
 const TEX_DIRS := ["", "wood_floor/", "tiles/", "concrete_floor/", "concrete_wall/",
-	"plaster/", "brick/", "carpet/", "fabric/", "metal/", "ceiling/", "dirty/"]
+	"plaster/", "brick/", "carpet/", "fabric/", "metal/", "ceiling/", "dirty/", "wallpaper/"]
 
 static func _tex_path(tex_id: String, kind: String) -> String:
 	for d in TEX_DIRS:

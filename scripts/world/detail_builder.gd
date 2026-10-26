@@ -591,9 +591,9 @@ static func _build_stains(level: Node3D, segments: Array, walk_pts: Array, build
 	if wet:
 		floor_mat = _get_mat("stain_wet", Color(0.05, 0.05, 0.06, 0.35), 0.14)
 	elif damp_carpet:
-		# L0 潮湿地毯：Wikidot 描述地毯是湿的。湿斑压得很淡（alpha 0.22），
-		# 粗糙度 0.45——灯光扫过时有一点点反光，又不至于像积水。
-		floor_mat = _get_mat("stain_damp", Color(0.07, 0.065, 0.06, 0.22), 0.45)
+		# LOOK3：水渍更明显——粗糙度压到 0.28（湿面反光）、alpha 提到 0.30。
+		# 潮湿地毯要能看出「这里刚被水泡过」，太淡就只剩脏没有湿。
+		floor_mat = _get_mat("stain_damp", Color(0.07, 0.065, 0.06, 0.30), 0.28)
 	else:
 		floor_mat = _get_mat("stain_dry", Color(0.09, 0.08, 0.07, 0.30), 0.95)
 	floor_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
@@ -942,14 +942,23 @@ static func _build_light_fixtures(level: Node3D, def: Dictionary, wall_h: float,
 		light_col = level.FLUOR_COLOR
 	var builder: String = str(def.get("builder", "maze"))
 
-	# 灯具金属壳材质
+	# 灯具金属壳材质（工矿灯/筒灯继续用深色金属）
 	var fixture_mat := _get_mat("fixture_metal", Color(0.25, 0.25, 0.26), 0.55, 0.6)
 	var fixture_b := Geom.Builder.new()
 	fixture_b.mat = fixture_mat
 
-	# 自发光面罩材质 (反照率压到 0.75 以下，自发光强度 1.9，使 glow 富有层次而不是纯白一片)
+	# LOOK3：荧光灯盘的浅色烤漆壳（0.6×1.2m 吸顶灯盘）。
+	# 上一轮用深色金属壳，从下面看是一块黑板上嵌白条，很假。
+	var shell_mat := _get_mat("fixture_shell", Color(0.82, 0.81, 0.77), 0.45, 0.0)
+	var shell_b := Geom.Builder.new()
+	shell_b.mat = shell_mat
+
+	# 自发光面罩材质 (反照率压到 0.75 以下，自发光强度 2.6，确保触发 glow 阈值 1.0)
 	var emit_col := light_col
-	var emit_mat := _get_mat("fixture_emissive:" + light_col.to_html(false), emit_col, 0.20, 0.0, emit_col, 1.9)
+	var emit_e := 1.9
+	if builder in ["office", "corridor", "maze"]:
+		emit_e = 2.6
+	var emit_mat := _get_mat("fixture_emissive:" + light_col.to_html(false), emit_col, 0.20, 0.0, emit_col, emit_e)
 	var emit_b := Geom.Builder.new()
 	emit_b.mat = emit_mat
 
@@ -957,17 +966,19 @@ static func _build_light_fixtures(level: Node3D, def: Dictionary, wall_h: float,
 
 	for pos: Vector3 in positions:
 		if builder in ["office", "corridor", "maze"]:
-			# 荧光灯盘 / 日光灯管 (长条形 1.2m x 0.28m)
-			var half_w := 0.60
-			var half_d := 0.14
-			var top_y := pos.y + 0.12
+			# LOOK3 荧光灯盘：0.6×1.2m 浅色吸顶灯罩 + 两根 1.1m 灯管。
+			# 灯位 pos.y = 天花板下 0.12m：壳体上沿顶到天花板，不留悬浮缝。
+			var hx := 0.60   # 沿 X 半长（1.2m 灯盘）
+			var hz := 0.30   # 沿 Z 半宽（0.6m 灯盘）
+			var top_y := pos.y + 0.10
 			var bot_y := pos.y - 0.02
-			# 金属底盘托架
-			fixture_b.box(Vector3(pos.x - half_w - 0.03, bot_y, pos.z - half_d - 0.03),
-						  Vector3(pos.x + half_w + 0.03, top_y, pos.z + half_d + 0.03))
-			# 自发光发光面罩 (内嵌在托架内)
-			emit_b.box(Vector3(pos.x - half_w, bot_y - 0.015, pos.z - half_d),
-					   Vector3(pos.x + half_w, bot_y, pos.z + half_d))
+			# 浅色灯罩壳体
+			shell_b.box(Vector3(pos.x - hx, bot_y, pos.z - hz),
+						Vector3(pos.x + hx, top_y, pos.z + hz))
+			# 两根灯管（沿 X 走向，Z 向错开 ±0.10），下沿略微凸出壳体
+			for tz in [-0.10, 0.10]:
+				emit_b.box(Vector3(pos.x - hx + 0.05, bot_y - 0.022, pos.z + tz - 0.024),
+						   Vector3(pos.x + hx - 0.05, bot_y - 0.004, pos.z + tz + 0.024))
 			fixture_count += 1
 		elif builder in ["garage", "pipes", "station"]:
 			# 工矿灯 / 工业罩灯 (八角圆罩)
@@ -986,6 +997,10 @@ static func _build_light_fixtures(level: Node3D, def: Dictionary, wall_h: float,
 		var fmi := fixture_b.build(fixture_mat)
 		fmi.name = "DetailLightFixtures"
 		level.add_child(fmi)
+	if not shell_b.is_empty():
+		var smi := shell_b.build(shell_mat)
+		smi.name = "DetailLightShells"
+		level.add_child(smi)
 	if not emit_b.is_empty():
 		var emi := emit_b.build(emit_mat)
 		emi.name = "DetailLightDiffusers"
@@ -1017,7 +1032,8 @@ static func _build_ceiling_t_grid(level: Node3D, def: Dictionary, wall_h: float,
 
 	var grid_x := 1.2
 	var grid_z := 0.6
-	if builder == "office" or id == "L4":
+	# LOOK3：L0 的矿棉板是标准 2×2 英尺（0.6×0.6m）网格，两个方向都按 0.6 排。
+	if builder == "office" or id == "L4" or (builder == "maze" and id == "L0"):
 		grid_x = 0.6
 		grid_z = 0.6
 
