@@ -149,6 +149,23 @@ func _warmup() -> void:
 			add_child(_computer_proto)
 			_computer_proto.visible = false
 			_computer_proto.process_mode = Node.PROCESS_MODE_DISABLED
+	# 跨层门由 PropsScript 运行时构建，不是 ModelsDB 模型，不在 warmup_ids 里。
+	# 第一次 apply_style() 要解析场景并建门框/字形，实测约 60ms；不预热的话
+	# 它会随机落在某次建块上，把单帧顶过 25ms。
+	var door_styles := {}
+	var door_rng := RandomNumberGenerator.new()
+	door_rng.seed = seed
+	for e in def.get("exits", []):
+		if str(e.get("kind", "")) != "door":
+			continue
+		var style := str(e.get("style", "metal"))
+		if door_styles.has(style):
+			continue
+		door_styles[style] = true
+		var door := PropsScript.exit_door(style, str(e.get("to", "L2")), door_rng)
+		if door != null:
+			tmp.add_child(door)
+			n += 1
 	# 室外层的实体模型/程序化外观第一次 setup 可能要 5~10 ms。
 	# 接入分块后实体按块生成，第一次出现会落在某次建块里，把 p99 顶出去。
 	# 进场时把本层可能出现的实体各实例化一次，把这份开销挪到读层阶段。

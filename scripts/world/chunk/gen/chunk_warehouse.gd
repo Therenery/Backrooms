@@ -23,7 +23,6 @@ const SALT_DOOR := 0x51A7E5C3
 const SALT_PROP := 0x6B8E23F1
 const SALT_LIGHT := 0x3F1D6A2B
 const SALT_LOOT := 0x1F3D5B79
-const SALT_ENTITY := 0x77A1C3E5
 const SALT_EXIT := 0x2FA55A11
 const SALT_PIPE_X := 0x4B1D2E3F
 const SALT_PIPE_Z := 0x5C2E3F4A
@@ -176,29 +175,6 @@ static func _roll_loot(def: Dictionary, st: Array) -> String:
 		if roll <= 0.0:
 			return str(k)
 	return str(keys[keys.size() - 1])
-
-## 实体种类按层定义的 chance 加权。只写标记不写种类的话，
-## 流式器拿不到 kind，会直接跳过，等于这块的实体预算被浪费。
-static func _pick_entity_kind(def: Dictionary, st: Array) -> String:
-	var choices: Array = []
-	var weights: Array = []
-	for e in def.get("entities", []):
-		var kind := str(e.get("kind", ""))
-		var ch := maxf(0.0, float(e.get("chance", 0.0)))
-		if kind != "" and ch > 0.0:
-			choices.append(kind)
-			weights.append(ch)
-	if choices.is_empty():
-		return ""
-	var total := 0.0
-	for w in weights:
-		total += float(w)
-	var roll := _randf(st) * total
-	for i in range(choices.size()):
-		roll -= float(weights[i])
-		if roll <= 0.0:
-			return str(choices[i])
-	return str(choices[choices.size() - 1])
 
 static func _choose_free(st: Array, used: Dictionary, avoid: Dictionary = {}) -> Vector2i:
 	for _i in range(28):
@@ -735,15 +711,6 @@ static func build(def: Dictionary, seed: int, cx: int, cz: int) -> Data:
 	# 9) 每块至少 4 件可互动陈设（验收线），不足就补木箱/货架。
 	_ensure_interactions(d, st, used, avoid)
 
-	# 10) 稀有实体标记。
-	if cx != 0 or cz != 0:
-		if _randf(st) < 0.0015:
-			var ec := _choose_free(st, used, avoid)
-			if ec.x >= 0:
-				var kind := _pick_entity_kind(def, st)
-				if kind != "":
-					d.entity = true
-					d.entity_kind = kind
-					d.entity_cell = ec
-
+	# 实体不在这里落标记：室内流式器不消费 ChunkData.entity，真正生成由
+	# level_runtime._tick_entities 按层定义的 entities 权重负责。
 	return d

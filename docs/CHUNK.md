@@ -1,7 +1,7 @@
 # 分块无限生成（Chunked Infinite Generation）
 
 > 对象：分块无限生成体系。最初只服务 Level 0「阈限」，现已覆盖 18 个层定义；
-> 下面以 L0 为样板说明哈希、接缝、流式与性能，Layer 1 的生成器与原页依据见 `docs/L1.md`。
+> 下面以 L0 为样板说明哈希、接缝、流式与性能，Level 1 的生成器与原页依据见 `docs/L1.md`。
 > 所有数字都是本机 headless 实测（Godot 4.7.2-stable mono，Forward+，种子 20261026），复现命令见文末。
 
 ---
@@ -48,7 +48,7 @@ scripts/world/chunk/
 |---|---|---|---|---|
 | L0 | 阈限 | indoor | — | 分块体系的首个接入层 |
 | L0B | 翻新残局 | maze | l0b | |
-| L1 | 可居区 | warehouse | — | 本轮的仓库生成器，见 `docs/L1.md` |
+| L1 | 可居区 | warehouse | — | 仓库生成器；原页依据、算法与六项实测见 `docs/L1.md` |
 | L2 | 管道 | maze | pipes | |
 | L3 | 电站 | rooms | station | |
 | L4 | 空办公室 | rooms | office | |

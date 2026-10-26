@@ -137,7 +137,7 @@ const LEVELS := [
 		# 比 L0 的 4.2 米格更宽，才能放下货架排、隔板生活区和整跨空仓库。
 		"gen": "chunk", "chunk_gen": "warehouse",
 		"gar_col_step": 3, "gar_cars": 0.5, "gar_zone": "blue",
-		"desc_zh": "水泥 halls 与停车场。头顶管道会响；这里有 M.E.G. 阿尔法基地、商人之堡和汤姆餐馆。",
+		"desc_zh": "水泥长廊与停车场。头顶管道会响；这里有 M.E.G. 阿尔法基地、商人之堡和汤姆餐馆。",
 		"desc_en": "Concrete halls and parking decks. Pipes knock overhead. Home to Base Alpha, Trader's Keep and Tom's Diner.",
 		"size": [20, 20], "cell": 5.0, "wall_h": 3.3, "density": 0.35,
 		"col_wall": Color(0.60, 0.60, 0.58), "col_floor": Color(0.38, 0.39, 0.40), "col_ceil": Color(0.56, 0.56, 0.55),
@@ -162,10 +162,11 @@ const LEVELS := [
 			{"group": "tom", "name_key": "base_toms", "kind": "food", "greeting": "greeting_tom",
 				"trades": "tom"},
 		],
+		# 门出口只保留原页明确列出的 The Hub。原页另有 L22/L154/L159/L218/
+		# L389/L998/L998.2 等门，但这些层尚未实装，不能生成没有去处的假门。
 		"exits": [
 			{"to": "L2", "kind": "noclip", "surface": "wall", "w": 3, "chance": 1.0},
 			{"to": "HUB", "kind": "door", "style": "glyph", "w": 1, "chance": 0.5},
-			{"to": "L232", "kind": "door", "style": "wood", "w": 1, "chance": 0.25},
 		],
 	},
 	{

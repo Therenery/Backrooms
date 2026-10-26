@@ -147,15 +147,27 @@ static func _tick_warehouse_flicker(lv, delta: float) -> void:
 		var dip: float = 0.0 if lv.rng.randf() < 0.45 else lv.rng.randf_range(0.1, 0.4)
 		for l in lv.lights_all:
 			if is_instance_valid(l) and l is OmniLight3D:
-				l.visible = (dip > 0.05)
-				l.light_energy = float(lv.def.get("light_e", 3.2)) * dip
+				# 分块灯各有自己的能量与外圈可见性（见 chunk_streamer._refresh_light_visibility）。
+				# 事件期间把基准值记在灯上，结束按基准还原；统一写回 def.light_e
+				# 会把外圈灯全部点亮，也会抹掉每盏灯自己的亮度。
+				if not l.has_meta("l1_wh_base_e"):
+					l.set_meta("l1_wh_base_e", l.light_energy)
+					l.set_meta("l1_wh_was_visible", l.visible)
+				l.visible = bool(l.get_meta("l1_wh_was_visible")) and dip > 0.05
+				l.light_energy = float(l.get_meta("l1_wh_base_e")) * dip
 		if lv._wh_flicker_dur <= 0.0:
 			lv._wh_flickering = false
 			lv._wh_blackout_timer = lv.rng.randf_range(40.0, 90.0)
 			for l in lv.lights_all:
-				if is_instance_valid(l) and l is OmniLight3D:
-					l.visible = true
-					l.light_energy = float(lv.def.get("light_e", 3.2))
+				if is_instance_valid(l) and l is OmniLight3D and l.has_meta("l1_wh_base_e"):
+					l.light_energy = float(l.get_meta("l1_wh_base_e"))
+					l.remove_meta("l1_wh_base_e")
+					l.remove_meta("l1_wh_was_visible")
+			# 事件持续期间玩家可能跨块，外圈可见性要按新中心重算，
+			# 不能沿用事件开始时的快照。
+			var cm = lv.get("chunk_mgr")
+			if cm != null:
+				cm._refresh_light_visibility()
 	else:
 		lv._wh_blackout_timer -= delta
 		if lv._wh_blackout_timer <= 0.0:
