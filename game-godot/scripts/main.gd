@@ -574,7 +574,7 @@ func respawn(at_entry := false) -> void:
 	# 不再重新生成整层——旧行为会重撒 initial_loot，
 	# 死一次比找水还划算，纯负反馈。
 	var drop_pos: Vector3 = player.global_position
-	if not at_entry and Game.spawn_point != Vector3.INF:
+	if not at_entry and Game.spawn_point != Vector3.INF and Game.spawn_level == Game.level_id:
 		player.respawn(Game.spawn_point)
 	elif level and is_instance_valid(level):
 		# 回本层入口要直接用层生成器的入口：level.get_spawn() 会优先返回

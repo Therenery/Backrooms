@@ -58,6 +58,7 @@ func save_game(player: Node3D) -> bool:
 		data["pos"] = [player.global_position.x, player.global_position.y, player.global_position.z]
 	if Game.spawn_point != Vector3.INF:
 		data["spawn"] = [Game.spawn_point.x, Game.spawn_point.y, Game.spawn_point.z]
+		data["spawn_level"] = Game.spawn_level
 	var f := FileAccess.open(DIR + "/" + Game.world_name + ".json", FileAccess.WRITE)
 	if f == null:
 		return false
@@ -102,8 +103,12 @@ func apply_loaded(data: Dictionary) -> void:
 	var sp = data.get("spawn")
 	if sp != null and sp.size() == 3:
 		Game.spawn_point = Vector3(sp[0], sp[1], sp[2])
+		# 旧存档没有 spawn_level：把床位归到存档所在层，读档后本层仍可用；
+		# 跨层时会因层级不符而被忽略，避免刷进旧层坐标
+		Game.spawn_level = str(data.get("spawn_level", Game.level_id))
 	else:
 		Game.spawn_point = Vector3.INF
+		Game.spawn_level = ""
 	if get_node_or_null("/root/VFS"):
 		if data.has("vfs") and typeof(data["vfs"]) == TYPE_DICTIONARY:
 			VFS.from_dict(data["vfs"])

@@ -220,6 +220,14 @@ func _bind_scene() -> void:
 	grain = $Grain
 	debug_lbl = $DebugLbl
 	fade = $Fade
+	# 场景里的坐标是按 1280x720 烘死的（Cross 就停在 640,360），
+	# 换分辨率会偏。这里和 _build() 用同一套偏移重新居中，
+	# holder 是全屏 Control，窗口尺寸变化时会触发 resized 重排。
+	_place_center(cross, 0.5, 0.5, 0.0, 0.0, "CrossHolder")
+	_place_center(travel_lbl, 0.5, 1.0, 0.0, -170.0, "TravelHolder")
+	_place_center(msg_box, 0.5, 0.5, 0.0, 140.0, "MsgHolder")
+	_place_center(title_lbl, 0.5, 0.5, 0.0, -60.0, "TitleHolder")
+	_place_center(sub_lbl, 0.5, 0.5, 0.0, 0.0, "TitleHolder")
 	var bl := get_node_or_null("Bars")
 	if bl != null:
 		press_lbl = bl.get_node_or_null("PressLbl")
