@@ -4,6 +4,7 @@
 > 下面以 L0 为样板说明哈希、接缝、流式与性能，Layer 1 的生成器与原页依据见 `docs/L1.md`，
 > Layer 7 的海洋与游泳见 `docs/L7.md`。
 > 下面以 L0 为样板说明哈希、接缝、流式与性能，Layer 1 的生成器与原页依据见 `docs/L1.md`。
+> L10 麦田的地形、水塘、土路、树篱与谷仓见 `docs/L10.md`。
 > 所有数字都是本机 headless 实测（Godot 4.7.2-stable mono，Forward+，种子 20261026），复现命令见文末。
 
 ---
@@ -42,6 +43,7 @@ scripts/world/chunk/
   gen/chunk_outdoor.gd 室外生成器（洞穴/抽象/山巅）
   gen/chunk_ocean.gd   海洋生成器（L7，海床/水面/岛礁地标）
   gen/chunk_suburbs.gd L9 郊区生成器（街道/住宅/院落/地标）
+  gen/chunk_field.gd   L10 麦田生成器（土路/树篱/耕地/农舍/水塘）
 ```
 
 分层的意义：`chunk_data` 与各生成器完全不碰引擎节点，所以探针可以在无场景的情况下把 10 000 块跑完（0.605 ms/块），也可以在将来直接丢进线程池。`chunk_streamer` 是唯一把数据变成节点的地方。
@@ -61,6 +63,7 @@ scripts/world/chunk/
 | L7 | 深海恐惧 | ocean | ocean | 海床 + 逐块水面 + 游泳，见 `docs/L7.md` |
 | L8 | 洞穴系统 | outdoor | cave | |
 | L9 | 郊区 | suburbs | — | 街道/可进入住宅，见 `docs/L9.md` |
+| L10 | 麦田 | field | — | 土路/树篱/耕地/谷仓/水塘，见 `docs/L10.md` |
 | L21 | 编号之门 | maze | fourdoors | |
 | L61 | 零食层 | rooms | snack | |
 | L93 | 山巅 | outdoor | mountain | |
@@ -348,6 +351,13 @@ GODOT="E:/Programz/Godot/Godot_v4.7.2-stable_mono_win64/Godot_v4.7.2-stable_mono
 "$GODOT" --headless --path . --script res://tools/probe_chunk_edges.gd -- --level L7
 "$GODOT" --headless --path . --script res://tools/probe_chunk_connectivity.gd -- --level L7
 "$GODOT" --headless --path . --script res://tools/probe_interact_count.gd -- --level L7
+
+# 性能 / 确定性 / 接缝 / 连通性 / 互动密度（L10 麦田）
+"$GODOT" --headless --path . --script res://tools/probe_chunk_perf.gd -- --level L10
+"$GODOT" --headless --path . --script res://tools/probe_chunk_determinism.gd -- --level L10
+"$GODOT" --headless --path . --script res://tools/probe_chunk_edges.gd -- --level L10
+"$GODOT" --headless --path . --script res://tools/probe_chunk_connectivity.gd -- --level L10
+"$GODOT" --headless --path . --script res://tools/probe_interact_count.gd -- --level L10
 
 # 运行时集成（真建 L0、真走、真卸载）
 "$GODOT" --headless --path . --script res://tools/probe_chunk_live.gd

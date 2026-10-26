@@ -54,7 +54,9 @@ const LOOK := {
 		"fog_tint": Color(0.55, 0.75, 0.85), "grain": 0.016, "vig": 0.16},
 	"L8": {"exp": 1.00, "tint": Color(1.00, 0.98, 0.94), "amb_mult": 4.0},
 	"L9": {"exp": 1.05, "tint": Color(0.97, 0.99, 1.04), "amb_mult": 1.50},
-	"L10": {"exp": 0.92, "tint": Color(0.99, 1.00, 0.97)},
+	# L10 麦田：阴天正午。曝光与环境光按「厚云层下的漫射天光」抬一档，
+	# 定向光不刺眼，谷仓里的马灯才有可见的光池。
+	"L10": {"exp": 0.95, "tint": Color(0.99, 1.00, 0.97), "amb_mult": 1.35},
 	# L11 冷青：不夜城夜景
 	"L11": {"exp": 0.92, "contrast": 1.05, "sat": 0.90, "tint": Color(0.97, 0.99, 1.04),
 		"ssao": 1.35, "vol": 0.0, "lift": 0.008, "grain": 0.018, "vig": 0.14},
@@ -108,10 +110,12 @@ static func make_env(lv: Node3D) -> void:
 		var sm := ProceduralSkyMaterial.new()
 		match visual_builder:
 			"field":
-				sm.sky_top_color = def.get("sky_top", Color(0.62, 0.66, 0.70))
-				sm.sky_horizon_color = def.get("sky_horizon", Color(0.80, 0.80, 0.78))
-				sm.ground_bottom_color = Color(0.55, 0.50, 0.40)
-				sm.ground_horizon_color = Color(0.75, 0.72, 0.65)
+				# 原页：overcast, leaden sky。天空没有可见日面，光从整片云层下来。
+				sm.sky_top_color = def.get("sky_top", Color(0.33, 0.35, 0.38))
+				sm.sky_horizon_color = def.get("sky_horizon", Color(0.50, 0.52, 0.53))
+				sm.ground_bottom_color = Color(0.26, 0.28, 0.17)
+				sm.ground_horizon_color = Color(0.47, 0.49, 0.43)
+				sm.sun_angle_max = 0.0
 			"city":
 				sm.sky_top_color = def.get("sky_top", Color(0.05, 0.07, 0.12))
 				sm.sky_horizon_color = def.get("sky_horizon", Color(0.16, 0.20, 0.30))
