@@ -18,7 +18,7 @@ dest_files=["res://.godot/imported/albedo.png-a386f1a1a8c11e8e0f89a8f38d22c925.s
 
 compress/mode=2
 compress/high_quality=false
-compress/lossy_quality=0.7
+compress/lossy_quality=0.85
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0
 compress/hdr_compression=1

@@ -3,22 +3,21 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://cwvcfswxwow3x"
-path.s3tc="res://.godot/imported/sofa_03_nor_gl_1k.jpg-42d30b6ea34e962a38a814c7fd55d6d0.s3tc.ctex"
+path="res://.godot/imported/sofa_03_nor_gl_1k.jpg-42d30b6ea34e962a38a814c7fd55d6d0.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
-"vram_texture": true
+"vram_texture": false
 }
 
 [deps]
 
 source_file="res://assets/models/imported/props/sofa_03/textures/sofa_03_nor_gl_1k.jpg"
-dest_files=["res://.godot/imported/sofa_03_nor_gl_1k.jpg-42d30b6ea34e962a38a814c7fd55d6d0.s3tc.ctex"]
+dest_files=["res://.godot/imported/sofa_03_nor_gl_1k.jpg-42d30b6ea34e962a38a814c7fd55d6d0.ctex"]
 
 [params]
 
-compress/mode=2
+compress/mode=1
 compress/high_quality=false
-compress/lossy_quality=0.7
+compress/lossy_quality=0.8
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0
 compress/hdr_compression=1

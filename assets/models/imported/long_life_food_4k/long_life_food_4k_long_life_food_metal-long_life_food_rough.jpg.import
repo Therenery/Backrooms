@@ -3,10 +3,9 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://bdmuk1tlliltw"
-path.s3tc="res://.godot/imported/long_life_food_4k_long_life_food_metal-long_life_food_rough.jpg-1ced51d7291ab377c2023e7659d7b520.s3tc.ctex"
+path="res://.godot/imported/long_life_food_4k_long_life_food_metal-long_life_food_rough.jpg-1ced51d7291ab377c2023e7659d7b520.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
-"vram_texture": true
+"vram_texture": false
 }
 generator_parameters={
 "md5": "ebb9dfede3512755b6d67e452ec35c79"
@@ -15,13 +14,13 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models/imported/long_life_food_4k/long_life_food_4k_long_life_food_metal-long_life_food_rough.jpg"
-dest_files=["res://.godot/imported/long_life_food_4k_long_life_food_metal-long_life_food_rough.jpg-1ced51d7291ab377c2023e7659d7b520.s3tc.ctex"]
+dest_files=["res://.godot/imported/long_life_food_4k_long_life_food_metal-long_life_food_rough.jpg-1ced51d7291ab377c2023e7659d7b520.ctex"]
 
 [params]
 
-compress/mode=2
+compress/mode=1
 compress/high_quality=false
-compress/lossy_quality=0.7
+compress/lossy_quality=0.8
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0
 compress/hdr_compression=1
@@ -40,5 +39,5 @@ process/premult_alpha=false
 process/normal_map_invert_y=false
 process/hdr_as_srgb=false
 process/hdr_clamp_exposure=false
-process/size_limit=1024
+process/size_limit=0
 detect_3d/compress_to=1

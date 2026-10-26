@@ -3,22 +3,21 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://bxub0v8mvvb7l"
-path.s3tc="res://.godot/imported/metal_trash_can_rust_diff_1k.jpg-760320e80968c57cc92560dd03eb9b8c.s3tc.ctex"
+path="res://.godot/imported/metal_trash_can_rust_diff_1k.jpg-760320e80968c57cc92560dd03eb9b8c.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
-"vram_texture": true
+"vram_texture": false
 }
 
 [deps]
 
 source_file="res://assets/models/imported/props/metal_trash_can/textures/metal_trash_can_rust_diff_1k.jpg"
-dest_files=["res://.godot/imported/metal_trash_can_rust_diff_1k.jpg-760320e80968c57cc92560dd03eb9b8c.s3tc.ctex"]
+dest_files=["res://.godot/imported/metal_trash_can_rust_diff_1k.jpg-760320e80968c57cc92560dd03eb9b8c.ctex"]
 
 [params]
 
-compress/mode=2
+compress/mode=1
 compress/high_quality=false
-compress/lossy_quality=0.7
+compress/lossy_quality=0.8
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0
 compress/hdr_compression=1

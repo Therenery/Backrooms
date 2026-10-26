@@ -3,10 +3,9 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://bpryyiqliw6iy"
-path.s3tc="res://.godot/imported/stairs__stairs_2x2_carpet_c.jpg-35a5720b09281b319626b42e4dafc58e.s3tc.ctex"
+path="res://.godot/imported/stairs__stairs_2x2_carpet_c.jpg-35a5720b09281b319626b42e4dafc58e.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
-"vram_texture": true
+"vram_texture": false
 }
 generator_parameters={
 "md5": "4ed5f63c5b9b7eac4e17309c84ff5eba"
@@ -15,13 +14,13 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models/imported/backrooms_kit/stairs__stairs_2x2_carpet_c.jpg"
-dest_files=["res://.godot/imported/stairs__stairs_2x2_carpet_c.jpg-35a5720b09281b319626b42e4dafc58e.s3tc.ctex"]
+dest_files=["res://.godot/imported/stairs__stairs_2x2_carpet_c.jpg-35a5720b09281b319626b42e4dafc58e.ctex"]
 
 [params]
 
-compress/mode=2
+compress/mode=1
 compress/high_quality=false
-compress/lossy_quality=0.7
+compress/lossy_quality=0.8
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0
 compress/hdr_compression=1
@@ -40,5 +39,5 @@ process/premult_alpha=false
 process/normal_map_invert_y=false
 process/hdr_as_srgb=false
 process/hdr_clamp_exposure=false
-process/size_limit=1024
-detect_3d/compress_to=0
+process/size_limit=0
+detect_3d/compress_to=1

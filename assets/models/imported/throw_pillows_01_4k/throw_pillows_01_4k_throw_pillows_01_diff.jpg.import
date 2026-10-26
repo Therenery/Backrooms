@@ -3,10 +3,9 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://djjjr0wdng2x0"
-path.s3tc="res://.godot/imported/throw_pillows_01_4k_throw_pillows_01_diff.jpg-aafeb5734599d0346e087f177e484ca0.s3tc.ctex"
+path="res://.godot/imported/throw_pillows_01_4k_throw_pillows_01_diff.jpg-aafeb5734599d0346e087f177e484ca0.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
-"vram_texture": true
+"vram_texture": false
 }
 generator_parameters={
 "md5": "45d7ca794b9fe684355f81b5387eb329"
@@ -15,13 +14,13 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models/imported/throw_pillows_01_4k/throw_pillows_01_4k_throw_pillows_01_diff.jpg"
-dest_files=["res://.godot/imported/throw_pillows_01_4k_throw_pillows_01_diff.jpg-aafeb5734599d0346e087f177e484ca0.s3tc.ctex"]
+dest_files=["res://.godot/imported/throw_pillows_01_4k_throw_pillows_01_diff.jpg-aafeb5734599d0346e087f177e484ca0.ctex"]
 
 [params]
 
-compress/mode=2
+compress/mode=1
 compress/high_quality=false
-compress/lossy_quality=0.7
+compress/lossy_quality=0.8
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0
 compress/hdr_compression=1
@@ -40,5 +39,5 @@ process/premult_alpha=false
 process/normal_map_invert_y=false
 process/hdr_as_srgb=false
 process/hdr_clamp_exposure=false
-process/size_limit=1024
+process/size_limit=0
 detect_3d/compress_to=1

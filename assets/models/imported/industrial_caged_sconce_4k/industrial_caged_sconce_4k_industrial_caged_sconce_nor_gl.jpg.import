@@ -3,10 +3,9 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://bkm4g6qi4r3nh"
-path.s3tc="res://.godot/imported/industrial_caged_sconce_4k_industrial_caged_sconce_nor_gl.jpg-339651717798e9efdb879eb841e2b853.s3tc.ctex"
+path="res://.godot/imported/industrial_caged_sconce_4k_industrial_caged_sconce_nor_gl.jpg-339651717798e9efdb879eb841e2b853.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
-"vram_texture": true
+"vram_texture": false
 }
 generator_parameters={
 "md5": "6f9c4117c20ed80c55f06346767ef100"
@@ -15,17 +14,17 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models/imported/industrial_caged_sconce_4k/industrial_caged_sconce_4k_industrial_caged_sconce_nor_gl.jpg"
-dest_files=["res://.godot/imported/industrial_caged_sconce_4k_industrial_caged_sconce_nor_gl.jpg-339651717798e9efdb879eb841e2b853.s3tc.ctex"]
+dest_files=["res://.godot/imported/industrial_caged_sconce_4k_industrial_caged_sconce_nor_gl.jpg-339651717798e9efdb879eb841e2b853.ctex"]
 
 [params]
 
-compress/mode=2
+compress/mode=1
 compress/high_quality=false
-compress/lossy_quality=0.7
+compress/lossy_quality=0.8
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0
 compress/hdr_compression=1
-compress/normal_map=1
+compress/normal_map=0
 compress/channel_pack=0
 mipmaps/generate=true
 mipmaps/limit=-1
@@ -40,5 +39,5 @@ process/premult_alpha=false
 process/normal_map_invert_y=false
 process/hdr_as_srgb=false
 process/hdr_clamp_exposure=false
-process/size_limit=1024
+process/size_limit=0
 detect_3d/compress_to=1

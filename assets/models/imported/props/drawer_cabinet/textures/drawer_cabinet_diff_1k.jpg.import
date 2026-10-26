@@ -3,22 +3,21 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://cx8tu0wkbjked"
-path.s3tc="res://.godot/imported/drawer_cabinet_diff_1k.jpg-df2043280e6d3117b4c5640803dfe8f7.s3tc.ctex"
+path="res://.godot/imported/drawer_cabinet_diff_1k.jpg-df2043280e6d3117b4c5640803dfe8f7.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
-"vram_texture": true
+"vram_texture": false
 }
 
 [deps]
 
 source_file="res://assets/models/imported/props/drawer_cabinet/textures/drawer_cabinet_diff_1k.jpg"
-dest_files=["res://.godot/imported/drawer_cabinet_diff_1k.jpg-df2043280e6d3117b4c5640803dfe8f7.s3tc.ctex"]
+dest_files=["res://.godot/imported/drawer_cabinet_diff_1k.jpg-df2043280e6d3117b4c5640803dfe8f7.ctex"]
 
 [params]
 
-compress/mode=2
+compress/mode=1
 compress/high_quality=false
-compress/lossy_quality=0.7
+compress/lossy_quality=0.8
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0
 compress/hdr_compression=1

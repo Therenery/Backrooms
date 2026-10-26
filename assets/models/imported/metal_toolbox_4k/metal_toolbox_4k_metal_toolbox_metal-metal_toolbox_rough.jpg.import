@@ -3,10 +3,9 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://bo25nyi15huwn"
-path.s3tc="res://.godot/imported/metal_toolbox_4k_metal_toolbox_metal-metal_toolbox_rough.jpg-33d8d5c6df06d8cfc7945b24f651bfa5.s3tc.ctex"
+path="res://.godot/imported/metal_toolbox_4k_metal_toolbox_metal-metal_toolbox_rough.jpg-33d8d5c6df06d8cfc7945b24f651bfa5.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
-"vram_texture": true
+"vram_texture": false
 }
 generator_parameters={
 "md5": "0ddfb5e7f5dac4b9480b2d91f4fcb8b2"
@@ -15,13 +14,13 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models/imported/metal_toolbox_4k/metal_toolbox_4k_metal_toolbox_metal-metal_toolbox_rough.jpg"
-dest_files=["res://.godot/imported/metal_toolbox_4k_metal_toolbox_metal-metal_toolbox_rough.jpg-33d8d5c6df06d8cfc7945b24f651bfa5.s3tc.ctex"]
+dest_files=["res://.godot/imported/metal_toolbox_4k_metal_toolbox_metal-metal_toolbox_rough.jpg-33d8d5c6df06d8cfc7945b24f651bfa5.ctex"]
 
 [params]
 
-compress/mode=2
+compress/mode=1
 compress/high_quality=false
-compress/lossy_quality=0.7
+compress/lossy_quality=0.8
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0
 compress/hdr_compression=1
@@ -40,5 +39,5 @@ process/premult_alpha=false
 process/normal_map_invert_y=false
 process/hdr_as_srgb=false
 process/hdr_clamp_exposure=false
-process/size_limit=1024
+process/size_limit=0
 detect_3d/compress_to=1

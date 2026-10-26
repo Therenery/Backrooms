@@ -18,7 +18,7 @@ dest_files=["res://.godot/imported/dirty_carpet_diff_1k.jpg-633932f5e8b6534f0662
 
 compress/mode=2
 compress/high_quality=false
-compress/lossy_quality=0.7
+compress/lossy_quality=0.85
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0
 compress/hdr_compression=1

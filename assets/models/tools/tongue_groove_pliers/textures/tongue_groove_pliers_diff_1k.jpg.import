@@ -3,22 +3,21 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://bs6guu1celaco"
-path.s3tc="res://.godot/imported/tongue_groove_pliers_diff_1k.jpg-13cdaad3033c2bd1c267fbf59446e1d2.s3tc.ctex"
+path="res://.godot/imported/tongue_groove_pliers_diff_1k.jpg-13cdaad3033c2bd1c267fbf59446e1d2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
-"vram_texture": true
+"vram_texture": false
 }
 
 [deps]
 
 source_file="res://assets/models/tools/tongue_groove_pliers/textures/tongue_groove_pliers_diff_1k.jpg"
-dest_files=["res://.godot/imported/tongue_groove_pliers_diff_1k.jpg-13cdaad3033c2bd1c267fbf59446e1d2.s3tc.ctex"]
+dest_files=["res://.godot/imported/tongue_groove_pliers_diff_1k.jpg-13cdaad3033c2bd1c267fbf59446e1d2.ctex"]
 
 [params]
 
-compress/mode=2
+compress/mode=1
 compress/high_quality=false
-compress/lossy_quality=0.7
+compress/lossy_quality=0.8
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0
 compress/hdr_compression=1

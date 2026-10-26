@@ -7,9 +7,10 @@ const POOL_3D_SIZE := 24
 const POOL_2D_SIZE := 8
 const AMB_FADE_DUR := 1.5
 
-var _samples: Dictionary = {}
-var _footsteps: Dictionary = {} # surface -> Array[AudioStream]
-var _random_groups: Dictionary = {} # group_name -> Array[AudioStream]
+var _samples: Dictionary = {}     # 已加载的流（懒加载缓存）
+var _paths: Dictionary = {}       # 别名键 -> 相对路径
+var _group_paths: Dictionary = {} # 随机组名 -> Array[相对路径]
+var _footsteps_paths: Dictionary = {} # 地表 -> Array[相对路径]
 
 var _pool_3d: Array[AudioStreamPlayer3D] = []
 var _pool_3d_idx := 0
@@ -32,24 +33,72 @@ var _current_amb_key := ""
 ## 一个音效都放不出来。所以正式包必须走这份显式清单，不能再依赖运行时目录扫描。
 const Manifest := preload("res://scripts/core/audio_manifest.gd")
 
+## 冷启动优化：启动时只建索引（键 -> 相对路径、分组、脚步地表表），不加载流。
+## 每条 ogg 在第一次真正被播放时才 load（~几十 ms 一次，且只发生一次）。
+## UI 必需的 hover/click 在启动后下一帧异步补载，避免第一次点击卡顿。
+var _pending_preload: Array = ["hover", "click"]
+
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
-	if not _load_from_manifest():
-		_scan_and_load_samples("res://assets/audio")
-	print("[Audio] 音频素材预加载完成，共 ", _samples.size(), " 个索引键")
+	_build_index()
 	_init_pools()
 	_init_ambience_players()
+	_preload_ui_keys.call_deferred()
 
-func _load_from_manifest() -> bool:
-	for rel in Manifest.FILES:
-		var key := str(rel)
-		var stream := load("res://assets/audio/" + key + ".ogg") as AudioStream
-		if stream == null:
-			continue
-		_register(key, stream)
-	return not _samples.is_empty()
+## 启动后下一帧异步补载 UI 必需音效
+func _preload_ui_keys() -> void:
+	for k in _pending_preload:
+		get_sample(k)
+	_pending_preload = []
 
-## 把一个音频流登记进索引，并按目录前缀分好组
+## 只建索引不加载：读清单里的文件名，把别名键、分组、脚步表都挂好
+func _build_index() -> void:
+	var rels: Array = []
+	if not Manifest.FILES.is_empty():
+		rels = Manifest.FILES
+	else:
+		rels = _scan_rel_names("res://assets/audio")
+	for rel in rels:
+		rel = str(rel)
+		var base: String = rel.get_file()
+		_paths[rel] = rel
+		_paths[base] = rel
+		_paths["res://assets/audio/" + rel + ".ogg"] = rel
+		if rel.begins_with("footstep/"):
+			var surf: String = base.split("_")[0]
+			if not _footsteps_paths.has(surf):
+				_footsteps_paths[surf] = []
+			_footsteps_paths[surf].append(rel)
+		elif rel.begins_with("door/"):
+			_add_group_path("door/" + base.split("_")[0], rel)
+		elif rel.begins_with("entity/") or rel.begins_with("glitch/") or rel.begins_with("world/") or rel.begins_with("amb/"):
+			_add_group_path(base.split("_")[0], rel)
+
+## 编辑器里的兜底：没有清单时扫目录拿相对路径（不加载）
+func _scan_rel_names(dir_path: String) -> Array:
+	var out: Array = []
+	var d := DirAccess.open(dir_path)
+	if d == null:
+		push_warning("[Audio] 无法打开音频目录: " + dir_path)
+		return out
+	d.list_dir_begin()
+	var file_name := d.get_next()
+	while file_name != "":
+		if d.current_is_dir():
+			if not file_name.begins_with("."):
+				out.append_array(_scan_rel_names(dir_path.path_join(file_name)))
+		elif file_name.ends_with(".ogg"):
+			out.append(dir_path.trim_prefix("res://assets/audio/").path_join(file_name).trim_suffix(".ogg"))
+		file_name = d.get_next()
+	d.list_dir_end()
+	return out
+
+func _add_group_path(grp: String, rel: String) -> void:
+	if not _group_paths.has(grp):
+		_group_paths[grp] = []
+	_group_paths[grp].append(rel)
+
+## 把一个已加载的音频流登记进缓存（懒加载落点）
 func _register(rel: String, stream: AudioStream) -> void:
 	var base := rel.get_file()
 	# 环境底噪设 loop=true
@@ -58,40 +107,6 @@ func _register(rel: String, stream: AudioStream) -> void:
 	_samples[rel] = stream
 	_samples[base] = stream
 	_samples["res://assets/audio/" + rel + ".ogg"] = stream
-	if rel.begins_with("footstep/"):
-		var surf: String = base.split("_")[0]
-		if not _footsteps.has(surf):
-			_footsteps[surf] = []
-		_footsteps[surf].append(stream)
-	elif rel.begins_with("door/"):
-		_add_group("door/" + base.split("_")[0], stream)
-	elif rel.begins_with("entity/") or rel.begins_with("glitch/") or rel.begins_with("world/") or rel.begins_with("amb/"):
-		_add_group(base.split("_")[0], stream)
-
-func _add_group(grp: String, stream: AudioStream) -> void:
-	if not _random_groups.has(grp):
-		_random_groups[grp] = []
-	_random_groups[grp].append(stream)
-
-## 编辑器里的兜底：没有清单时直接扫目录
-func _scan_and_load_samples(dir_path: String) -> void:
-	var d := DirAccess.open(dir_path)
-	if d == null:
-		push_warning("[Audio] 无法打开音频目录: " + dir_path)
-		return
-	d.list_dir_begin()
-	var file_name := d.get_next()
-	while file_name != "":
-		if d.current_is_dir():
-			if not file_name.begins_with("."):
-				_scan_and_load_samples(dir_path.path_join(file_name))
-		elif file_name.ends_with(".ogg"):
-			var full_path := dir_path.path_join(file_name)
-			var stream := load(full_path) as AudioStream
-			if stream != null:
-				_register(full_path.trim_prefix("res://assets/audio/").trim_suffix(".ogg"), stream)
-		file_name = d.get_next()
-	d.list_dir_end()
 
 ## 初始化 24 个 3D 播放器 + 8 个 2D 播放器
 func _init_pools() -> void:
@@ -124,18 +139,29 @@ func _init_ambience_players() -> void:
 		add_child(ap)
 		_amb_players.append(ap)
 
-## 获取音效资源
+## 获取音效资源（懒加载：第一次取才 load，之后走缓存）
 func get_sample(sname: String) -> AudioStream:
 	var clean := sname.trim_prefix("res://assets/audio/").trim_suffix(".ogg")
 	if _samples.has(clean):
 		return _samples[clean]
 	if _samples.has(sname):
 		return _samples[sname]
-	# 检查随机组
-	if _random_groups.has(clean):
-		var arr: Array = _random_groups[clean]
+	# 未加载：按索引路径现载
+	var rel := ""
+	if _paths.has(clean):
+		rel = str(_paths[clean])
+	elif _paths.has(sname):
+		rel = str(_paths[sname])
+	if rel != "":
+		var stream := load("res://assets/audio/" + rel + ".ogg") as AudioStream
+		if stream != null:
+			_register(rel, stream)
+			return stream
+	# 随机组：按组名取一条，现载并缓存
+	if _group_paths.has(clean):
+		var arr: Array = _group_paths[clean]
 		if not arr.is_empty():
-			return arr[randi() % arr.size()]
+			return get_sample(str(arr[randi() % arr.size()]))
 	return null
 
 ## ------------------------------------------------------------------ 对外接口
@@ -185,12 +211,14 @@ func play_at_player(name: String, vol_db := 0.0, pitch := 1.0) -> AudioStreamPla
 ## 按地面材质挑 footstep/<surface>_N，随机变调 ±8%
 func footstep(surface: String) -> void:
 	var key := surface.to_lower().strip_edges()
-	var arr: Array = _footsteps.get(key, [])
-	if arr.is_empty():
-		arr = _footsteps.get("concrete", [])
-	if arr.is_empty():
+	var paths: Array = _footsteps_paths.get(key, [])
+	if paths.is_empty():
+		paths = _footsteps_paths.get("concrete", [])
+	if paths.is_empty():
 		return
-	var stream: AudioStream = arr[randi() % arr.size()]
+	var stream: AudioStream = get_sample(str(paths[randi() % paths.size()]))
+	if stream == null:
+		return
 	var pitch := randf_range(0.92, 1.08)
 	var p := _alloc_2d()
 	p.bus = &"SFX"
@@ -289,11 +317,11 @@ func ambience(def: Dictionary) -> void:
 	_amb_fade_t = 0.0
 
 func _pick_amb_stream(prefix: String, level_id: String) -> AudioStream:
-	var arr: Array = _random_groups.get(prefix, [])
+	var arr: Array = _group_paths.get(prefix, [])
 	if arr.is_empty():
 		return null
 	var idx: int = abs(level_id.hash()) % arr.size()
-	return arr[idx]
+	return get_sample(str(arr[idx]))
 
 func _process(delta: float) -> void:
 	if not _amb_fading:

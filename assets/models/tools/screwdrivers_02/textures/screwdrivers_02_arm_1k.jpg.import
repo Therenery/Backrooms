@@ -3,22 +3,21 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://t4ruewnphtlq"
-path.s3tc="res://.godot/imported/screwdrivers_02_arm_1k.jpg-685a09b54c976c10f07f7dfa23e76e86.s3tc.ctex"
+path="res://.godot/imported/screwdrivers_02_arm_1k.jpg-685a09b54c976c10f07f7dfa23e76e86.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
-"vram_texture": true
+"vram_texture": false
 }
 
 [deps]
 
 source_file="res://assets/models/tools/screwdrivers_02/textures/screwdrivers_02_arm_1k.jpg"
-dest_files=["res://.godot/imported/screwdrivers_02_arm_1k.jpg-685a09b54c976c10f07f7dfa23e76e86.s3tc.ctex"]
+dest_files=["res://.godot/imported/screwdrivers_02_arm_1k.jpg-685a09b54c976c10f07f7dfa23e76e86.ctex"]
 
 [params]
 
-compress/mode=2
+compress/mode=1
 compress/high_quality=false
-compress/lossy_quality=0.7
+compress/lossy_quality=0.8
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0
 compress/hdr_compression=1

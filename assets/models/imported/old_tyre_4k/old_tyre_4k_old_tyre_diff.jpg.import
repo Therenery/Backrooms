@@ -3,10 +3,9 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://chqm5jdwbt81g"
-path.s3tc="res://.godot/imported/old_tyre_4k_old_tyre_diff.jpg-f9b915d2a3260bc0b40510ecaa31b350.s3tc.ctex"
+path="res://.godot/imported/old_tyre_4k_old_tyre_diff.jpg-f9b915d2a3260bc0b40510ecaa31b350.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
-"vram_texture": true
+"vram_texture": false
 }
 generator_parameters={
 "md5": "3aff4076f65945a0a53792e811abc6bc"
@@ -15,13 +14,13 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models/imported/old_tyre_4k/old_tyre_4k_old_tyre_diff.jpg"
-dest_files=["res://.godot/imported/old_tyre_4k_old_tyre_diff.jpg-f9b915d2a3260bc0b40510ecaa31b350.s3tc.ctex"]
+dest_files=["res://.godot/imported/old_tyre_4k_old_tyre_diff.jpg-f9b915d2a3260bc0b40510ecaa31b350.ctex"]
 
 [params]
 
-compress/mode=2
+compress/mode=1
 compress/high_quality=false
-compress/lossy_quality=0.7
+compress/lossy_quality=0.8
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0
 compress/hdr_compression=1
@@ -40,5 +39,5 @@ process/premult_alpha=false
 process/normal_map_invert_y=false
 process/hdr_as_srgb=false
 process/hdr_clamp_exposure=false
-process/size_limit=1024
+process/size_limit=0
 detect_3d/compress_to=1

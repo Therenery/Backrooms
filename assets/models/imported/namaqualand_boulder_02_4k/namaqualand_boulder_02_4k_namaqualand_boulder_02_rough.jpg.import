@@ -3,10 +3,9 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://d4nnfx51o7jng"
-path.s3tc="res://.godot/imported/namaqualand_boulder_02_4k_namaqualand_boulder_02_rough.jpg-fb7f334d17be78b87d3a14d31083f56a.s3tc.ctex"
+path="res://.godot/imported/namaqualand_boulder_02_4k_namaqualand_boulder_02_rough.jpg-fb7f334d17be78b87d3a14d31083f56a.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
-"vram_texture": true
+"vram_texture": false
 }
 generator_parameters={
 "md5": "af44c184bafc4ca4912a3c0f7d2e391b"
@@ -15,13 +14,13 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models/imported/namaqualand_boulder_02_4k/namaqualand_boulder_02_4k_namaqualand_boulder_02_rough.jpg"
-dest_files=["res://.godot/imported/namaqualand_boulder_02_4k_namaqualand_boulder_02_rough.jpg-fb7f334d17be78b87d3a14d31083f56a.s3tc.ctex"]
+dest_files=["res://.godot/imported/namaqualand_boulder_02_4k_namaqualand_boulder_02_rough.jpg-fb7f334d17be78b87d3a14d31083f56a.ctex"]
 
 [params]
 
-compress/mode=2
+compress/mode=1
 compress/high_quality=false
-compress/lossy_quality=0.7
+compress/lossy_quality=0.8
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0
 compress/hdr_compression=1
@@ -40,5 +39,5 @@ process/premult_alpha=false
 process/normal_map_invert_y=false
 process/hdr_as_srgb=false
 process/hdr_clamp_exposure=false
-process/size_limit=1024
+process/size_limit=0
 detect_3d/compress_to=1

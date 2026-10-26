@@ -92,3 +92,32 @@
 L1 从 87.1 → 91.5 fps，L5 从 82.7 → 93.6 fps。三层全部达标，有余量。
 
 全层冒烟：3 种子 × 全层级，0 脚本错误（`tools/smoke_levels.gd`）。
+## 冷启动实测（2026-10-26，瘦身轮）
+
+数据来源：`tools/accept_flow.gd --mode=boot`（headless，SLIM_BOOT_PROFILE=1 可复跑分相计时），
+主菜单就绪以菜单面板可见、可点击为准。
+
+| 阶段 | 优化前 | 优化后 |
+|---|---|---|
+| 进程内冷启动（含 autoload） | 3063 ms | **1225 ms** |
+| 场景实例化 → 菜单就绪 | 2853 ms | 1177 ms |
+| autoload 阶段（音频 279 键预载等） | ~210 ms | ~50 ms（只建索引，流按需载） |
+| main.tscn 加载+脚本编译链 | ~1.6 s | ~0.3 s（player.tscn / level.gd 改按需） |
+| UI 构建批 | 1259 ms | 886 ms（其中 ~590 ms 延后一帧） |
+
+### 改动点
+
+1. **音频懒加载**（scripts/core/audio.gd）：启动只建索引（键→路径、随机组、脚步地表表），
+   每条 ogg 第一次播放时才 load；hover/click 启动后下一帧异步补载，避免首点卡顿。
+2. **按需加载玩家与层级脚本**（scripts/main.gd）：player.tscn 与 level.gd（含整条
+   geom/gen/props/entities 编译链）改到进入游戏时加载，主菜单路径不再背这些包。
+3. **UI 分两批**（scripts/main.gd）：hud/menus/settings/post_fx/sanity_fx 立即建；
+   inv/chat/computer/trade/writer 延后一帧建（未构建按"未打开"处理，调用点已加防护）。
+4. **菜单 3D 走廊背景延后一帧**（scripts/ui/menus.gd）：菜单文字先画，走廊下一帧补上。
+
+### 回归验证
+
+- `accept_flow --mode=boot`：FLOW_MENU_TO_GAME_TO_MENU_OK，0 脚本错误
+- `accept_levels`：36 层 × 2 种子 NO_FAILS
+- `accept_patrol L0 30s`：BAD=0
+- 导出包（exe 109M + pck 260M）：headless 900 帧冒烟 0 脚本错误；真实窗口实跑 3 分钟无自退

@@ -3,10 +3,9 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://bst8ep1x7t8if"
-path.s3tc="res://.godot/imported/vintage_telephone_wall_clock_4k_vintage_telephone_wall_clock_metal-vintage_telephone_wall_clock_rough.jpg-5fa06dd910c80e9c25f622d44b385e2b.s3tc.ctex"
+path="res://.godot/imported/vintage_telephone_wall_clock_4k_vintage_telephone_wall_clock_metal-vintage_telephone_wall_clock_rough.jpg-5fa06dd910c80e9c25f622d44b385e2b.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
-"vram_texture": true
+"vram_texture": false
 }
 generator_parameters={
 "md5": "1e64bfb23982f176ba9cd06d1e4431c7"
@@ -15,13 +14,13 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models/imported/vintage_telephone_wall_clock_4k/vintage_telephone_wall_clock_4k_vintage_telephone_wall_clock_metal-vintage_telephone_wall_clock_rough.jpg"
-dest_files=["res://.godot/imported/vintage_telephone_wall_clock_4k_vintage_telephone_wall_clock_metal-vintage_telephone_wall_clock_rough.jpg-5fa06dd910c80e9c25f622d44b385e2b.s3tc.ctex"]
+dest_files=["res://.godot/imported/vintage_telephone_wall_clock_4k_vintage_telephone_wall_clock_metal-vintage_telephone_wall_clock_rough.jpg-5fa06dd910c80e9c25f622d44b385e2b.ctex"]
 
 [params]
 
-compress/mode=2
+compress/mode=1
 compress/high_quality=false
-compress/lossy_quality=0.7
+compress/lossy_quality=0.8
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0
 compress/hdr_compression=1
@@ -40,5 +39,5 @@ process/premult_alpha=false
 process/normal_map_invert_y=false
 process/hdr_as_srgb=false
 process/hdr_clamp_exposure=false
-process/size_limit=1024
+process/size_limit=0
 detect_3d/compress_to=1

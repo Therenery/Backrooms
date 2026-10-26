@@ -3,22 +3,21 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://04lspwwq2ej3"
-path.s3tc="res://.godot/imported/throw_pillows_01_diff_1k.jpg-f4af82b0f6ed34340fa36b13c4936b2d.s3tc.ctex"
+path="res://.godot/imported/throw_pillows_01_diff_1k.jpg-f4af82b0f6ed34340fa36b13c4936b2d.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
-"vram_texture": true
+"vram_texture": false
 }
 
 [deps]
 
 source_file="res://assets/models/interior/throw_pillows_01/textures/throw_pillows_01_diff_1k.jpg"
-dest_files=["res://.godot/imported/throw_pillows_01_diff_1k.jpg-f4af82b0f6ed34340fa36b13c4936b2d.s3tc.ctex"]
+dest_files=["res://.godot/imported/throw_pillows_01_diff_1k.jpg-f4af82b0f6ed34340fa36b13c4936b2d.ctex"]
 
 [params]
 
-compress/mode=2
+compress/mode=1
 compress/high_quality=false
-compress/lossy_quality=0.7
+compress/lossy_quality=0.8
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0
 compress/hdr_compression=1

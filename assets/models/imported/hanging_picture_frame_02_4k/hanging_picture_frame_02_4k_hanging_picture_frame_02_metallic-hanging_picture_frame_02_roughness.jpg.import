@@ -3,10 +3,9 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://jev8cvap7pgx"
-path.s3tc="res://.godot/imported/hanging_picture_frame_02_4k_hanging_picture_frame_02_metallic-hanging_picture_frame_02_roughness.jpg-92d1d474ab7e2e9e7cdfceac2b0ec3c4.s3tc.ctex"
+path="res://.godot/imported/hanging_picture_frame_02_4k_hanging_picture_frame_02_metallic-hanging_picture_frame_02_roughness.jpg-92d1d474ab7e2e9e7cdfceac2b0ec3c4.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
-"vram_texture": true
+"vram_texture": false
 }
 generator_parameters={
 "md5": "175b6ec28696ae2ec9d5e59d7294438c"
@@ -15,13 +14,13 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models/imported/hanging_picture_frame_02_4k/hanging_picture_frame_02_4k_hanging_picture_frame_02_metallic-hanging_picture_frame_02_roughness.jpg"
-dest_files=["res://.godot/imported/hanging_picture_frame_02_4k_hanging_picture_frame_02_metallic-hanging_picture_frame_02_roughness.jpg-92d1d474ab7e2e9e7cdfceac2b0ec3c4.s3tc.ctex"]
+dest_files=["res://.godot/imported/hanging_picture_frame_02_4k_hanging_picture_frame_02_metallic-hanging_picture_frame_02_roughness.jpg-92d1d474ab7e2e9e7cdfceac2b0ec3c4.ctex"]
 
 [params]
 
-compress/mode=2
+compress/mode=1
 compress/high_quality=false
-compress/lossy_quality=0.7
+compress/lossy_quality=0.8
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0
 compress/hdr_compression=1
@@ -40,5 +39,5 @@ process/premult_alpha=false
 process/normal_map_invert_y=false
 process/hdr_as_srgb=false
 process/hdr_clamp_exposure=false
-process/size_limit=1024
+process/size_limit=0
 detect_3d/compress_to=1

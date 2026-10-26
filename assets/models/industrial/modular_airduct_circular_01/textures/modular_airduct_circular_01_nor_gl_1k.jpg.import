@@ -3,22 +3,21 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://dguya7c70hh43"
-path.s3tc="res://.godot/imported/modular_airduct_circular_01_nor_gl_1k.jpg-2a88ae5f5332003495cae0a1f4f8fbb8.s3tc.ctex"
+path="res://.godot/imported/modular_airduct_circular_01_nor_gl_1k.jpg-2a88ae5f5332003495cae0a1f4f8fbb8.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
-"vram_texture": true
+"vram_texture": false
 }
 
 [deps]
 
 source_file="res://assets/models/industrial/modular_airduct_circular_01/textures/modular_airduct_circular_01_nor_gl_1k.jpg"
-dest_files=["res://.godot/imported/modular_airduct_circular_01_nor_gl_1k.jpg-2a88ae5f5332003495cae0a1f4f8fbb8.s3tc.ctex"]
+dest_files=["res://.godot/imported/modular_airduct_circular_01_nor_gl_1k.jpg-2a88ae5f5332003495cae0a1f4f8fbb8.ctex"]
 
 [params]
 
-compress/mode=2
+compress/mode=1
 compress/high_quality=false
-compress/lossy_quality=0.7
+compress/lossy_quality=0.8
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0
 compress/hdr_compression=1

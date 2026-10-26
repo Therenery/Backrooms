@@ -3,10 +3,9 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://0ji8pax0rhir"
-path.s3tc="res://.godot/imported/small_plastic_torch_4k_small_plastic_torch_diff-small_plastic_torch_alpha.png-91c0cd695d35e419d911d26259d7f937.s3tc.ctex"
+path="res://.godot/imported/small_plastic_torch_4k_small_plastic_torch_diff-small_plastic_torch_alpha.png-91c0cd695d35e419d911d26259d7f937.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
-"vram_texture": true
+"vram_texture": false
 }
 generator_parameters={
 "md5": "561ec2dccda3fc9ea12a083aa803bafa"
@@ -15,13 +14,13 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models/imported/small_plastic_torch_4k/small_plastic_torch_4k_small_plastic_torch_diff-small_plastic_torch_alpha.png"
-dest_files=["res://.godot/imported/small_plastic_torch_4k_small_plastic_torch_diff-small_plastic_torch_alpha.png-91c0cd695d35e419d911d26259d7f937.s3tc.ctex"]
+dest_files=["res://.godot/imported/small_plastic_torch_4k_small_plastic_torch_diff-small_plastic_torch_alpha.png-91c0cd695d35e419d911d26259d7f937.ctex"]
 
 [params]
 
-compress/mode=2
+compress/mode=1
 compress/high_quality=false
-compress/lossy_quality=0.7
+compress/lossy_quality=0.8
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0
 compress/hdr_compression=1
@@ -40,5 +39,5 @@ process/premult_alpha=false
 process/normal_map_invert_y=false
 process/hdr_as_srgb=false
 process/hdr_clamp_exposure=false
-process/size_limit=1024
+process/size_limit=0
 detect_3d/compress_to=1

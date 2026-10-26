@@ -3,10 +3,9 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://gbjxgcc5t7qe"
-path.s3tc="res://.godot/imported/ceiling__ceiling_4x4_drop_ceiling_r.jpg-7b78f2dbe8c6b7448aba0dd090a888d2.s3tc.ctex"
+path="res://.godot/imported/ceiling__ceiling_4x4_drop_ceiling_r.jpg-7b78f2dbe8c6b7448aba0dd090a888d2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
-"vram_texture": true
+"vram_texture": false
 }
 generator_parameters={
 "md5": "db4c11e1002f2fa299430f5649a33070"
@@ -15,13 +14,13 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models/imported/backrooms_kit/ceiling__ceiling_4x4_drop_ceiling_r.jpg"
-dest_files=["res://.godot/imported/ceiling__ceiling_4x4_drop_ceiling_r.jpg-7b78f2dbe8c6b7448aba0dd090a888d2.s3tc.ctex"]
+dest_files=["res://.godot/imported/ceiling__ceiling_4x4_drop_ceiling_r.jpg-7b78f2dbe8c6b7448aba0dd090a888d2.ctex"]
 
 [params]
 
-compress/mode=2
+compress/mode=1
 compress/high_quality=false
-compress/lossy_quality=0.7
+compress/lossy_quality=0.8
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0
 compress/hdr_compression=1
@@ -40,5 +39,5 @@ process/premult_alpha=false
 process/normal_map_invert_y=false
 process/hdr_as_srgb=false
 process/hdr_clamp_exposure=false
-process/size_limit=1024
-detect_3d/compress_to=0
+process/size_limit=0
+detect_3d/compress_to=1

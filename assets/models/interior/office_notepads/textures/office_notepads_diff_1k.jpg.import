@@ -3,22 +3,21 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://dlypcpchlhwtk"
-path.s3tc="res://.godot/imported/office_notepads_diff_1k.jpg-d27c1b0fc9652666fe9b2bd927465998.s3tc.ctex"
+path="res://.godot/imported/office_notepads_diff_1k.jpg-d27c1b0fc9652666fe9b2bd927465998.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
-"vram_texture": true
+"vram_texture": false
 }
 
 [deps]
 
 source_file="res://assets/models/interior/office_notepads/textures/office_notepads_diff_1k.jpg"
-dest_files=["res://.godot/imported/office_notepads_diff_1k.jpg-d27c1b0fc9652666fe9b2bd927465998.s3tc.ctex"]
+dest_files=["res://.godot/imported/office_notepads_diff_1k.jpg-d27c1b0fc9652666fe9b2bd927465998.ctex"]
 
 [params]
 
-compress/mode=2
+compress/mode=1
 compress/high_quality=false
-compress/lossy_quality=0.7
+compress/lossy_quality=0.8
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0
 compress/hdr_compression=1

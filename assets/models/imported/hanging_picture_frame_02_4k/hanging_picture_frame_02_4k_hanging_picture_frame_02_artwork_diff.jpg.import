@@ -3,10 +3,9 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://dkpj6c44vp20n"
-path.s3tc="res://.godot/imported/hanging_picture_frame_02_4k_hanging_picture_frame_02_artwork_diff.jpg-1d087d9cb934f685a3bb0b870eeb3d78.s3tc.ctex"
+path="res://.godot/imported/hanging_picture_frame_02_4k_hanging_picture_frame_02_artwork_diff.jpg-1d087d9cb934f685a3bb0b870eeb3d78.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
-"vram_texture": true
+"vram_texture": false
 }
 generator_parameters={
 "md5": "63f57d95134d912aae1c9dd3825dcff3"
@@ -15,13 +14,13 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models/imported/hanging_picture_frame_02_4k/hanging_picture_frame_02_4k_hanging_picture_frame_02_artwork_diff.jpg"
-dest_files=["res://.godot/imported/hanging_picture_frame_02_4k_hanging_picture_frame_02_artwork_diff.jpg-1d087d9cb934f685a3bb0b870eeb3d78.s3tc.ctex"]
+dest_files=["res://.godot/imported/hanging_picture_frame_02_4k_hanging_picture_frame_02_artwork_diff.jpg-1d087d9cb934f685a3bb0b870eeb3d78.ctex"]
 
 [params]
 
-compress/mode=2
+compress/mode=1
 compress/high_quality=false
-compress/lossy_quality=0.7
+compress/lossy_quality=0.8
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0
 compress/hdr_compression=1
@@ -40,5 +39,5 @@ process/premult_alpha=false
 process/normal_map_invert_y=false
 process/hdr_as_srgb=false
 process/hdr_clamp_exposure=false
-process/size_limit=1024
+process/size_limit=0
 detect_3d/compress_to=1

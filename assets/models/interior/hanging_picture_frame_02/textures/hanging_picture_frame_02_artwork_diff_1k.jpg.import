@@ -3,22 +3,21 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://bbf6jccf32ws7"
-path.s3tc="res://.godot/imported/hanging_picture_frame_02_artwork_diff_1k.jpg-2e7528dc16ff6783a0643ffcef896156.s3tc.ctex"
+path="res://.godot/imported/hanging_picture_frame_02_artwork_diff_1k.jpg-2e7528dc16ff6783a0643ffcef896156.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
-"vram_texture": true
+"vram_texture": false
 }
 
 [deps]
 
 source_file="res://assets/models/interior/hanging_picture_frame_02/textures/hanging_picture_frame_02_artwork_diff_1k.jpg"
-dest_files=["res://.godot/imported/hanging_picture_frame_02_artwork_diff_1k.jpg-2e7528dc16ff6783a0643ffcef896156.s3tc.ctex"]
+dest_files=["res://.godot/imported/hanging_picture_frame_02_artwork_diff_1k.jpg-2e7528dc16ff6783a0643ffcef896156.ctex"]
 
 [params]
 
-compress/mode=2
+compress/mode=1
 compress/high_quality=false
-compress/lossy_quality=0.7
+compress/lossy_quality=0.8
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0
 compress/hdr_compression=1

@@ -3,22 +3,21 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://q7pm3sw4ntqg"
-path.s3tc="res://.godot/imported/old_tyre_arm_1k.jpg-ded8cda248ec5721c7f4e27260b6c0f7.s3tc.ctex"
+path="res://.godot/imported/old_tyre_arm_1k.jpg-ded8cda248ec5721c7f4e27260b6c0f7.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
-"vram_texture": true
+"vram_texture": false
 }
 
 [deps]
 
 source_file="res://assets/models/vehicle_parts/old_tyre/textures/old_tyre_arm_1k.jpg"
-dest_files=["res://.godot/imported/old_tyre_arm_1k.jpg-ded8cda248ec5721c7f4e27260b6c0f7.s3tc.ctex"]
+dest_files=["res://.godot/imported/old_tyre_arm_1k.jpg-ded8cda248ec5721c7f4e27260b6c0f7.ctex"]
 
 [params]
 
-compress/mode=2
+compress/mode=1
 compress/high_quality=false
-compress/lossy_quality=0.7
+compress/lossy_quality=0.8
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0
 compress/hdr_compression=1

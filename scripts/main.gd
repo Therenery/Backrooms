@@ -7,11 +7,14 @@ extends Node3D
 ##   - **UI**：实例化 scenes/ui/*.tscn
 ##   - **层级**：仍由 level.gd 程序化生成（地图用代码算才合理，保留）
 
-const PlayerScene := preload("res://scenes/player/player.tscn")
-const LevelScene := preload("res://scripts/world/level.gd")
-
 var player = null
 var level = null
+# 玩家场景按需加载：主菜单用不到它，预加载会把 player.tscn 及其依赖
+# 全部拖进冷启动路径（实测约 1 秒级）。
+var _player_scene: PackedScene
+# 层级生成脚本同样按需加载：level.gd 静态依赖整条世界生成链
+# （geom/gen/props/entities），编译要 1 秒级，主菜单用不到。
+var _level_scene: GDScript
 var hud
 var post_fx
 var menus
@@ -60,9 +63,16 @@ func _ready() -> void:
 	# main 自己必须 ALWAYS：ESC 恢复游戏、暂停管理都在这里，
 	# 树停了也得能收到输入。
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	var __t := Time.get_ticks_usec()
+	var __prof := OS.get_environment("SLIM_BOOT_PROFILE") == "1"
 	_load_death_stats()
+	if __prof: print("[BOOT] death_stats %.0fms" % ((Time.get_ticks_usec() - __t) / 1000.0))
+	__t = Time.get_ticks_usec()
 	_make_ui()
+	if __prof: print("[BOOT] make_ui %.0fms" % ((Time.get_ticks_usec() - __t) / 1000.0))
+	__t = Time.get_ticks_usec()
 	_make_audio()
+	if __prof: print("[BOOT] make_audio %.0fms" % ((Time.get_ticks_usec() - __t) / 1000.0))
 	remote_root = Node3D.new()
 	add_child(remote_root)
 	# 菜单
@@ -154,17 +164,25 @@ func _maybe_hint_recipes(just_got: String) -> void:
 func _make_ui() -> void:
 	# 优先实例化**预制场景**（可在编辑器里可视化编辑）；
 	# 场景不存在就回退到"脚本 new"（老路径，保证不出事）。
+	# 分两批：hud/menus/settings 主菜单就要用，立刻建；
+	# inv/chat/computer/trade/writer 只在进游戏后才会碰到，
+	# 延后到主菜单就绪再建——每个场景 40~215ms 的加载都在冷启动路径上。
 	var pairs := {
 		"hud": ["res://scenes/ui/hud.tscn", "res://scripts/ui/hud.gd"],
 		"menus": ["res://scenes/ui/menus.tscn", "res://scripts/ui/menus.gd"],
 		"settings": ["res://scenes/ui/settings_ui.tscn", "res://scripts/ui/settings_ui.gd"],
+	}
+	var later := {
 		"inv": ["res://scenes/ui/inventory_ui.tscn", "res://scripts/ui/inventory_ui.gd"],
 		"chat": ["res://scenes/ui/chat_console.tscn", "res://scripts/ui/chat_console.gd"],
 		"computer": ["res://scenes/ui/computer.tscn", "res://scripts/ui/computer.gd"],
 		"trade": ["res://scenes/ui/trade.tscn", "res://scripts/ui/trade.gd"],
 		"writer": ["res://scenes/ui/writer_ui.tscn", "res://scripts/ui/writer_ui.gd"],
 	}
+	var __prof := OS.get_environment("SLIM_BOOT_PROFILE") == "1"
+	var __t2 := Time.get_ticks_usec()
 	for k in pairs.keys():
+		__t2 = Time.get_ticks_usec()
 		var spec: Array = pairs[k]
 		var node: Node = null
 		if ResourceLoader.exists(str(spec[0])):
@@ -175,6 +193,7 @@ func _make_ui() -> void:
 		# 玩家、层级、实体走默认 INHERIT，树一停它们全停。
 		node.process_mode = Node.PROCESS_MODE_ALWAYS
 		add_child(node)
+		if __prof: print("[BOOT]   ui %s %.0fms" % [k, (Time.get_ticks_usec() - __t2) / 1000.0])
 		match k:
 			"hud": hud = node
 			"menus": menus = node
@@ -186,12 +205,51 @@ func _make_ui() -> void:
 			"writer": writer_ui = node
 
 	# 后处理层：单独的 CanvasLayer(0)，压在 3D 之上、HUD(1) 之下
+	__t2 = Time.get_ticks_usec()
 	post_fx = (load("res://scripts/ui/post_fx.gd") as GDScript).new()
 	add_child(post_fx)
+	if __prof: print("[BOOT]   ui post_fx %.0fms" % ((Time.get_ticks_usec() - __t2) / 1000.0))
 
 	# 低理智后处理：层 1，压在 post_fx 之上、HUD(10) 与菜单(100) 之下
+	__t2 = Time.get_ticks_usec()
 	sanity_fx = (load("res://scripts/ui/sanity_fx.gd") as GDScript).new()
 	add_child(sanity_fx)
+	if __prof: print("[BOOT]   ui sanity_fx %.0fms" % ((Time.get_ticks_usec() - __t2) / 1000.0))
+
+	# 进游戏才会碰到的 5 个界面延后建：主菜单已可操作，
+	# 这 ~590ms 的场景加载不挡冷启动。先让菜单渲染出第一帧再补。
+	_defer_rest_ui = later
+	_build_rest_ui_later.call_deferred()
+
+## 缓一拍再建剩余 UI：call_deferred 仍在本帧尾执行，
+## 再等一个 process_frame 保证主菜单先画出来。
+func _build_rest_ui_later() -> void:
+	await get_tree().process_frame
+	_build_rest_ui()
+
+## 延迟构建的 UI 批次（inv/chat/computer/trade/writer）
+var _defer_rest_ui := {}
+
+func _build_rest_ui() -> void:
+	var __prof := OS.get_environment("SLIM_BOOT_PROFILE") == "1"
+	for k in _defer_rest_ui.keys():
+		var __t3 := Time.get_ticks_usec()
+		var spec: Array = _defer_rest_ui[k]
+		var node: Node = null
+		if ResourceLoader.exists(str(spec[0])):
+			node = (load(str(spec[0])) as PackedScene).instantiate()
+		else:
+			node = (load(str(spec[1])) as GDScript).new() as Node
+		node.process_mode = Node.PROCESS_MODE_ALWAYS
+		add_child(node)
+		if __prof: print("[BOOT]   ui(later) %s %.0fms" % [k, (Time.get_ticks_usec() - __t3) / 1000.0])
+		match k:
+			"inv": inventory_ui = node
+			"chat": chat_ui = node
+			"computer": computer_ui = node
+			"trade": trade_ui = node
+			"writer": writer_ui = node
+	_defer_rest_ui = {}
 
 	# 三段式新手引导：层 12，压在 HUD 之上、菜单之下
 	tutorial = (load("res://scripts/ui/tutorial.gd") as GDScript).new()
@@ -200,6 +258,18 @@ func _make_ui() -> void:
 
 func _make_audio() -> void:
 	Settings.apply_audio_buses()
+
+## 延迟构建的 UI 是否有打开的（未构建 = 都没开）
+func _any_deferred_ui_open() -> bool:
+	if inventory_ui != null and inventory_ui.is_open():
+		return true
+	if computer_ui != null and computer_ui.is_open():
+		return true
+	if trade_ui != null and trade_ui.is_open():
+		return true
+	if writer_ui != null and writer_ui.is_open():
+		return true
+	return false
 
 func _on_setting_changed(k: String) -> void:
 	if k.begins_with("volume"):
@@ -308,7 +378,10 @@ func _spawn_player() -> void:
 	if player and is_instance_valid(player):
 		player.queue_free()
 	# 实例化预制场景，而不是从脚本 new 出来再手捏内部节点
-	player = PlayerScene.instantiate()
+	# （首次进入游戏时才加载，主菜单冷启动不背这个包）
+	if _player_scene == null:
+		_player_scene = load("res://scenes/player/player.tscn")
+	player = _player_scene.instantiate()
 	add_child(player)
 	# 联机名
 	if Net.connected:
@@ -364,7 +437,9 @@ func _load_level(id: String) -> void:
 	if level and is_instance_valid(level):
 		level.queue_free()
 		await get_tree().process_frame
-	level = LevelScene.new()
+	if _level_scene == null:
+		_level_scene = load("res://scripts/world/level.gd")
+	level = _level_scene.new()
 	var def := Levels.get_def(id)
 	level.setup(def, Game.world_seed)
 	add_child(level)
@@ -591,19 +666,20 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
 		var kc: int = event.physical_keycode
 		if kc == KEY_ESCAPE:
-			if writer_ui.is_open():
+			# 延迟构建的 UI 可能还没就位（启动头一两秒），null 按未打开处理
+			if writer_ui != null and writer_ui.is_open():
 				writer_ui.close_all()
 				return
-			if chat_ui.is_chat_open():
+			if chat_ui != null and chat_ui.is_chat_open():
 				chat_ui.close()
 				return
-			if inventory_ui.is_open():
+			if inventory_ui != null and inventory_ui.is_open():
 				inventory_ui.close()
 				return
-			if computer_ui.is_open():
+			if computer_ui != null and computer_ui.is_open():
 				computer_ui.close_all()
 				return
-			if trade_ui.is_open():
+			if trade_ui != null and trade_ui.is_open():
 				trade_ui.close_trade()
 				return
 			paused = not paused
@@ -615,15 +691,17 @@ func _unhandled_input(event: InputEvent) -> void:
 			return
 		if paused:
 			return
-		if chat_ui.is_chat_open() or inventory_ui.is_open() or computer_ui.is_open() or trade_ui.is_open() or writer_ui.is_open():
+		if _any_deferred_ui_open():
 			var inv_open_keys: PackedInt32Array = Settings.binds.get("inventory", PackedInt32Array([KEY_TAB]))
-			if inventory_ui.is_open() and kc in inv_open_keys:
+			if inventory_ui != null and inventory_ui.is_open() and kc in inv_open_keys:
 				inventory_ui.close()
 			return
 		var chat_key: int = Settings.primary_bind("chat", KEY_T)
 		# 聊天键（默认 T），另外 **/** 也开聊天并预填斜杠 —— 这是通用习惯，
 		# 玩家按 / 就是想打指令，不该毫无反应。
 		if kc == chat_key or kc == KEY_SLASH:
+			if chat_ui == null:
+				_build_rest_ui()
 			release_mouse()
 			chat_ui.open()
 			if kc == KEY_SLASH:
@@ -631,6 +709,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			return
 		var inv_keys: PackedInt32Array = Settings.binds.get("inventory", PackedInt32Array([KEY_TAB]))
 		if kc in inv_keys:
+			if inventory_ui == null:
+				_build_rest_ui()
 			release_mouse()
 			inventory_ui.open(false)
 			return
@@ -656,14 +736,13 @@ func _process(delta: float) -> void:
 	# 每帧统一裁决，谁开谁关界面都不用记得配对恢复。
 	# 聊天是例外：打字时世界照跑，这是联机游戏的常规风险。
 	# 联机时也不暂停：服务器不会等你，客户端暂停只会造成位置漂移。
-	var ui_block: bool = paused or inventory_ui.is_open() or computer_ui.is_open() \
-		or trade_ui.is_open() or writer_ui.is_open()
+	var ui_block: bool = paused or _any_deferred_ui_open()
 	get_tree().paused = ui_block and not Net.connected
 	# 本次存活时长：暂停和死亡时都不走表
 	if not player.dead and not get_tree().paused:
 		run_time += delta
 	# 互动提示
-	if not paused and not chat_ui.is_chat_open():
+	if not paused and (chat_ui == null or not chat_ui.is_chat_open()):
 		var info: Dictionary = player.interact_info()
 		hud.set_interact_info(str(info.get("icon", "")), str(info.get("text", "")))
 	else:
