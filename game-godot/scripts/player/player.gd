@@ -1,6 +1,21 @@
 extends CharacterBody3D
 ## 玩家：第一人称控制、物品栏、使用/投掷/挥拳、手电、蹲伏、体力、
 ## 饥饿与理智代谢、观察者/创造飞行。联机时把自己的变换发给服务器。
+##
+## 节点结构在 **scenes/player/player.tscn** 里（可视化编辑）：
+##   Player (CharacterBody3D)          <- 本脚本挂这里
+##   ├── BodyShape (CollisionShape3D)
+##   ├── Head (Node3D)                 <- 视角俯仰
+##   │   ├── Camera (Camera3D)
+##   │   │   ├── Flashlight (SpotLight3D)
+##   │   │   └── ItemMount (Node3D)    <- 手持物挂点
+##   │   └── HandLight (OmniLight3D)
+## 脚本**不再自己 new 这些节点**，只引用它们。
+
+## 外部模型库（给玩家加可见的身体模型用）。工程约定：不用 class_name，一律 preload。
+const ModelsDB := preload("res://scripts/world/models.gd")
+## 图标总表（交互提示用哪个图标）
+const Icons := preload("res://scripts/ui/ui_icons.gd")
 
 const WALK_SPEED := 3.4
 const RUN_SPEED := 5.6
@@ -24,6 +39,8 @@ var phone_light := false
 var battery := 100.0         # 个人设备电量
 var net_timer := 0.0
 
+# 这些节点在 scenes/player/player.tscn 里；_ready() 时按路径取。
+# 取不到就代码生成（回退路径，见 _build_nodes）。
 var cam: Camera3D
 var head: Node3D
 var flash: SpotLight3D
@@ -33,51 +50,106 @@ var hand_light_node: OmniLight3D
 
 var ui_locked := false       # 打开界面时锁视角
 
+## 拾取播报开关：初始装备发放时是 false（开局刷一排"拾取 xx"很吵），
+## 进游戏后由 main 打开，之后每次 give 都会给 HUD 发拾取提示并计入统计。
+var announce_pickups := false
+
 func _ready() -> void:
 	add_to_group("player")
+	# 场景里没有搭好的子节点 -> 回退到代码生成。
+	# 这样"脚本直接 new"（老路径、测试工具、烘焙工具）也不会炸；
+	# 正常游戏走的是 player.tscn，节点都在场景里、可在编辑器里编辑。
+	if get_node_or_null("Head/Camera") == null:
+		_build_nodes()
+	cam = $Head/Camera
+	head = $Head
+	flash = $Head/Camera/Flashlight
+	item_mount = $Head/Camera/ItemMount
+	cap = $BodyShape
+	hand_light_node = $Head/HandLight
 	collision_layer = Geom.LAYER_PLAYER
 	collision_mask = Geom.LAYER_WORLD
-
-	cap = CollisionShape3D.new()
-	var c := CapsuleShape3D.new()
-	c.radius = 0.32
-	c.height = 1.8
-	cap.shape = c
-	cap.position = Vector3(0, 0.9, 0)
-	add_child(cap)
-
-	head = Node3D.new()
-	head.position = Vector3(0, 1.62, 0)
-	add_child(head)
-
-	cam = Camera3D.new()
 	cam.fov = Settings.fov
-	head.add_child(cam)
-
-	flash = SpotLight3D.new()
-	flash.spot_range = 14.0
-	flash.spot_angle = 38.0
-	flash.light_energy = 2.4
-	flash.light_color = Color(1.0, 0.96, 0.86)
-	flash.spot_angle_attenuation = 1.4
 	flash.visible = false
-	flash.position = Vector3(0.18, -0.12, 0)
-	cam.add_child(flash)
+	_build_body_model()
 
-	hand_light_node = OmniLight3D.new()
-	hand_light_node.light_energy = 0.0
-	hand_light_node.omni_range = 5.0
-	hand_light_node.light_color = Color(1.0, 0.8, 0.55)
-	head.add_child(hand_light_node)
-
-	item_mount = Node3D.new()
-	item_mount.position = Vector3(0.32, -0.28, -0.5)
-	cam.add_child(item_mount)
-
+	# 背包格子必须在 _ready() 里就位。
+	# 注意：这四行必须留在 _ready() 内 —— 我加身体模型时曾把它们误嵌进
+	# _build_body_model() 的函数体，结果 inv 一直是空数组，
+	# give()/inv[27] 全部越界（smoke_play 立刻报 Out of bounds）。
 	for i in range(INV_MAIN + INV_HOT):
 		inv.append({})
 	if Game.is_creative():
 		flying = true
+
+## 给玩家挂载身体模型（第一人称隐藏自身模型，避免穿模或阻挡视线）。
+func _build_body_model() -> void:
+	if ModelsDB.has("user_player"):
+		var r: Dictionary = ModelsDB.spawn("user_player")
+		var nd = r.get("node")
+		if nd != null:
+			var n := nd as Node3D
+			n.name = "BodyModel"
+			n.position = Vector3.ZERO
+			# 第一人称隐藏自己的模型
+			n.visible = false
+			add_child(n)
+			move_child(n, 0)
+			return
+	# 回退：简单躯干，同样隐藏
+	var mi := MeshInstance3D.new()
+	mi.name = "BodyModel"
+	mi.visible = false
+	var bm := BoxMesh.new()
+	bm.size = Vector3(0.45, 1.4, 0.28)
+	mi.mesh = bm
+	mi.material_override = Geom.plain_material("playerbody", Color(0.45, 0.42, 0.35), 0.9)
+	mi.position = Vector3(0, 0.75, 0)
+	add_child(mi)
+	move_child(mi, 0)
+
+## 代码生成回退路径（与 scenes/player/player.tscn 的结构、参数完全一致）
+func _build_nodes() -> void:
+	var c := CollisionShape3D.new()
+	c.name = "BodyShape"
+	var caps := CapsuleShape3D.new()
+	caps.radius = 0.32
+	caps.height = 1.8
+	c.shape = caps
+	c.position = Vector3(0, 0.9, 0)
+	add_child(c)
+
+	var hd := Node3D.new()
+	hd.name = "Head"
+	hd.position = Vector3(0, 1.68, 0)
+	add_child(hd)
+
+	var cm := Camera3D.new()
+	cm.name = "Camera"
+	hd.add_child(cm)
+
+	var fl := SpotLight3D.new()
+	fl.name = "Flashlight"
+	fl.spot_range = 14.0
+	fl.spot_angle = 38.0
+	fl.light_energy = 2.4
+	fl.light_color = Color(1.0, 0.96, 0.86)
+	fl.spot_angle_attenuation = 1.4
+	fl.visible = false
+	fl.position = Vector3(0.18, -0.12, 0)
+	cm.add_child(fl)
+
+	var im := Node3D.new()
+	im.name = "ItemMount"
+	im.position = Vector3(0.32, -0.28, -0.5)
+	cm.add_child(im)
+
+	var hl := OmniLight3D.new()
+	hl.name = "HandLight"
+	hl.light_energy = 0.0
+	hl.omni_range = 5.0
+	hl.light_color = Color(1.0, 0.8, 0.55)
+	hd.add_child(hl)
 
 func slot_idx(i: int) -> int:
 	return i
@@ -86,8 +158,18 @@ func current_slot() -> Dictionary:
 	return inv[INV_MAIN + hot]
 
 func give(id: String, n := 1, meta := {}) -> int:
+	var left := _give_impl(id, n, meta)
+	var got := n - left
+	if got > 0 and announce_pickups:
+		# 拾取提示（HUD 底部一行）+ 运行统计/配方提示记账
+		get_tree().call_group("hud", "pickup_toast", Items.display_name(id), got)
+		get_tree().call_group("game", "on_item_gave", got, id)
+	return left
+
+func _give_impl(id: String, n := 1, meta := {}) -> int:
 	# 返回放不进去的数量
 	var stack := Items.stack_of(id)
+	# 1) 先和已有的同类堆叠（全背包范围）
 	for i in range(INV_MAIN + INV_HOT):
 		if inv[i].get("id", "") == id and inv[i]["n"] < stack:
 			var take: int = min(n, stack - inv[i]["n"])
@@ -96,7 +178,19 @@ func give(id: String, n := 1, meta := {}) -> int:
 			if n <= 0:
 				inv_updated()
 				return 0
-	for i in range(INV_MAIN + INV_HOT):
+	# 2) 找空格放新的。**优先快捷栏**（27..35）：
+	#    新到手的东西应该能马上用，而不是先塞进主背包深处，
+	#    那样按 1-9 拿不到，玩家会以为"没捡到"。
+	for i in range(INV_MAIN, INV_MAIN + INV_HOT):
+		if inv[i].is_empty():
+			var take: int = min(n, stack)
+			inv[i] = {"id": id, "n": take, "meta": meta.duplicate()}
+			n -= take
+			if n <= 0:
+				inv_updated()
+				return 0
+	# 3) 快捷栏满了再放主背包
+	for i in range(INV_MAIN):
 		if inv[i].is_empty():
 			var take: int = min(n, stack)
 			inv[i] = {"id": id, "n": take, "meta": meta.duplicate()}
@@ -169,17 +263,31 @@ func set_inventory(a: Array) -> void:
 		inv.append({})
 	inv_updated()
 
+func _input(event: InputEvent) -> void:
+	# 视角旋转放在 _input，不放 _unhandled_input：
+	# 鼠标被捕获时，移动事件会在 GUI 之前就被 _input 吃掉，
+	# 走 _unhandled_input 有可能是收不到的（实测就是收不到，导致完全转不了头）。
+	if dead or ui_locked:
+		return
+	if event is InputEventMouseMotion:
+		_apply_look(event.relative)
+
+func _apply_look(rel: Vector2) -> void:
+	if rel == Vector2.ZERO:
+		return
+	var s := 0.0023 * maxf(Settings.sensitivity, 0.05)
+	yaw -= rel.x * s
+	pitch -= rel.y * s
+	pitch = clampf(pitch, -1.45, 1.45)
+	rotation.y = yaw
+	if head:
+		head.rotation.x = pitch
+
 func _unhandled_input(event: InputEvent) -> void:
 	if dead:
 		return
 	if ui_locked:
 		return
-	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
-		yaw -= event.relative.x * 0.0023 * Settings.sensitivity
-		pitch -= event.relative.y * 0.0023 * Settings.sensitivity
-		pitch = clampf(pitch, -1.45, 1.45)
-		rotation.y = yaw
-		head.rotation.x = pitch
 	if event is InputEventMouseButton and event.pressed:
 		if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
 			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
@@ -193,7 +301,13 @@ func _unhandled_input(event: InputEvent) -> void:
 		elif event.button_index == MOUSE_BUTTON_LEFT:
 			use_held(false)
 		elif event.button_index == MOUSE_BUTTON_RIGHT:
-			use_held(true)
+			# 右键优先拾取瞄着的地上物品；没瞄到东西才是"投掷手持物"。
+			# 用户反馈：地上散落的东西完全没法互动，只能靠走近自动吸。
+			var t = interact_target()
+			if t != null and t.is_in_group("pickups") and t.has_method("interact"):
+				t.interact(self)
+			else:
+				use_held(true)
 	# 数字键
 	for i in range(INV_HOT):
 		if event is InputEventKey and event.pressed and not event.echo:
@@ -203,25 +317,32 @@ func _unhandled_input(event: InputEvent) -> void:
 
 func _process(delta: float) -> void:
 	punch_cd = maxf(0.0, punch_cd - delta)
-	set_meta("flash_on", (flash and flash.visible) or light_charge > 0.0 or phone_light)
-	if light_charge > 0.0:
+	var no_flash_here := _no_flash_here()
+	# L6 等"光源失效"层：不把任何手持光源算作亮着，HUD 也不显示手电图标。
+	set_meta("flash_on", not no_flash_here and ((flash and flash.visible) or light_charge > 0.0 or phone_light))
+	if no_flash_here:
+		# Wiki："light sources brought into the level have no function."
+		# 不扣手持光源时长，也不扣设备电量；现有光直接熄灭，不报错。
+		light_charge = 0.0
+		phone_light = false
+		hand_light_node.light_energy = 0.0
+		if flash.visible:
+			flash.visible = false
+	elif light_charge > 0.0:
 		light_charge -= delta
-		hand_light_node.light_energy = 0.9 if not _no_flash_here() else 0.0
+		hand_light_node.light_energy = 0.9
 		if light_charge <= 0.0:
 			hand_light_node.light_energy = 0.0
-	# 设备电量
-	if phone_light:
+	# 设备电量（只在光真的有效时消耗）
+	if phone_light and not no_flash_here:
 		battery = maxf(0.0, battery - delta * 0.25)
 		if battery <= 0.0:
 			phone_light = false
 			Game.msg(L.t("device_low"), Color(1, 0.7, 0.5))
-	# 手电在 Level 6 无效
-	if _no_flash_here() and flash.visible:
-		flash.visible = false
 	if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and not ui_locked:
 		if Input.is_action_just_pressed("flashlight"):
-			if _no_flash_here():
-				Game.msg(L.t("tip_blink"), Color(0.8, 0.8, 1.0))
+			if no_flash_here:
+				pass
 			elif Game.is_spectator():
 				pass
 			else:
@@ -241,6 +362,25 @@ func _process(delta: float) -> void:
 		if net_timer <= 0.0:
 			net_timer = 1.0 / 15.0
 			Net.rpc("_tf", global_position, yaw, pitch, Game.level_id, crouched)
+
+	_tick_body_audio(delta)
+
+## 身体声音：心跳（hp<35）与喘息（stamina<15）。
+## 节拍随状态变：血越少心跳越密越沉，喘息固定节奏直到体力回上来。
+## 素材不在时 Audio 内部直接返回，不报错（素材由另一个 agent 按
+## heart/beat_N、breath/in_N、breath/out_N 清单补）。
+func _tick_body_audio(delta: float) -> void:
+	if dead or Game.is_creative() or Game.is_spectator():
+		return
+	_heart_cd -= delta
+	if Game.hp < 35.0 and _heart_cd <= 0.0:
+		# 35 血时 1.1 秒一跳，濒死压到 0.42 秒一跳
+		_heart_cd = lerpf(0.42, 1.1, clampf(Game.hp / 35.0, 0.0, 1.0))
+		Audio.heartbeat(Game.hp)
+	_breath_cd -= delta
+	if Game.stamina < 15.0 and _breath_cd <= 0.0:
+		_breath_cd = 1.35
+		Audio.breath(Game.stamina)
 
 func _no_flash_here() -> bool:
 	return Levels.get_def(Game.level_id).get("no_flash", false)
@@ -263,9 +403,41 @@ func _physics_process(delta: float) -> void:
 	else:
 		_walk_move(delta)
 	move_and_slide()
+	_guard_bounds()
 	speed2d = Vector2(velocity.x, velocity.z).length()
 	_tick_stats(delta)
 	_head_bob(delta)
+	_tick_camera_feel(delta)
+	_tick_footstep(delta)
+
+## 防止掉出关卡 / 掉进虚空。
+##
+## 外墙能挡走路，但 /tp、切出、飞行、被实体击退都可能把人送出边界；
+## 边界外没有地板，人会一直下坠。这里做两件事：
+##   1. 位置夹回关卡矩形内
+##   2. 掉到地板以下太多就直接送回出生点（并提示）
+func _guard_bounds() -> void:
+	var lvl = get_tree().get_first_node_in_group("level")
+	if lvl == null:
+		return
+	if lvl.has_method("fall_limit_y") and global_position.y < float(lvl.fall_limit_y()):
+		Audio.play_at_player("glitch/phase_" + str(randi_range(1, 5)), -20.0)
+		var back: Vector3 = Game.entry_pos
+		if lvl.has_method("get_spawn"):
+			back = lvl.get_spawn()
+		global_position = back
+		velocity = Vector3.ZERO
+		Game.msg(L.t("msg_fell_out"), Color(0.9, 0.7, 0.5))
+		return
+	if not lvl.has_method("clamp_to_bounds"):
+		return
+	# 飞行/观察者模式也夹取（否则一飞就出界）
+	var p := global_position
+	var c: Vector3 = lvl.clamp_to_bounds(p)
+	if c.x != p.x or c.z != p.z:
+		global_position = Vector3(c.x, p.y, c.z)
+		velocity.x = 0.0
+		velocity.z = 0.0
 
 func _input_dir() -> Vector3:
 	var d := Vector3.ZERO
@@ -306,12 +478,14 @@ func _walk_move(delta: float) -> void:
 		if Input.is_action_just_pressed("jump") and not ui_locked and not crouched:
 			velocity.y = JUMP_VEL
 	else:
-		velocity.y -= 14.0 * delta
+		velocity.y = maxf(velocity.y - 14.0 * delta, -30.0)
 
 	# 蹲伏
 	var target_h := 1.2 if crouched else 1.8
-	(cap.shape as CapsuleShape3D).height = lerpf((cap.shape as CapsuleShape3D).height, target_h, 0.2)
-	head.position.y = lerpf(head.position.y, 1.05 if crouched else 1.62, 0.15)
+	var cap_shape := cap.shape as CapsuleShape3D
+	cap_shape.height = lerpf(cap_shape.height, target_h, 0.2)
+	cap.position.y = cap_shape.height * 0.5
+	head.position.y = lerpf(head.position.y, 1.05 if crouched else 1.68, 0.15)
 
 func _fly_move(delta: float) -> void:
 	var dir := _input_dir().normalized()
@@ -327,6 +501,111 @@ func _fly_move(delta: float) -> void:
 		velocity = Vector3.ZERO
 
 var _bob_t := 0.0
+var _footstep_timer := 0.0
+var _heart_cd := 0.0    # 下一次心跳
+var _breath_cd := 0.0   # 下一次喘息
+
+func _tick_footstep(delta: float) -> void:
+	if flying or Game.is_spectator() or not is_on_floor():
+		_footstep_timer = 0.0
+		return
+	if speed2d < 0.25:
+		_footstep_timer = 0.0
+		return
+	
+	# 按移动速度决定步频：走约 0.55 秒一步，跑约 0.36 秒一步，站住不走
+	var want_run: bool = Input.is_action_pressed("sprint") and Game.stamina > 1.0 and not crouched
+	var interval := 0.55
+	if crouched:
+		interval = 0.75
+	elif want_run:
+		interval = 0.36
+	else:
+		var t := clampf((speed2d - WALK_SPEED) / maxf(RUN_SPEED - WALK_SPEED, 0.1), 0.0, 1.0)
+		interval = lerpf(0.55, 0.36, t)
+	
+	_footstep_timer += delta
+	if _footstep_timer >= interval:
+		_footstep_timer = 0.0
+		var surf := _detect_surface()
+		Audio.footstep(surf)
+
+func _detect_surface() -> String:
+	# 从脚下向下打一条射线，看命中面的材质/表面种类
+	var space := get_world_3d().direct_space_state
+	if space != null:
+		var from := global_position + Vector3(0, 0.2, 0)
+		var to := global_position + Vector3(0, -0.8, 0)
+		var query := PhysicsRayQueryParameters3D.create(from, to, Geom.LAYER_WORLD, [get_rid()])
+		query.collide_with_areas = false
+		query.collide_with_bodies = true
+		var hit := space.intersect_ray(query)
+		if not hit.is_empty():
+			var collider = hit.get("collider")
+			if collider != null:
+				if collider.has_meta("surface"):
+					var s: String = str(collider.get_meta("surface"))
+					return _normalize_surface(s)
+				if collider.has_meta("floor_kind"):
+					var s2: String = str(collider.get_meta("floor_kind"))
+					return _normalize_surface(s2)
+				var cname: String = collider.name.to_lower()
+				if "carpet" in cname or "rug" in cname:
+					return "carpet"
+				if "wood" in cname or "plank" in cname:
+					return "wood"
+				if "grass" in cname or "field" in cname or "dirt" in cname:
+					return "grass"
+				if "snow" in cname or "ice" in cname:
+					return "snow"
+				if "concrete" in cname or "tile" in cname or "stone" in cname:
+					return "concrete"
+
+	# 拿不到就按当前层级 builder 给默认值
+	var lvl = get_tree().get_first_node_in_group("level")
+	if lvl != null:
+		if lvl.has_method("_floor_surface_kind"):
+			var fk: String = str(lvl._floor_surface_kind())
+			return _normalize_surface(fk)
+		if "def" in lvl and lvl.def is Dictionary:
+			var bld: String = str(lvl.def.get("builder", ""))
+			var lid: String = str(lvl.def.get("id", ""))
+			return _default_surface_by_level(lid, bld)
+	
+	var d := Levels.get_def(Game.level_id)
+	return _default_surface_by_level(Game.level_id, str(d.get("builder", "")))
+
+func _normalize_surface(raw: String) -> String:
+	var s := raw.to_lower()
+	if "carpet" in s or "rug" in s:
+		return "carpet"
+	if "wood" in s or "timber" in s or "plank" in s:
+		return "wood"
+	if "grass" in s or "field" in s or "dirt" in s or "sand" in s:
+		return "grass"
+	if "snow" in s or "ice" in s or "frost" in s:
+		return "snow"
+	return "concrete"
+
+func _default_surface_by_level(lid: String, bld: String) -> String:
+	match lid:
+		"L0", "L4", "L5", "L26":
+			return "carpet"
+		"L10":
+			return "grass"
+		"L8":
+			return "concrete"
+	match bld:
+		"maze", "hotel", "office", "fun":
+			return "carpet"
+		"field":
+			return "grass"
+		"snow", "winter":
+			return "snow"
+		"library":
+			return "wood"
+		_:
+			return "concrete"
 func _head_bob(delta: float) -> void:
 	if flying or Game.is_spectator() or not is_on_floor():
 		return
@@ -335,16 +614,65 @@ func _head_bob(delta: float) -> void:
 	cam.position.y = sin(_bob_t * 2.0) * 0.028 * minf(sp / WALK_SPEED, 1.2)
 	cam.position.x = cos(_bob_t) * 0.02 * minf(sp / WALK_SPEED, 1.2)
 
+# ---- LOOK2 相机手感 ----
+# 手持晃动 / 奔跑 FOV / 急停回弹。三条都刻意调小：追求"手拿着设备"的真实感，
+# 幅度大到能被感知为"晃"就过头了。
+var _sway_t := 0.0
+var _fov_cur := 0.0
+var _rebound := 0.0
+var _last_speed := 0.0
+
+func _tick_camera_feel(delta: float) -> void:
+	if cam == null:
+		return
+	if flying or Game.is_spectator() or dead:
+		cam.rotation = Vector3.ZERO
+		cam.fov = Settings.fov
+		head.rotation.x = pitch
+		return
+	# 1) 手持晃动：两轴低频叠加噪声。站住时只剩呼吸幅度，走动时略大。
+	#    幅度上限约 0.004 弧度（0.23°），低于人类可感知的"摇晃"，只留质感。
+	_sway_t += delta
+	var sway_amp := 0.0016 + 0.0022 * clampf(speed2d / RUN_SPEED, 0.0, 1.0)
+	var nx := sin(_sway_t * 1.1) * 0.6 + sin(_sway_t * 2.7 + 1.3) * 0.4
+	var ny := sin(_sway_t * 1.4 + 0.7) * 0.6 + sin(_sway_t * 3.1 + 2.1) * 0.4
+	cam.rotation = Vector3(ny * sway_amp, nx * sway_amp, nx * sway_amp * 0.5)
+	# 2) 奔跑 FOV：平滑推到 82 左右。基础 FOV 已经 ≥82 就不再推（玩家自己调高了）。
+	var want_run: bool = Input.is_action_pressed("sprint") and Game.stamina > 1.0 \
+		and speed2d > WALK_SPEED + 0.5 and not crouched and is_on_floor()
+	var target_fov := Settings.fov + clampf(82.0 - Settings.fov, 0.0, 8.0) * (1.0 if want_run else 0.0)
+	if _fov_cur <= 0.0:
+		_fov_cur = Settings.fov
+	_fov_cur = lerpf(_fov_cur, target_fov, 1.0 - exp(-6.0 * delta))
+	cam.fov = _fov_cur
+	# 3) 急停回弹：速度骤降（松开 sprint 撞墙、急停转身）时给一个很小的前倾，
+	#    用指数衰减自然回弹。上限 0.035 弧度（2°）。
+	var dv := _last_speed - speed2d
+	_last_speed = speed2d
+	if dv > 2.5 and is_on_floor():
+		_rebound = minf(_rebound + dv * 0.008, 0.035)
+	_rebound = lerpf(_rebound, 0.0, 1.0 - exp(-8.0 * delta))
+	# head.rotation.x 平时只在鼠标移动时写，这里每帧补上回弹偏移
+	head.rotation.x = pitch + _rebound
+
 func _tick_stats(delta: float) -> void:
 	if Game.is_creative() or Game.is_spectator():
 		return
-	# 饥饿
-	Game.add_stat("hunger", -delta * 0.22)
+	# 饥饿。原值 -0.22/s：100 点约 7.5 分钟见底，新手在 L0 迷路两圈
+	# 就开始掉血，节奏太狠。放宽到 -0.12/s（约 14 分钟见底），
+	# 杏仁水从"救命稻草"变回"探索补给"。
+	Game.add_stat("hunger", -delta * 0.12)
 	if Game.hunger <= 0.0:
 		Game.add_stat("hp", -delta * 1.2)
 		if Game.hp <= 0.0:
 			die("starve")
 			return
+	# 被动回血。可玩性取舍，非 Wiki 设定：全项目原本只有物品能回血，
+	# 资源零再生，玩家没有任何办法回到稳定态。现在吃饱（饥饿>60）、
+	# 神志清明（理智>40）时每秒回 0.4，上限仍是 100。
+	# 条件卡住"带伤硬闯"的玩法：想回血就得先停下吃东西、找亮处待着。
+	if Game.hunger > 60.0 and Game.sanity > 40.0 and Game.hp < 100.0:
+		Game.add_stat("hp", 0.4 * delta)
 	# 理智恢复/流失由 level 控制 drain；这里处理感染与增益
 	if Game.buff_time > 0.0:
 		Game.buff_time -= delta
@@ -386,7 +714,8 @@ func interact_target():
 	var space := get_world_3d().direct_space_state
 	var from := cam.global_position
 	var to := from + cam.global_transform.basis.z * -2.8
-	var q := PhysicsRayQueryParameters3D.create(from, to, Geom.LAYER_WORLD | Geom.LAYER_INTERACT | Geom.LAYER_ENTITY, [self])
+	var q := PhysicsRayQueryParameters3D.create(from, to, Geom.LAYER_WORLD | Geom.LAYER_INTERACT | Geom.LAYER_ENTITY | Geom.LAYER_PICKUP, [self])
+	q.collide_with_areas = true
 	var hit := space.intersect_ray(q)
 	if hit.is_empty():
 		return null
@@ -401,17 +730,27 @@ func interact_target():
 	return null
 
 func try_interact() -> void:
-	var t := interact_target()
+	var t = interact_target()
 	if t and t.has_method("interact"):
 		t.interact(self)
 
 func interact_label() -> String:
-	var t := interact_target()
+	var t = interact_target()
 	if t and t.has_method("ilabel"):
 		var s: String = t.ilabel(self)
 		if s != "":
 			return "[" + Settings.bind_text("interact") + "] " + s
 	return ""
+
+## 给 HUD 用：文案 + 该用哪个图标（图标键见 ui_icons.gd）。
+## 键帽由 HUD 画，这里只给动作文案，避免出现"按 E"这种写死文字。
+func interact_info() -> Dictionary:
+	var t = interact_target()
+	if t and t.has_method("ilabel"):
+		var s: String = t.ilabel(self)
+		if s != "":
+			return {"text": s, "icon": Icons.prompt_icon(t, s)}
+	return {}
 
 # ---- 物品使用 ----
 
@@ -434,6 +773,8 @@ func _use(s: Dictionary) -> void:
 	var kind := str(d.get("kind", ""))
 	match kind:
 		"drink":
+			# 咕咚声先于提示文字：耳朵先确认"喝下去了"
+			Audio.play_at_player("player/drink")
 			var use: Dictionary = d.get("use", {})
 			if id == "cashew":
 				Game.msg(L.t("drank_cashew"), Color(1, 0.7, 0.4))
@@ -446,6 +787,7 @@ func _use(s: Dictionary) -> void:
 			take_at(INV_MAIN + hot, 1)
 		"food":
 			var use2: Dictionary = d.get("use", {})
+			Audio.play_at_player("player/eat")
 			Game.msg(L.t("ate_royal") if id == "royal" else (L.t("bandaged") if id == "bandage" else L.t("ate_food")), Color(0.9, 1.0, 0.85))
 			_apply_use(use2)
 			take_at(INV_MAIN + hot, 1)
@@ -462,6 +804,9 @@ func _use_tool(s: Dictionary) -> void:
 	var d := Items.get_def(id)
 	var tool: Dictionary = d.get("use_tool", {})
 	if tool.has("hand_light"):
+		# 光源失效层：打火机/荧光棒点不亮，也不消耗物品。
+		if _no_flash_here():
+			return
 		light_charge = float(tool.get("hand_light", 6.0)) * 10.0
 		if tool.get("temp", false):
 			take_at(INV_MAIN + hot, 1)
@@ -509,6 +854,7 @@ func _melee_swing(dmg: float, r: float) -> void:
 	if punch_cd > 0.0:
 		return
 	punch_cd = 0.55
+	Audio.play_at_player("player/punch_1" if randf() < 0.5 else "player/punch_2", -4.0)
 	var e = _entity_in_front(r, 0.6)
 	if e:
 		e.hurt(dmg, self)
@@ -588,7 +934,7 @@ func _extinguish(s: Dictionary) -> void:
 	var fwd := get_camera_forward()
 	if lvl:
 		lvl.ext_puff(from + fwd * 0.6, fwd)
-		var put := lvl.extinguish_fires_in_front(from, fwd, 3.5)
+		var put: bool = lvl.extinguish_fires_in_front(from, fwd, 3.5)
 		lvl.extinguish_stagger(from, fwd, 3.5)
 		if put:
 			Game.msg(L.t("ext_put_out"), Color(0.7, 1, 0.7))
@@ -611,7 +957,7 @@ func _spray(s: Dictionary, tool: Dictionary) -> void:
 	charges -= 1
 	var fluid := str(meta.get("fluid", "almond"))
 	s["meta"] = {"fluid": fluid, "charges": charges}
-	var hit_ent := _entity_in_front(float(tool.get("range", 5.0)), 0.9)
+	var hit_ent = _entity_in_front(float(tool.get("range", 5.0)), 0.9)
 	if hit_ent:
 		match fluid:
 			"almond":
@@ -625,7 +971,7 @@ func _spray(s: Dictionary, tool: Dictionary) -> void:
 	inv_updated()
 
 func _repel_in_front(k: String, r: float) -> void:
-	var hit := _entity_in_front(r, 0.85)
+	var hit = _entity_in_front(r, 0.85)
 	if hit and hit.kind == k:
 		hit._repel(10.0)
 
@@ -644,7 +990,9 @@ func _punch() -> void:
 	if punch_cd > 0.0:
 		return
 	punch_cd = 0.38
-	var e := _entity_in_front(2.1, 0.55)
+	# 挥拳的两声轮着放：punch_1 空挥偏"嗖"，punch_2 偏"闷"
+	Audio.play_at_player("player/punch_1" if randf() < 0.5 else "player/punch_2", -4.0)
+	var e = _entity_in_front(2.1, 0.55)
 	if e:
 		e.hurt(4.0 + (1.5 if Game.buff_time > 0.0 else 0.0), self)
 		# 世界反馈：小幅击退
@@ -661,6 +1009,7 @@ func _throw(s: Dictionary) -> void:
 		Game.msg(L.t("lighter_need"), Color(1, 0.7, 0.5))
 		return
 	take_at(INV_MAIN + hot, 1)
+	Audio.play_at_player("player/throw")
 	# 投掷物：简单抛物线 -> 命中点在准星方向 6m 处
 	get_tree().call_group("level", "throw_projectile", self, id, th, cam.global_position, -cam.global_transform.basis.z)
 
@@ -696,12 +1045,13 @@ func drop_held() -> void:
 	var s := current_slot()
 	if s.is_empty():
 		return
+	Audio.play_at_player("world/drop")
 	var out := take_at(INV_MAIN + hot, 1)
 	var meta: Dictionary = out.get("meta", {})
 	# 发光物品扔在地上还是亮着的（引开笑魇的经典操作）
 	var dd: Dictionary = Items.get_def(out["id"])
 	var tool: Dictionary = dd.get("use_tool", {})
-	if tool.has("hand_light"):
+	if tool.has("hand_light") and not _no_flash_here():
 		meta = meta.duplicate()
 		meta["lit"] = true
 	get_tree().call_group("level", "spawn_pickup", out["id"], 1, global_position + get_camera_forward() * 0.8 + Vector3(0, 0.4, 0), meta)
@@ -741,7 +1091,16 @@ func _update_held() -> void:
 			m.size = Vector3(0.1, 0.06, 0.1)
 			mi.mesh = m
 	var mat := StandardMaterial3D.new()
-	mat.albedo_color = d.get("color", Color(0.8, 0.8, 0.8))
+	# 手持物离相机和 HandLight 只有半米，物品色本身又很亮（杏仁水 0.94/0.88/0.68），
+	# 原色 + 场景 tonemap 会直接烧成一片白。压暗反照率、拉高粗糙度、压低高光，
+	# 让它看起来像塑料/玻璃瓶，而不是自发光体。
+	var base: Color = d.get("color", Color(0.8, 0.8, 0.8))
+	var dim := 0.55
+	mat.albedo_color = Color(base.r * dim, base.g * dim, base.b * dim, 1.0)
+	mat.roughness = 0.95
+	mat.metallic = 0.0
+	mat.metallic_specular = 0.15
+	mat.emission_enabled = false
 	mi.material_override = mat
 	mi.rotation_degrees = Vector3(15, 25, 0)
 	item_mount.add_child(mi)

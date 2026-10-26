@@ -1,0 +1,32 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/props/sticky_note.gd" id="1_script"]
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_pmcw3"]
+albedo_color = Color(1, 0.95, 0.45, 1)
+texture_filter = 5
+
+[sub_resource type="BoxMesh" id="BoxMesh_melxc"]
+size = Vector3(0.26, 0.26, 0.008)
+
+[sub_resource type="SystemFont" id="SystemFont_tqmnq"]
+font_names = PackedStringArray("Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", "WenQuanYi Micro Hei", "DejaVu Sans")
+
+[node name="StickyNote" type="Node3D" unique_id=122274648]
+script = ExtResource("1_script")
+
+[node name="Paper" type="MeshInstance3D" parent="." unique_id=287217856]
+material_override = SubResource("StandardMaterial3D_pmcw3")
+mesh = SubResource("BoxMesh_melxc")
+
+[node name="NameLabel" type="Label3D" parent="." unique_id=1271645815]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.11, 0.1, 0.008)
+pixel_size = 0.0012
+billboard = 1
+modulate = Color(0.15, 0.12, 0.1, 1)
+outline_modulate = Color(0, 0, 0, 0.7)
+font = SubResource("SystemFont_tqmnq")
+font_size = 24
+outline_size = 4
+autowrap_mode = 3
+width = 200.0

@@ -1,0 +1,46 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/props/vending.gd" id="1_script"]
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_eigqy"]
+albedo_color = Color(0.18, 0.20, 0.22, 1)
+roughness = 0.55
+metallic = 0.25
+texture_filter = 5
+
+[sub_resource type="BoxMesh" id="BoxMesh_t76yf"]
+size = Vector3(1, 2, 0.7)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_0wc2w"]
+albedo_color = Color(0.22, 0.24, 0.28, 1)
+roughness = 0.3
+emission_enabled = true
+emission = Color(0.65, 0.72, 0.78, 1)
+emission_energy_multiplier = 0.45
+texture_filter = 5
+
+[sub_resource type="BoxMesh" id="BoxMesh_elwhd"]
+size = Vector3(0.85, 1.3, 0.05)
+
+[node name="Vending" type="Area3D" unique_id=1909078861]
+collision_layer = 8
+script = ExtResource("1_script")
+
+[node name="Mesh" type="MeshInstance3D" parent="." unique_id=747071044]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 0)
+material_override = SubResource("StandardMaterial3D_eigqy")
+mesh = SubResource("BoxMesh_t76yf")
+
+[node name="Mesh2" type="MeshInstance3D" parent="." unique_id=1347225473]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.25, -0.36)
+material_override = SubResource("StandardMaterial3D_0wc2w")
+mesh = SubResource("BoxMesh_elwhd")
+
+[node name="Light" type="OmniLight3D" parent="." unique_id=1158942692]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.4, -0.8)
+light_color = Color(0.73, 0.78999996, 0.85, 1)
+light_energy = 0.6
+omni_range = 3.0
+
+[node name="Shape" type="CollisionShape3D" parent="." unique_id=1602744634]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.1, 0)

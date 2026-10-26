@@ -1,0 +1,6 @@
+{
+  "name": "示例模组（只转发）",
+  "implements": "computer",
+  "script": "example_backend.gd",
+  "enabled": false
+}

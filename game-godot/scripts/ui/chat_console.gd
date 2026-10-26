@@ -1,231 +1,970 @@
 extends CanvasLayer
-## 聊天与命令终端（参考 Minecraft 聊天框）。
-## 按 chat 键打开；/ 开头为命令；联机时消息走 RPC。
+## 聊天框 + 命令终端（MC 风格）。
+##
+## 按键：T 打开（键位可在设置里改）。打开后：
+##   Enter    发送
+##   Esc      关闭
+##   Tab      补全当前词（命令名/层级名/物品名/坐标关键字）
+##   ↑ / ↓    翻历史
+##   /        开头是命令，Tab 会弹出候选
+##
+## 命令语法参考 Minecraft：
+##   选择器   @s(自己，默认) @p(最近玩家) @a(所有人) @r(随机一个)
+##   相对坐标 ~ ~ ~   （~省略偏移，等价 ~0）
+## 传送两种写法都支持：
+##   /tp @s L4 12 3 40        → 传送到 L4 的 (12,3,40)
+##   /tp @s L4                → 传送到 L4 的出生点
+##   /tp @s 12 3 40           → 传送到**当前层级**的 (12,3,40)
+##   /tp 12 3 40              → 同上（选择器可省）
+##   /tp @s L4 ~ ~5 ~         → 相对坐标
+##   /tp @a L5                → 所有人传到 L5
+
+const MAX_LOG := 400
+
+## 命令定义：名字 -> {usage, desc, args(补全类型)}
+var CMDS: Dictionary:
+	get:
+		return {
+			"help": {"usage": L.t("chat_usage_help"), "args": "cmd"},
+			"tp": {"usage": L.t("chat_usage_tp"), "args": "selector"},
+			"gamemode": {"usage": "/gamemode <survival|creative|spectator>", "args": "mode"},
+			"difficulty": {"usage": "/difficulty <peaceful|easy|normal|hard>", "args": "diff"},
+			"give": {"usage": L.t("chat_usage_give"), "args": "item"},
+			"level": {"usage": L.t("chat_usage_level"), "args": "level"},
+			"summon": {"usage": L.t("chat_usage_summon"), "args": "entity"},
+			"heal": {"usage": "/heal", "args": ""},
+			"feed": {"usage": "/feed", "args": ""},
+			"sanity": {"usage": "/sanity [0-100]", "args": ""},
+			"clear": {"usage": "/clear", "args": ""},
+			"kill": {"usage": L.t("chat_usage_kill"), "args": "selector"},
+			"pos": {"usage": "/pos", "args": ""},
+			"spawn": {"usage": "/spawn", "args": ""},
+			"seed": {"usage": "/seed", "args": ""},
+			"time": {"usage": "/time <day|night|0-24>", "args": "time"},
+			"levels": {"usage": "/levels", "args": ""},
+			"list": {"usage": "/list", "args": ""},
+			"kick": {"usage": L.t("chat_usage_kick"), "args": "player"},
+			"lang": {"usage": "/lang <zh|en>", "args": "lang"},
+		}
+
+const SEL_COL := "#8fd0ff"
+const SYS_COL := "#cccccc"
+const OK_COL := "#a0d0a0"
+const ERR_COL := "#e08a8a"
+const WARN_COL := "#e0c080"
+
+const ROWS := 9          # 提示最多显示几行
+const PANEL_W := 640.0
+const LINE_H := 24.0
+const LOG_LINES := 12    # 打开时日志显示多少行
 
 var box: VBoxContainer
+var panel: PanelContainer
 var log: RichTextLabel
 var input: LineEdit
+var sug_panel: PanelContainer
+var sug_box: VBoxContainer
+
 var open_state := false
-var history := []
+var history: Array = []
 var hist_idx := -1
+var _sug_items: Array = []
+var _sug_sel := 0
 
 func _ready() -> void:
 	add_to_group("ui")
 	layer = 96
-	_build()
+	# 场景里已有搭好的节点树 -> 直接引用（可视化编辑）；否则代码生成
+	if get_node_or_null("Root/Box") != null:
+		_bind_scene()
+	else:
+		_build()
 	Net.chat_line.connect(_on_chat)
+	# **必须归位到"关闭态"**。
+	# _build()/_bind_scene() 会把日志区撑成 640×288 的深色底（LOG_LINES 行），
+	# 只有 close() 会把它压成 0 —— 之前 _ready() 没调 close()，结果一开局就有
+	# 一大块半透明黑板挡在屏幕前面，永远不消失。这是玩家看到的"聊天框一直在"。
+	close()
+
+## 引用 scenes/ui/chat_console.tscn 里已有的节点
+func _bind_scene() -> void:
+	box = $Root/Box
+	panel = $Root/Box/Panel
+	log = $Root/Box/Panel/Log
+	input = $Root/Box/Input
+	sug_panel = $Root/SugPanel
+	sug_box = $Root/SugPanel/SugBox
+	input.text_submitted.connect(_on_submit)
+	input.text_changed.connect(_on_text_changed)
+	_layout()
+	get_viewport().size_changed.connect(_layout)
+
+# ---------------------------------------------------------------- 构建界面
 
 func _build() -> void:
+	var root := Control.new()
+	root.name = "Root"
+	root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(root)
+
 	box = VBoxContainer.new()
-	box.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
-	box.position = Vector2(16, -240)
-	box.custom_minimum_size = Vector2(480, 230)
-	add_child(box)
+	box.name = "Box"
+	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	box.add_theme_constant_override("separation", 4)
+	root.add_child(box)
+
+	# 日志：半透明深底，靠左下
+	panel = PanelContainer.new()
+	panel.name = "Panel"
+	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var psb := StyleBoxFlat.new()
+	psb.bg_color = Color(0, 0, 0, 0.55)
+	psb.content_margin_left = 10
+	psb.content_margin_right = 10
+	psb.content_margin_top = 6
+	psb.content_margin_bottom = 6
+	psb.corner_radius_top_left = 3
+	psb.corner_radius_top_right = 3
+	panel.add_theme_stylebox_override("panel", psb)
+	box.add_child(panel)
+
 	log = RichTextLabel.new()
+	log.name = "Log"
 	log.bbcode_enabled = true
-	log.custom_minimum_size = Vector2(480, 190)
 	log.scroll_following = true
-	box.add_child(log)
+	log.fit_content = false
+	log.custom_minimum_size = Vector2(PANEL_W, LOG_LINES * LINE_H)
+	log.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	log.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	log.focus_mode = Control.FOCUS_NONE
+	panel.add_child(log)
+
+	# 输入行
 	input = LineEdit.new()
-	input.placeholder_text = L.t("chat_hint")
+	input.name = "Input"
+	input.placeholder_text = L.t("chat_hint_mc")
+	input.custom_minimum_size = Vector2(PANEL_W, 28)
+	input.mouse_filter = Control.MOUSE_FILTER_STOP
 	input.visible = false
-	input.custom_minimum_size.y = 32
+	input.add_theme_stylebox_override("normal", _input_style(Color(0, 0, 0, 0.6)))
+	input.add_theme_stylebox_override("focus", _input_style(Color(0, 0, 0, 0.72)))
 	box.add_child(input)
 	input.text_submitted.connect(_on_submit)
+	input.text_changed.connect(_on_text_changed)
+
+	# 补全提示面板（桌面上不显示，压着输入框上方）
+	sug_panel = PanelContainer.new()
+	sug_panel.name = "SugPanel"
+	sug_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var ssb := StyleBoxFlat.new()
+	ssb.bg_color = Color(0.05, 0.05, 0.06, 0.92)
+	ssb.border_color = Color(0.35, 0.35, 0.4)
+	ssb.border_width_left = 1
+	ssb.border_width_right = 1
+	ssb.border_width_top = 1
+	ssb.border_width_bottom = 1
+	ssb.content_margin_left = 8
+	ssb.content_margin_right = 8
+	ssb.content_margin_top = 4
+	ssb.content_margin_bottom = 4
+	sug_panel.add_theme_stylebox_override("panel", ssb)
+	sug_panel.visible = false
+	# 提示面板单独挂在一个容器上，显示时摆到输入框**上方**，
+	# 不然会盖住聊天记录。
+	root.add_child(sug_panel)
+	sug_box = VBoxContainer.new()
+	sug_box.name = "SugBox"
+	sug_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	sug_panel.add_child(sug_box)
+
+	_layout()
+	get_viewport().size_changed.connect(_layout)
+
+func _input_style(bg: Color) -> StyleBoxFlat:
+	var s := StyleBoxFlat.new()
+	s.bg_color = bg
+	s.content_margin_left = 8
+	s.content_margin_right = 8
+	s.corner_radius_bottom_left = 3
+	s.corner_radius_bottom_right = 3
+	return s
+
+func _layout() -> void:
+	var vp := get_viewport().get_visible_rect().size
+	# 高度必须用"最小尺寸"，不能用 box.size：
+	# 关闭聊天后容器不会自动缩回去，box.size.y 仍停在展开时的 320，
+	# 面板就会被摆在屏幕半空 —— 玩家看到的那条 660×12 的黑色横条就是它。
+	var bh: float = box.get_combined_minimum_size().y
+	box.size = Vector2(PANEL_W, bh)
+	box.position = Vector2(14, vp.y - bh - 14)
+	# 提示面板摆在输入框上方（vbox 底部对齐）
+	if sug_panel.visible:
+		sug_panel.size.x = PANEL_W
+		sug_panel.position = Vector2(box.position.x, box.position.y - sug_panel.size.y - 4)
+
+## 立刻拿不到真实高度（容器布局还没跑），要延后一帧再排一次，
+## 否则聊天框会沉到屏幕下面去。
+func _relayout() -> void:
+	_layout()
+	_layout.call_deferred()
+
+# ---------------------------------------------------------------- 开关
 
 func open() -> void:
 	open_state = true
+	# 关闭态整块根容器是隐藏的（见 close()），打开时要先放出来
+	box.visible = true
+	input.placeholder_text = L.t("chat_hint_mc")
 	input.visible = true
+	log.custom_minimum_size.y = LOG_LINES * LINE_H
+	_relayout()
 	input.grab_focus()
-	var p = get_tree().get_first_node_in_group("player")
-	if p:
-		p.set_ui_locked(true)
-	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	# 注意：不要动 Input.mouse_mode。main.gd 在打开前已经 release_mouse()，
+	# 这里再设一次反而会在关掉时抢回鼠标、导致打字时鼠标被锁进窗口中央。
+	input.text = ""
+	_sug_hide()
 
 func close() -> void:
 	open_state = false
 	input.visible = false
 	input.text = ""
-	var p = get_tree().get_first_node_in_group("player")
-	if p:
-		p.set_ui_locked(false)
-	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	sug_panel.visible = false
+	_sug_items.clear()
+	log.custom_minimum_size.y = 0
+	# 关键：关闭后把整块根容器隐藏。
+	# 只把日志压成 0 高度不够 —— PanelContainer 的 6px 上下内边距还在，
+	# 会留下一条 660×12 的半透明黑条浮在屏幕左下（截图里那条黑横杠）。
+	box.visible = false
+	_relayout()
 
 func is_chat_open() -> bool:
 	return open_state
 
+## 开聊天并预填一段文本（按 / 开指令行时用）
+func prefill(text: String) -> void:
+	if input == null:
+		return
+	input.text = text
+	input.caret_column = text.length()
+	input.grab_focus()
+
+func close_all() -> void:
+	close()
+
+# ---------------------------------------------------------------- 消息
+
 func _on_chat(from_name: String, text: String) -> void:
-	add_line("[color=#8fd0ff]<" + from_name + ">[/color] " + text)
+	add_line("[color=" + SEL_COL + "]<" + from_name + ">[/color] " + _esc(text))
+
+static func _esc(t: String) -> String:
+	return t.replace("[", "[lb]")
 
 func add_line(t: String) -> void:
 	log.append_text(t + "\n")
+	while log.get_paragraph_count() > MAX_LOG:
+		log.remove_paragraph(0)
 
-func sys(t: String, col := "#cccccc") -> void:
-	add_line("[color=" + col + "]" + t + "[/color]")
+func sys(t: String, col := SYS_COL) -> void:
+	add_line("[color=" + col + "]" + _esc(t) + "[/color]")
+
+func ok(t: String) -> void:
+	sys(t, OK_COL)
+
+func err(t: String) -> void:
+	sys(t, ERR_COL)
+
+func warn(t: String) -> void:
+	sys(t, WARN_COL)
+
+func _usage(u: String) -> void:
+	warn(L.tf("cmd_usage", [u]))
+
+# ---------------------------------------------------------------- 输入
 
 func _on_submit(text: String) -> void:
+	# 提交时如果有候选且是命令补全，先接受补全再执行
 	if text.strip_edges() == "":
 		close()
 		return
 	history.append(text)
+	if history.size() > 100:
+		history.pop_front()
 	hist_idx = -1
 	if text.begins_with("/"):
 		exec_command(text.substr(1))
 	elif Net.connected:
-		sys("<" + Net.my_name + "> " + text, "#8fd0ff")
+		sys("<" + Net.my_name + "> " + text, SEL_COL)
 		Net.rpc("_chat", text)
 	else:
-		sys("<" + Net.my_name + "> " + text, "#8fd0ff")
+		sys("<" + Net.my_name + "> " + text, SEL_COL)
 	close()
+
+func _on_text_changed(_t: String) -> void:
+	_refresh_suggestions()
+
+# ---------------------------------------------------------------- 补全
+
+## 返回当前输入里"正在编辑的那个词"和它前面的内容
+func _current_word() -> Dictionary:
+	var t := input.text
+	var pos := input.caret_column
+	var before := t.substr(0, pos)
+	var last_space := before.rfind(" ")
+	var word := before.substr(last_space + 1)
+	var prefix := before.substr(0, last_space + 1)
+	return {"word": word, "prefix": prefix, "start": last_space + 1, "pos": pos}
+
+## 根据当前输入位置判断该补全什么
+func _suggest_kind(word: String, prefix: String) -> String:
+	if not input.text.begins_with("/"):
+		return ""      # 普通聊天不提示
+	var body := input.text.substr(1)
+	var sp := body.find(" ")
+	if sp < 0:
+		return "cmd"   # 还在打命令名
+	var cmd := body.substr(0, sp)
+	if not CMDS.has(cmd):
+		return ""
+	# 已经打了几个参数？决定补全类型
+	var after := body.substr(sp + 1)
+	var argc := 0
+	var probe := after.strip_edges()
+	if probe != "":
+		argc = probe.split(" ", false).size()
+		# 如果当前词是空的（刚打完空格），argc 已经算上了
+		if word != "" and probe.ends_with(word):
+			argc -= 1
+	var kind := str(CMDS[cmd]["args"])
+
+	# /tp 的参数类型随位置变化：第 0 个可能是选择器，之后是层级，再之后是坐标
+	if cmd == "tp":
+		if argc == 0:
+			return "tp_first"
+		elif argc == 1:
+			return "level" if word.begins_with("@") else "level_or_xyz"
+		else:
+			return "xyz"
+	if cmd == "help":
+		return "cmd"
+	if cmd == "summon":
+		return "entity"
+	return kind
+
+func _refresh_suggestions() -> void:
+	var cw := _current_word()
+	var word := str(cw["word"])
+	var prefix := str(cw["prefix"])
+	var kind := _suggest_kind(word, prefix)
+	if kind == "":
+		_sug_hide()
+		return
+	var items: Array = _candidates(kind, word)
+	if items.is_empty():
+		_sug_hide()
+		return
+	_sug_items = items
+	_sug_sel = clampi(_sug_sel, 0, items.size() - 1)
+	# 显示（最多 ROWS 行）
+	for c in sug_box.get_children():
+		c.queue_free()
+	var shown: int = mini(items.size(), ROWS)
+	var start: int = clampi(_sug_sel - ROWS / 2, 0, maxi(0, items.size() - shown))
+	for i in range(start, start + shown):
+		var lbl := Label.new()
+		var it: Dictionary = items[i]
+		var mark := "▸ " if i == _sug_sel else "  "
+		lbl.text = mark + str(it["text"])
+		lbl.add_theme_font_size_override("font_size", 12)
+		lbl.add_theme_color_override("font_color",
+			Color(1, 0.95, 0.7) if i == _sug_sel else Color(0.82, 0.82, 0.86))
+		lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		sug_box.add_child(lbl)
+	if items.size() > shown:
+		var more := Label.new()
+		more.text = L.t("chat_more_items") % items.size()
+		more.add_theme_font_size_override("font_size", 11)
+		more.add_theme_color_override("font_color", Color(0.6, 0.6, 0.62))
+		sug_box.add_child(more)
+	sug_panel.visible = true
+	_relayout()
+
+func _sug_hide() -> void:
+	sug_panel.visible = false
+	_sug_items.clear()
+	_sug_sel = 0
+
+func _candidates(kind: String, word: String) -> Array:
+	var out: Array = []
+	var w := word.to_lower()
+	match kind:
+		"cmd":
+			for c in CMDS.keys():
+				var cs := str(c)
+				if w == "" or cs.begins_with(w.trim_prefix("/")):
+					out.append({"text": "/" + cs + "  " + str(CMDS[cs]["usage"]), "value": cs})
+		"tp_first":
+			for s in ["@s", "@p", "@a", "@r"]:
+				if w == "" or s.begins_with(w):
+					out.append({"text": s + "  " + L.t("chat_sug_selector"), "value": s})
+			# 也可以直接开始打层级
+			for lid in Levels.all_ids():
+				var l := str(lid)
+				if w != "" and l.to_lower().begins_with(w):
+					out.append({"text": l + "  " + Levels.title_of(l), "value": l})
+			if w != "" and "~".begins_with(w):
+				out.append({"text": "~  " + L.t("chat_sug_rel_coord"), "value": "~"})
+		"level", "level_or_xyz":
+			for lid in Levels.all_ids():
+				var l2 := str(lid)
+				if w == "" or l2.to_lower().begins_with(w):
+					out.append({"text": l2 + "  " + Levels.title_of(l2), "value": l2})
+			if kind == "level_or_xyz" and (w == "" or "~".begins_with(w)):
+				out.append({"text": "~  " + L.t("chat_sug_rel_coord"), "value": "~"})
+		"item":
+			for id in Items.all_ids():
+				var it := str(id)
+				if w == "" or it.to_lower().begins_with(w):
+					out.append({"text": it + "  " + Items.display_name(it), "value": it})
+			if "all".begins_with(w):
+				out.append({"text": "all  " + L.t("chat_sug_all_items"), "value": "all"})
+		"entity":
+			for k in _entity_kinds():
+				if w == "" or k.to_lower().begins_with(w):
+					out.append({"text": k, "value": k})
+		"mode":
+			for m in ["survival", "creative", "spectator"]:
+				if w == "" or m.begins_with(w):
+					out.append({"text": m + "  " + L.t("mode_" + m), "value": m})
+		"diff":
+			for d in ["peaceful", "easy", "normal", "hard"]:
+				if w == "" or d.begins_with(w):
+					out.append({"text": d + "  " + L.t("diff_" + d), "value": d})
+		"time":
+			for tt in ["day", "night", "morning", "evening"]:
+				if w == "" or tt.begins_with(w):
+					out.append({"text": tt, "value": tt})
+		"lang":
+			for g in ["zh", "en"]:
+				if w == "" or g.begins_with(w):
+					out.append({"text": g, "value": g})
+		"selector":
+			for s2 in ["@s", "@p", "@a", "@r"]:
+				if w == "" or s2.begins_with(w):
+					out.append({"text": s2 + "  " + L.t("chat_sug_selector"), "value": s2})
+			for lid2 in Levels.all_ids():
+				var l3 := str(lid2)
+				if w != "" and l3.to_lower().begins_with(w):
+					out.append({"text": l3 + "  " + Levels.title_of(l3), "value": l3})
+		"player":
+			for n in Net.peer_names():
+				var ns := str(n)
+				if w == "" or ns.to_lower().begins_with(w):
+					out.append({"text": ns, "value": ns})
+		"xyz":
+			if w == "" or "~".begins_with(w):
+				out.append({"text": "~  " + L.t("chat_sug_rel_coord"), "value": "~"})
+			out.append({"text": "~ ~ ~  " + L.t("chat_sug_cur_pos"), "value": "~ ~ ~"})
+	return out
+
+func _entity_kinds() -> Array:
+	# 实体表在 entity.gd 里；用它的静态方法拿不到就退回一个常用列表
+	var sc = load("res://scripts/entities/entity.gd")
+	if sc != null and sc.has_method("all_kinds"):
+		return sc.all_kinds()
+	return ["entity", "hound", "smiler", "partygoer", "faceling", "clump", "deathmoth"]
+
+## 把候选里选中的那个填进输入框
+func _accept_suggestion() -> bool:
+	if _sug_items.is_empty():
+		return false
+	var cw := _current_word()
+	var it: Dictionary = _sug_items[_sug_sel]
+	var val: String = str(it["value"])
+	var cut: int = int(cw["start"])
+	var before: String = input.text.substr(0, cut)
+	var after: String = input.text.substr(int(cw["pos"]))
+	input.text = before + val + after
+	input.caret_column = before.length() + val.length()
+	_refresh_suggestions()
+	return true
+
+# ---------------------------------------------------------------- 按键
 
 func _unhandled_key_input(event: InputEvent) -> void:
 	if not open_state:
 		return
-	if event is InputEventKey and event.pressed:
-		if event.physical_keycode == KEY_ESCAPE:
+	if not (event is InputEventKey) or not event.pressed:
+		return
+	var kc: int = event.physical_keycode
+	match kc:
+		KEY_ESCAPE:
 			close()
 			get_viewport().set_input_as_handled()
-		elif event.physical_keycode == KEY_UP and not history.is_empty():
-			hist_idx = min(hist_idx + 1, history.size() - 1) if hist_idx >= 0 else history.size() - 1
-			input.text = history[history.size() - 1 - hist_idx]
-			input.caret_column = input.text.length()
+		KEY_TAB:
+			if not _accept_suggestion():
+				# 没候选时：把命令名补全到最长公共前缀
+				_autocomplete_command()
+			get_viewport().set_input_as_handled()
+		KEY_UP:
+			if sug_panel.visible and not _sug_items.is_empty():
+				_sug_sel = maxi(0, _sug_sel - 1)
+				_refresh_suggestions()
+			elif not history.is_empty():
+				hist_idx = mini(hist_idx + 1, history.size() - 1) if hist_idx >= 0 else 0
+				input.text = str(history[history.size() - 1 - hist_idx])
+				input.caret_column = input.text.length()
+				_refresh_suggestions()
+			get_viewport().set_input_as_handled()
+		KEY_DOWN:
+			if sug_panel.visible and not _sug_items.is_empty():
+				_sug_sel = mini(_sug_items.size() - 1, _sug_sel + 1)
+				_refresh_suggestions()
+			elif hist_idx > 0:
+				hist_idx -= 1
+				input.text = str(history[history.size() - 1 - hist_idx])
+				input.caret_column = input.text.length()
+			elif hist_idx == 0:
+				hist_idx = -1
+				input.text = ""
+			get_viewport().set_input_as_handled()
 
-# ---------------- 命令 ----------------
+func _autocomplete_command() -> void:
+	var t := input.text
+	if not t.begins_with("/") or t.contains(" "):
+		return
+	var body := t.substr(1).to_lower()
+	var hits: Array = []
+	for c in CMDS.keys():
+		if str(c).begins_with(body):
+			hits.append(str(c))
+	if hits.is_empty():
+		return
+	if hits.size() == 1:
+		input.text = "/" + str(hits[0]) + " "
+		input.caret_column = input.text.length()
+		_refresh_suggestions()
+		return
+	# 最长公共前缀
+	var pre := str(hits[0])
+	for h in hits:
+		while not str(h).begins_with(pre):
+			pre = pre.substr(0, pre.length() - 1)
+			if pre == "":
+				break
+	if pre.length() > body.length():
+		input.text = "/" + pre
+		input.caret_column = input.text.length()
+
+# ---------------------------------------------------------------- 目标选择器
+
+## 解析 @s/@p/@a/@r，返回玩家节点数组
+func _resolve(sel: String) -> Array:
+	if not is_inside_tree():
+		return []
+	var all := get_tree().get_nodes_in_group("player")
+	var me = get_tree().get_first_node_in_group("player")
+	match sel:
+		"", "@s", "@p":
+			return [me] if me else []
+		"@a":
+			return all
+		"@r":
+			if all.is_empty():
+				return []
+			return [all[randi() % all.size()]]
+	return []
+
+func _sel_label(sel: String) -> String:
+	match sel:
+		"@s", "":
+			return L.t("cmd_sel_self")
+		"@a":
+			return L.t("cmd_sel_all")
+		_:
+			return sel
+
+# ---------------------------------------------------------------- 命令
+
+## 权限分级：联机时，改世界状态或发物品的命令只允许主机执行。
+## 单机（Net.connected 为 false）照常可用，不弹提示。
+func _need_host() -> bool:
+	if Net.connected and not Net.is_server:
+		err(L.t("cmd_no_perm"))
+		return false
+	return true
 
 func exec_command(cmd: String) -> void:
 	var parts := cmd.strip_edges().split(" ", false)
 	if parts.is_empty():
 		return
-	var c := parts[0].to_lower()
-	var args := parts.slice(1)
+	var c := str(parts[0]).to_lower()
+	var args: Array = parts.slice(1)
 	match c:
-		"help": sys(L.t("cmd_help"), "#a0d0a0")
+		"help":
+			if args.is_empty():
+				sys(L.t("cmd_help_head"), OK_COL)
+				var names := CMDS.keys()
+				names.sort()
+				for k in names:
+					sys("  " + str(CMDS[k]["usage"]), "#c8c8c8")
+				sys(L.t("cmd_help_tip"), WARN_COL)
+			else:
+				var q := str(args[0]).trim_prefix("/").to_lower()
+				if CMDS.has(q):
+					sys(str(CMDS[q]["usage"]), OK_COL)
+				else:
+					err(L.tf("cmd_unknown", [q]))
 		"gamemode", "mode":
-			if args.is_empty():
-				_usage("/gamemode survival|creative|spectator")
-				return
-			var m := str(args[0])
-			var map := {"survival": "survival", "s": "survival", "生存": "survival",
-				"creative": "creative", "c": "creative", "创造": "creative",
-				"spectator": "spectator", "sp": "spectator", "观察者": "spectator"}
-			if not map.has(m):
-				_usage("/gamemode survival|creative|spectator")
-				return
-			if Net.connected and not Net.is_server:
-				sys(L.t("cmd_no_perm"), "#d09090")
-				return
-			Game.game_mode = map[m]
-			Game.mode_changed.emit()
-			get_tree().call_group("game", "mode_applied")
-			sys(L.t("cmd_set") + ": " + L.t("mode_" + map[m]), "#a0d0a0")
+			_cmd_gamemode(args)
 		"difficulty":
-			if args.is_empty():
-				_usage("/difficulty peaceful|easy|normal|hard")
-				return
-			var d := str(args[0])
-			var map2 := {"p": "peaceful", "peaceful": "peaceful", "和平": "peaceful",
-				"e": "easy", "easy": "easy", "简单": "easy",
-				"n": "normal", "normal": "normal", "普通": "normal",
-				"h": "hard", "hard": "hard", "困难": "hard"}
-			if not map2.has(d):
-				_usage("/difficulty peaceful|easy|normal|hard")
-				return
-			if Net.connected and not Net.is_server:
-				sys(L.t("cmd_no_perm"), "#d09090")
-				return
-			Game.difficulty = map2[d]
-			sys(L.t("cmd_set") + ": " + L.t("diff_" + map2[d]), "#a0d0a0")
+			_cmd_difficulty(args)
 		"give":
-			if args.is_empty():
-				_usage("/give <item> [n]")
-				return
-			var id := str(args[0])
-			if id == "all":
-				for it in Items.all_ids():
-					_give(it, Items.stack_of(it))
-				return
-			if not Items.has(id):
-				sys(L.tf("cmd_no_item", [id]), "#d09090")
-				return
-			_give(id, int(args[1]) if args.size() > 1 else 1)
+			_cmd_give(args)
 		"level":
-			if args.is_empty():
-				_usage("/level <id>  (" + ", ".join(Levels.all_ids()) + ")")
-				return
-			var lid := str(args[0]).to_upper()
-			if lid == "!" or lid == "LEX" or lid == "RUN":
-				lid = "LEX"
-			elif not lid.begins_with("L") and lid != "HUB":
-				lid = "L" + lid
-			if Levels.get_def(lid).is_empty():
-				sys(L.tf("cmd_no_level", [lid]), "#d09090")
-				return
-			sys(L.tf("cmd_level_ok", [lid]))
-			get_tree().call_group("game", "request_travel", lid, "command")
-		"tp":
-			if args.size() < 3:
-				_usage("/tp <x> <y> <z>")
-				return
-			var p = get_tree().get_first_node_in_group("player")
-			if p:
-				p.global_position = Vector3(float(args[0]), float(args[1]), float(args[2]))
+			_cmd_level(args)
+		"tp", "teleport":
+			_cmd_tp(args)
+		"summon":
+			_cmd_summon(args)
 		"heal":
+			if not _need_host():
+				return
 			Game.hp = 100.0
 			Game.stat_changed.emit()
-			sys(L.t("cmd_set"), "#a0d0a0")
+			ok(L.t("cmd_set"))
 		"feed":
+			if not _need_host():
+				return
 			Game.hunger = 100.0
 			Game.stat_changed.emit()
-			sys(L.t("cmd_set"), "#a0d0a0")
+			ok(L.t("cmd_set"))
 		"sanity":
-			Game.sanity = 100.0 if args.is_empty() else clampf(float(args[0]), 0, 100)
+			if not _need_host():
+				return
+			Game.sanity = 100.0 if args.is_empty() else clampf(float(args[0]), 0.0, 100.0)
 			Game.stat_changed.emit()
-			sys(L.t("cmd_set"), "#a0d0a0")
+			ok(L.t("cmd_set"))
+		"clear":
+			if not _need_host():
+				return
+			var p = _me()
+			if p:
+				for i in range(p.inv.size()):
+					p.inv[i] = {}
+				p.inv_updated()
+			ok(L.t("cmd_clear_ok"))
 		"kill":
-			var p2 = get_tree().get_first_node_in_group("player")
-			if p2:
-				p2.hurt(10000.0, "")
+			if not _need_host():
+				return
+			var sel := str(args[0]) if not args.is_empty() else "@s"
+			var tg := _resolve(sel)
+			if tg.is_empty():
+				err(L.tf("cmd_tp_no_target", [sel]))
+				return
+			for pl in tg:
+				pl.hurt(10000.0, "")
+			ok(L.t("cmd_set"))
+		"pos", "whereami":
+			_cmd_pos()
+		"spawn":
+			var p3 = _me()
+			if p3:
+				p3.global_position = Game.entry_pos
+				ok(L.tf("cmd_tp_here", [L.t("cmd_sel_self"), str(Game.entry_pos)]))
 		"seed":
-			sys("seed: " + str(Game.world_seed), "#a0d0a0")
-		"list":
-			sys(L.t("mp_players") + ": " + ", ".join(Net.peer_names()) + " (+" + Net.my_name + ")", "#a0d0a0")
-		"kick":
-			if not Net.is_server:
-				sys(L.t("cmd_no_perm"), "#d09090")
+			if args.is_empty():
+				ok("seed: " + str(Game.world_seed))
+			else:
+				if not _need_host():
+					return
+				Game.world_seed = int(args[0])
+				ok(L.tf("cmd_seed_set", [Game.world_seed]))
+		"time":
+			if not _need_host():
 				return
 			if args.is_empty():
-				_usage("/kick <name>")
+				_usage(str(CMDS["time"]["usage"]))
+				return
+			var tv := str(args[0]).to_lower()
+			if tv == "day":
+				tv = "12"
+			elif tv == "night":
+				tv = "0"
+			elif tv == "morning":
+				tv = "7"
+			elif tv == "evening":
+				tv = "19"
+			get_tree().call_group("level", "_time_set", tv)
+			ok(L.t("cmd_set"))
+		"levels":
+			sys(L.t("cmd_levels_head"), OK_COL)
+			var lines: Array = []
+			for id in Levels.all_ids():
+				lines.append(str(id) + " " + Levels.title_of(str(id)))
+			sys("  " + " · ".join(lines), "#c8c8c8")
+		"list":
+			var names: Array = [Net.my_name]
+			for n in Net.peer_names():
+				names.append(str(n))
+			sys(L.t("mp_players") + ": " + ", ".join(names), OK_COL)
+		"kick":
+			if not Net.is_server:
+				err(L.t("cmd_no_perm"))
+				return
+			if args.is_empty():
+				_usage(str(CMDS["kick"]["usage"]))
 				return
 			for pid in Net.peers.keys():
 				if Net.peers[pid]["name"] == str(args[0]):
 					Net.kick(pid)
-					sys("kicked " + str(args[0]), "#a0d0a0")
+					ok("kicked " + str(args[0]))
 					return
-		"time":
-			if args.is_empty():
-				return
-			get_tree().call_group("level", "_time_set", args[0])
-		"levels":
-			var names := []
-			for id in Levels.all_ids():
-				names.append(Levels.title_of(id))
-			sys(L.t("cmd_levels_head"), "#a0d0a0")
-			sys(" · ".join(names), "#c8c8c8")
-		"clear":
-			log.clear()
 		"lang":
 			if args.is_empty():
+				_usage(str(CMDS["lang"]["usage"]))
 				return
-			Settings.set_val("language", "zh" if str(args[0]).begins_with("z") or str(args[0]) == "中文" else "en")
+			var a0 := str(args[0]).to_lower()
+			if not (a0.begins_with("z") or a0.begins_with("e") or a0 == "中文"):
+				_usage(str(CMDS["lang"]["usage"]))
+				return
+			Settings.set_val("language", "zh" if (a0.begins_with("z") or a0 == "中文") else "en")
 			L.set_language(Settings.language)
+			ok("language: " + Settings.language)
 		_:
-			sys(L.tf("cmd_unknown", [c]), "#d09090")
+			err(L.tf("cmd_unknown", [c]))
+
+func _me():
+	return get_tree().get_first_node_in_group("player")
+
+func _cmd_gamemode(args: Array) -> void:
+	if args.is_empty():
+		_usage(str(CMDS["gamemode"]["usage"]))
+		return
+	var m := str(args[0]).to_lower()
+	var map := {"survival": "survival", "s": "survival", "生存": "survival",
+		"creative": "creative", "c": "creative", "创造": "creative",
+		"spectator": "spectator", "sp": "spectator", "观察": "spectator", "观察者": "spectator"}
+	if not map.has(m):
+		_usage(str(CMDS["gamemode"]["usage"]))
+		return
+	if not _need_host():
+		return
+	Game.game_mode = map[m]
+	Game.mode_changed.emit()
+	get_tree().call_group("game", "mode_applied")
+	ok(L.t("cmd_set") + ": " + L.t("mode_" + str(map[m])))
+
+func _cmd_difficulty(args: Array) -> void:
+	if args.is_empty():
+		_usage(str(CMDS["difficulty"]["usage"]))
+		return
+	var d := str(args[0]).to_lower()
+	var map := {"p": "peaceful", "peaceful": "peaceful", "和平": "peaceful",
+		"e": "easy", "easy": "easy", "简单": "easy",
+		"n": "normal", "normal": "normal", "普通": "normal",
+		"h": "hard", "hard": "hard", "困难": "hard"}
+	if not map.has(d):
+		_usage(str(CMDS["difficulty"]["usage"]))
+		return
+	if not _need_host():
+		return
+	Game.difficulty = map[d]
+	ok(L.t("cmd_set") + ": " + L.t("diff_" + str(map[d])))
+
+func _cmd_give(args: Array) -> void:
+	if not _need_host():
+		return
+	if args.is_empty():
+		_usage(str(CMDS["give"]["usage"]))
+		return
+	var id := str(args[0])
+	if id == "all":
+		for it in Items.all_ids():
+			_give(str(it), Items.stack_of(str(it)))
+		ok(L.t("cmd_give_all"))
+		return
+	if not Items.has(id):
+		err(L.tf("cmd_no_item", [id]))
+		return
+	_give(id, int(args[1]) if args.size() > 1 else 1)
+
+func _cmd_level(args: Array) -> void:
+	if not _need_host():
+		return
+	if args.is_empty():
+		_usage(str(CMDS["level"]["usage"]))
+		return
+	var lid := _norm_level(str(args[0]))
+	if lid == "":
+		err(L.tf("cmd_no_level", [str(args[0])]))
+		return
+	ok(L.tf("cmd_level_ok", [lid + " " + Levels.title_of(lid)]))
+	get_tree().call_group("game", "request_travel", lid, "command")
+
+## 把用户输入规范化成层级 id："4" -> "L4"，"hub" -> "HUB"，"!"/"run" -> "LEX"
+func _norm_level(raw: String) -> String:
+	var s := raw.strip_edges().to_upper()
+	if s == "":
+		return ""
+	if s in ["!", "LEX", "RUN"]:
+		return "LEX"
+	if s == "HUB":
+		return "HUB"
+	if s.begins_with("L"):
+		if not Levels.get_def(s).is_empty():
+			return s
+		if not Levels.get_def(s.substr(1)).is_empty():
+			return s.substr(1)
+		return ""
+	# 纯数字或 "0"
+	var cand := "L" + s
+	if not Levels.get_def(cand).is_empty():
+		return cand
+	if not Levels.get_def(s).is_empty():
+		return s
+	return ""
+
+## /tp [目标] <层级> [x y z]  或  /tp [目标] x y z
+func _cmd_tp(args: Array) -> void:
+	if not _need_host():
+		return
+	if args.is_empty():
+		_usage(L.t("cmd_tp_usage"))
+		return
+	var a: Array = args.duplicate()
+	var sel := "@s"
+	if not a.is_empty() and str(a[0]).begins_with("@"):
+		sel = str(a[0])
+		a.remove_at(0)
+	# 玩家名（联机时）
+	elif not a.is_empty() and str(a[0]) in Net.peer_names():
+		sel = str(a[0])
+		a.remove_at(0)
+
+	var tg := _resolve(sel)
+	if tg.is_empty():
+		err(L.tf("cmd_tp_no_target", [sel]))
+		return
+
+	var lid := ""
+	var coords: Array = []
+	if not a.is_empty():
+		# 第一个参数如果是层级，就吃掉它
+		var maybe := _norm_level(str(a[0]))
+		# 只有纯层级写法才当层级；"~" 或数字一律当坐标
+		var is_level_token := str(a[0]).begins_with("L") or str(a[0]).to_upper() == "HUB" \
+			or (str(a[0]).is_valid_int() and int(str(a[0])) >= 0 and int(str(a[0])) <= 9999 \
+				and a.size() <= 1)
+		if maybe != "" and is_level_token:
+			lid = maybe
+			a.remove_at(0)
+	if not a.is_empty():
+		coords = a
+
+	if lid == "" and coords.is_empty():
+		_usage(L.t("cmd_tp_usage"))
+		return
+
+	var base_pos: Vector3 = tg[0].global_position if not tg.is_empty() else Vector3.ZERO
+	var dest := base_pos
+
+	if lid != "":
+		if lid != Game.level_id:
+			# 换层：交给游戏层走正常的切层流程，切完再落坐标
+			if not coords.is_empty():
+				_pending_tp = {"targets": tg, "coords": coords, "level": lid}
+			else:
+				_pending_tp = {"targets": tg, "coords": [], "level": lid}
+			ok(L.tf("cmd_level_ok", [lid + " " + Levels.title_of(lid)]))
+			get_tree().call_group("game", "request_travel", lid, "command")
+			return
+		# 同层：只挪坐标
+		if coords.is_empty():
+			ok(L.tf("cmd_tp_here", [_sel_label(sel), lid]))
+			return
+
+	if coords.is_empty():
+		ok(L.tf("cmd_tp_here", [_sel_label(sel), lid if lid != "" else Game.level_id]))
+		return
+
+	var v := _parse_coords(coords, base_pos)
+	if v == null:
+		_usage(L.t("cmd_tp_usage"))
+		return
+	for pl in tg:
+		pl.global_position = v
+	ok(L.tf("cmd_tp_ok", [_sel_label(sel), lid if lid != "" else Game.level_id, str(v.round())]))
+
+var _pending_tp: Dictionary = {}
+
+## 解析坐标，支持 ~ 相对值。返回 null 表示格式错
+func _parse_coords(coords: Array, base: Vector3) -> Variant:
+	if coords.size() != 3:
+		return null
+	var b := [base.x, base.y, base.z]
+	var out: Array = []
+	for i in range(3):
+		var s := str(coords[i])
+		if s.begins_with("~"):
+			var rest := s.substr(1)
+			var off := 0.0 if rest == "" else float(rest)
+			out.append(float(b[i]) + off)
+		else:
+			if not s.is_valid_float():
+				return null
+			out.append(float(s))
+	return Vector3(float(out[0]), float(out[1]), float(out[2]))
+
+## 切层完成后由 main.gd 调用，把玩家落到指定坐标
+func apply_pending_tp() -> void:
+	if _pending_tp.is_empty():
+		return
+	var info := _pending_tp
+	_pending_tp = {}
+	var coords: Array = info.get("coords", [])
+	if coords.is_empty():
+		return
+	var me = _me()
+	if me == null:
+		return
+	var v = _parse_coords(coords, me.global_position)
+	if v == null:
+		return
+	for pl in info.get("targets", []):
+		if is_instance_valid(pl):
+			pl.global_position = v
+	ok(L.tf("cmd_tp_ok", [_sel_label("@s"), str(info.get("level", Game.level_id)), str((v as Vector3).round())]))
+
+func _cmd_pos() -> void:
+	var p = _me()
+	if p == null:
+		return
+	var pos: Vector3 = p.global_position
+	var yaw := rad_to_deg(p.rotation.y)
+	warn(L.tf("cmd_pos", ["%.1f %.1f %.1f" % [pos.x, pos.y, pos.z], "%.0f" % yaw, Game.level_id]))
+
+func _cmd_summon(args: Array) -> void:
+	if not _need_host():
+		return
+	var kinds := _entity_kinds()
+	if args.is_empty():
+		_usage(L.tf("cmd_summon_usage", [", ".join(kinds)]))
+		return
+	var k := str(args[0])
+	if not k in kinds:
+		err(L.tf("cmd_summon_usage", [", ".join(kinds)]))
+		return
+	var p = _me()
+	if p == null:
+		return
+	var fwd: Vector3 = -p.global_transform.basis.z
+	var pos: Vector3 = p.global_position + fwd * 3.0
+	get_tree().call_group("level", "summon_entity", k, pos)
+	ok(L.tf("cmd_summon_ok", [k]))
 
 func _give(id: String, n: int) -> void:
-	var p = get_tree().get_first_node_in_group("player")
+	var p = _me()
 	if p:
 		p.give(id, n)
-		sys(L.tf("cmd_give_ok", [Items.display_name(id), n]), "#a0d0a0")
-
-func _usage(u: String) -> void:
-	sys(L.tf("cmd_usage", [u]), "#e0c080")
+		ok(L.tf("cmd_give_ok", [Items.display_name(id), n]))

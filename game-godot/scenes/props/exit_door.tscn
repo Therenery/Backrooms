@@ -1,0 +1,58 @@
+[gd_scene format=4]
+
+[ext_resource type="Script" path="res://scripts/props/exit_door.gd" id="1_script"]
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_rhlfs"]
+albedo_color = Color(0.3, 0.3, 0.32, 1)
+roughness = 0.8
+texture_filter = 5
+
+[sub_resource type="ArrayMesh" id="ArrayMesh_kdfwc"]
+_surfaces = [{
+"aabb": AABB(-0.77, 0, -0.16, 1.54, 2.32, 0.32),
+"attribute_data": PackedByteArray("AAAAgAAAAAAAAACAAAAAAAAAAIAAAAAAAAAAgAAAAAAAAACAAAAAAAAAAIAAAAAAAAAAgAAAAAAAAACAAAAAAAAAAIAAAAAAAAAAgAAAAAAAAACAAAAAAAAAAIAAAAAAAAAAgAAAAAAAAACAAAAAAAAAAIAAAAAAAAAAgAAAAAAAAACAAAAAAAAAAIAAAAAAAAAAgAAAAAAAAACAAAAAAAAAAIAAAAAAAAAAgAAAAAAAAACAAAAAAAAAAIAAAAAAAAAAgAAAAAAAAACAAAAAAAAAAIAAAAAAAAAAgAAAAAAAAACAAAAAAAAAAIAAAAAAAAAAgAAAAAAAAACAAAAAAAAAAIAAAAAAAAAAgAAAAAAAAACAAAAAAAAAAIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgAAAAAAAAACAAAAAAAAAAIAAAAAAAAAAgAAAAAAAAACAAAAAAAAAAIAAAAAAAAAAgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgAAAAAAAAAAAAAAAAAAAAIAAAAAAAAAAgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgAAAAAAAAAAAAAAAAAAAAIAAAAAAAAAAAAAAAAAAAACAAAAAAAAAAIAAAAAAAAAAAAAAAAAAAACAAAAAAAAAAAAAAAAAAAAAgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgAAAAAAAAAAAAAAAAAAAAIAAAAAA"),
+"format": 34359738391,
+"material": SubResource("StandardMaterial3D_rhlfs"),
+"primitive": 3,
+"uv_scale": Vector4(0, 0, 0, 0),
+"vertex_count": 108,
+"vertex_data": PackedByteArray("ZmYmvwAAAAAK1yO+ZmYmvwAAAAAK1yM+ZmYmv+F6FEAK1yM+ZmYmvwAAAAAK1yO+ZmYmv+F6FEAK1yM+ZmYmv+F6FEAK1yO+uB5FvwAAAAAK1yM+uB5FvwAAAAAK1yO+uB5Fv+F6FEAK1yO+uB5FvwAAAAAK1yM+uB5Fv+F6FEAK1yO+uB5Fv+F6FEAK1yM+uB5Fv+F6FEAK1yO+ZmYmv+F6FEAK1yO+ZmYmv+F6FEAK1yM+uB5Fv+F6FEAK1yO+ZmYmv+F6FEAK1yM+uB5Fv+F6FEAK1yM+uB5FvwAAAAAK1yM+ZmYmvwAAAAAK1yM+ZmYmvwAAAAAK1yO+uB5FvwAAAAAK1yM+ZmYmvwAAAAAK1yO+uB5FvwAAAAAK1yO+ZmYmvwAAAAAK1yM+uB5FvwAAAAAK1yM+uB5Fv+F6FEAK1yM+ZmYmvwAAAAAK1yM+uB5Fv+F6FEAK1yM+ZmYmv+F6FEAK1yM+uB5FvwAAAAAK1yO+ZmYmvwAAAAAK1yO+ZmYmv+F6FEAK1yO+uB5FvwAAAAAK1yO+ZmYmv+F6FEAK1yO+uB5Fv+F6FEAK1yO+uB5FPwAAAAAK1yO+uB5FPwAAAAAK1yM+uB5FP+F6FEAK1yM+uB5FPwAAAAAK1yO+uB5FP+F6FEAK1yM+uB5FP+F6FEAK1yO+ZmYmPwAAAAAK1yM+ZmYmPwAAAAAK1yO+ZmYmP+F6FEAK1yO+ZmYmPwAAAAAK1yM+ZmYmP+F6FEAK1yO+ZmYmP+F6FEAK1yM+ZmYmP+F6FEAK1yO+uB5FP+F6FEAK1yO+uB5FP+F6FEAK1yM+ZmYmP+F6FEAK1yO+uB5FP+F6FEAK1yM+ZmYmP+F6FEAK1yM+ZmYmPwAAAAAK1yM+uB5FPwAAAAAK1yM+uB5FPwAAAAAK1yO+ZmYmPwAAAAAK1yM+uB5FPwAAAAAK1yO+ZmYmPwAAAAAK1yO+uB5FPwAAAAAK1yM+ZmYmPwAAAAAK1yM+ZmYmP+F6FEAK1yM+uB5FPwAAAAAK1yM+ZmYmP+F6FEAK1yM+uB5FP+F6FEAK1yM+ZmYmPwAAAAAK1yO+uB5FPwAAAAAK1yO+uB5FP+F6FEAK1yO+ZmYmPwAAAAAK1yO+uB5FP+F6FEAK1yO+ZmYmP+F6FEAK1yO+uB5FP83MDEAK1yO+uB5FP83MDEAK1yM+uB5FP+F6FEAK1yM+uB5FP83MDEAK1yO+uB5FP+F6FEAK1yM+uB5FP+F6FEAK1yO+uB5Fv83MDEAK1yM+uB5Fv83MDEAK1yO+uB5Fv+F6FEAK1yO+uB5Fv83MDEAK1yM+uB5Fv+F6FEAK1yO+uB5Fv+F6FEAK1yM+uB5Fv+F6FEAK1yO+uB5FP+F6FEAK1yO+uB5FP+F6FEAK1yM+uB5Fv+F6FEAK1yO+uB5FP+F6FEAK1yM+uB5Fv+F6FEAK1yM+uB5Fv83MDEAK1yM+uB5FP83MDEAK1yM+uB5FP83MDEAK1yO+uB5Fv83MDEAK1yM+uB5FP83MDEAK1yO+uB5Fv83MDEAK1yO+uB5FP83MDEAK1yM+uB5Fv83MDEAK1yM+uB5Fv+F6FEAK1yM+uB5FP83MDEAK1yM+uB5Fv+F6FEAK1yM+uB5FP+F6FEAK1yM+uB5Fv83MDEAK1yO+uB5FP83MDEAK1yO+uB5FP+F6FEAK1yO+uB5Fv83MDEAK1yO+uB5FP+F6FEAK1yO+uB5Fv+F6FEAK1yO+////f////7////9/////v////3////+/////f////7////9/////v////3////+/AAD/f////78AAP9/////vwAA/3////+/AAD/f////78AAP9/////vwAA/3////+//3///////7//f///////v/9///////+//3///////7//f///////v/9///////+//38AAP///7//fwAA////v/9/AAD///+//38AAP///7//fwAA////v/9/AAD///+//3//f////z//f/9/////P/9//3////8//3//f////z//f/9/////P/9//3////8//////////7//////////v/////////+//////////7//////////v/////////+/////f////7////9/////v////3////+/////f////7////9/////v////3////+/AAD/f////78AAP9/////vwAA/3////+/AAD/f////78AAP9/////vwAA/3////+//3///////7//f///////v/9///////+//3///////7//f///////v/9///////+//38AAP///7//fwAA////v/9/AAD///+//38AAP///7//fwAA////v/9/AAD///+//3//f////z//f/9/////P/9//3////8//3//f////z//f/9/////P/9//3////8//////////7//////////v/////////+//////////7//////////v/////////+/////f////7////9/////v////3////+/////f////7////9/////v////3////+/AAD/f////78AAP9/////vwAA/3////+/AAD/f////78AAP9/////vwAA/3////+//3///////7//f///////v/9///////+//3///////7//f///////v/9///////+//38AAP///7//fwAA////v/9/AAD///+//38AAP///7//fwAA////v/9/AAD///+//3//f////z//f/9/////P/9//3////8//3//f////z//f/9/////P/9//3////8//////////7//////////v/////////+//////////7//////////v/////////+/")
+}]
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_kdfwc"]
+albedo_color = Color(0.42, 0.45, 0.5, 1)
+roughness = 0.85
+texture_filter = 5
+
+[sub_resource type="BoxMesh" id="BoxMesh_46v16"]
+size = Vector3(1.3, 2.2, 0.096)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_n6pst"]
+size = Vector3(1.6, 2.4, 0.32)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_0hijk"]
+size = Vector3(1.9, 2.2, 1.4)
+
+[node name="ExitDoor" type="Area3D" unique_id=1717769866]
+collision_layer = 8
+collision_mask = 0
+script = ExtResource("1_script")
+
+[node name="Frame" type="MeshInstance3D" parent="." unique_id=1508566832]
+mesh = SubResource("ArrayMesh_kdfwc")
+
+[node name="Leaf" type="MeshInstance3D" parent="." unique_id=1682792110]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.1, 0)
+material_override = SubResource("StandardMaterial3D_kdfwc")
+mesh = SubResource("BoxMesh_46v16")
+
+[node name="Body" type="StaticBody3D" parent="." unique_id=1770410134]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.1, 0)
+collision_mask = 0
+
+[node name="Shape" type="CollisionShape3D" parent="Body" unique_id=1936267256]
+shape = SubResource("BoxShape3D_n6pst")
+
+[node name="Shape" type="CollisionShape3D" parent="." unique_id=356318646]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.1, 0)
+shape = SubResource("BoxShape3D_0hijk")

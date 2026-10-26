@@ -1,0 +1,53 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/props/sewer_grate.gd" id="1_script"]
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_dnd2x"]
+albedo_color = Color(0.25, 0.26, 0.27, 1)
+roughness = 0.55
+texture_filter = 5
+
+[sub_resource type="CylinderMesh" id="CylinderMesh_b72v8"]
+bottom_radius = 0.52
+height = 0.06
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_gsl3a"]
+albedo_color = Color(0.01, 0.01, 0.01, 1)
+texture_filter = 5
+
+[sub_resource type="CylinderMesh" id="CylinderMesh_m2e2c"]
+top_radius = 0.44
+bottom_radius = 0.44
+height = 0.02
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_wsixv"]
+albedo_color = Color(0.32, 0.33, 0.34, 1)
+roughness = 0.5
+texture_filter = 5
+
+[sub_resource type="CylinderMesh" id="CylinderMesh_v5sdp"]
+top_radius = 0.46
+bottom_radius = 0.46
+height = 0.03
+
+[node name="SewerGrate" type="Area3D" unique_id=2023986129]
+collision_layer = 8
+script = ExtResource("1_script")
+
+[node name="Ring" type="MeshInstance3D" parent="." unique_id=1399941239]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.03, 0)
+material_override = SubResource("StandardMaterial3D_dnd2x")
+mesh = SubResource("CylinderMesh_b72v8")
+
+[node name="Hole" type="MeshInstance3D" parent="." unique_id=1908667008]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.035, 0)
+material_override = SubResource("StandardMaterial3D_gsl3a")
+mesh = SubResource("CylinderMesh_m2e2c")
+
+[node name="Lid" type="MeshInstance3D" parent="." unique_id=1530437884]
+transform = Transform3D(0.9396926, 0.33454618, 0.07110997, 0, 0.20791166, -0.9781476, -0.34202012, 0.9191581, 0.19537304, 0.62, 0.28, 0.1)
+material_override = SubResource("StandardMaterial3D_wsixv")
+mesh = SubResource("CylinderMesh_v5sdp")
+
+[node name="BodyShape" type="CollisionShape3D" parent="." unique_id=1943677515]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.25, 0)

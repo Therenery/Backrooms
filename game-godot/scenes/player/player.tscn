@@ -1,0 +1,42 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/player/player.gd" id="1_8afob"]
+
+[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_dovo2"]
+radius = 0.32
+height = 1.8
+
+[node name="Player" type="CharacterBody3D" unique_id=1469702376]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.14000002, 0)
+collision_layer = 2
+velocity = Vector3(0, -1.8666667, 0)
+script = ExtResource("1_8afob")
+metadata/spectator = false
+metadata/flash_on = false
+
+[node name="BodyShape" type="CollisionShape3D" parent="." unique_id=234077826]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.9, 0)
+shape = SubResource("CapsuleShape3D_dovo2")
+
+[node name="Head" type="Node3D" parent="." unique_id=1472667678]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.68, 0)
+
+[node name="Camera" type="Camera3D" parent="Head" unique_id=408261162]
+current = true
+fov = 75.01
+
+[node name="Flashlight" type="SpotLight3D" parent="Head/Camera" unique_id=1438667034]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.18, -0.12, 0)
+visible = false
+light_color = Color(1, 0.96, 0.86, 1)
+light_energy = 2.4
+spot_range = 14.0
+spot_angle = 38.0
+spot_angle_attenuation = 1.4
+
+[node name="ItemMount" type="Node3D" parent="Head/Camera" unique_id=1055761155]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.32, -0.28, -0.5)
+
+[node name="HandLight" type="OmniLight3D" parent="Head" unique_id=1855482023]
+light_color = Color(1, 0.8, 0.55, 1)
+light_energy = 0.0

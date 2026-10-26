@@ -1,28 +1,30 @@
 extends Node
 ## 物品数据库。后室特有物品带 Wikidot 编号（num 非空），
-## 界面会在说明栏盖上“后室物品”标志；现实物品 num 为空。
+## display_name() 会把编号前缀到名字上作为唯一标记；现实物品 num 为空。
 
 # kind: drink 饮品 / food 食物 / throw 投掷 / tool 工具 / device 设备
 #       material 材料 / key 钥匙 / misc 杂物
 # shape: bottle / box / can / tool / key / device / coin —— 决定掉落物外观
 
-const ITEMS := {
+var ITEMS := {
 	# ---- 后室物品（有编号）----
 	"almond": {
 		"name_zh": "杏仁水", "name_en": "Almond Water", "num": "1",
 		"kind": "drink", "shape": "bottle", "color": Color(0.94, 0.88, 0.68),
 		"stack": 16, "wiki": "object-1",
-		"desc_zh": "Object 1。后室最重要的补给：微甜的杏仁味，能稳住理智、稍微恢复生命。",
-		"desc_en": "Object 1. The Backrooms' staple: faintly sweet, restores sanity and a little health.",
+		"desc_zh": "Object 1。后室最重要的补给：微甜的杏仁味，能稳住理智、稍微恢复生命。砸出去能逼退实体——爆裂者极怕它。",
+		"desc_en": "Object 1. The Backrooms' staple: faintly sweet, restores sanity and a little health. Thrown, it repels entities — and Bursters fear it.",
 		"use": {"sanity": 30, "hp": 5, "hunger": 4},
+		"throw": {"entity_damage": 0, "splash": 2.0},
 	},
 	"super_almond": {
 		"name_zh": "超级杏仁水", "name_en": "Super Almond Water", "num": "100",
 		"kind": "drink", "shape": "bottle", "color": Color(1.0, 0.95, 0.55),
 		"stack": 4, "wiki": "object-100",
-		"desc_zh": "Object 100。极其罕见的加强版：大幅回复并短暂增强体质。",
-		"desc_en": "Object 100. Extremely rare: full restore plus a short-lived physical buff.",
+		"desc_zh": "Object 100。极其罕见的加强版：大幅回复并短暂增强体质。砸出去的迸溅对爆裂者是灾难性的。",
+		"desc_en": "Object 100. Extremely rare: full restore plus a short-lived physical buff. Thrown, the splash is catastrophic for Bursters.",
 		"use": {"sanity": 100, "hp": 60, "hunger": 30, "buff": 60.0},
+		"throw": {"entity_damage": 25, "splash": 2.0},
 	},
 	"cashew": {
 		"name_zh": "腰果水", "name_en": "Cashew Water", "num": "44",
@@ -89,6 +91,23 @@ const ITEMS := {
 		"use_tool": {"repel_kind": "smiler", "range": 4.0},
 		"is_backrooms": true,
 	},
+	"lucky_soy": {
+		"name_zh": "幸运豆奶", "name_en": "Lucky Soy Milk", "num": "",
+		"kind": "drink", "shape": "bottle", "color": Color(0.92, 0.88, 0.75),
+		"stack": 16,
+		"desc_zh": "Wikidot 未收录编号",
+		"desc_en": "Wikidot 未收录编号",
+		"use": {"sanity": 25, "hp": 10, "hunger": 10},
+		"is_backrooms": true,
+	},
+	"backos": {
+		"name_zh": "BackOS", "name_en": "BackOS", "num": "",
+		"kind": "device", "shape": "device", "color": Color(0.25, 0.55, 0.75),
+		"stack": 1,
+		"desc_zh": "后室便携式计算机安装的操作系统。",
+		"desc_en": "The operating system installed on portable Backrooms computers.",
+		"is_backrooms": true,
+	},
 	# ---- 现实物品 ----
 	"blasting_cap": {
 		"name_zh": "雷管", "name_en": "Blasting Cap",
@@ -152,6 +171,19 @@ const ITEMS := {
 		"kind": "material", "shape": "box", "color": Color(0.2, 0.5, 0.3), "stack": 16,
 		"desc_zh": "电路板和线材。", "desc_en": "Circuit boards and wire.",
 	},
+	# Wikidot Level 10：谷仓/棚屋里最常见的资源就是木材和钉子
+	"wood": {
+		"name_zh": "木料", "name_en": "Wood Planks",
+		"kind": "material", "shape": "box", "color": Color(0.55, 0.42, 0.26), "stack": 16,
+		"desc_zh": "从谷仓和棚屋里拆下来的木板。这一层最不缺的就是它。",
+		"desc_en": "Planks pulled from barns and sheds. This level has plenty.",
+	},
+	"nails": {
+		"name_zh": "钉子", "name_en": "Nails",
+		"kind": "material", "shape": "can", "color": Color(0.62, 0.62, 0.66), "stack": 32,
+		"desc_zh": "一小盒钉子，谷仓货架上的常客。",
+		"desc_en": "A small box of nails, a staple of every barn shelf.",
+	},
 	"phone": {
 		"name_zh": "手机", "name_en": "Phone",
 		"kind": "device", "shape": "device", "color": Color(0.1, 0.1, 0.12), "stack": 1,
@@ -183,11 +215,18 @@ const ITEMS := {
 		"desc_en": "B.N.T.G.'s plastic-coin currency, accepted across their communities.",
 	},
 	"crafting_kit": {
-		"name_zh": "合成台（套件）", "name_en": "Crafting Table (Kit)",
+		"name_zh": "工作台（套件）", "name_en": "Workbench (Kit)",
 		"kind": "misc", "shape": "box", "color": Color(0.6, 0.45, 0.25), "stack": 4,
-		"desc_zh": "可以放置在地面上的工作台。放下后按 E 打开合成界面。",
-		"desc_en": "A placeable worktable. E opens the 3x3 crafting grid.",
+		"desc_zh": "可放置在地面上的简易木质工作台，台面散落着手工工具与木屑。",
+		"desc_en": "A placeable wooden worktable with scattered hand tools and shavings.",
 		"placeable": "crafting_table",
+	},
+	"paper_crane": {
+		"name_zh": "幸运纸鹤", "name_en": "Lucky Crane",
+		"kind": "misc", "shape": "flat", "color": Color(0.95, 0.92, 0.88),
+		"stack": 10, "weight": 0.05,
+		"desc_zh": "高级折纸做的纸鹤，1~5 英寸。被动、不伤人。据说是好运的象征。",
+		"desc_en": "Paper cranes folded from high-quality origami paper, 1-5 inches across. Passive and non-hostile. Said to be a symbol of good luck.",
 	},
 	# ---- 纸笔类 ----
 	"paper_pen": {
@@ -274,6 +313,32 @@ const ITEMS := {
 		"desc_en": "Clean bottled water. Quenches thirst, does nothing for your head.",
 		"use": {"hunger": 6, "hp": 3},
 	},
+
+	# ---- 前厅随身物品：玩家是刚从现实切进来的普通人，身上带着什么纯看运气 ----
+	"backpack": {
+		"name_zh": "双肩包", "name_en": "Backpack",
+		"kind": "misc", "shape": "box", "color": Color(0.22, 0.26, 0.32), "stack": 1,
+		"desc_zh": "从前厅背过来的双肩包，拉链有点卡。里面的东西是你自己装的。",
+		"desc_en": "The backpack you carried in from the Frontrooms. The zipper sticks. Whatever is inside, you packed it yourself.",
+	},
+	"wallet": {
+		"name_zh": "钱包", "name_en": "Wallet",
+		"kind": "misc", "shape": "box", "color": Color(0.28, 0.20, 0.16), "stack": 1,
+		"desc_zh": "几张卡、一点零钱、一张过期的会员卡。在这里一文不值，可你还是揣着。",
+		"desc_en": "A few cards, some loose change, an expired loyalty card. Worthless down here. You keep it anyway.",
+	},
+	"house_keys": {
+		"name_zh": "家门钥匙", "name_en": "House Keys",
+		"kind": "key", "shape": "key", "color": Color(0.75, 0.72, 0.55), "stack": 1,
+		"desc_zh": "一把开不了任何后室门的老钥匙。可它是唯一还连着上面那个世界的东西。",
+		"desc_en": "An old key that opens nothing down here. It is the only thing still connected to the world above.",
+	},
+	"toilet_paper": {
+		"name_zh": "撕不掉的厕纸", "name_en": "Indestructible Toilet Paper",
+		"kind": "misc", "shape": "box", "color": Color(0.95, 0.95, 0.93), "stack": 1,
+		"desc_zh": "浴室之耻。粘在脚上，撕掉会自己回来。有些社群把它当成成人礼。",
+		"desc_en": "The Bath Room's Shame. Stuck to your foot. Peel it off and it comes back. Some communities treat it as a rite of passage.",
+	},
 }
 
 func has(id: String) -> bool:
@@ -304,16 +369,6 @@ func desc_of(id: String) -> String:
 func is_backrooms(id: String) -> bool:
 	var d: Dictionary = ITEMS.get(id, {})
 	return str(d.get("num", "")) != "" or d.get("is_backrooms", false)
-
-func badge_text(id: String) -> String:
-	# 后室物品说明栏上的小标志
-	var d: Dictionary = ITEMS.get(id, {})
-	if d.has("custom_badge"):
-		var b: Array = d["custom_badge"]
-		return b[0] if L.current == "zh" else b[1]
-	if is_backrooms(id):
-		return L.t("obj_badge")
-	return ""
 
 func stack_of(id: String) -> int:
 	return ITEMS.get(id, {}).get("stack", 16)

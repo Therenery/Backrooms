@@ -13,6 +13,7 @@ var world_name := ""
 var difficulty := "normal"     # peaceful|easy|normal|hard
 var game_mode := "survival"    # survival|creative|spectator
 var level_id := "L0"
+var explored := {}             # 到过的层 id -> true（跨会话随存档持久化）
 var entry_pos := Vector3.ZERO  # 当前层的进入点（重生用）
 var spawn_point := Vector3.ZERO # 玩家设定过的重生点（床位）
 
@@ -27,6 +28,9 @@ var presses := 0               # 冲压币（快捷计数；也允许以物品�
 
 var in_game := false
 var is_multi := false
+var world_mode := "survival"   # 世界的模式（客户端加入时同步这个，不是本机 game_mode）
+var dedicated := false         # 专用服务器模式：本地没有真正的玩家
+var starting_items_given := false   # 初始装备只发一次（重生/读档不重复发）
 
 func diff_scale_dmg() -> float:
 	match difficulty:
@@ -54,6 +58,7 @@ func diff_scale_sanity() -> float:
 
 func is_creative() -> bool: return game_mode == "creative"
 func is_spectator() -> bool: return game_mode == "spectator"
+func is_dedicated() -> bool: return dedicated
 
 func set_mode(m: String) -> void:
 	game_mode = m
@@ -64,12 +69,17 @@ func new_world(seed: int, diff: String, mode: String, wname := "") -> void:
 	world_seed = seed
 	difficulty = diff
 	game_mode = mode
+	world_mode = mode   # 世界设定的模式；专用服务器本地是旁观者，但发给客户端的是这个
 	world_name = wname if wname != "" else str(seed)
 	level_id = "L0"
+	explored = {}
 	hp = 100.0; hunger = 100.0; sanity = 100.0; stamina = 100.0
 	buff_time = 0.0; infection = 0.0; presses = 0
 	spawn_point = Vector3.INF
 	in_game = true
+	starting_items_given = false    # 新世界重新发一次初始装备
+	if get_node_or_null("/root/VFS"):
+		VFS.reset_to_initial()
 
 func respawn_stats() -> void:
 	hp = 100.0; hunger = 90.0; sanity = 60.0; stamina = 100.0
@@ -89,6 +99,7 @@ func msg(t2: String, col := Color(1, 1, 1)) -> void:
 
 func enter_level(id: String) -> void:
 	level_id = id
+	explored[id] = true
 	level_entered.emit(id)
 
 func tr2(key: String) -> String:

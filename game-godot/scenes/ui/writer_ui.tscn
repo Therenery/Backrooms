@@ -1,0 +1,77 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/ui/writer_ui.gd" id="1_e46ke"]
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_c3m0y"]
+content_margin_left = 16.0
+content_margin_top = 16.0
+content_margin_right = 16.0
+content_margin_bottom = 16.0
+bg_color = Color(0.12, 0.12, 0.13, 1)
+border_width_left = 2
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 2
+border_color = Color(0.5, 0.47, 0.4, 1)
+
+[node name="Writer" type="CanvasLayer" unique_id=826494978]
+layer = 97
+visible = false
+script = ExtResource("1_e46ke")
+metadata/bake_no_dynamic = true
+
+[node name="Dim" type="ColorRect" parent="." unique_id=1615453768]
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+color = Color(0, 0, 0, 0.55)
+
+[node name="Panel" type="PanelContainer" parent="." unique_id=1861604602]
+custom_minimum_size = Vector2(520, 340)
+anchors_preset = 8
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -260.0
+offset_top = -170.0
+offset_right = -260.0
+offset_bottom = -170.0
+theme_override_styles/panel = SubResource("StyleBoxFlat_c3m0y")
+
+[node name="VBox" type="VBoxContainer" parent="Panel" unique_id=1211976201]
+layout_mode = 2
+theme_override_constants/separation = 10
+
+[node name="Title" type="Label" parent="Panel/VBox" unique_id=1725275605]
+layout_mode = 2
+theme_override_font_sizes/font_size = 18
+
+[node name="Hint" type="Label" parent="Panel/VBox" unique_id=796339277]
+modulate = Color(0.7, 0.7, 0.7, 1)
+layout_mode = 2
+theme_override_font_sizes/font_size = 11
+
+[node name="LineEdit" type="LineEdit" parent="Panel/VBox" unique_id=2047519549]
+custom_minimum_size = Vector2(0, 34)
+layout_mode = 2
+placeholder_text = "在这里写……"
+max_length = 60
+
+[node name="TextEdit" type="TextEdit" parent="Panel/VBox" unique_id=430945888]
+custom_minimum_size = Vector2(480, 170)
+layout_mode = 2
+
+[node name="Row" type="HBoxContainer" parent="Panel/VBox" unique_id=1832582260]
+layout_mode = 2
+alignment = 2
+
+[node name="OkBtn" type="Button" parent="Panel/VBox/Row" unique_id=948625840]
+custom_minimum_size = Vector2(90, 34)
+layout_mode = 2
+text = "确定"
+
+[node name="CancelBtn" type="Button" parent="Panel/VBox/Row" unique_id=1142109647]
+custom_minimum_size = Vector2(90, 34)
+layout_mode = 2
+text = "取消"

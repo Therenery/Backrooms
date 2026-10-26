@@ -104,7 +104,7 @@ func _rebuild() -> void:
 		if ev is InputEventMouseButton and ev.pressed:
 			close_trade())
 	panel.add_child(bg)
-	var t := TRADES.get(current_key, {"offers": [], "note_key": ""})
+	var t: Dictionary = TRADES.get(current_key, {"offers": [], "note_key": ""})
 	var wrap := PanelContainer.new()
 	wrap.set_anchors_preset(Control.PRESET_CENTER)
 	wrap.position = Vector2(-260, -280)

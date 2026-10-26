@@ -1,0 +1,57 @@
+[gd_scene format=3]
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_m3qt8"]
+albedo_color = Color(0.4, 0.42, 0.45, 1)
+roughness = 0.95
+texture_filter = 5
+
+[sub_resource type="BoxMesh" id="BoxMesh_hi683"]
+size = Vector3(0.42, 0.75, 0.25)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_mny8f"]
+albedo_color = Color(0.75, 0.62, 0.5, 1)
+roughness = 0.95
+texture_filter = 5
+
+[sub_resource type="SphereMesh" id="SphereMesh_eg2xj"]
+radius = 0.22
+
+[sub_resource type="BoxMesh" id="BoxMesh_r43wo"]
+size = Vector3(0.12, 0.7, 0.12)
+
+[sub_resource type="BoxMesh" id="BoxMesh_kdimt"]
+size = Vector3(0.16, 0.75, 0.16)
+
+[node name="Faceling" type="Node3D" unique_id=1286458253]
+
+[node name="Body" type="Node3D" parent="." unique_id=2138384751]
+
+[node name="Torso" type="MeshInstance3D" parent="Body" unique_id=898303986]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.15, 0)
+material_override = SubResource("StandardMaterial3D_m3qt8")
+mesh = SubResource("BoxMesh_hi683")
+
+[node name="Head" type="MeshInstance3D" parent="Body" unique_id=1762524015]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.68, 0)
+material_override = SubResource("StandardMaterial3D_mny8f")
+mesh = SubResource("SphereMesh_eg2xj")
+
+[node name="ArmL" type="MeshInstance3D" parent="Body" unique_id=283896145]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.28, 1.15, 0)
+material_override = SubResource("StandardMaterial3D_m3qt8")
+mesh = SubResource("BoxMesh_r43wo")
+
+[node name="ArmR" type="MeshInstance3D" parent="Body" unique_id=510318923]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.28, 1.15, 0)
+material_override = SubResource("StandardMaterial3D_m3qt8")
+mesh = SubResource("BoxMesh_r43wo")
+
+[node name="LegL" type="MeshInstance3D" parent="Body" unique_id=1903838777]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.12, 0.38, 0)
+material_override = SubResource("StandardMaterial3D_mny8f")
+mesh = SubResource("BoxMesh_kdimt")
+
+[node name="LegR" type="MeshInstance3D" parent="Body" unique_id=610347879]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.12, 0.38, 0)
+material_override = SubResource("StandardMaterial3D_mny8f")
+mesh = SubResource("BoxMesh_kdimt")

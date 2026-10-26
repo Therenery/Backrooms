@@ -4,12 +4,33 @@ extends RefCounted
 
 class_name Props
 
+# 外部模型库：用 preload 而不是全局类名（全局类名在某些运行方式下不注册）
+const ModelsDB := preload("res://scripts/world/models.gd")
+
+const FONT_PATH := "res://assets/fonts/NotoSansSC-Regular.otf"
+
 static var _font: Font = null
 static func world_font() -> Font:
 	if _font == null:
-		var f := SystemFont.new()
-		f.font_names = PackedStringArray(["Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", "WenQuanYi Micro Hei", "DejaVu Sans"])
-		_font = f
+		# 3D 文字统一用随包发布的字体。SystemFont 在不同机器上字形完全不同，
+		# 导出到没装中文字体的机器上还会直接缺字（房号牌变成方块）。
+		var ff: FontFile = null
+		if ResourceLoader.exists(FONT_PATH):
+			ff = load(FONT_PATH) as FontFile
+		if ff != null:
+			# 系统字体只做兜底：墙上的几何符号（◈◎▣…）Noto 不一定全覆盖。
+			# 用 FontVariation 包一层，避免把 fallbacks 写进 UI 共用的 FontFile。
+			var fb := SystemFont.new()
+			fb.font_names = PackedStringArray(["Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", "WenQuanYi Micro Hei", "DejaVu Sans"])
+			var fv := FontVariation.new()
+			fv.base_font = ff
+			var fallbacks: Array[Font] = [fb]
+			fv.fallbacks = fallbacks
+			_font = fv
+		else:
+			var f := SystemFont.new()
+			f.font_names = PackedStringArray(["Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", "WenQuanYi Micro Hei", "DejaVu Sans"])
+			_font = f
 	return _font
 
 static func make_label3d(text: String, size_px := 32, col := Color(0.9, 0.9, 0.9)) -> Label3D:
@@ -60,12 +81,24 @@ class Prop extends Area3D:
 	var label_key := ""
 	var label_args: Array = []
 	var enabled := true
+	# 语言表节点。不直接写全局名 L：内部类里引用 autoload 全局名
+	# 在某些运行方式（--script 工具、shot 工具）下编译不过，
+	# 走场景树取节点与基类 ilabel 的取法保持一致。
+	func lang_node() -> Node:
+		return au("L")
+	# 任意 autoload 的取法，同上：不走全局名，走场景树。
+	func au(n: String) -> Node:
+		var ml := Engine.get_main_loop() as SceneTree
+		return ml.root.get_node_or_null(n) if (ml and ml.root) else null
 	func ilabel(_p) -> String:
 		if not enabled:
 			return ""
+		var l_node := lang_node()
+		if l_node == null:
+			return label_key
 		if label_args.is_empty():
-			return L.t(label_key)
-		return L.tf(label_key, label_args)
+			return l_node.t(label_key)
+		return l_node.tf(label_key, label_args)
 	func interact(_p) -> void:
 		pass
 
@@ -136,22 +169,26 @@ class ExitDoor extends Prop:
 		collision_mask = 0
 		monitorable = true
 	func ilabel(_p) -> String:
+		var ln := lang_node()
 		if locked_key != "":
-			return L.t("interact_door") + " · " + L.t("interact_door_locked")
-		var t2 := L.t("interact_door")
-		if target != "" and Levels.get_def(target).size() > 0:
-			t2 += " → " + Levels.title_of(target)
+			return ln.t("interact_door") + " · " + ln.t("interact_door_locked")
+		var t2: String = ln.t("interact_door")
+		if target != "" and au("Levels").get_def(target).size() > 0:
+			t2 += " → " + au("Levels").title_of(target)
 		return t2
 	func interact(p) -> void:
 		if locked_key != "":
-			var idx := p.find_item_meta("level_key", "level", locked_key)
+			var idx: int = p.find_item_meta("level_key", "level", locked_key)
 			if idx < 0:
-				Game.msg(L.t("interact_door_locked"), Color(1, 0.7, 0.5))
+				au("Audio").play_ui("error")
+				au("Game").msg(lang_node().t("interact_door_locked"), Color(1, 0.7, 0.5))
 				return
 			if str(p.inv[idx].get("meta", {}).get("level", "")) != locked_key:
-				Game.msg(L.t("interact_door_wrongkey"), Color(1, 0.7, 0.5))
+				au("Audio").play_ui("error")
+				au("Game").msg(lang_node().t("interact_door_wrongkey"), Color(1, 0.7, 0.5))
 				return
 			p.take_at(idx, 1)
+		au("Audio").play_world("door/open_" + str(randi_range(1, 2)), global_position)
 		get_tree().call_group("game", "request_travel", target, "door")
 
 ## 楼梯 / 电梯 / 洞 / 锅炉 / 水门的通用通道
@@ -235,30 +272,30 @@ class Passage extends Prop:
 		monitorable = true
 		monitoring = false
 	func ilabel(_p) -> String:
-		var t2 := L.t(label_key)
-		if target != "" and Levels.get_def(target).size() > 0:
-			t2 += " → " + Levels.title_of(target)
+		var t2: String = lang_node().t(label_key)
+		if target != "" and au("Levels").get_def(target).size() > 0:
+			t2 += " → " + au("Levels").title_of(target)
 		return t2
 	func interact(_p) -> void:
 		if target == "":
 			# 无目标的通道道具（如 94 的水塔）：给补给
 			if _p:
 				_p.give("almond", 2)
-				Game.msg(Items.display_name("almond") + " +2", Color(0.8, 1, 0.8))
+				au("Game").msg(au("Items").display_name("almond") + " +2", Color(0.8, 1, 0.8))
 			return
 		get_tree().call_group("game", "request_travel", target, kind)
 
 ## 售货机（Level 4）：出货杏仁水，有冷却
 class Vending extends Prop:
 	var cooldown := 0.0
-	func build(col := Color(0.55, 0.65, 0.75)) -> void:
+	func build(col := Color(0.20, 0.22, 0.25)) -> void:
 		label_key = "interact_vending"
 		add_child(Props.box_mesh(Vector3(1.0, 2.0, 0.7), Geom.plain_material("vending", col, 0.6), Vector3(0, 1.0, 0)))
-		var face := Props.box_mesh(Vector3(0.85, 1.3, 0.05), Geom.plain_material("vendingface", Color(0.85, 0.95, 1.0), 0.2, 0.9), Vector3(0, 1.25, -0.36))
+		var face := Props.box_mesh(Vector3(0.85, 1.3, 0.05), Geom.plain_material("vendingface", Color(0.25, 0.28, 0.32), 0.3, 0.5), Vector3(0, 1.25, -0.36))
 		add_child(face)
 		var glow := OmniLight3D.new()
-		glow.light_color = col.lightened(0.4)
-		glow.light_energy = 0.6
+		glow.light_color = Color(0.7, 0.75, 0.82)
+		glow.light_energy = 0.45
 		glow.omni_range = 3.0
 		glow.position = Vector3(0, 1.4, -0.8)
 		add_child(glow)
@@ -272,14 +309,14 @@ class Vending extends Prop:
 		cooldown = maxf(0.0, cooldown - delta)
 	func ilabel(_p) -> String:
 		if cooldown > 0.0:
-			return L.t("interact_vending") + " (" + str(int(cooldown)) + "s)"
-		return L.t("interact_vending")
+			return lang_node().t("interact_vending") + " (" + str(int(cooldown)) + "s)"
+		return lang_node().t("interact_vending")
 	func interact(p) -> void:
 		if cooldown > 0.0:
 			return
 		cooldown = 90.0
 		p.give("almond", 1)
-		Game.msg(L.t("drank_almond") if false else Items.display_name("almond") + " +1", Color(0.8, 1.0, 0.8))
+		au("Game").msg(lang_node().t("drank_almond") if false else au("Items").display_name("almond") + " +1", Color(0.8, 1.0, 0.8))
 
 ## 货架（Level 11 商店）：无人注视时补满
 class Shelf extends Prop:
@@ -308,12 +345,12 @@ class Shelf extends Prop:
 				var p = get_tree().get_first_node_in_group("player")
 				var seen := false
 				if p:
-					var to := global_position - p.global_position
+					var to: Vector3 = global_position - p.global_position
 					if to.length() < 14.0 and -p.get_camera_forward().normalized().dot(to.normalized()) > 0.3:
 						seen = true
 				if not seen:
 					stocked = true
-					Game.msg(L.t("shelf_restocked"), Color(0.7, 0.9, 1.0))
+					au("Game").msg(lang_node().t("shelf_restocked"), Color(0.7, 0.9, 1.0))
 	func interact(p) -> void:
 		if not stocked:
 			return
@@ -332,11 +369,8 @@ class CraftingTable extends Prop:
 		var body := Geom.box_body(Vector3(0.95, 0.85, 0.95))
 		body.position = Vector3(0, 0.42, 0)
 		add_child(body)
-		var cs := CollisionShape3D.new()
-		var b := BoxShape3D.new()
-		b.size = Vector3(1.3, 1.6, 1.3)
-		cs.position = Vector3(0, 0.8, 0)
-		add_child(cs)
+		# 这里原来还有一段 CollisionShape3D —— 既没设 shape 也没 add_child，
+		# 是个死代码（碰撞已经由上面的 Geom.box_body 提供了）。已删除。
 		collision_layer = Geom.LAYER_INTERACT
 	func interact(_p) -> void:
 		get_tree().call_group("ui", "open_crafting", true)
@@ -380,11 +414,11 @@ class Bed extends Prop:
 		add_child(cs)
 		collision_layer = Geom.LAYER_INTERACT
 	func interact(p) -> void:
-		Game.spawn_point = global_position + Vector3(0, 0.6, 0)
-		Game.add_stat("hp", 25)
-		Game.add_stat("sanity", 10)
-		Game.add_stat("stamina", 100)
-		Game.msg(L.t("spawn_set"), Color(0.7, 1.0, 0.8))
+		au("Game").spawn_point = global_position + Vector3(0, 0.6, 0)
+		au("Game").add_stat("hp", 25)
+		au("Game").add_stat("sanity", 10)
+		au("Game").add_stat("stamina", 100)
+		au("Game").msg(lang_node().t("spawn_set"), Color(0.7, 1.0, 0.8))
 		if p:
 			p.close_all_ui()
 
@@ -408,28 +442,64 @@ class WindowEntity extends Prop:
 		scare_cd = maxf(0.0, scare_cd - delta)
 		var p = get_tree().get_first_node_in_group("player")
 		if p and p.global_position.distance_to(global_position) < 2.2:
-			Game.add_stat("sanity", -2.5 * delta * Game.diff_scale_sanity())
+			au("Game").add_stat("sanity", -2.5 * delta * au("Game").diff_scale_sanity())
 	func interact(_p) -> void:
 		if scare_cd > 0.0:
 			return
 		scare_cd = 20.0
-		Game.msg(L.t("windows_whisper"), Color(0.8, 0.8, 1.0))
-		Game.add_stat("sanity", -8.0 * Game.diff_scale_sanity())
+		au("Game").msg(lang_node().t("windows_whisper"), Color(0.8, 0.8, 1.0))
+		au("Game").add_stat("sanity", -8.0 * au("Game").diff_scale_sanity())
 		if randf() < 0.18:
-			Game.add_stat("hp", -6.0 * Game.diff_scale_dmg())
-			Game.msg("!", Color(1, 0.4, 0.4))
+			au("Game").add_stat("hp", -6.0 * au("Game").diff_scale_dmg())
+			au("Game").msg("!", Color(1, 0.4, 0.4))
 
 ## 容器：冰箱 / 喷泉 / 汽车 / 文件柜
-class Container extends Prop:
+class ContainerProp extends Prop:
 	var loot_table := []
 	var once := true
 	var used := false
+	var is_car := false
+	## 模型库里的逻辑名。填了且模型存在时，外观用真模型，交互和碰撞照旧。
+	## 空字符串或者模型缺失时，退回下面按 size 生成的方块。
+	var model := ""
 	func build(size := Vector3(0.9, 1.6, 0.7), col := Color(0.6, 0.6, 0.62)) -> void:
-		add_child(Props.box_mesh(size, Geom.plain_material("cont" + str(randi() % 6), col, 0.8), Vector3(0, size.y/2, 0)))
+		if model != "" and ModelsDB.has(model):
+			# 模型脚底贴地、水平居中，交互碰撞体仍按调用方给的 size 建，
+			# 这样换模型不会改掉玩家能碰到的范围。
+			var r: Dictionary = ModelsDB.spawn_grounded(model)
+			if r.get("node") != null:
+				add_child(r["node"])
+				_add_body(size)
+				return
+		if is_car:
+			# 写实防尘布罩车建模（遮盖布轮廓与下垂折痕，真实比例 1.9x1.45x4.4 米）
+			var tarp_mat := Geom.plain_material("cartarp" + str(randi() % 4), Color(0.50, 0.48, 0.44), 0.95)
+			var tarp_b := Geom.Builder.new()
+			tarp_b.mat = tarp_mat
+			# 车体主体布罩
+			tarp_b.box(Vector3(-0.95, 0.08, -2.15), Vector3(0.95, 0.75, 2.15))
+			# 引擎盖斜坡
+			tarp_b.box(Vector3(-0.90, 0.70, 0.5), Vector3(0.90, 0.88, 2.0))
+			# 车顶车厢轮廓
+			tarp_b.box(Vector3(-0.88, 0.75, -1.2), Vector3(0.88, 1.45, 0.5))
+			# 后备箱轮廓
+			tarp_b.box(Vector3(-0.90, 0.70, -2.1), Vector3(0.90, 0.95, -1.2))
+			# 底部下垂裙边
+			tarp_b.box(Vector3(-0.98, 0.0, -2.18), Vector3(0.98, 0.12, 2.18))
+			var tmi := tarp_b.build(tarp_mat)
+			add_child(tmi)
+		else:
+			add_child(Props.box_mesh(size, Geom.pbr_texture("green_metal_rust", 2.0, col), Vector3(0, size.y/2, 0)))
+
+		_add_body(size)
+
+	func _add_body(size: Vector3) -> void:
 		var cs := CollisionShape3D.new()
 		var b := BoxShape3D.new()
 		b.size = size + Vector3(0.5, 0.3, 0.5)
 		cs.position = Vector3(0, size.y/2, 0)
+		if is_car:
+			cs.position.z = 0
 		add_child(cs)
 		collision_layer = Geom.LAYER_INTERACT
 	func interact(p) -> void:
@@ -457,13 +527,21 @@ class Sign extends Prop:
 		add_child(cs)
 		collision_layer = Geom.LAYER_INTERACT
 	func ilabel(_p) -> String:
-		return (text_zh if L.current == "zh" else text_en)
+		return (text_zh if au("L").current == "zh" else text_en)
 	func interact(_p) -> void:
 		pass
 
 # ---------- 工厂 ----------
 
 static func exit_door(style: String, target: String, rng: RandomNumberGenerator, locked_key := "") -> Area3D:
+	# 变体模式：几何用场景，风格由脚本设（一扇门覆盖 13 种风格）
+	var cached := _from_scene("exit_door")
+	if cached != null and cached is Area3D:
+		cached.set("style", style)
+		cached.set("target", target)
+		cached.set("locked_key", locked_key)
+		cached.call("apply_style", rng)
+		return cached as Area3D
 	var d := ExitDoor.new()
 	d.style = style
 	d.target = target
@@ -479,29 +557,78 @@ static func passage(kind: String, target: String, opts := {}) -> Area3D:
 	p.build_simple(opts.get("w", 1.6), opts.get("h", 2.2), opts.get("col", Color(0.3, 0.32, 0.35)))
 	return p
 
-static func vending(col := Color(0.55, 0.65, 0.75)) -> Area3D:
+## 道具场景库：优先用预制场景（可在编辑器里可视化编辑），
+## 找不到才回退到 build() 代码生成。形状固定的道具都有场景；
+## 带运行时参数的门/通道仍走代码（它们的尺寸/样式是数据驱动的）。
+const PROP_SCENES := {
+	"crafting_table": "res://scenes/props/crafting_table.tscn",
+	"shelf": "res://scenes/props/shelf.tscn",
+	"bed": "res://scenes/props/bed.tscn",
+	"vending": "res://scenes/props/vending.tscn",
+	"computer": "res://scenes/props/computer.tscn",
+	"ext_mount": "res://scenes/props/ext_mount.tscn",
+	"sewer_ladder": "res://scenes/props/sewer_ladder.tscn",
+	"carousel": "res://scenes/props/carousel.tscn",
+	"exit_door": "res://scenes/props/exit_door.tscn",
+	"sign": "res://scenes/props/sign.tscn",
+	"wall_mark": "res://scenes/props/wall_mark.tscn",
+	"sticky_note": "res://scenes/props/sticky_note.tscn",
+	"sewer_grate": "res://scenes/props/sewer_grate.tscn",
+}
+
+## 尝试用预制场景造道具；没有就返回 null（调用方回退到代码生成）
+## 返回 Node（不限定 Area3D）：carousel 那类纯装饰是 Node3D。
+static func _from_scene(key: String) -> Node:
+	var path := str(PROP_SCENES.get(key, ""))
+	if path == "" or not ResourceLoader.exists(path):
+		return null
+	var n = (load(path) as PackedScene).instantiate()
+	if n is Node:
+		return n as Node
+	if n != null:
+		n.queue_free()
+	return null
+
+static func vending(col := Color(0.20, 0.22, 0.25)) -> Area3D:
+	var cached := _from_scene("vending")
+	if cached != null:
+		return cached
 	var v := Vending.new()
 	v.build(col)
 	return v
 
 static func shelf() -> Area3D:
+	var cached := _from_scene("shelf")
+	if cached != null:
+		return cached
 	var s := Shelf.new()
 	s.build()
 	return s
 
 static func crafting_table() -> Area3D:
+	var cached := _from_scene("crafting_table")
+	if cached != null:
+		return cached
 	var c := CraftingTable.new()
 	c.placed = true
 	c.build()
 	return c
 
 static func computer(os_name := "reactos") -> Area3D:
+	var cached := _from_scene("computer")
+	if cached != null:
+		# os_name 是运行时参数，实例化后再设（几何不用重建）
+		cached.set("os_name", os_name)
+		return cached
 	var c := Computer.new()
 	c.os_name = os_name
 	c.build()
 	return c
 
 static func bed() -> Area3D:
+	var cached := _from_scene("bed")
+	if cached != null:
+		return cached
 	var b2 := Bed.new()
 	b2.build()
 	return b2
@@ -512,7 +639,7 @@ static func window_entity() -> Area3D:
 	return w
 
 static func container(kind2: String, loot: Array) -> Area3D:
-	var c := Container.new()
+	var c: ContainerProp = ContainerProp.new()
 	c.loot_table = loot
 	match kind2:
 		"fridge":
@@ -520,9 +647,13 @@ static func container(kind2: String, loot: Array) -> Area3D:
 			c.build(Vector3(0.9, 1.7, 0.8), Color(0.85, 0.87, 0.88))
 		"fountain":
 			c.label_key = "interact_fountain"
-			c.build(Vector3(1.2, 1.0, 1.2), Color(0.7, 0.75, 0.78))
+			# 桶装饮水机：实测 0.255x1.106x0.299 米，碰撞体按它建，
+			# 别再用原来 1.2 米见方的方块尺寸，否则玩家离机器还有半米就被挡住。
+			c.model = "prop_water_cooler"
+			c.build(Vector3(0.34, 1.10, 0.34), Color(0.7, 0.75, 0.78))
 		"car":
 			c.label_key = "interact_car"
+			c.is_car = true
 			c.build(Vector3(1.8, 1.3, 4.2), Color(0.25, 0.28, 0.35))
 		_:
 			c.label_key = "interact_shelf"
@@ -530,6 +661,12 @@ static func container(kind2: String, loot: Array) -> Area3D:
 	return c
 
 static func sign(text_zh: String, text_en: String, h := 2.2) -> Area3D:
+	var cached := _from_scene("sign")
+	if cached != null and cached is Area3D:
+		cached.set("text_zh", text_zh)
+		cached.set("text_en", text_en)
+		cached.call("apply_size", h)
+		return cached as Area3D
 	var s := Sign.new()
 	s.text_zh = text_zh
 	s.text_en = text_en
@@ -548,7 +685,10 @@ static func base_banner(text: String) -> Label3D:
 const MARK_SYMBOLS := ["arrow_r", "arrow_l", "arrow_u", "arrow_d", "x", "o"]
 
 static func mark_symbol_label(sym: String) -> String:
-	return L.t("wall_mark_" + sym)
+	var l_node = Engine.get_main_loop().root.get_node_or_null("/root/L") if Engine.get_main_loop() else null
+	if l_node and l_node.has_method("t"):
+		return l_node.t("wall_mark_" + sym)
+	return sym
 
 static func _plot(img: Image, x: int, y: int, col: Color, w: int, chalk: bool) -> void:
 	for dx in range(-w, w + 1):
@@ -607,6 +747,10 @@ static func _draw_symbol(img: Image, symbol: String, col: Color, chalk: bool) ->
 
 ## 墙上记号。返回一个薄片节点；调用方负责贴墙朝向。
 static func wall_mark(symbol: String, col: Color, kind2: String) -> Node3D:
+	var cached := _from_scene("wall_mark")
+	if cached != null and cached is Node3D:
+		cached.call("apply_symbol", symbol, col, kind2)
+		return cached as Node3D
 	var n := Node3D.new()
 	var mi := MeshInstance3D.new()
 	var q := QuadMesh.new()
@@ -626,6 +770,10 @@ static func wall_mark(symbol: String, col: Color, kind2: String) -> Node3D:
 
 ## 便签：黄色小方纸 + 手写字
 static func sticky_note_prop(text: String) -> Node3D:
+	var cached := _from_scene("sticky_note")
+	if cached != null and cached is Node3D:
+		cached.call("apply_text", text)
+		return cached as Node3D
 	var n := Node3D.new()
 	var paper := box_mesh(Vector3(0.26, 0.26, 0.008),
 		Geom.plain_material("stickypaper", Color(1.0, 0.95, 0.45), 1.0))
@@ -644,7 +792,7 @@ static func sticky_note_prop(text: String) -> Node3D:
 ## 家具（纯装饰 + 碰撞）：桌子 / 椅子 / 凳子 / 长凳 / 床头柜
 ## ============================================================
 
-static func _furn_mat(tone: String) -> StandardMaterial3D:
+static func _furn_mat(tone: String) -> Material:
 	match tone:
 		"wood": return Geom.make_material("furn_wood", Color(0.45, 0.32, 0.2), "wood", 7)
 		"metal": return Geom.plain_material("furn_metal", Color(0.5, 0.52, 0.55), 0.6)
@@ -656,6 +804,35 @@ static func _furn_box(body: StaticBody3D, size: Vector3, off: Vector3, mat: Mate
 	body.add_child(mi)
 
 static func furniture(kind2: String, rng: RandomNumberGenerator) -> StaticBody3D:
+	# 优先用真实 CC0 模型（assets/models/）。找不到就退回下面的程序化方块，
+	# 所以没下载素材时游戏照样能跑。
+	var m := ModelsDB.spawn_with_collision(FURNITURE_MODEL.get(kind2, ""))
+	if m["node"] != null:
+		var holder: Node3D = m["node"]
+		var body := StaticBody3D.new()
+		body.collision_layer = Geom.LAYER_WORLD
+		body.collision_mask = Geom.LAYER_PLAYER | Geom.LAYER_ENTITY
+		body.add_child(holder)
+		# 模型原点未必在底部，把包围盒贴到地面
+		var box: AABB = m["aabb"]
+		holder.position.y = -box.position.y
+		return body
+	return _furniture_blocky(kind2, rng)
+
+## 逻辑家具名 -> 模型库里的名字（空 = 没有对应模型，直接走程序化）
+const FURNITURE_MODEL := {
+	"desk": "desk",
+	"chair": "chair",
+	"shelf": "shelf",
+	"table": "side_table",
+	"sofa": "sofa",
+	"cabinet": "filing_cabinet",
+	# 长椅：Poly Haven 的油漆木长椅，实测 1.165x0.889x0.497 米，双人座。
+	"bench": "prop_bench_wood",
+}
+
+## 原来的方块家具（保留为回退路径）
+static func _furniture_blocky(kind2: String, rng: RandomNumberGenerator) -> StaticBody3D:
 	var b := StaticBody3D.new()
 	b.collision_layer = Geom.LAYER_WORLD
 	b.collision_mask = Geom.LAYER_PLAYER | Geom.LAYER_ENTITY
@@ -730,7 +907,7 @@ class ExtMount extends Prop:
 		cyl.bottom_radius = 0.09
 		cyl.height = 0.5
 		tank.mesh = cyl
-		tank.material_override = Geom.plain_material("extred", Color(0.85, 0.12, 0.08), 0.35)
+		tank.material_override = Geom.plain_material("extred", Color(0.68, 0.18, 0.16), 0.55)
 		tank.position = Vector3(0, 0.2, 0.05)
 		add_child(tank)
 		var nozzle := MeshInstance3D.new()
@@ -752,13 +929,16 @@ class ExtMount extends Prop:
 		if p:
 			var left: int = p.give("fire_ext", 1)
 			if left <= 0:
-				Game.msg(L.t("ext_wall_take"), Color(1, 0.8, 0.6))
+				au("Game").msg(lang_node().t("ext_wall_take"), Color(1, 0.8, 0.6))
 				queue_free()
 			else:
-				Game.msg(L.t("inv_full"), Color(1, 0.8, 0.6))
+				au("Game").msg(lang_node().t("inv_full"), Color(1, 0.8, 0.6))
 
 static func ext_mount() -> Area3D:
-	var e := ExtMount.new()
+	var cached := _from_scene("ext_mount")
+	if cached != null:
+		return cached
+	var e: Area3D = ExtMount.new()
 	e.build()
 	return e
 
@@ -845,12 +1025,19 @@ static func manhole(rng: RandomNumberGenerator) -> Node3D:
 	return n
 
 static func sewer_grate(idx: int) -> Area3D:
+	var cached := _from_scene("sewer_grate")
+	if cached != null and cached is Area3D:
+		cached.set("sewer_idx", idx)
+		return cached as Area3D
 	var s := SewerGrate.new()
 	s.sewer_idx = idx
 	s.build()
 	return s
 
 static func sewer_ladder() -> Area3D:
+	var cached := _from_scene("sewer_ladder")
+	if cached != null:
+		return cached
 	var l := SewerLadder.new()
 	l.build()
 	return l
@@ -913,8 +1100,12 @@ class FirePatch extends Node3D:
 		if tick <= 0.0:
 			tick = 0.5
 			var pl = get_tree().get_first_node_in_group("player")
-			if pl and pl.global_position.distance_to(global_position) < 1.2 and not Game.is_creative() and not Game.is_spectator():
-				pl.hurt(4.0 * Game.diff_scale_damage(), "fire")
+			# FirePatch 继承 Node3D，拿不到基类 au()：直接走场景树取 autoload
+			var ml := Engine.get_main_loop() as SceneTree
+			var g: Node = ml.root.get_node_or_null("Game") if (ml and ml.root) else null
+			if pl and pl.global_position.distance_to(global_position) < 1.2 \
+					and g != null and not g.is_creative() and not g.is_spectator():
+				pl.hurt(4.0 * g.diff_scale_damage(), "fire")
 			for e_raw in get_tree().get_nodes_in_group("damageable"):
 				var e = e_raw
 				if e.global_position.distance_to(global_position) < 1.4:
@@ -966,7 +1157,7 @@ class CarouselParts extends Node3D:
 		var pc := CylinderMesh.new()
 		pc.top_radius = 0.12; pc.bottom_radius = 0.12; pc.height = 3.0
 		pole.mesh = pc
-		pole.material_override = Geom.plain_material("caropole", Color(0.85, 0.7, 0.3), 0.6)
+		pole.material_override = Geom.plain_material("caropole", Color(0.52, 0.48, 0.38), 0.65)
 		pole.position.y = 1.5
 		add_child(pole)
 		platform = Node3D.new()
@@ -975,14 +1166,14 @@ class CarouselParts extends Node3D:
 		var bc := CylinderMesh.new()
 		bc.top_radius = 2.4; bc.bottom_radius = 2.5; bc.height = 0.25
 		basep.mesh = bc
-		basep.material_override = Geom.plain_material("carobase", Color(0.8, 0.4, 0.45), 0.8)
+		basep.material_override = Geom.plain_material("carobase", Color(0.40, 0.30, 0.30), 0.9)
 		basep.position.y = 0.3
 		platform.add_child(basep)
 		var roof := MeshInstance3D.new()
 		var cm := CylinderMesh.new()
 		cm.top_radius = 0.05; cm.bottom_radius = 2.7; cm.height = 1.1
 		roof.mesh = cm
-		roof.material_override = Geom.plain_material("caroroof", Color(0.9, 0.5, 0.3), 0.7)
+		roof.material_override = Geom.plain_material("caroroof", Color(0.45, 0.34, 0.28), 0.9)
 		roof.position.y = 2.6
 		platform.add_child(roof)
 		var rand := RandomNumberGenerator.new()
@@ -990,7 +1181,7 @@ class CarouselParts extends Node3D:
 		for i in range(5):
 			var t := float(i) / 5.0 * TAU
 			var horse := Props.box_mesh(Vector3(0.5, 0.8, 0.25),
-				Geom.plain_material("caroh%d" % i, Color(rand.randf_range(0.6,1.0), rand.randf_range(0.5,0.9), rand.randf_range(0.4,0.7)), 0.8),
+				Geom.plain_material("caroh%d" % i, Color(rand.randf_range(0.40, 0.55), rand.randf_range(0.35, 0.48), rand.randf_range(0.28, 0.40)), 0.9),
 				Vector3(cos(t) * 1.6, 0.95, sin(t) * 1.6))
 			platform.add_child(horse)
 	func _process(delta: float) -> void:
@@ -998,6 +1189,9 @@ class CarouselParts extends Node3D:
 			platform.rotation.y += delta * 0.25
 
 static func carousel() -> Node3D:
+	var cached := _from_scene("carousel")
+	if cached != null:
+		return cached
 	var c := CarouselParts.new()
 	c.build()
 	return c
@@ -1006,7 +1200,7 @@ static func small_pool(size: Vector2) -> Node3D:
 	# L33 的水池（只是会发光的水面）
 	var n := Node3D.new()
 	var rim := Props.box_mesh(Vector3(size.x + 0.4, 0.35, size.y + 0.4),
-		Geom.make_material("poolrim", Color(0.7, 0.7, 0.75), "tile", 12), Vector3(0, 0.17, 0))
+		Geom.pbr_texture("dirty_tiles", 1.5, Color(0.7, 0.7, 0.75)), Vector3(0, 0.17, 0))
 	n.add_child(rim)
 	var water := MeshInstance3D.new()
 	var q := QuadMesh.new()
@@ -1033,17 +1227,47 @@ static func escalator_step(w: float, steps: int) -> Node3D:
 		n.add_child(m)
 	return n
 
+## 书架的共享材质。
+##
+## 原来每个书架都 make_material("bookshelf", ..., seed = 5 + i)，seed 不同 ->
+## 材质缓存键不同 -> 每块书架都重新生成一整套 512² 程序化贴图。
+## L601 一次摆 3 排、每排 5 个书架 + 15 条书脊，实测在 _place_level_special
+## 里吃掉 2.0 秒（占整层生成时间的一半）。
+## 改成固定一套木色 + 6 种书脊色，材质缓存能直接复用。
+static var _shelf_wood_mat: Material
+static var _book_mats: Array = []
+
+static func _shelf_wood() -> Material:
+	if _shelf_wood_mat == null:
+		_shelf_wood_mat = Geom.make_material("bookshelf", Color(0.42, 0.3, 0.2), "wood", 5)
+	return _shelf_wood_mat
+
+static func _book_mat(i: int) -> Material:
+	if _book_mats.is_empty():
+		var cols := [
+			Color(0.62, 0.28, 0.22), Color(0.30, 0.36, 0.52), Color(0.55, 0.50, 0.30),
+			Color(0.38, 0.24, 0.18), Color(0.26, 0.34, 0.28), Color(0.58, 0.42, 0.50),
+		]
+		for k in range(cols.size()):
+			_book_mats.append(Geom.plain_material("book_%d" % k, cols[k], 0.9))
+	return _book_mats[i % _book_mats.size()]
+
 static func shelf_row(n: int) -> Node3D:
 	var root := Node3D.new()
+	var wood := _shelf_wood()
 	for i in range(n):
-		var s := Props.box_mesh(Vector3(0.5, 2.6, 3.2),
-			Geom.make_material("bookshelf", Color(0.42, 0.3, 0.2), "wood", 5 + i),
+		var s := Props.box_mesh(Vector3(0.5, 2.6, 3.2), wood,
 			Vector3(float(i) * 0.7, 1.3, 0))
 		root.add_child(s)
+		# 书架本体要有碰撞体：以前只有网格，射线打不中它，
+		# 摆在架子上的东西会一路穿下去悬在半空，玩家也能直接走进书架里。
+		var body := Geom.box_body(Vector3(0.5, 2.6, 3.2))
+		body.position = Vector3(float(i) * 0.7, 1.3, 0)
+		root.add_child(body)
 		# 排书的彩条
 		for row in range(3):
 			var books := Props.box_mesh(Vector3(0.44, 0.25, randf_range(1.4, 2.8)),
-				Geom.plain_material("book%d_%d" % [i, row], Color(randf_range(0.5,0.8), randf_range(0.3,0.6), randf_range(0.2,0.4)), 0.9),
+				_book_mat(i * 3 + row),
 				Vector3(float(i) * 0.7, 0.75 + row * 0.8, -0.1))
 			root.add_child(books)
 	return root

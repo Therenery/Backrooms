@@ -1,5 +1,10 @@
 extends CanvasLayer
 ## 设置：通用（语言/亮度-伽马/灵敏度/FOV/音量/阴影）+ 按键绑定。
+## 视觉走 menu_style.gd（和主菜单/暂停菜单同一套设计令牌）。
+
+const MenuStyle := preload("res://scripts/ui/menu_style.gd")
+## 图标总表
+const Icons := preload("res://scripts/ui/ui_icons.gd")
 
 var panel: Control
 var capture_action := ""
@@ -12,44 +17,81 @@ func _ready() -> void:
 	add_to_group("ui_settings")
 	layer = 110
 	visible = false
-	_build()
+	# 外壳（遮罩/滚动区/内容容器）在 scenes/ui/settings_ui.tscn 里（可视化编辑）；
+	# 里面的设置行是 SETTINGS 表驱动的**动态内容**，仍由 _rebuild() 生成。
+	if get_node_or_null("Panel/Scroll") != null:
+		_bind_scene()
+	else:
+		_build()
+	_add_close_button()
+	_rebuild(box_ref)
+
+## 引用 scenes/ui/settings_ui.tscn 里已有的外壳节点
+func _bind_scene() -> void:
+	panel = $Panel
+	box_ref = $Panel/Scroll/Box
 
 func _build() -> void:
 	panel = Control.new()
+	panel.name = "Panel"
 	panel.set_anchors_preset(Control.PRESET_FULL_RECT)
 	add_child(panel)
 	var bg := ColorRect.new()
+	bg.name = "Bg"
 	bg.color = Color(0, 0, 0, 0.9)
 	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
 	panel.add_child(bg)
 	var scroll := ScrollContainer.new()
+	scroll.name = "Scroll"
 	scroll.position = Vector2(310, 80)
 	scroll.size = Vector2(660, 560)
 	panel.add_child(scroll)
 	box_ref = VBoxContainer.new()
+	box_ref.name = "Box"
 	box_ref.custom_minimum_size = Vector2(620, 0)
 	box_ref.add_theme_constant_override("separation", 10)
 	scroll.add_child(box_ref)
-	_rebuild(box_ref)
 
 func open_settings(from2 := "menu") -> void:
 	from_where = from2
 	visible = true
+	Audio.play_ui("open")
 	panel.visible = true
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	_rebuild(box_ref)
 
+## 右上角关闭（×）。设置页是固定坐标布局，所以按钮位置也固定。
+func _add_close_button() -> void:
+	if panel == null or panel.get_node_or_null("CloseBtn") != null:
+		return
+	var b := Button.new()
+	b.name = "CloseBtn"
+	b.flat = true
+	b.text = ""
+	b.custom_minimum_size = Vector2(30, 30)
+	b.size = Vector2(30, 30)
+	b.position = Vector2(932, 42)
+	b.tooltip_text = L.t("close")
+	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	Icons.apply_button_icon(b, "cross", 16, MenuStyle.GOLD_DIM)
+	b.pressed.connect(func():
+		Audio.play_ui("back")
+		close_settings())
+	panel.add_child(b)
+
 func _sec(t: String) -> Label:
-	var l := Label.new()
-	l.text = "— " + t + " —"
-	l.add_theme_font_size_override("font_size", 15)
+	# 与暂停菜单的分节标一致：小号大写、字距拉开、暗金
+	var l := MenuStyle.make_eyebrow(t)
 	return l
 
 func _slider_row(label: String, vmin: float, vmax: float, val: float, cb: Callable, fmt := "%.2f") -> HBoxContainer:
 	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 12)
 	var l := Label.new()
 	l.text = label
 	l.custom_minimum_size = Vector2(200, 0)
+	l.add_theme_font_size_override("font_size", 13)
+	l.add_theme_color_override("font_color", MenuStyle.BODY)
 	row.add_child(l)
 	var s := HSlider.new()
 	s.min_value = vmin
@@ -57,10 +99,23 @@ func _slider_row(label: String, vmin: float, vmax: float, val: float, cb: Callab
 	s.step = 0.01
 	s.value = val
 	s.custom_minimum_size = Vector2(280, 0)
+	# 滑条的槽与把手也套暖金，别用默认的蓝色
+	var grab := StyleBoxFlat.new()
+	grab.bg_color = MenuStyle.GOLD
+	grab.set_corner_radius_all(2)
+	grab.content_margin_top = 6
+	grab.content_margin_bottom = 6
+	var bg_sb := StyleBoxFlat.new()
+	bg_sb.bg_color = Color(1, 1, 1, 0.12)
+	bg_sb.set_corner_radius_all(2)
+	s.add_theme_stylebox_override("grabber_area", bg_sb)
+	s.add_theme_stylebox_override("slider", bg_sb)
 	row.add_child(s)
 	var v := Label.new()
 	v.text = fmt % val
 	v.custom_minimum_size = Vector2(70, 0)
+	v.add_theme_font_size_override("font_size", 13)
+	v.add_theme_color_override("font_color", Color(0.93, 0.91, 0.85))
 	row.add_child(v)
 	s.value_changed.connect(func(x):
 		v.text = fmt % x
@@ -79,7 +134,7 @@ func _rebuild(box: VBoxContainer) -> void:
 	ll.custom_minimum_size = Vector2(200, 0)
 	lang_row.add_child(ll)
 	var lang := OptionButton.new()
-	lang.add_item("中文")
+	lang.add_item(L.t("ui_lang_zh"))
 	lang.add_item("English")
 	lang.selected = 0 if Settings.language == "zh" else 1
 	lang.item_selected.connect(func(i):
@@ -96,21 +151,52 @@ func _rebuild(box: VBoxContainer) -> void:
 	box.add_child(_slider_row(L.t("set_sens"), 0.2, 3.0, Settings.sensitivity, func(x):
 		Settings.set_val("sensitivity", x), "%.1f"))
 	# FOV
-	box.add_child(_slider_row(L.t("set_fov"), 60, 110, Settings.fov, func(x):
+	var fov_row := _slider_row(L.t("set_fov"), 60.0, 110.0, Settings.fov, func(x):
 		Settings.set_val("fov", x)
 		var p = get_tree().get_first_node_in_group("player")
 		if p:
-			p.cam.fov = x, "%.0f"))
-	# 音量
+			p.cam.fov = x, "%.0f")
+	box.add_child(fov_row)
+	# 主音量 / 音乐 / 音效 / 环境 / 界面
 	box.add_child(_slider_row(L.t("set_volume"), 0.0, 1.0, Settings.volume, func(x):
 		Settings.set_val("volume", x)
-		AudioServer.set_bus_volume_db(0, linear_to_db(maxf(x, 0.001)))))
+		Audio.set_bus_db("Master", linear_to_db(maxf(x, 0.0001)))))
+	box.add_child(_slider_row(L.t("set_vol_music"), 0.0, 1.0, Settings.volume_music, func(x):
+		Settings.set_val("volume_music", x)
+		Audio.set_bus_db("Music", linear_to_db(maxf(x, 0.0001)))))
+	box.add_child(_slider_row(L.t("set_vol_sfx"), 0.0, 1.0, Settings.volume_sfx, func(x):
+		Settings.set_val("volume_sfx", x)
+		Audio.set_bus_db("SFX", linear_to_db(maxf(x, 0.0001)))))
+	box.add_child(_slider_row(L.t("set_vol_amb"), 0.0, 1.0, Settings.volume_ambience, func(x):
+		Settings.set_val("volume_ambience", x)
+		Audio.set_bus_db("Ambience", linear_to_db(maxf(x, 0.0001)))))
+	box.add_child(_slider_row(L.t("set_vol_ui"), 0.0, 1.0, Settings.volume_ui, func(x):
+		Settings.set_val("volume_ui", x)
+		Audio.set_bus_db("UI", linear_to_db(maxf(x, 0.0001)))))
 	# 阴影
 	var sh := CheckBox.new()
 	sh.text = L.t("set_shadows")
 	sh.button_pressed = Settings.shadows
-	sh.toggled.connect(func(on): Settings.set_val("shadows", on))
+	sh.toggled.connect(func(on):
+		Audio.play_ui("switch")
+		Settings.set_val("shadows", on))
 	box.add_child(sh)
+	# 后处理（颗粒 + 暗角）。默认开，关掉只是画面更干净，帧率几乎不变。
+	var pf := CheckBox.new()
+	pf.text = L.t("set_post_fx")
+	pf.button_pressed = Settings.post_fx
+	pf.toggled.connect(func(on):
+		Audio.play_ui("switch")
+		Settings.set_val("post_fx", on))
+	box.add_child(pf)
+	# 新手引导：关掉以后不再弹三段式引导
+	var tu := CheckBox.new()
+	tu.text = L.t("set_tutorial")
+	tu.button_pressed = Settings.tutorial
+	tu.toggled.connect(func(on):
+		Audio.play_ui("switch")
+		Settings.set_val("tutorial", on))
+	box.add_child(tu)
 
 	# 键位
 	box.add_child(_sec(L.t("set_controls")))
@@ -126,6 +212,7 @@ func _rebuild(box: VBoxContainer) -> void:
 		var b := Button.new()
 		b.text = Settings.bind_text(a)
 		b.custom_minimum_size = Vector2(200, 30)
+		MenuStyle.apply_button(b)
 		b.pressed.connect(func():
 			capture_action = a
 			capture_btn = b
@@ -134,23 +221,31 @@ func _rebuild(box: VBoxContainer) -> void:
 		binds_box.add_child(row)
 	var reset := Button.new()
 	reset.text = L.t("set_binds_reset")
+	reset.custom_minimum_size = Vector2(150, 34)
+	MenuStyle.apply_button(reset)
+	Icons.apply_button_icon(reset, "warning", 16)
 	reset.pressed.connect(func():
 		Settings.reset_binds()
 		_rebuild(box))
 	box.add_child(reset)
-	box.add_child(_small("WASD · Shift · Space · Ctrl · E · F · G · Tab · T · Z · Q · V · P · 鼠标左键(使用) 右键(投掷)"))
+	box.add_child(_small(L.t("ui_binds_default_hint")))
 
 	var back := Button.new()
 	back.text = L.t("back")
-	back.custom_minimum_size = Vector2(220, 36)
-	back.pressed.connect(close_settings)
+	back.custom_minimum_size = Vector2(220, 38)
+	MenuStyle.apply_button(back, true)
+	Icons.apply_button_icon(back, "arrow_left", 16)
+	back.pressed.connect(func():
+		Audio.play_ui("back")
+		close_settings())
 	box.add_child(back)
+	Audio.hook_buttons(box)
 
 func _small(t: String) -> Label:
 	var l := Label.new()
 	l.text = t
 	l.add_theme_font_size_override("font_size", 11)
-	l.modulate = Color(0.7, 0.7, 0.7)
+	l.add_theme_color_override("font_color", MenuStyle.MUTED)
 	l.autowrap_mode = TextServer.AUTOWRAP_WORD
 	return l
 
@@ -158,7 +253,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	if capture_action == "":
 		return
 	if event is InputEventKey and event.pressed:
-		var kc := event.physical_keycode
+		var kc: int = event.physical_keycode
 		if kc == KEY_ESCAPE:
 			capture_action = ""
 			if capture_btn:
@@ -174,6 +269,7 @@ func _find_box() -> VBoxContainer:
 	return box_ref
 
 func close_settings() -> void:
+	Audio.play_ui("close")
 	visible = false
 	capture_action = ""
 	Settings.save_cfg()

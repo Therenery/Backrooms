@@ -1,0 +1,626 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/ui/menus.gd" id="1_by6ot"]
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_7jscs"]
+content_margin_left = 20.0
+content_margin_top = 9.0
+content_margin_right = 20.0
+content_margin_bottom = 9.0
+bg_color = Color(0, 0, 0, 0)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.541, 0.471, 0.271, 1)
+corner_radius_top_left = 2
+corner_radius_top_right = 2
+corner_radius_bottom_right = 2
+corner_radius_bottom_left = 2
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_i1hl4"]
+content_margin_left = 20.0
+content_margin_top = 9.0
+content_margin_right = 20.0
+content_margin_bottom = 9.0
+bg_color = Color(0.91, 0.773, 0.416, 0.24)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.91, 0.773, 0.416, 1)
+corner_radius_top_left = 2
+corner_radius_top_right = 2
+corner_radius_bottom_right = 2
+corner_radius_bottom_left = 2
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_6njbl"]
+content_margin_left = 20.0
+content_margin_top = 9.0
+content_margin_right = 20.0
+content_margin_bottom = 9.0
+bg_color = Color(0.91, 0.773, 0.416, 0.14)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.91, 0.773, 0.416, 1)
+corner_radius_top_left = 2
+corner_radius_top_right = 2
+corner_radius_bottom_right = 2
+corner_radius_bottom_left = 2
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_xsxir"]
+content_margin_left = 20.0
+content_margin_top = 9.0
+content_margin_right = 20.0
+content_margin_bottom = 9.0
+bg_color = Color(0, 0, 0, 0)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.541, 0.471, 0.271, 0.35)
+corner_radius_top_left = 2
+corner_radius_top_right = 2
+corner_radius_bottom_right = 2
+corner_radius_bottom_left = 2
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_m5tp0"]
+content_margin_left = 20.0
+content_margin_top = 9.0
+content_margin_right = 20.0
+content_margin_bottom = 9.0
+bg_color = Color(0, 0, 0, 0)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.91, 0.773, 0.416, 0.18)
+corner_radius_top_left = 2
+corner_radius_top_right = 2
+corner_radius_bottom_right = 2
+corner_radius_bottom_left = 2
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_o2mjy"]
+content_margin_left = 20.0
+content_margin_top = 9.0
+content_margin_right = 20.0
+content_margin_bottom = 9.0
+bg_color = Color(0, 0, 0, 0)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.541, 0.471, 0.271, 1)
+corner_radius_top_left = 2
+corner_radius_top_right = 2
+corner_radius_bottom_right = 2
+corner_radius_bottom_left = 2
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_y8rkf"]
+content_margin_left = 20.0
+content_margin_top = 9.0
+content_margin_right = 20.0
+content_margin_bottom = 9.0
+bg_color = Color(0.91, 0.773, 0.416, 0.24)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.91, 0.773, 0.416, 1)
+corner_radius_top_left = 2
+corner_radius_top_right = 2
+corner_radius_bottom_right = 2
+corner_radius_bottom_left = 2
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_brkvs"]
+content_margin_left = 20.0
+content_margin_top = 9.0
+content_margin_right = 20.0
+content_margin_bottom = 9.0
+bg_color = Color(0.91, 0.773, 0.416, 0.14)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.91, 0.773, 0.416, 1)
+corner_radius_top_left = 2
+corner_radius_top_right = 2
+corner_radius_bottom_right = 2
+corner_radius_bottom_left = 2
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_86lrg"]
+content_margin_left = 20.0
+content_margin_top = 9.0
+content_margin_right = 20.0
+content_margin_bottom = 9.0
+bg_color = Color(0, 0, 0, 0)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.541, 0.471, 0.271, 0.35)
+corner_radius_top_left = 2
+corner_radius_top_right = 2
+corner_radius_bottom_right = 2
+corner_radius_bottom_left = 2
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_5i44c"]
+content_margin_left = 20.0
+content_margin_top = 9.0
+content_margin_right = 20.0
+content_margin_bottom = 9.0
+bg_color = Color(0, 0, 0, 0)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.91, 0.773, 0.416, 0.18)
+corner_radius_top_left = 2
+corner_radius_top_right = 2
+corner_radius_bottom_right = 2
+corner_radius_bottom_left = 2
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_hcymh"]
+content_margin_left = 20.0
+content_margin_top = 9.0
+content_margin_right = 20.0
+content_margin_bottom = 9.0
+bg_color = Color(0, 0, 0, 0)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.541, 0.471, 0.271, 1)
+corner_radius_top_left = 2
+corner_radius_top_right = 2
+corner_radius_bottom_right = 2
+corner_radius_bottom_left = 2
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_35ekw"]
+content_margin_left = 20.0
+content_margin_top = 9.0
+content_margin_right = 20.0
+content_margin_bottom = 9.0
+bg_color = Color(0.91, 0.773, 0.416, 0.24)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.91, 0.773, 0.416, 1)
+corner_radius_top_left = 2
+corner_radius_top_right = 2
+corner_radius_bottom_right = 2
+corner_radius_bottom_left = 2
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_4yivb"]
+content_margin_left = 20.0
+content_margin_top = 9.0
+content_margin_right = 20.0
+content_margin_bottom = 9.0
+bg_color = Color(0.91, 0.773, 0.416, 0.14)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.91, 0.773, 0.416, 1)
+corner_radius_top_left = 2
+corner_radius_top_right = 2
+corner_radius_bottom_right = 2
+corner_radius_bottom_left = 2
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_rhnpv"]
+content_margin_left = 20.0
+content_margin_top = 9.0
+content_margin_right = 20.0
+content_margin_bottom = 9.0
+bg_color = Color(0, 0, 0, 0)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.541, 0.471, 0.271, 0.35)
+corner_radius_top_left = 2
+corner_radius_top_right = 2
+corner_radius_bottom_right = 2
+corner_radius_bottom_left = 2
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_53ouh"]
+content_margin_left = 20.0
+content_margin_top = 9.0
+content_margin_right = 20.0
+content_margin_bottom = 9.0
+bg_color = Color(0, 0, 0, 0)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.91, 0.773, 0.416, 0.18)
+corner_radius_top_left = 2
+corner_radius_top_right = 2
+corner_radius_bottom_right = 2
+corner_radius_bottom_left = 2
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_dcdr1"]
+content_margin_left = 20.0
+content_margin_top = 9.0
+content_margin_right = 20.0
+content_margin_bottom = 9.0
+bg_color = Color(0, 0, 0, 0)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.541, 0.471, 0.271, 1)
+corner_radius_top_left = 2
+corner_radius_top_right = 2
+corner_radius_bottom_right = 2
+corner_radius_bottom_left = 2
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_koe64"]
+content_margin_left = 20.0
+content_margin_top = 9.0
+content_margin_right = 20.0
+content_margin_bottom = 9.0
+bg_color = Color(0.91, 0.773, 0.416, 0.24)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.91, 0.773, 0.416, 1)
+corner_radius_top_left = 2
+corner_radius_top_right = 2
+corner_radius_bottom_right = 2
+corner_radius_bottom_left = 2
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_eh5dg"]
+content_margin_left = 20.0
+content_margin_top = 9.0
+content_margin_right = 20.0
+content_margin_bottom = 9.0
+bg_color = Color(0.91, 0.773, 0.416, 0.14)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.91, 0.773, 0.416, 1)
+corner_radius_top_left = 2
+corner_radius_top_right = 2
+corner_radius_bottom_right = 2
+corner_radius_bottom_left = 2
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_44g8l"]
+content_margin_left = 20.0
+content_margin_top = 9.0
+content_margin_right = 20.0
+content_margin_bottom = 9.0
+bg_color = Color(0, 0, 0, 0)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.541, 0.471, 0.271, 0.35)
+corner_radius_top_left = 2
+corner_radius_top_right = 2
+corner_radius_bottom_right = 2
+corner_radius_bottom_left = 2
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_k3wey"]
+content_margin_left = 20.0
+content_margin_top = 9.0
+content_margin_right = 20.0
+content_margin_bottom = 9.0
+bg_color = Color(0, 0, 0, 0)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.91, 0.773, 0.416, 0.18)
+corner_radius_top_left = 2
+corner_radius_top_right = 2
+corner_radius_bottom_right = 2
+corner_radius_bottom_left = 2
+
+[node name="Menus" type="CanvasLayer" unique_id=1799968824]
+layer = 100
+script = ExtResource("1_by6ot")
+metadata/bake_no_dynamic = true
+
+[node name="Dim" type="ColorRect" parent="." unique_id=1532878983]
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+mouse_filter = 2
+color = Color(0, 0, 0, 1)
+
+[node name="Root" type="Control" parent="." unique_id=1571199228]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+
+[node name="PausePanel" type="Control" parent="Root" unique_id=144420368]
+visible = false
+anchors_preset = 0
+anchor_right = 1.0
+anchor_bottom = 1.0
+
+[node name="Bg" type="ColorRect" parent="Root/PausePanel" unique_id=877643215]
+layout_mode = 0
+anchor_right = 1.0
+anchor_bottom = 1.0
+color = Color(0, 0, 0, 0.62)
+
+[node name="Box" type="VBoxContainer" parent="Root/PausePanel" unique_id=956070878]
+custom_minimum_size = Vector2(660, 0)
+layout_mode = 0
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -330.0
+offset_top = -210.0
+offset_right = -330.0
+offset_bottom = -210.0
+theme_override_constants/separation = 14
+
+[node name="Eyebrow" type="Label" parent="Root/PausePanel/Box" unique_id=576570661]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.541, 0.471, 0.271, 0.9)
+theme_override_font_sizes/font_size = 11
+text = "已 暂 停     ·     游 戏 菜 单"
+
+[node name="Title" type="Label" parent="Root/PausePanel/Box" unique_id=1516545192]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.91, 0.773, 0.416, 1)
+theme_override_constants/line_spacing = 0
+theme_override_constants/outline_size = 0
+theme_override_font_sizes/font_size = 52
+text = "The Backrooms"
+
+[node name="Keys" type="HBoxContainer" parent="Root/PausePanel/Box" unique_id=99220758]
+layout_mode = 2
+theme_override_constants/separation = 40
+
+[node name="Col1" type="VBoxContainer" parent="Root/PausePanel/Box/Keys" unique_id=666009181]
+custom_minimum_size = Vector2(196, 0)
+layout_mode = 2
+theme_override_constants/separation = 5
+
+[node name="Row1" type="HBoxContainer" parent="Root/PausePanel/Box/Keys/Col1" unique_id=30328902]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="Key" type="Label" parent="Root/PausePanel/Box/Keys/Col1/Row1" unique_id=416571898]
+custom_minimum_size = Vector2(64, 0)
+layout_mode = 2
+theme_override_colors/font_color = Color(0.91, 0.773, 0.416, 1)
+theme_override_font_sizes/font_size = 13
+text = "WASD"
+
+[node name="Text" type="Label" parent="Root/PausePanel/Box/Keys/Col1/Row1" unique_id=1976888952]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.788, 0.776, 0.737, 1)
+theme_override_font_sizes/font_size = 12
+text = "移动"
+
+[node name="Row2" type="HBoxContainer" parent="Root/PausePanel/Box/Keys/Col1" unique_id=1042244459]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="Key" type="Label" parent="Root/PausePanel/Box/Keys/Col1/Row2" unique_id=2053820257]
+custom_minimum_size = Vector2(64, 0)
+layout_mode = 2
+theme_override_colors/font_color = Color(0.91, 0.773, 0.416, 1)
+theme_override_font_sizes/font_size = 13
+text = "MOUSE"
+
+[node name="Text" type="Label" parent="Root/PausePanel/Box/Keys/Col1/Row2" unique_id=1412228903]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.788, 0.776, 0.737, 1)
+theme_override_font_sizes/font_size = 12
+text = "视角"
+
+[node name="Row3" type="HBoxContainer" parent="Root/PausePanel/Box/Keys/Col1" unique_id=427635738]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="Key" type="Label" parent="Root/PausePanel/Box/Keys/Col1/Row3" unique_id=540213168]
+custom_minimum_size = Vector2(64, 0)
+layout_mode = 2
+theme_override_colors/font_color = Color(0.91, 0.773, 0.416, 1)
+theme_override_font_sizes/font_size = 13
+text = "SHIFT"
+
+[node name="Text" type="Label" parent="Root/PausePanel/Box/Keys/Col1/Row3" unique_id=1254655999]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.788, 0.776, 0.737, 1)
+theme_override_font_sizes/font_size = 12
+text = "跑"
+
+[node name="Col2" type="VBoxContainer" parent="Root/PausePanel/Box/Keys" unique_id=2144346295]
+custom_minimum_size = Vector2(196, 0)
+layout_mode = 2
+theme_override_constants/separation = 5
+
+[node name="Row1" type="HBoxContainer" parent="Root/PausePanel/Box/Keys/Col2" unique_id=1916978117]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="Key" type="Label" parent="Root/PausePanel/Box/Keys/Col2/Row1" unique_id=1558193944]
+custom_minimum_size = Vector2(64, 0)
+layout_mode = 2
+theme_override_colors/font_color = Color(0.91, 0.773, 0.416, 1)
+theme_override_font_sizes/font_size = 13
+text = "C"
+
+[node name="Text" type="Label" parent="Root/PausePanel/Box/Keys/Col2/Row1" unique_id=867347503]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.788, 0.776, 0.737, 1)
+theme_override_font_sizes/font_size = 12
+text = "蹲下并降低视角"
+
+[node name="Row2" type="HBoxContainer" parent="Root/PausePanel/Box/Keys/Col2" unique_id=201648275]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="Key" type="Label" parent="Root/PausePanel/Box/Keys/Col2/Row2" unique_id=528752337]
+custom_minimum_size = Vector2(64, 0)
+layout_mode = 2
+theme_override_colors/font_color = Color(0.91, 0.773, 0.416, 1)
+theme_override_font_sizes/font_size = 13
+text = "SPACE"
+
+[node name="Text" type="Label" parent="Root/PausePanel/Box/Keys/Col2/Row2" unique_id=1573970940]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.788, 0.776, 0.737, 1)
+theme_override_font_sizes/font_size = 12
+text = "跳（跑跳更远）"
+
+[node name="Row3" type="HBoxContainer" parent="Root/PausePanel/Box/Keys/Col2" unique_id=770891741]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="Key" type="Label" parent="Root/PausePanel/Box/Keys/Col2/Row3" unique_id=732726124]
+custom_minimum_size = Vector2(64, 0)
+layout_mode = 2
+theme_override_colors/font_color = Color(0.91, 0.773, 0.416, 1)
+theme_override_font_sizes/font_size = 13
+text = "E / 右键"
+
+[node name="Text" type="Label" parent="Root/PausePanel/Box/Keys/Col2/Row3" unique_id=2117408289]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.788, 0.776, 0.737, 1)
+theme_override_font_sizes/font_size = 12
+text = "使用物品"
+
+[node name="Col3" type="VBoxContainer" parent="Root/PausePanel/Box/Keys" unique_id=1812936468]
+custom_minimum_size = Vector2(196, 0)
+layout_mode = 2
+theme_override_constants/separation = 5
+
+[node name="Row1" type="HBoxContainer" parent="Root/PausePanel/Box/Keys/Col3" unique_id=1210750042]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="Key" type="Label" parent="Root/PausePanel/Box/Keys/Col3/Row1" unique_id=243644908]
+custom_minimum_size = Vector2(64, 0)
+layout_mode = 2
+theme_override_colors/font_color = Color(0.91, 0.773, 0.416, 1)
+theme_override_font_sizes/font_size = 13
+text = "T"
+
+[node name="Text" type="Label" parent="Root/PausePanel/Box/Keys/Col3/Row1" unique_id=46198360]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.788, 0.776, 0.737, 1)
+theme_override_font_sizes/font_size = 12
+text = "手电筒"
+
+[node name="Row2" type="HBoxContainer" parent="Root/PausePanel/Box/Keys/Col3" unique_id=294462444]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="Key" type="Label" parent="Root/PausePanel/Box/Keys/Col3/Row2" unique_id=524013542]
+custom_minimum_size = Vector2(64, 0)
+layout_mode = 2
+theme_override_colors/font_color = Color(0.91, 0.773, 0.416, 1)
+theme_override_font_sizes/font_size = 13
+text = "TAB"
+
+[node name="Text" type="Label" parent="Root/PausePanel/Box/Keys/Col3/Row2" unique_id=1568121601]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.788, 0.776, 0.737, 1)
+theme_override_font_sizes/font_size = 12
+text = "随身电脑：查阅层级资料"
+
+[node name="Row3" type="HBoxContainer" parent="Root/PausePanel/Box/Keys/Col3" unique_id=1783404938]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="Key" type="Label" parent="Root/PausePanel/Box/Keys/Col3/Row3" unique_id=1052692337]
+custom_minimum_size = Vector2(64, 0)
+layout_mode = 2
+theme_override_colors/font_color = Color(0.91, 0.773, 0.416, 1)
+theme_override_font_sizes/font_size = 13
+text = "1–5 / 滚轮"
+
+[node name="Text" type="Label" parent="Root/PausePanel/Box/Keys/Col3/Row3" unique_id=759138689]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.788, 0.776, 0.737, 1)
+theme_override_font_sizes/font_size = 12
+text = "物品栏：水 · 火盐 · 滚轮"
+
+[node name="Buttons" type="HBoxContainer" parent="Root/PausePanel/Box" unique_id=984406061]
+layout_mode = 2
+theme_override_constants/separation = 10
+
+[node name="ResumeBtn" type="Button" parent="Root/PausePanel/Box/Buttons" unique_id=1107766363]
+custom_minimum_size = Vector2(150, 38)
+layout_mode = 2
+theme_override_colors/font_color = Color(0.91, 0.773, 0.416, 1)
+theme_override_colors/font_pressed_color = Color(1, 1, 1, 1)
+theme_override_colors/font_hover_color = Color(1, 0.94, 0.78, 1)
+theme_override_colors/font_disabled_color = Color(0.541, 0.471, 0.271, 0.45)
+theme_override_constants/outline_size = 0
+theme_override_font_sizes/font_size = 16
+theme_override_styles/normal = SubResource("StyleBoxFlat_7jscs")
+theme_override_styles/pressed = SubResource("StyleBoxFlat_i1hl4")
+theme_override_styles/hover = SubResource("StyleBoxFlat_6njbl")
+theme_override_styles/disabled = SubResource("StyleBoxFlat_xsxir")
+theme_override_styles/focus = SubResource("StyleBoxFlat_m5tp0")
+text = "回到游戏"
+
+[node name="SettingsBtn" type="Button" parent="Root/PausePanel/Box/Buttons" unique_id=893479481]
+custom_minimum_size = Vector2(110, 38)
+layout_mode = 2
+theme_override_colors/font_color = Color(0.91, 0.773, 0.416, 1)
+theme_override_colors/font_pressed_color = Color(1, 1, 1, 1)
+theme_override_colors/font_hover_color = Color(1, 0.94, 0.78, 1)
+theme_override_colors/font_disabled_color = Color(0.541, 0.471, 0.271, 0.45)
+theme_override_constants/outline_size = 0
+theme_override_font_sizes/font_size = 14
+theme_override_styles/normal = SubResource("StyleBoxFlat_o2mjy")
+theme_override_styles/pressed = SubResource("StyleBoxFlat_y8rkf")
+theme_override_styles/hover = SubResource("StyleBoxFlat_brkvs")
+theme_override_styles/disabled = SubResource("StyleBoxFlat_86lrg")
+theme_override_styles/focus = SubResource("StyleBoxFlat_5i44c")
+text = "设置"
+
+[node name="LanBtn" type="Button" parent="Root/PausePanel/Box/Buttons" unique_id=880523699]
+custom_minimum_size = Vector2(110, 38)
+layout_mode = 2
+theme_override_colors/font_color = Color(0.91, 0.773, 0.416, 1)
+theme_override_colors/font_pressed_color = Color(1, 1, 1, 1)
+theme_override_colors/font_hover_color = Color(1, 0.94, 0.78, 1)
+theme_override_colors/font_disabled_color = Color(0.541, 0.471, 0.271, 0.45)
+theme_override_constants/outline_size = 0
+theme_override_font_sizes/font_size = 14
+theme_override_styles/normal = SubResource("StyleBoxFlat_hcymh")
+theme_override_styles/pressed = SubResource("StyleBoxFlat_35ekw")
+theme_override_styles/hover = SubResource("StyleBoxFlat_4yivb")
+theme_override_styles/disabled = SubResource("StyleBoxFlat_rhnpv")
+theme_override_styles/focus = SubResource("StyleBoxFlat_53ouh")
+text = "对局域网开放"
+
+[node name="QuitBtn" type="Button" parent="Root/PausePanel/Box/Buttons" unique_id=490402113]
+custom_minimum_size = Vector2(200, 38)
+layout_mode = 2
+theme_override_colors/font_color = Color(0.91, 0.773, 0.416, 1)
+theme_override_colors/font_pressed_color = Color(1, 1, 1, 1)
+theme_override_colors/font_hover_color = Color(1, 0.94, 0.78, 1)
+theme_override_colors/font_disabled_color = Color(0.541, 0.471, 0.271, 0.45)
+theme_override_constants/outline_size = 0
+theme_override_font_sizes/font_size = 14
+theme_override_styles/normal = SubResource("StyleBoxFlat_dcdr1")
+theme_override_styles/pressed = SubResource("StyleBoxFlat_koe64")
+theme_override_styles/hover = SubResource("StyleBoxFlat_eh5dg")
+theme_override_styles/disabled = SubResource("StyleBoxFlat_44g8l")
+theme_override_styles/focus = SubResource("StyleBoxFlat_k3wey")
+text = "保存并退出到主菜单"
+
+[node name="SeedLbl" type="Label" parent="Root/PausePanel/Box" unique_id=310354616]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.541, 0.471, 0.271, 0.9)
+theme_override_font_sizes/font_size = 11
+text = "S E E D     ·     随 机"

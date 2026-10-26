@@ -18,14 +18,29 @@ func _ready() -> void:
 	add_to_group("ui")
 	layer = 97
 	visible = false
-	_build()
+	# 场景里已经有搭好的节点树 -> 直接引用（可视化编辑）；否则代码生成
+	if get_node_or_null("Panel") != null:
+		_bind_scene()
+	else:
+		_build()
+
+## 引用 scenes/ui/writer_ui.tscn 里已有的节点
+func _bind_scene() -> void:
+	panel = $Panel
+	title_lbl = $Panel/VBox/Title
+	hint_lbl = $Panel/VBox/Hint
+	line_edit = $Panel/VBox/LineEdit
+	text_edit = $Panel/VBox/TextEdit
+	ok_btn = $Panel/VBox/Row/OkBtn
 
 func _build() -> void:
 	var dim := ColorRect.new()
+	dim.name = "Dim"
 	dim.color = Color(0, 0, 0, 0.55)
 	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
 	add_child(dim)
 	panel = PanelContainer.new()
+	panel.name = "Panel"
 	panel.set_anchors_preset(Control.PRESET_CENTER)
 	panel.position = Vector2(-260, -170)
 	panel.custom_minimum_size = Vector2(520, 340)
@@ -43,32 +58,40 @@ func _build() -> void:
 	sb.content_margin_bottom = 16
 	panel.add_theme_stylebox_override("panel", sb)
 	var vb := VBoxContainer.new()
+	vb.name = "VBox"
 	vb.add_theme_constant_override("separation", 10)
 	panel.add_child(vb)
 	title_lbl = Label.new()
+	title_lbl.name = "Title"
 	title_lbl.add_theme_font_size_override("font_size", 18)
 	vb.add_child(title_lbl)
 	hint_lbl = Label.new()
+	hint_lbl.name = "Hint"
 	hint_lbl.add_theme_font_size_override("font_size", 11)
 	hint_lbl.modulate = Color(0.7, 0.7, 0.7)
 	vb.add_child(hint_lbl)
 	line_edit = LineEdit.new()
+	line_edit.name = "LineEdit"
 	line_edit.placeholder_text = L.t("writer_placeholder")
 	line_edit.max_length = 60
 	line_edit.custom_minimum_size.y = 34
 	vb.add_child(line_edit)
 	text_edit = TextEdit.new()
+	text_edit.name = "TextEdit"
 	text_edit.custom_minimum_size = Vector2(480, 170)
 	vb.add_child(text_edit)
 	var row := HBoxContainer.new()
+	row.name = "Row"
 	row.alignment = BoxContainer.ALIGNMENT_END
 	vb.add_child(row)
 	ok_btn = Button.new()
+	ok_btn.name = "OkBtn"
 	ok_btn.text = L.t("confirm")
 	ok_btn.custom_minimum_size = Vector2(90, 34)
 	ok_btn.pressed.connect(_on_ok)
 	row.add_child(ok_btn)
 	var cancel := Button.new()
+	cancel.name = "CancelBtn"
 	cancel.text = L.t("cancel")
 	cancel.custom_minimum_size = Vector2(90, 34)
 	cancel.pressed.connect(_on_cancel)
@@ -78,6 +101,8 @@ func _build() -> void:
 			_on_cancel())
 
 func open_writer(payload: Dictionary) -> void:
+	Audio.play_ui("page")
+	Audio.hook_buttons(self)
 	cur_payload = payload
 	cur_mode = str(payload.get("mode", "paper"))
 	var readonly := cur_mode == "read"
@@ -117,6 +142,7 @@ func _load_notebook() -> String:
 	return ""
 
 func _on_ok() -> void:
+	Audio.play_ui("confirm")
 	match cur_mode:
 		"paper":
 			get_tree().call_group("game", "writer_done", "paper", line_edit.text)
@@ -130,9 +156,12 @@ func _on_ok() -> void:
 	close_all()
 
 func _on_cancel() -> void:
+	Audio.play_ui("back")
 	close_all()
 
 func close_all() -> void:
+	if visible:
+		Audio.play_ui("close")
 	visible = false
 	_lock_player(false)
 

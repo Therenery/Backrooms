@@ -1,0 +1,12 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/props/wall_mark.gd" id="1_script"]
+
+[sub_resource type="QuadMesh" id="QuadMesh_hc4ky"]
+size = Vector2(0.9, 0.9)
+
+[node name="WallMark" type="Node3D" unique_id=522108868]
+script = ExtResource("1_script")
+
+[node name="Quad" type="MeshInstance3D" parent="." unique_id=57156769]
+mesh = SubResource("QuadMesh_hc4ky")
