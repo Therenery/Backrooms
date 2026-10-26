@@ -29,7 +29,6 @@ var sanity := 100.0
 var stamina := 100.0
 var buff_time := 0.0           # 超级杏仁水
 var infection := 0.0           # 派对客感染 0..100
-var presses := 0               # 冲压币（快捷计数；也允许以物品形式持有）
 
 var in_game := false
 var is_multi := false
@@ -82,7 +81,7 @@ func new_world(seed: int, diff: String, mode: String, wname := "") -> void:
 	chunk_loot_taken = {}
 	chunk_fixtures_used = {}
 	hp = 100.0; hunger = 100.0; sanity = 100.0; stamina = 100.0
-	buff_time = 0.0; infection = 0.0; presses = 0
+	buff_time = 0.0; infection = 0.0
 	spawn_point = Vector3.INF
 	spawn_level = ""
 	in_game = true

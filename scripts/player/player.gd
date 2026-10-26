@@ -927,7 +927,8 @@ func _melee_swing(dmg: float, r: float) -> void:
 	var e = _entity_in_front(r, 0.6)
 	if e:
 		e.hurt(dmg, self)
-		Game.msg(L.tf("axe_hit", [e.def.get("name", ["?", "?"])[0]]), Color(1, 0.8, 0.6))
+		var en: Array = e.def.get("name", ["?", "?"])
+		Game.msg(L.tf("axe_hit", [en[0] if L.current == "zh" else en[1]]), Color(1, 0.8, 0.6))
 
 func _radio_ping() -> void:
 	# 收音机：离切出点越近，杂音越明显

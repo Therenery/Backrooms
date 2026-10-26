@@ -30,6 +30,18 @@ func _ready() -> void:
 		_build()
 	# 信号统一在两条路径汇合后连接：场景已有的按钮不走动态创建分支
 	_wire_buttons()
+	_apply_lang()
+	L.language_changed.connect(_apply_lang)
+
+## 占位符与按钮文案统一走语言表；场景文件里不写死中文。
+func _apply_lang() -> void:
+	if line_edit != null:
+		line_edit.placeholder_text = L.t("writer_placeholder")
+	if ok_btn != null:
+		ok_btn.text = L.t("confirm")
+	var cancel := panel.get_node_or_null("VBox/Row/CancelBtn") as Button if panel != null else null
+	if cancel != null:
+		cancel.text = L.t("cancel")
 
 ## 场景版与代码生成版共用：按钮存在就连，避免某一分支漏接
 func _wire_buttons() -> void:
