@@ -168,6 +168,17 @@ static func execute(tree: SceneTree, w_root: Window, is_scene_mode := false) -> 
 		await tree.physics_frame
 		await tree.physics_frame
 
+		# LOOK4：把 post_fx 后处理层挂进来（暗角/颗粒/分级由 level.grade 驱动）。
+		# 以前截图工具里根本没有这一层，暗角调多强截图都看不出来，
+		# 美术验收和玩家实际画面是两张皮。
+		if w_root.get_node_or_null("ShotPostFX") == null:
+			var pfx: Node = (load("res://scripts/ui/post_fx.gd") as GDScript).new()
+			pfx.name = "ShotPostFX"
+			w_root.add_child(pfx)
+		var pfx_node: Node = w_root.get_node_or_null("ShotPostFX")
+		if pfx_node != null and level.grade != null and not level.grade.is_empty():
+			pfx_node.call("apply_grade", level.grade)
+
 		var space := level.get_world_3d().direct_space_state
 		var spawn: Vector3 = level.get_spawn()
 		var cam_y: float = spawn.y + 1.65
