@@ -80,11 +80,18 @@ func _ready() -> void:
 	else:
 		_build()
 	Net.chat_line.connect(_on_chat)
+	_apply_lang()
+	L.language_changed.connect(_apply_lang)
 	# **必须归位到"关闭态"**。
 	# _build()/_bind_scene() 会把日志区撑成 640×288 的深色底（LOG_LINES 行），
 	# 只有 close() 会把它压成 0 —— 之前 _ready() 没调 close()，结果一开局就有
 	# 一大块半透明黑板挡在屏幕前面，永远不消失。这是玩家看到的"聊天框一直在"。
 	close()
+
+## 输入框提示也走语言表；场景文件里不再写死中文。
+func _apply_lang() -> void:
+	if input != null:
+		input.placeholder_text = L.t("chat_hint_mc")
 
 ## 引用 scenes/ui/chat_console.tscn 里已有的节点
 func _bind_scene() -> void:
@@ -255,7 +262,8 @@ func close_all() -> void:
 # ---------------------------------------------------------------- 消息
 
 func _on_chat(from_name: String, text: String) -> void:
-	add_line("[color=" + SEL_COL + "]<" + from_name + ">[/color] " + _esc(text))
+	# 玩家名同样是用户输入，不转义的话 [b] 之类会吃掉后面的消息
+	add_line("[color=" + SEL_COL + "]<" + _esc(from_name) + ">[/color] " + _esc(text))
 
 static func _esc(t: String) -> String:
 	return t.replace("[", "[lb]")

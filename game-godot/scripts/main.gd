@@ -229,8 +229,18 @@ func _build_rest_ui_later() -> void:
 
 ## 延迟构建的 UI 批次（inv/chat/computer/trade/writer）
 var _defer_rest_ui := {}
+var _rest_ui_ready := false
+
+## 任何要真正使用延迟 UI 的入口先调这里：--join 直连和进局头两帧
+## 时 _build_rest_ui_later 可能还没跑完，直接访问 tutorial/chat 会空指针。
+func _ensure_rest_ui() -> void:
+	if not _rest_ui_ready:
+		_build_rest_ui()
 
 func _build_rest_ui() -> void:
+	if _rest_ui_ready:
+		return
+	_rest_ui_ready = true
 	var __prof := OS.get_environment("SLIM_BOOT_PROFILE") == "1"
 	for k in _defer_rest_ui.keys():
 		var __t3 := Time.get_ticks_usec()
@@ -303,6 +313,7 @@ func continue_save(wname: String) -> void:
 		pending_restore_pos = Vector3(pos[0], pos[1], pos[2])
 
 func _enter_game(level_id: String) -> void:
+	_ensure_rest_ui()
 	menus.hide_all()
 	menus.show_dim(false)
 	_spawn_player()
@@ -349,6 +360,7 @@ func join_multiplayer(addr: String, port: int) -> void:
 
 func _on_net_ok() -> void:
 	# 连上后进入主机的世界（种子已由 _world_info 写入 Game）
+	_ensure_rest_ui()
 	menus.mp_status("")
 	menus.hide_all()
 	_spawn_player()
@@ -466,6 +478,7 @@ func _load_level(id: String) -> void:
 		# 存档要有明确反馈，不然玩家不知道切层时进度有没有保住
 		Game.msg(L.t("autosaved"), Color(0.68, 0.78, 0.66, 0.9))
 	# 如果这次切层是 /tp 触发的，落点要修正到玩家指定的坐标
+	_ensure_rest_ui()
 	if chat_ui != null:
 		chat_ui.apply_pending_tp()
 	get_tree().call_group("hud", "hide_loading")
@@ -702,8 +715,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		# 聊天键（默认 T），另外 **/** 也开聊天并预填斜杠 —— 这是通用习惯，
 		# 玩家按 / 就是想打指令，不该毫无反应。
 		if kc == chat_key or kc == KEY_SLASH:
-			if chat_ui == null:
-				_build_rest_ui()
+			_ensure_rest_ui()
 			release_mouse()
 			chat_ui.open()
 			if kc == KEY_SLASH:
@@ -711,8 +723,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			return
 		var inv_keys: PackedInt32Array = Settings.binds.get("inventory", PackedInt32Array([KEY_TAB]))
 		if kc in inv_keys:
-			if inventory_ui == null:
-				_build_rest_ui()
+			_ensure_rest_ui()
 			release_mouse()
 			inventory_ui.open(false)
 			return

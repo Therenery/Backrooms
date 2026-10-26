@@ -96,7 +96,7 @@ var ITEMS := {
 		"kind": "drink", "shape": "bottle", "color": Color(0.92, 0.88, 0.75),
 		"stack": 16,
 		"desc_zh": "Wikidot 未收录编号",
-		"desc_en": "Wikidot 未收录编号",
+		"desc_en": "Not catalogued on Wikidot (no object number).",
 		"use": {"sanity": 25, "hp": 10, "hunger": 10},
 		"is_backrooms": true,
 	},

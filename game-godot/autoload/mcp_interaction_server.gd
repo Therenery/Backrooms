@@ -17,28 +17,43 @@ var _token: String = ""
 const BUSY_TIMEOUT: float = 120.0
 var _key_map: Dictionary
 var _held_keys: Dictionary = {}
+# 发布包给玩家跑游戏，不需要调试通道；而 eval 能执行任意脚本，
+# 常驻监听等于给本机任何进程开了后门，所以非调试构建直接不启动。
+# token 为空说明没有 bridge 注入身份（编辑器直接启动、玩家自己启动），
+# 此时只放行无副作用的探针，其余命令一律拒绝。
+const READONLY_COMMANDS := ["ping", "status"]
+var _readonly: bool = false
 
 func _ready() -> void:
+	if not OS.is_debug_build():
+		set_process(false)
+		return
 	# Ensure MCP server keeps processing even when game is paused
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	_init_key_map()
 	# Port and ownership token are injected by the godot-bridge plugin when it
 	# spawns this process (GODOT_BRIDGE_PORT / GODOT_BRIDGE_TOKEN). A plain
-	# editor-launched run gets neither and stays on 9090 with an empty token,
-	# which is how the plugin tells its own instances apart from user-started
-	# ones (see get_instance_info).
+	# editor-launched run gets neither and stays on the default port with an
+	# empty token, which is how the plugin tells its own instances apart from
+	# user-started ones (see get_instance_info).
 	var env_port: String = OS.get_environment("GODOT_BRIDGE_PORT")
 	if env_port != "":
 		var parsed: int = int(env_port)
 		if parsed > 0 and parsed <= 65535:
 			_port = parsed
-	_token = OS.get_environment("GODOT_BRIDGE_TOKEN")
+	_token = OS.get_environment("GODOT_BRIDGE_TOKEN").strip_edges()
+	_readonly = _token == ""
 	_server = TCPServer.new()
 	var err: int = _server.listen(_port, "127.0.0.1")
 	if err != OK:
-		push_error("McpInteractionServer: Failed to listen on port %d, error: %d" % [_port, err])
+		# 端口被占用是常见的本地开发状态（另一个实例开着），
+		# 不能拦着玩家进游戏；留一行日志并告知怎么换端口即可。
+		_server = null
+		var hint := "McpInteractionServer: port %d unavailable (error %d), continuing without bridge; set GODOT_BRIDGE_PORT to another port" % [_port, err]
+		print(hint)
+		push_warning(hint)
 		return
-	print("McpInteractionServer: Listening on 127.0.0.1:%d" % _port)
+	print("McpInteractionServer: Listening on 127.0.0.1:%d%s" % [_port, " (read-only)" if _readonly else ""])
 
 
 func _process(_delta: float) -> void:
@@ -111,6 +126,17 @@ func _handle_command(json_str: String) -> void:
 		return
 
 	var req_id: Variant = data.get("id", null)
+	var command: String = str(data.get("command", ""))
+	var params: Dictionary = data.get("params", {})
+
+	# 空 token 的实例没有身份校验，只能暴露只读信息；
+	# 任何会改状态、跑脚本或注入输入的命令都在这里挡掉。
+	if _readonly and not READONLY_COMMANDS.has(command):
+		_send_response_raw({
+			"error": "McpInteractionServer: read-only mode (GODOT_BRIDGE_TOKEN is empty); only ping/status are allowed",
+			"id": req_id,
+		})
+		return
 
 	if _busy:
 		_send_response_raw({"error": "Server busy processing another command. Try again.", "id": req_id})
@@ -119,11 +145,12 @@ func _handle_command(json_str: String) -> void:
 	_busy_since = Time.get_ticks_msec() / 1000.0
 	_current_id = req_id
 
-	var command: String = data.get("command", "")
-	var params: Dictionary = data.get("params", {})
-
 	match command:
 		# Async commands (use await)
+		"ping":
+			_send_response({"success": true, "pong": true, "readonly": _readonly})
+		"status":
+			_cmd_status()
 		"screenshot":
 			await _cmd_screenshot()
 		"click":
@@ -806,6 +833,21 @@ func _cmd_get_performance(_params: Dictionary) -> void:
 		"object_orphan_node_count": Performance.get_monitor(Performance.OBJECT_ORPHAN_NODE_COUNT),
 		"render_total_objects": Performance.get_monitor(Performance.RENDER_TOTAL_OBJECTS_IN_FRAME),
 		"render_total_draw_calls": Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)
+	})
+
+
+# --- Read-only status (also the only thing an empty-token instance may ask for) ---
+func _cmd_status() -> void:
+	var game := get_node_or_null("/root/Game")
+	_send_response({
+		"success": true,
+		"engine": Engine.get_version_info().get("string", ""),
+		"pid": OS.get_process_id(),
+		"port": _port,
+		"readonly": _readonly,
+		"fps": Engine.get_frames_per_second(),
+		"in_game": bool(game.in_game) if game != null else false,
+		"level": str(game.level_id) if game != null else "",
 	})
 
 

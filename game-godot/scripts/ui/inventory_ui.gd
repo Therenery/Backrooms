@@ -39,6 +39,26 @@ func _ready() -> void:
 	if res_btn != null and not res_btn.pressed.is_connected(_craft_click):
 		res_btn.pressed.connect(_craft_click)
 	_add_close_button()
+	_apply_lang()
+	L.language_changed.connect(_apply_lang)
+
+## 场景里的分栏标题/提示不写死文案：绑定时从语言表刷新，
+## 切换语言后也不用关掉重开界面。
+func _apply_lang() -> void:
+	if title_ref != null:
+		title_ref.text = L.t("inv_craft_table") if in_table else L.t("inv_craft")
+	var labels := {
+		"Panel/Wrap/Root/Cols/Left/CraftRow/ResultWrap/ResultTitle": "inv_result",
+		"Panel/Wrap/Root/Cols/Left/InvTitle": "inv_title",
+		"Panel/Wrap/Root/Cols/Right/RecipesTitle": "inv_recipes",
+	}
+	for p in labels.keys():
+		var l := get_node_or_null(p) as Label
+		if l != null:
+			l.text = L.t(labels[p])
+	var hint := get_node_or_null("Panel/Wrap/Root/Hint") as Label
+	if hint != null:
+		hint.text = "Tab/Esc " + L.t("close")
 
 ## 引用场景里已有的节点（名字与 _build() 里起的名字一一对应）
 func _bind_scene() -> void:

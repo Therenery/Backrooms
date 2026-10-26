@@ -80,7 +80,6 @@ layout_mode = 2
 [node name="ResultTitle" type="Label" parent="Panel/Wrap/Root/Cols/Left/CraftRow/ResultWrap" unique_id=1408764399]
 layout_mode = 2
 theme_override_font_sizes/font_size = 11
-text = "产物"
 
 [node name="ResultBtn" type="Button" parent="Panel/Wrap/Root/Cols/Left/CraftRow/ResultWrap" unique_id=422736171]
 custom_minimum_size = Vector2(56, 56)
@@ -90,7 +89,6 @@ metadata/idx = -1
 
 [node name="InvTitle" type="Label" parent="Panel/Wrap/Root/Cols/Left" unique_id=1004122913]
 layout_mode = 2
-text = "物品栏"
 
 [node name="InvGrid" type="GridContainer" parent="Panel/Wrap/Root/Cols/Left" unique_id=1005303596]
 layout_mode = 2
@@ -104,7 +102,6 @@ layout_mode = 2
 [node name="RecipesTitle" type="Label" parent="Panel/Wrap/Root/Cols/Right" unique_id=62716596]
 layout_mode = 2
 theme_override_font_sizes/font_size = 14
-text = "配方"
 
 [node name="Scroll" type="ScrollContainer" parent="Panel/Wrap/Root/Cols/Right" unique_id=1179008780]
 custom_minimum_size = Vector2(250, 380)
@@ -118,7 +115,6 @@ theme_override_constants/separation = 4
 modulate = Color(0.6, 0.6, 0.6, 1)
 layout_mode = 2
 theme_override_font_sizes/font_size = 11
-text = "Tab/Esc 关闭"
 
 [node name="Cursor" type="Label" parent="." unique_id=1006940361]
 modulate = Color(1, 0.95, 0.7, 1)
