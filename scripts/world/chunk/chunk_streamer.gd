@@ -831,6 +831,14 @@ func _refresh_light_visibility() -> void:
 			if is_instance_valid(l):
 				(l as OmniLight3D).visible = inner and not blackout
 
+## 开发工具用：同步建好 center 周围 radius 范围内的块并刷新行走点。
+## 正常游玩走 tick 的帧预算，只有截图/探针这类没有玩家的场景才需要一次建满。
+func prewarm(center: Vector2i, radius: int) -> void:
+	for dz in range(-radius, radius + 1):
+		for dx in range(-radius, radius + 1):
+			_build_chunk(center + Vector2i(dx, dz))
+	_refresh_points()
+
 func node_count() -> int:
 	var n := 0
 	var stack: Array = [self]
