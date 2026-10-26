@@ -122,6 +122,23 @@ func _process(_delta: float) -> bool:
 							seam_bad += 1
 							break
 
+	# 实体来源核对：L93 只允许帐篷里的 hound / Wretch。
+	# 原页写「All discovered entities ... perish in Level 93」，雪坡上不该刷怪。
+	var entity_kinds := {}
+	var entity_count := 0
+	for key in chunks.keys():
+		var de = chunks[key]
+		if bool(de.entity):
+			entity_count += 1
+			var ek := str(de.entity_kind)
+			entity_kinds[ek] = int(entity_kinds.get(ek, 0)) + 1
+	var entity_ok := true
+	if level_id == "L93":
+		for ek in entity_kinds.keys():
+			if str(ek) != "dog" and str(ek) != "wretch":
+				entity_ok = false
+				print("[outdoor] FAIL L93 entity kind outside tents: %s" % str(ek))
+
 	var det_ok := true
 	for c2 in [Vector2i(0, 0), Vector2i(3, -2), Vector2i(-17, 41)]:
 		var a2 = Gen.build(def, seed, c2.x, c2.y)
@@ -183,7 +200,9 @@ func _process(_delta: float) -> bool:
 	print("[outdoor] seams checked=%d bad=%d max_h_diff=%.6f det=%s walkable=%.1f%%" %
 		[terrain_chunks * 2, seam_bad, max_diff, str(det_ok),
 		100.0 * float(walkable) / float(maxi(sampled, 1))])
-	var ok := seam_bad == 0 and det_ok and _pct(build_ms, 0.99) <= 6.0
+	print("[outdoor] entities=%d kinds=%s ok=%s" %
+		[entity_count, str(entity_kinds), str(entity_ok)])
+	var ok := seam_bad == 0 and det_ok and entity_ok and _pct(build_ms, 0.99) <= 6.0
 	print("PROBE outdoor %s" % ("PASS" if ok else "FAIL"))
 	quit(0 if ok else 1)
 	return true
