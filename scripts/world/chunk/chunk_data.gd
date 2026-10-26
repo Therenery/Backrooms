@@ -32,6 +32,10 @@ const SURF_WATERBED := 5
 const SURF_ABS_A := 6
 const SURF_ABS_B := 7
 const SURF_ABS_C := 8
+## L9 郊区：沥青路面 / 石质人行道 / 草坪。世界坐标分类，接缝一致。
+const SURF_ASPHALT := 9
+const SURF_SIDEWALK := 10
+const SURF_LAWN := 11
 
 var cx := 0
 var cz := 0

@@ -50,7 +50,7 @@ const LOOK := {
 	"L7": {"ssr": true, "exp": 0.95, "tint": Color(0.92, 0.98, 1.04),
 		"fog_tint": Color(0.55, 0.75, 0.85), "grain": 0.016, "vig": 0.16},
 	"L8": {"exp": 1.00, "tint": Color(1.00, 0.98, 0.94), "amb_mult": 4.0},
-	"L9": {"exp": 0.88, "tint": Color(0.98, 0.99, 1.01)},
+	"L9": {"exp": 1.05, "tint": Color(0.97, 0.99, 1.04), "amb_mult": 1.50},
 	"L10": {"exp": 0.92, "tint": Color(0.99, 1.00, 0.97)},
 	# L11 冷青：不夜城夜景
 	"L11": {"exp": 0.92, "contrast": 1.05, "sat": 0.90, "tint": Color(0.97, 0.99, 1.04),
