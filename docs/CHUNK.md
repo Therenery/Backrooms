@@ -56,7 +56,7 @@ scripts/world/chunk/
 | L5 | 恐怖酒店 | rooms | hotel | |
 | L6 | 熄灯 | maze | lightsout | |
 | L8 | 洞穴系统 | outdoor | cave | |
-| L9 | 郊区 | suburbs | — | 街道/可进入住宅，见 `docs/L9.md` |
+| L9 | 郊区 | suburbs | — | 街道/可进入住宅/路灯与窗光池；实测 `avg 2.90 ms`，见 `docs/L9.md` |
 | L21 | 编号之门 | maze | fourdoors | |
 | L61 | 零食层 | rooms | snack | |
 | L93 | 山巅 | outdoor | mountain | |

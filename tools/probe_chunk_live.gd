@@ -60,6 +60,7 @@ func _process(_delta: float) -> bool:
 		var ps := GDScript.new()
 		ps.source_code = """extends Node3D
 var dead := false
+var crouched := false
 func get_camera_pos() -> Vector3:
 	return global_position + Vector3(0, 1.6, 0)
 func get_camera_forward() -> Vector3:
