@@ -49,6 +49,7 @@ func _ready() -> void:
 	_build_index()
 	_init_pools()
 	_init_ambience_players()
+	_init_music_players()
 	_preload_ui_keys.call_deferred()
 
 ## 启动后下一帧异步补载 UI 必需音效
@@ -334,6 +335,65 @@ func play_sfx(sname: String, pos = null, vol_db := 0.0) -> void:
 	else:
 		play_at_player(sname, vol_db)
 
+## ------------------------------------------------------------------ BGM
+## 按层切换的底乐，走 Music 总线（settings 的音乐滑块本来就接在这条总线上，
+## 之前总线上一直没有任何声源，滑块是个空壳）。素材只有 music/ambient_1..3
+## 三条循环垫乐：按层 id 的 hash 稳定取一条，同一层每次进来都是同一首，
+## 换层时 3 秒交叉淡化。素材缺失时 play_music 静默跳过，不报错。
+
+const MUSIC_FADE_DUR := 3.0
+## 垫乐要衬在环境底噪底下，宁可听不真切也别盖过脚步。
+const MUSIC_BASE_DB := -14.0
+
+var _music_players: Array[AudioStreamPlayer] = []
+var _music_active_idx := 0
+var _music_fading := false
+var _music_fade_t := 0.0
+var _music_out_start_amp := 0.0
+var _current_music_key := ""
+
+func _init_music_players() -> void:
+	for i in range(2):
+		var mp := AudioStreamPlayer.new()
+		mp.name = "MusicPlayer_" + str(i)
+		mp.bus = &"Music"
+		mp.volume_db = -80.0
+		add_child(mp)
+		_music_players.append(mp)
+
+## 按层挑曲。哪条素材都拿不到（正式包漏打/被删）就返回空串，上层静默。
+func _music_for_level(level_id: String) -> String:
+	var all: Array[String] = ["music/ambient_1", "music/ambient_2", "music/ambient_3"]
+	var avail: Array[String] = []
+	for k in all:
+		if get_sample(k) != null:
+			avail.append(k)
+	if avail.is_empty():
+		return ""
+	return str(all[abs(level_id.hash()) % all.size()])
+
+## 切 BGM，3 秒交叉淡化。key 传空串就是淡出停止。
+func play_music(key: String) -> void:
+	if key == _current_music_key:
+		return
+	_current_music_key = key
+	var stream: AudioStream = get_sample(key) if key != "" else null
+	if stream is AudioStreamOggVorbis:
+		(stream as AudioStreamOggVorbis).loop = true
+	var next_idx := 1 - _music_active_idx
+	var next_p := _music_players[next_idx]
+	var cur_p := _music_players[_music_active_idx]
+	_music_out_start_amp = db_to_linear(cur_p.volume_db) if cur_p.playing else 0.0
+	if stream != null:
+		next_p.stream = stream
+		next_p.volume_db = -80.0
+		next_p.play()
+	else:
+		next_p.stop()
+	_music_active_idx = next_idx
+	_music_fading = true
+	_music_fade_t = 0.0
+
 ## 按层级切环境底噪，带 1.5 秒交叉淡入淡出
 func ambience(def: Dictionary) -> void:
 	var amb_type: String = str(def.get("amb", "hum")).to_lower().strip_edges()
@@ -341,6 +401,8 @@ func ambience(def: Dictionary) -> void:
 	var level_id: String = str(def.get("id", "L0"))
 	# 洞穴混响先挂上，再处理底噪交叉淡化；这样提前 return 也不会漏掉声学环境。
 	_apply_space(def)
+	# BGM 跟随换层：读层时必然走一次 ambience()，音乐就搭这趟车。
+	play_music(_music_for_level(level_id))
 
 	var stream: AudioStream = null
 	var new_key: String = level_id + ":" + amb_type + ":" + str(target_db)
@@ -454,6 +516,32 @@ func _process(delta: float) -> void:
 	
 	if t >= 1.0:
 		_amb_fading = false
+
+	# BGM 交叉淡化，逻辑同上，目标值固定为 MUSIC_BASE_DB
+	if not _music_fading:
+		return
+	_music_fade_t += delta
+	var mt := clampf(_music_fade_t / MUSIC_FADE_DUR, 0.0, 1.0)
+
+	var m_out_p := _music_players[1 - _music_active_idx]
+	if m_out_p.playing:
+		var m_out_amp := lerpf(_music_out_start_amp, 0.0, mt)
+		if m_out_amp <= 0.0001 or mt >= 1.0:
+			m_out_p.volume_db = -80.0
+			m_out_p.stop()
+		else:
+			m_out_p.volume_db = linear_to_db(m_out_amp)
+
+	var m_in_p := _music_players[_music_active_idx]
+	if m_in_p.playing:
+		var m_in_amp := lerpf(0.0, db_to_linear(MUSIC_BASE_DB), mt)
+		if m_in_amp <= 0.0001:
+			m_in_p.volume_db = -80.0
+		else:
+			m_in_p.volume_db = linear_to_db(m_in_amp)
+
+	if mt >= 1.0:
+		_music_fading = false
 
 ## ------------------------------------------------------------------ 总线音量
 
