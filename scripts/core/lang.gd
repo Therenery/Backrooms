@@ -336,9 +336,9 @@ const STRINGS := {
 	"cmd_help": ["命令：/help /gamemode /difficulty /give /level /tp /heal /feed /sanity /kill /seed /list /kick /time /clear", "Commands: /help /gamemode /difficulty /give /level /tp /heal /feed /sanity /kill /seed /list /kick /time /clear"],
 	"cmd_no_perm": ["仅主机可用", "Host only"],
 	"cmd_give_ok": ["已获得 %s ×%d", "Gave %s ×%d"],
-	"cmd_no_item": ["没有这个物品：%s", "No such item: %s"],
+	"cmd_no_item": ["无此物品 %s", "No item: %s"],
 	"cmd_level_ok": ["前往 %s", "Travelling to %s"],
-	"cmd_no_level": ["没有这个层级：%s", "No such level: %s"],
+	"cmd_no_level": ["无此层级 %s", "No level: %s"],
 	"cmd_set": ["已设置", "Set"],
 	# ---- 聊天与命令（MC 风格）----
 	"chat_hint_mc": ["说点什么…（/ 开头是命令，Tab 补全）", "Say something… (/ for commands, Tab to complete)"],
@@ -347,7 +347,7 @@ const STRINGS := {
 	"cmd_tp_usage": ["用法：/tp [目标] <层级> [x y z]  ·  /tp [目标] x y z    （层级或坐标可省）", "Usage: /tp [target] <level> [x y z]  ·  /tp [target] x y z"],
 	"cmd_tp_ok": ["已传送 %s → %s  %s", "Teleported %s → %s  %s"],
 	"cmd_tp_here": ["已传送 %s → %s", "Teleported %s → %s"],
-	"cmd_tp_no_target": ["没找到目标：%s", "No such target: %s"],
+	"cmd_tp_no_target": ["无目标 %s", "No target: %s"],
 	"cmd_pos": ["你在这里：%s  朝向 %s°  层级 %s", "You are at %s  facing %s°  level %s"],
 	"cmd_give_all": ["已获得全部物品", "Gave every item"],
 	"cmd_time_usage": ["用法：/time day|night|<0-24>", "Usage: /time day|night|<0-24>"],
@@ -417,7 +417,7 @@ const STRINGS := {
 	"pc_disk": ["磁盘", "Disk"],
 	"pc_disk_usage": ["%s / %s（%d%%）", "%s / %s (%d%%)"],
 	"pc_disk_usage_short": ["%s / %s", "%s / %s"],
-	"pc_disk_full": ["磁盘已满，写不进去", "Disk full — write rejected"],
+	"pc_disk_full": ["磁盘已满", "Disk full"],
 	"pc_disk_note": ["容量按机型计算：手机 8MB，平板 16MB，笔记本 32MB，台式机 64MB，Object 93 为 4MB。", "Capacity depends on the machine: phone 8MB, tablet 16MB, laptop 32MB, desktop 64MB, Object 93 4MB."],
 	"pc_download_eta": ["%s，预计 %d 秒", "%s, about %d s"],
 	"pc_sys_name": ["系统", "System"],
@@ -432,7 +432,6 @@ const STRINGS := {
 	"pc_pages_entities": ["实体", "Entities"],
 	"pc_pages_objects": ["物品", "Objects"],
 	"pc_pages_groups": ["组织", "Groups"],
-	"pc_no_net": ["无法连接外部网络（后室的 Wi-Fi 只会去它想去的地方）", "No uplink (Backrooms Wi-Fi goes where it wants)"],
 	"pc_backrom": ["B.u.R.S 可移动计算系统", "B.u.R.S portable computing system"],
 	"device_phone": ["手机", "Phone"],
 	"device_tablet": ["平板", "Tablet"],
@@ -562,7 +561,6 @@ const STRINGS := {
 	"tuto_done": ["引导完成", "Tutorial done"],
 	# 可发现性：捡齐材料时提示可合成
 	"recipe_hint": ["可合成 %s", "Craft %s"],
-	"recipe_need_table": ["需工作台", "needs workbench"],
 
 	# 死亡画面统计
 	"death_stat_time": ["本次存活：%s", "Survived this run: %s"],

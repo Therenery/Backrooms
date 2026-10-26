@@ -281,7 +281,6 @@ class Passage extends Prop:
 			# 无目标的通道道具（如 94 的水塔）：给补给
 			if _p:
 				_p.give("almond", 2)
-				au("Game").msg(au("Items").display_name("almond") + " +2", Color(0.8, 1, 0.8))
 			return
 		get_tree().call_group("game", "request_travel", target, kind)
 
@@ -456,7 +455,6 @@ class WindowEntity extends Prop:
 		au("Game").add_stat("sanity", -8.0 * au("Game").diff_scale_sanity())
 		if randf() < 0.18:
 			au("Game").add_stat("hp", -6.0 * au("Game").diff_scale_dmg())
-			au("Game").msg("!", Color(1, 0.4, 0.4))
 
 ## 轻量场景陈设：可查看、可翻找，外观优先用模型库里的真模型。
 ## L0 的办公桌椅、饮水机、纸箱、灭火器等都走这一条，避免每个小物件

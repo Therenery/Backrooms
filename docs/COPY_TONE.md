@@ -13,7 +13,7 @@
 
 豁免（保持原样）：NPC 对话（`human_dialog_*`、`jerry_talk_*`、商人台词）、便签 / 纸条、Wiki 条目、层级介绍、物品 `desc`、菜单 / 设置 / 制作名单 / 按键帮助、难度说明。
 
-统计：`lang.gd` 共动 155 条（改写 118、删除 28、新增 9），另改 8 个脚本里的硬编码提示。
+统计：`lang.gd` 共动 148 条（改写 109、删除 30、新增 9），另改 12 个脚本里的硬编码提示与氛围文本。
 
 ---
 
@@ -191,8 +191,8 @@
 | tuto_stage3b | 暗块就在附近，走进去。 | 走进暗块 / Walk in |
 | tuto_skip | F1 跳过引导 | F1 跳过 / F1 skip |
 | tuto_done | 会走、会捡、会切层了。剩下的路自己走。 | 引导完成 / Tutorial done |
-| recipe_hint | 材料够了，可以合成「%s」了（%s） | 可合成 %s / Craft %s |
-| recipe_need_table | 需要合成台 | 需工作台 / needs workbench |
+| recipe_hint | 材料够了，可以合成「%s」了（%s） | 可合成 %s / Craft %s（不再拼接材料名） |
+| recipe_need_table | 需要合成台 | （删除：提示不再追加「需工作台」后缀，工作台要求由配方面板显示） |
 
 ## 10. 其他系统提示
 
@@ -224,6 +224,11 @@
 | safe_here | 灯光下是安全的。它们不敢进来。 | 灯光安全 / Safe in light |
 | faded_away | 你淡出了这一刻。 | 淡出 / Faded |
 | hud_travel_waves | 🌊 海浪声越来越近了… | 🌊 海浪声近 / 🌊 Waves near |
+| pc_disk_full | 磁盘已满，写不进去 / Disk full — write rejected | 磁盘已满 / Disk full |
+| pc_no_net | 无法连接外部网络（后室的 Wi-Fi 只会去它想去的地方） / No uplink (Backrooms Wi-Fi goes where it wants) | （删除，代码无引用） |
+| cmd_no_item | 没有这个物品：%s / No such item: %s | 无此物品 %s / No item: %s |
+| cmd_no_level | 没有这个层级：%s / No such level: %s | 无此层级 %s / No level: %s |
+| cmd_tp_no_target | 没找到目标：%s / No such target: %s | 无目标 %s / No target: %s |
 
 ## 11. 脚本内硬编码
 
@@ -238,24 +243,31 @@
 | `world/gen/level_runtime.gd` 昼夜 | 🎞 天黑了。放映开始。 / ☀ 天亮了。 | `L.t("time_night")` / `L.t("time_day")` → 夜晚 / 白天 |
 | `world/l6_audio.gd` 幻觉低语 | 4 条中文 + 4 条英文低语文本 | 删除文字，只留声音与理智压力 |
 | `world/gen/level_runtime.gd` + `world/level.gd` 环境声响 | `BARKS` 表 + `_tick_ambient_bark()`（11 个层级轮播氛围句） | 整表与调度删除 |
-| `world/props.gd` 售货机 | 杏仁水 +1 | 删除（`player.give()` 已发 HUD 拾取提示） |
+| `props/vending.gd` 售货机 | 杏仁水 +1 | 删除（`player.give()` 已发 HUD 拾取提示） |
 | `world/props.gd` + `props/ext_mount.gd` 墙上灭火器 | 从墙上取下灭火器 | 删除重复提示，交互标签仍为「取走灭火器」 |
+| `world/props.gd` 通道道具补给 | 先给杏仁水 ×2，再弹「Object 1 · 杏仁水 +2」 | 删除多余 `Game.msg`，只留 HUD 拾取提示 |
+| `world/props.gd` 窗户惊吓 | `Game.msg("!")` | 删除；生命条下降与「理智 -8」即反馈 |
+| `main.gd` 配方提示 | 「可合成 %s」后拼接材料名并追加「（需工作台）」 | 只显示「可合成 %s」 |
 | `world/chunk/chunk_streamer.gd` L0 家具 | 13 个 `inspect_key` 赋值 | 全部移除，由交互标签 + HUD 拾取提示承担 |
 
 ## 12. 重复反馈与 bug 修复
 
-- `player.give()` 已统一发 HUD 拾取提示；L0 容器、售货机、墙上灭火器原先又补一条 `Game.msg`，现在只保留一条。
+- `player.give()` 已统一发 HUD 拾取提示；L0 容器、售货机、墙上灭火器、通道道具原先又补一条 `Game.msg`，现在只保留一条。
 - 喝水提示改为按物品 id 查表：普通水 / 幸运豆奶不再误显示「超级杏仁水」；未知 id 不出字，只播声音。
 - 进食提示同样按 id 查表，补上 `warpberries`（理智 -5）；未知 id 不出字。
 - 无面者指路不再加「实体名」前缀，避免把提示拉长。
+- 窗户惊吓原先额外弹一条「!」，现在只保留生命条变化与理智提示。
+- 配方提示不再拼接材料名和工作台后缀；工作台要求由配方面板承担。
 
 ## 13. 未改动（豁免）
 
 - NPC / 商人 / 杰瑞对话：`human_dialog_*`、`jerry_talk_*`、`greeting_*`、`trade_*` 台词。
 - 便签、纸条、Wiki、层级介绍、物品 `desc_zh` / `desc_en`。
 - 菜单、设置、制作名单、按键帮助、多人说明、难度与模式说明。
+- 电脑系统的静态说明与帮助文字（`pc_disk_note`、`pc_tablet_hint`、`ui_pc_*`、`ui_pc_about_desc`）。
+- 命令用法、帮助和位置查询等工具输出（`cmd_help*`、`cmd_*_usage`、`cmd_pos`、`cmd_tp_ok`）：保留参数和完整路径，不做文学化，也不压到 8 字。
 - 已经足够短的界面词（如「写好了」「（空白）」）与交互标签本身。
-- 预存在但当前无代码引用的 `door_glyphs`、`faded_away`、`safe_here` 保持原样；本次改动导致失效的 `ext_wall_take` 已删除。
+- 预存在但当前无代码引用的 `door_glyphs`、`faded_away`、`safe_here` 也按新规则改写；`ext_wall_take`、`pc_no_net`、`recipe_need_table` 已删除。
 
 ## 14. 验证
 

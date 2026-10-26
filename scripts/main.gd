@@ -152,12 +152,7 @@ func _maybe_hint_recipes(just_got: String) -> void:
 		if not ok:
 			continue
 		_hinted_recipes[out_id] = true
-		var names: Array[String] = []
-		for id4 in shapeless:
-			names.append(Items.name_of(str(id4)))
-		var txt := L.tf("recipe_hint", [Items.name_of(out_id), " + ".join(names)])
-		if r.get("table", false):
-			txt += "（" + L.t("recipe_need_table") + "）"
+		var txt := L.tf("recipe_hint", [Items.name_of(out_id)])
 		Audio.play_ui("confirm")
 		Game.msg(txt, Color(0.72, 0.92, 0.68))
 
