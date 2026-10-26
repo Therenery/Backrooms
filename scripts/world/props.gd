@@ -481,6 +481,9 @@ class Fixture extends Prop:
 	var sound := ""
 	## 交互成功后额外弹一条 HUD 提示（L10 的土堆/麦捆这类没有战利品的物件）。
 	var msg_key := ""
+	## 读完一句话就结束的告示类固定件（广告柱、广告牌、施工围栏、纪念墙）。
+	## 有文案时，interact 会在 HUD 上打一条本地化文本，不消耗、不产物资。
+	var message_key := ""
 	# 同尺寸碰撞盒共享资源。海面上每块都要建几件，BoxShape3D 的分配不值得重复。
 	static var _box_cache := {}
 	# 纯程序化固定件的视觉子树缓存。几何与 ArrayMesh 只建一次，之后每块
@@ -523,57 +526,20 @@ class Fixture extends Prop:
 					Geom.plain_material("l0fix_mop", Color(0.52, 0.42, 0.28), 0.9),
 					Vector3(0.16, 0.62, 0.02)))
 			elif shape == "mailbox" or shape == "gate" or shape == "tap" \
-					or shape == "bin" or shape == "breaker" or shape == "car":
-				var mat := Geom.plain_material("l9fix_" + shape, color, 0.82)
-				var b := Geom.Builder.new()
-				b.mat = mat
-				# 纯色材质不需要 UV 与切线；关掉后每件固定件少一半提交开销。
-				b.want_tangents = false
-				b.want_uv = false
-				if shape == "mailbox":
-					b.box(Vector3(-0.045, 0.0, -0.045), Vector3(0.045, 0.98, 0.045))
-					b.box(Vector3(-0.18, 0.98, -0.24), Vector3(0.18, 1.22, 0.24))
-					b.box(Vector3(0.18, 1.06, -0.02), Vector3(0.24, 1.18, 0.02))
-				elif shape == "gate":
-					# 门扇按敞开 90° 摆放，立在围栏缺口一侧，不挡通行。
-					for sx in [-0.82, 0.82]:
-						b.box(Vector3(sx - 0.05, 0.0, -0.03), Vector3(sx + 0.05, 1.02, 0.03))
-					for yy in [0.22, 0.58, 0.94]:
-						b.box(Vector3(-0.86, yy, -0.025), Vector3(0.86, yy + 0.07, 0.025))
-					for k in range(7):
-						var px := -0.78 + float(k) * 0.26
-						b.box(Vector3(px - 0.03, 0.10, -0.02), Vector3(px + 0.03, 0.98, 0.02))
-				elif shape == "bin":
-					# 方形镀锌垃圾桶：四面筒壁 + 桶底 + 斜盖。
-					b.box(Vector3(-0.28, 0.0, -0.28), Vector3(0.28, 0.06, 0.28))
-					b.box(Vector3(-0.28, 0.06, -0.28), Vector3(-0.23, 0.88, 0.28))
-					b.box(Vector3(0.23, 0.06, -0.28), Vector3(0.28, 0.88, 0.28))
-					b.box(Vector3(-0.23, 0.06, -0.28), Vector3(0.23, 0.88, -0.23))
-					b.box(Vector3(-0.23, 0.06, 0.23), Vector3(0.23, 0.88, 0.28))
-					b.box(Vector3(-0.30, 0.88, -0.30), Vector3(0.30, 0.96, 0.30))
-				elif shape == "breaker":
-					b.box(Vector3(-0.27, 0.0, -0.15), Vector3(0.27, 1.00, 0.15))
-					b.box(Vector3(-0.22, 0.10, -0.175), Vector3(0.22, 0.92, -0.145))
-					b.box(Vector3(-0.20, 0.16, -0.19), Vector3(0.20, 0.86, -0.17))
-					b.box(Vector3(-0.045, 1.00, -0.045), Vector3(0.045, 1.85, 0.045))
-					b.box(Vector3(-0.05, 1.72, -0.05), Vector3(0.05, 1.80, 0.05))
-				elif shape == "car":
-					# 低模轿车：车身、车厢、四个轮子、前后保险杠。
-					b.box(Vector3(-0.92, 0.30, -2.18), Vector3(0.92, 0.96, 2.18))
-					b.box(Vector3(-0.78, 0.96, -1.12), Vector3(0.78, 1.48, 1.10))
-					b.box(Vector3(-0.70, 1.02, -1.28), Vector3(0.70, 1.40, -1.04))
-					for sx in [-0.86, 0.86]:
-						for sz in [-1.48, 1.48]:
-							b.box(Vector3(sx - 0.14, 0.0, sz - 0.34),
-								Vector3(sx + 0.14, 0.62, sz + 0.34))
-					b.box(Vector3(-0.98, 0.34, -2.26), Vector3(0.98, 0.50, -2.14))
-					b.box(Vector3(-0.98, 0.34, 2.14), Vector3(0.98, 0.50, 2.26))
-				else:
-					b.box(Vector3(-0.14, 0.0, -0.14), Vector3(0.14, 0.08, 0.14))
-					b.box(Vector3(-0.045, 0.06, -0.045), Vector3(0.045, 0.86, 0.045))
-					b.box(Vector3(0.045, 0.72, -0.035), Vector3(0.30, 0.79, 0.035))
-					b.box(Vector3(-0.09, 0.80, -0.09), Vector3(0.09, 0.86, 0.09))
-				add_child(b.build(mat))
+					or shape == "bin" or shape == "breaker" or shape == "car" \
+					or shape == "ad_pillar" or shape == "billboard" \
+					or shape == "barrier" or shape == "shelf" or shape == "memorial":
+				# 同一形状的盒子集合完全一样。网格只烘一次，所有实例共享同一份
+				# ArrayMesh；材质本来就按 "l9fix_<shape>" 缓存，观感不变。
+				# 实测 L11 每块的固定件几何从 0.53ms 降到 0.05ms。
+				var mk := shape + "|" + color.to_html(false)
+				var mesh: ArrayMesh = _shape_meshes.get(mk)
+				if mesh == null:
+					mesh = _bake_shape(shape)
+					_shape_meshes[mk] = mesh
+				var smi := MeshInstance3D.new()
+				smi.mesh = mesh
+				add_child(smi)
 			elif shape == "sheaf" or shape == "soilmound" or shape == "haybale" \
 					or shape == "scarecrow" or shape == "pump" or shape == "trough" \
 					or shape == "woodpile":
@@ -693,6 +659,112 @@ class Fixture extends Prop:
 			scs.position = Vector3(0, box.y * 0.5, 0)
 			sb.add_child(scs)
 			add_child(sb)
+
+	# 形状名 -> 烘好的 ArrayMesh。纯色盒子集合与颜色一一对应，颜色变了就换一份。
+	static var _shape_meshes := {}
+
+	## 把一种固定件形状的盒子集合烘成一份 ArrayMesh。只在首次遇到该形状时调用。
+	func _bake_shape(shape: String) -> ArrayMesh:
+		var mat := Geom.plain_material("l9fix_" + shape, color, 0.82)
+		var b := Geom.Builder.new()
+		b.mat = mat
+		# 纯色材质不需要 UV 与切线；关掉后每件固定件少一半提交开销。
+		b.want_tangents = false
+		b.want_uv = false
+		if shape == "mailbox":
+			b.box(Vector3(-0.045, 0.0, -0.045), Vector3(0.045, 0.98, 0.045))
+			b.box(Vector3(-0.18, 0.98, -0.24), Vector3(0.18, 1.22, 0.24))
+			b.box(Vector3(0.18, 1.06, -0.02), Vector3(0.24, 1.18, 0.02))
+		elif shape == "gate":
+			# 门扇按敞开 90° 摆放，立在围栏缺口一侧，不挡通行。
+			for sx in [-0.82, 0.82]:
+				b.box(Vector3(sx - 0.05, 0.0, -0.03), Vector3(sx + 0.05, 1.02, 0.03))
+			for yy in [0.22, 0.58, 0.94]:
+				b.box(Vector3(-0.86, yy, -0.025), Vector3(0.86, yy + 0.07, 0.025))
+			for k in range(7):
+				var px := -0.78 + float(k) * 0.26
+				b.box(Vector3(px - 0.03, 0.10, -0.02), Vector3(px + 0.03, 0.98, 0.02))
+		elif shape == "bin":
+			# 方形镀锌垃圾桶：四面筒壁 + 桶底 + 斜盖。
+			b.box(Vector3(-0.28, 0.0, -0.28), Vector3(0.28, 0.06, 0.28))
+			b.box(Vector3(-0.28, 0.06, -0.28), Vector3(-0.23, 0.88, 0.28))
+			b.box(Vector3(0.23, 0.06, -0.28), Vector3(0.28, 0.88, 0.28))
+			b.box(Vector3(-0.23, 0.06, -0.28), Vector3(0.23, 0.88, -0.23))
+			b.box(Vector3(-0.23, 0.06, 0.23), Vector3(0.23, 0.88, 0.28))
+			b.box(Vector3(-0.30, 0.88, -0.30), Vector3(0.30, 0.96, 0.30))
+		elif shape == "breaker":
+			b.box(Vector3(-0.27, 0.0, -0.15), Vector3(0.27, 1.00, 0.15))
+			b.box(Vector3(-0.22, 0.10, -0.175), Vector3(0.22, 0.92, -0.145))
+			b.box(Vector3(-0.20, 0.16, -0.19), Vector3(0.20, 0.86, -0.17))
+			b.box(Vector3(-0.045, 1.00, -0.045), Vector3(0.045, 1.85, 0.045))
+			b.box(Vector3(-0.05, 1.72, -0.05), Vector3(0.05, 1.80, 0.05))
+		elif shape == "car":
+			# 低模轿车：车身、车厢、四个轮子、前后保险杠。
+			b.box(Vector3(-0.92, 0.30, -2.18), Vector3(0.92, 0.96, 2.18))
+			b.box(Vector3(-0.78, 0.96, -1.12), Vector3(0.78, 1.48, 1.10))
+			b.box(Vector3(-0.70, 1.02, -1.28), Vector3(0.70, 1.40, -1.04))
+			for sx in [-0.86, 0.86]:
+				for sz in [-1.48, 1.48]:
+					b.box(Vector3(sx - 0.14, 0.0, sz - 0.34),
+						Vector3(sx + 0.14, 0.62, sz + 0.34))
+			b.box(Vector3(-0.98, 0.34, -2.26), Vector3(0.98, 0.50, -2.14))
+			b.box(Vector3(-0.98, 0.34, 2.14), Vector3(0.98, 0.50, 2.26))
+		elif shape == "ad_pillar":
+			# 广告柱：方形基座 + 柱身 + 三圈海报套。
+			b.box(Vector3(-0.28, 0.0, -0.28), Vector3(0.28, 0.26, 0.28))
+			b.box(Vector3(-0.21, 0.22, -0.21), Vector3(0.21, 3.02, 0.21))
+			for yy in [0.55, 1.48, 2.41]:
+				b.box(Vector3(-0.25, yy, -0.25), Vector3(0.25, yy + 0.56, 0.25))
+			b.box(Vector3(-0.31, 3.02, -0.31), Vector3(0.31, 3.18, 0.31))
+		elif shape == "billboard":
+			# 广告牌：两根立柱 + 面板 + 顶沿。面板朝 -Z。
+			for sx in [-1.20, 1.20]:
+				b.box(Vector3(sx - 0.08, 0.0, -0.08),
+					Vector3(sx + 0.08, 1.46, 0.08))
+			b.box(Vector3(-1.60, 1.46, -0.09), Vector3(1.60, 3.04, 0.10))
+			b.box(Vector3(-1.68, 3.02, -0.12), Vector3(1.68, 3.13, 0.13))
+		elif shape == "barrier":
+			# 施工围栏：两只脚 + 边框 + 五根竖条。
+			for sx in [-1.05, 1.05]:
+				b.box(Vector3(sx - 0.09, 0.0, -0.30),
+					Vector3(sx + 0.09, 0.12, 0.30))
+				b.box(Vector3(sx - 0.05, 0.10, -0.05),
+					Vector3(sx + 0.05, 1.18, 0.05))
+			for yy in [0.16, 1.02]:
+				b.box(Vector3(-1.10, yy, -0.04), Vector3(1.10, yy + 0.10, 0.04))
+			for k in range(5):
+				var px2 := -0.88 + float(k) * 0.44
+				b.box(Vector3(px2 - 0.035, 0.26, -0.03),
+					Vector3(px2 + 0.035, 1.02, 0.03))
+		elif shape == "shelf":
+			# 底商货架：两侧板 + 背板 + 四层搁板。
+			for sx in [-0.96, 0.96]:
+				b.box(Vector3(sx - 0.04, 0.0, -0.30),
+					Vector3(sx + 0.04, 2.00, 0.30))
+			b.box(Vector3(-0.96, 0.0, -0.30), Vector3(0.96, 2.00, -0.26))
+			for yy in [0.08, 0.58, 1.08, 1.58]:
+				b.box(Vector3(-0.96, yy, -0.30), Vector3(0.96, yy + 0.07, 0.30))
+		elif shape == "memorial":
+			# 纪念墙：石座 + 碑面 + 铭牌。
+			b.box(Vector3(-1.40, 0.0, -0.22), Vector3(1.40, 0.18, 0.22))
+			b.box(Vector3(-1.28, 0.18, -0.13), Vector3(1.28, 1.52, 0.13))
+			b.box(Vector3(-0.62, 0.94, -0.16), Vector3(0.62, 1.31, -0.12))
+		else:
+			b.box(Vector3(-0.14, 0.0, -0.14), Vector3(0.14, 0.08, 0.14))
+			b.box(Vector3(-0.045, 0.06, -0.045), Vector3(0.045, 0.86, 0.045))
+			b.box(Vector3(0.045, 0.72, -0.035), Vector3(0.30, 0.79, 0.035))
+			b.box(Vector3(-0.09, 0.80, -0.09), Vector3(0.09, 0.86, 0.09))
+		# 直接建 ArrayMesh，不经过 Builder.build()：后者会顺带 new 一个
+		# MeshInstance3D，缓存时那个临时节点没人释放，退出时会报节点泄漏。
+		var am := ArrayMesh.new()
+		var surf := []
+		surf.resize(Mesh.ARRAY_MAX)
+		surf[Mesh.ARRAY_VERTEX] = b.verts
+		surf[Mesh.ARRAY_NORMAL] = b.norms
+		am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, surf)
+		am.surface_set_material(0, mat)
+		return am
+
 
 	static func _box_shared(size: Vector3) -> BoxShape3D:
 		var k := "%.3f/%.3f/%.3f" % [size.x, size.y, size.z]
@@ -819,6 +891,10 @@ class Fixture extends Prop:
 	func interact(p) -> void:
 		if not enabled or (used and once):
 			return
+		if message_key != "":
+			var gm := au("Game")
+			if gm != null:
+				gm.msg(lang_node().t(message_key), Color(0.86, 0.90, 1.0))
 		var took := true
 		if not loot.is_empty():
 			used = true

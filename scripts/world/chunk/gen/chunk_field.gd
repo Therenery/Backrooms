@@ -482,6 +482,8 @@ static func _farmstead(d, seed: int, cx: int, cz: int) -> Dictionary:
 		d.lights.append({
 			"pos": Vector3(bx + bw * 0.5, base + 2.75, bz + bd * 0.5),
 			"energy": 1.25, "range": 6.0, "color": 0, "flicker": false,
+			# 马灯的衰减比街灯陡，光池只落在谷仓的泥地上。
+			"att": 1.15,
 		})
 
 	return {

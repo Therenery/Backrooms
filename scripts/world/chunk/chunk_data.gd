@@ -42,6 +42,9 @@ const SURF_FIELD_GRASS := 13
 const SURF_FIELD_DIRT := 14
 const SURF_FIELD_WATERBED := 15
 const SURF_FIELD_YARD := 16
+## L11 城市：广场与楼间铺装。沥青/人行道沿用上面两个值。
+## 编号接在 L10 之后，两层的 surface 数组各自独立，但常量不能撞号。
+const SURF_PLAZA := 17
 
 var cx := 0
 var cz := 0
