@@ -29,7 +29,6 @@ const SALT_CIRCUIT := 0x4B1D8E27
 const SALT_VX := 0x7F4A7C15
 const SALT_HZ := 0x94D049BB
 const SALT_STUB := 0x3A9C5E11
-const SALT_EMERGENCY := 0x51F15EED
 
 const DIRS := [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]
 
@@ -1140,14 +1139,8 @@ static func _build_lightsout(def: Dictionary, seed: int, cx: int, cz: int) -> Da
 	# 侧门：走廊墙上的金属门（视觉上用共享门扇，材质由流式器决定）。
 	_place_l6_doors(d, st, used)
 
-	# 应急灯：约 1/16 块一盏，避开出生 3×3。红光，低能量，短射程。
-	# Wiki 说光源全部失效；用户要求保留手电与少量应急灯，这里按用户规格实现。
-	var far_from_spawn := absi(cx) > 1 or absi(cz) > 1
-	if far_from_spawn and int(Grid.hash_u32(seed, cx, cz, SALT_EMERGENCY) % 16) == 0:
-		var cells := _open_cells(d)
-		var lc := _pick_open(st, cells, used, avoid)
-		_add_light(d, lc, 0.55, 4.5, 1, false)
-		used[lc] = true
+	# Wiki："No light permeates the level, and light sources brought into the
+	# level have no function." 本层不生成任何灯（包括应急灯），照明只靠声音导航。
 
 	# 环境道具：地上的电缆、墙脚的通风口。L6 没有可拾取物。
 	if _chance(st, 0.45):

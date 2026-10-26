@@ -28,6 +28,9 @@ var _amb_in_target_amp := 0.0
 var _amb_out_start_amp := 0.0
 var _current_amb_key := ""
 
+# Level 6：SFX 总线上的短混响。只在 L6 活跃，离开时移除。
+var _l6_reverb: AudioEffectReverb = null
+
 ## 导出包里的音频清单（由 tools/gen_audio_manifest.gd 生成）。
 ## 导出后的 PCK 里 DirAccess 能进目录、但列不出 .ogg，正式包里 _samples 会是空的，
 ## 一个音效都放不出来。所以正式包必须走这份显式清单，不能再依赖运行时目录扫描。
@@ -163,6 +166,43 @@ func get_sample(sname: String) -> AudioStream:
 		if not arr.is_empty():
 			return get_sample(str(arr[randi() % arr.size()]))
 	return null
+
+## 取一条循环素材。用于 L6 的海浪导路与贴墙摩擦这类持续音。
+## 同一路径的流对象是共享缓存，所以 loop 标记只影响这条素材本身。
+func get_loop_sample(sname: String) -> AudioStream:
+	var s := get_sample(sname)
+	if s is AudioStreamOggVorbis:
+		(s as AudioStreamOggVorbis).loop = true
+	return s
+
+## L6 的窄混凝土走廊混响：短预延迟、短尾巴、湿声压低。
+## Wiki 说这一层像 soundproof room；这里刻意只给一步之内的反射，
+## 让脚步有"贴着墙"的回响，又不至于变成大教堂。
+func set_l6_room(on: bool) -> void:
+	var idx := AudioServer.get_bus_index("SFX")
+	if idx < 0:
+		return
+	if on:
+		if _l6_reverb != null:
+			return
+		_l6_reverb = AudioEffectReverb.new()
+		_l6_reverb.room_size = 0.24
+		_l6_reverb.damping = 0.62
+		_l6_reverb.spread = 0.55
+		_l6_reverb.dry = 1.0
+		_l6_reverb.wet = 0.26
+		_l6_reverb.predelay_msec = 18.0
+		_l6_reverb.hipass = 0.12
+		AudioServer.add_bus_effect(idx, _l6_reverb)
+		return
+	if _l6_reverb == null:
+		return
+	var count := AudioServer.get_bus_effect_count(idx)
+	for i in range(count):
+		if AudioServer.get_bus_effect(idx, i) == _l6_reverb:
+			AudioServer.remove_bus_effect(idx, i)
+			break
+	_l6_reverb = null
 
 ## ------------------------------------------------------------------ 对外接口
 

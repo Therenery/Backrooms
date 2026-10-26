@@ -126,11 +126,25 @@
 ### 2.4 L6 — Level 6「熄灯」
 
 **Wikidot 依据**：<https://backrooms-wiki.wikidot.com/level-6>
-页面写“total and complete darkness”“No light permeates the level”，
-带入的光源“have no function”；环境“eerily silent, akin to a soundproof room”；
-结构是“seemingly endless series of tight hallways”，材质“smooth, cold material (likely concrete)”；
-“no entities have been found”；出口靠听“faint sound of waves”找到下行楼梯去 Level 7，
-“tripping over a wire”去 Level 6.1，极冷的金属门去 Level 129。
+2026-10-26 抓取的原页相关原文：
+
+> No light permeates the level, and light sources brought into the level have no function.
+
+> Navigation of Level 6 is carried out by feeling one's way through the darkness.
+
+> ...a seemingly endless series of tight hallways made of a smooth, cold material (likely concrete.)
+
+> Level 6 is also eerily silent, akin to a soundproof room.
+
+> Several witnesses have also reported occasional auditory hallucinations, such as scuttling sounds, breathing, or whispering.
+
+> Exploring deep enough into Level 6 can lead to a stairwell down to Level 7.
+> Find it by listening for the faint sound of waves.
+
+> ...no entities have been found on this level.
+
+页面的出入口还包括“tripping over a wire”去 Level 6.1、极冷的金属门去 Level 129。
+本层定义仍保留这两条出口，L6 的内部规则按上面几段原文重做。
 
 **算法**
 
@@ -141,16 +155,50 @@
 3. 四条短支路各 55% 概率出现，长度 1~2 格，不打通新的长通路。
 4. 档案龛：每块保底 1~2 个一格深的死巷，只朝走廊开一个口，其余三面仍是墙。
    龛里放档案柜或电缆，18% 概率加一个吊顶缺口。这一项同时承担布局熵与“档案库”的视觉提示。
-5. 走廊侧墙 1~3 扇金属门（视觉门）；1/16 块一盏红光应急灯，能量 0.55、射程 4.5m，
-   出生 3×3 内强制为 0 盏。
+5. 走廊侧墙 1~3 扇金属门（视觉门）。**不生成任何灯**：常规灯、应急灯、出口指示灯
+   全部删除，`chunk_mgr` 实测 `lights = 0`。
 6. 无实体、无补给、无切出点。出生块只放横在脚边的电缆与一只通风口。
 
-照明：`ambient = 0.008`、`amb_mult = 0.55`，环境光能量 0.0044；`fog_d = 0.22`；
-背景色 `050508`；`light_chance = 0.0`，流式器不生成常规灯。
+**照明：全部失效**
 
-**有意偏离**：Wiki 说带入的光源全部失效。按用户要求保留手电与少量应急灯，
-因此 L6 的层定义移除了 `no_flash`，改由极低环境光、1/16 块的应急灯与手电共同维持可玩性。
-这一条需要在玩法验收时最终确认。
+- 层定义：`no_flash = true`、`ambient = 0`、`ambient_floor = 0`、`amb_mult = 0`、`fog_d = 0`。
+- `look_env._seal_l6_dark()`：背景纯黑、环境光 0、曝光 0、雾/体积雾关闭、辉光关闭、
+  SSAO/SSIL/SSR 关闭、调色/颗粒/暗角关闭。曝光 0 兜底任何漏网的 emissive/unshaded 材质。
+- 玩家侧：手电（Z 键）、打火机、荧光棒、手机灯在 L6 全部不产生光照；
+  `light_charge` 直接清零且不扣时间，手机电量不下降，HUD 的 `flash_on` 不再显示。
+- 掉在地上的发光物品（`lit` 元数据）在 L6 不建 `OmniLight3D`。
+- 实机与截图都是纯黑，像素统计见 3.3。
+
+**听觉导航**（`scripts/world/l6_audio.gd`）
+
+页面把这一层写成 soundproof room，任务又要求脚步回响。折中做法是只给窄走廊的
+短反射：SFX 总线临时挂 `AudioEffectReverb`（`room_size = 0.24`、`wet = 0.26`、
+`predelay = 18ms`），尾巴不到半个走廊长，离开 L6 立即移除。
+
+| 线索 | 实现 |
+|---|---|
+| 脚步回响 | 上述 SFX 短混响；混凝土脚步素材不变 |
+| 贴墙摩擦 | 每帧向 8 个方向打 1.45m 射线，最近墙位置放 3D 循环高频摩擦声；音量随距离与步速变化 |
+| 出口方向 | 玩家 +X 方向 34m 处循环极轻的海浪/气流声；`travel_progress` 越高越响（-20 → -10 dB） |
+| 听觉幻觉 | 38~82s 一次，五类：scuttling、呼吸、低语、抓挠、远处脚步；2.5~16m 随机 3D 定位 |
+| 文字提示 | 28% 概率给一句不带方向的短提示；画面始终纯黑 |
+
+素材全部由 `tools/audio_gen/gen_l6.py` 程序合成，无第三方版权素材：
+`l6/guide_waves.ogg`（24s 循环）、`l6/wall_friction.ogg`（3s 循环）、
+`l6/scuttle_1.ogg`、`l6/whisper_1.ogg`、`l6/scratch_1.ogg`。
+`scripts/core/audio_manifest.gd` 已重新生成，导出包能索引到这些文件。
+
+**理智：压迫感与存活线**
+
+`sanity_drain = 0.55`，`no_flash` 让 `dark_factor = 1.5`，每 0.5s 结算一次。
+
+- 背对声源、走错方向：约 **0.454 / 秒**，100 理智约 220 秒归零。
+- 朝 +X 的海浪声走：`wind_relief = 0.15`，约 **0.068 / 秒**。
+  2 km 步行约 588 秒，理智消耗约 40 点；从 60 理智进层也能剩下约 18 点走到出口。
+- 幻觉额外扣理智的概率是 35%、每次 0.5 点，期望不到 0.003 / 秒。
+
+出口的 `travel` 带 `axis = "x"`、`sign = 1`，只累计朝 +X 的位移。
+声音线索与出口方向一致；玩家走反不会“悄悄”走够 220m。
 
 ---
 
@@ -166,10 +214,12 @@
 | L0B | 2000 / 0 | 0 / 498 | 160000 / 160000（100%） | 1.617 / 3.243 ms | 2438 ms |
 | L2 | 2000 / 0 | 0 / 498 | 160000 / 160000（100%） | 0.956 / 2.227 ms | 2688 ms |
 | L21 | 2000 / 0 | 0 / 800 | 160000 / 160000（100%） | 0.656 / 1.211 ms | 834 ms |
-| L6 | 2000 / 0 | 0 / 400 | 73864 / 73864（100%） | 0.394 / 0.738 ms | 661 ms |
+| L6 | 2000 / 0 | 0 / 400 | 77589 / 77589（100%） | 0.467 / 0.686 ms | 719 ms |
 
-三层确定性检查（同种子两次构建逐字节一致、换种子不同、门洞可达中心）全部通过。
-L6 的黑暗检查：环境光能量 0.0044，出生 3×3 灯数 0，`no_flash = false`。
+四层确定性检查（同种子两次构建逐字节一致、换种子不同、门洞可达中心）全部通过。
+L6 的黑暗检查：`no_flash = true`，环境光能量 0.00000，`exposure = 0.00`，
+背景 `000000`，glow / fog / ssao / ssil / ssr 全部关闭；7×7 预建 49 块，
+`lights = 0`；海浪导路与贴墙摩擦两条流都已加载。
 
 ### 3.2 真实块构建（含节点与网格）
 
@@ -181,11 +231,14 @@ L6 的黑暗检查：环境光能量 0.0044，出生 3×3 灯数 0，`no_flash =
 | L0B | 745 | 2.70 ms | **5.74 ms** | 7.69 ms | 5.69 ms | 9.32 ms | 2769 |
 | L2 | 1076 | 2.45 ms | **5.13 ms** | 7.50 ms | 6.19 ms | 9.38 ms | 3043 |
 | L21 | 893 | 3.26 ms | **6.61 ms** | 7.66 ms | 6.70 ms | 9.29 ms | 1502 |
-| L6 | 1200 | 2.58 ms | **5.55 ms** | 6.47~6.71 ms | 5.89 ms | 7.85~8.03 ms | 2207 |
+| L6 | 1200 | 2.23 ms | **5.81 ms** | 7.15 ms | 5.85 ms | 8.78 ms | 2156 |
 
-四层的块构建 p99 都在 8 ms 以内，单帧脚本耗时没有超过 25 ms 的帧
-（L6 有一轮出现单帧 26.68 ms 的系统抖动，两次复跑均未再现，未计入上表）。
+四层的块构建 p99 都在 8 ms 以内，单帧脚本耗时没有超过 25 ms 的帧。
 性能探针的均值门槛从 2 ms 放宽到 4 ms，p99 硬指标保持不变，原因见第 5 节。
+
+L6 的 5 km 走查（含 2 km 验收段）：2500 帧，帧脚本 avg 0.880 ms、p99 5.853 ms、
+max 8.784 ms，`over25ms = 0`；峰值节点 2156，活动块 25，没有崩溃或卡死。
+同一轮 `prof`：walls 898.0 ms、mesh 915.3 ms、data 399.0 ms 为整轮累计值；单块耗时看 avg / p99。
 
 ### 3.3 截图
 
@@ -196,10 +249,34 @@ L6 的黑暗检查：环境光能量 0.0044，出生 3×3 灯数 0，`no_flash =
 | L0B | 红色簇绒地毯、米白墙面、矿棉板吊顶与格栅灯；左侧有门洞，远处有连续的红色地面与破败墙体 |
 | L2 | 深灰混凝土墙与顶板、红色应急光、管束/手推车/警示牌；走廊窄且长 |
 | L21 | 灰色墙板、褐色地面、规则吊顶灯带；走廊两侧有门，远处可见前哨电脑的蓝色屏幕 |
-| L6 | 纯黑；像素均值 0 / 0 / 0，最大值 0；几何与碰撞由探针确认存在 |
+| L6 | 纯黑；1600×900 全图 0 个非零像素；RGB 均值 0 / 0 / 0，最大值 0 / 0 / 0；亮度 p0/p50/p95/p99/p100 全为 0.000 |
+
+L6 截图的完整统计：
+
+```text
+== F:/__AI__/tmp/l6_black/L6.png (1600x900) ==
+  mean RGB = 0.0000 / 0.0000 / 0.0000
+  max  RGB = 0 / 0 / 0
+  min  RGB = 0 / 0 / 0
+  luminance mean=0.000000 max=0.000000
+  nonzero pixels = 0 / 1440000
+  luminance p0/p50/p95/p99/p100 = 0.000/0.000/0.000/0.000/0.000
+```
 
 四层在一眼层面可以区分：L0B 的红地毯、L2 的工业红、L21 的灰色规则走廊、L6 的纯黑。
-L6 的截图没有可见内容，这符合“真的黑”的要求；结构正确性由 50×50 连通性探针与黑暗探针保证。
+L6 的截图没有可见内容，这符合“真的黑”的要求；结构正确性由 50×50 连通性探针、
+7×7 块灯数探针与黑暗探针保证。
+
+### 3.4 本轮验收记录（2026-10-26）
+
+| 验收项 | 结果 |
+|---|---|
+| L6 截图纯黑 | 1600×900，非零像素 0 / 1440000，RGB 均值与最大值全 0 |
+| L6 5 km 走查（含 2 km） | `PROBE perf PASS`；帧 p99 5.853 ms、max 8.784 ms、`over25ms = 0` |
+| 36 层冒烟 | `levels: 36`、`errors: 0`、`SMOKE OK` |
+| 手电 / 手持光源 / 手机灯 | L6 全部失效且不耗电；L0 手电可见、手持光源计时、手机耗电。`PROBE l6_dark PASS` |
+| L6 数据层 | 2000 块无重复、200 条接缝 0 错、2500 块连通 100%、7×7 灯数 0。`PROBE maze PASS` |
+| 声音导路与理智 | 跟 +X 海浪声 0.068 / 秒；走反 0.454 / 秒；导路流与摩擦流均加载 |
 
 ---
 
@@ -223,9 +300,17 @@ $GODOT = "E:\Programz\Godot\Godot_v4.7.2-stable_mono_win64\Godot_v4.7.2-stable_m
 # 36 层冒烟
 & $GODOT --headless --path . --script res://tools/smoke_levels.gd
 
+# L6 光源 / 听觉导航 / 理智探针（同时对照 L0）
+& $GODOT --headless --path . --script res://tools/probe_l6_dark.gd
+
 # 截图
 & $GODOT --path . --resolution 1600x900 -s res://tools/shot_levels.gd -- `
     --levels L0B,L2,L21,L6 --seed 20240928 --out F:\__AI__\tmp\maze_shots
+
+# L6 纯黑截图 + 像素统计
+& $GODOT --path . --resolution 1600x900 -s res://tools/shot_levels.gd -- `
+    --levels L6 --seed 20240928 --out F:\__AI__\tmp\l6_black
+python tools/shot_black_stats.py F:\__AI__\tmp\l6_black\L6.png
 ```
 
 本机运行 Godot 时用 `GODOT_BRIDGE_PORT=9098` 避开其它实例占用的 9093。
@@ -250,17 +335,25 @@ $GODOT = "E:\Programz\Godot\Godot_v4.7.2-stable_mono_win64\Godot_v4.7.2-stable_m
 
 ## 6. 遗留
 
-1. **L6 的光源规则与 Wiki 有偏离。** 页面说带入的光源全部失效；当前保留手电与
-   1/16 块的应急灯。需要在玩法验收时决定是否恢复 `no_flash`。
-2. **L2 的紫色应急灯只能近似。** 共享流式器只有暖白与红两档灯色，现在用红光；
+1. **L6 的“soundproof room”与脚步回响有张力。** 页面写的是像消音室一样的死寂，
+   任务又要求脚步回响。当前用 18ms 预延迟、0.26 湿声的极短混响做折中，
+   尾巴只有一步左右；如果后续要更贴近原页，可以把湿声再压到 0.12 以下。
+2. **L6 的声音没有遮挡计算。** Godot 的 `AudioStreamPlayer3D` 默认穿墙衰减，
+   海浪导路与幻觉声会隔着墙听到。导路声穿墙是有意保留的线索；幻觉声若要做
+   更真实的“墙后闷响”，需要按射线结果加低通，当前未实现。
+3. **L6 的出口只在 +X 方向。** `travel` 的 `axis/sign` 把海浪声与出口绑定在 +X。
+   以后若做多出口，需要扩成多轴或多声源，不能让声音指向与实际出口不一致。
+4. **L6 的声音素材是程序合成的。** 重跑 `tools/audio_gen/gen_l6.py` 会覆盖 5 个 ogg；
+   改参数后要重新跑 `tools/gen_audio_manifest.gd`，并让 Godot 重新导入。
+5. **L2 的紫色应急灯只能近似。** 共享流式器只有暖白与红两档灯色，现在用红光；
    要还原紫色需要给流式器加第三种灯色通道。
-3. **L2 的 45 度斜廊是阶梯近似。** 8×8 网格画不出真正的斜墙与斜向碰撞体。
-4. **L21 与页面的“随机门距、走廊会变化”不一致。** 当前是规则格点与确定性生成，
+6. **L2 的 45 度斜廊是阶梯近似。** 8×8 网格画不出真正的斜墙与斜向碰撞体。
+7. **L21 与页面的“随机门距、走廊会变化”不一致。** 当前是规则格点与确定性生成，
    编号门只有门扇，没有门牌数字，也没有逐门传送。
-5. **L21 的 Clicker 未实现。** 项目实体库里没有对应实体，暂不生成。
-6. **L0B 的“触碰后崩坏”未实现。** 破败是生成时就固定的，运行时不会随玩家互动继续恶化。
-7. **块构建 p99 已接近 8 ms。** L21 的 p99 是 6.61 ms，后续给门加门牌、给房间加更多家具时需要复测。
-8. **截图的 L6 是纯黑。** 这符合要求，也意味着截图无法用于审查 L6 的内部结构；
-   需要结构审查时应在调试灯光下另拍一张。
-9. **性能探针的均值门槛从 2 ms 放宽到 4 ms。** 硬指标仍是 p99 ≤ 8 ms、单帧 ≤ 25 ms；
-   L0 的基线约 1.8 ms，迷宫层内容更密，实测均值 2.45~3.26 ms。
+8. **L21 的 Clicker 未实现。** 项目实体库里没有对应实体，暂不生成。
+9. **L0B 的“触碰后崩坏”未实现。** 破败是生成时就固定的，运行时不会随玩家互动继续恶化。
+10. **块构建 p99 已接近 8 ms。** L21 的 p99 是 6.61 ms，后续给门加门牌、给房间加更多家具时需要复测。
+11. **截图的 L6 是纯黑。** 这符合要求，也意味着截图无法用于审查 L6 的内部结构；
+    需要结构审查时应在调试灯光下另拍一张。
+12. **性能探针的均值门槛从 2 ms 放宽到 4 ms。** 硬指标仍是 p99 ≤ 8 ms、单帧 ≤ 25 ms；
+    L0 的基线约 1.8 ms，迷宫层内容更密，实测均值 2.10~3.26 ms。

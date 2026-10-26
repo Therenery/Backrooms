@@ -42,8 +42,10 @@ const LOOK := {
 		"fog_tint": Color(0.72, 0.55, 0.48), "ssao": 1.45, "vol": 0.008, "ssil": false,
 		"amb_mult": 1.45, "glow": 0.45,
 		"lift": 0.010, "grain": 0.022, "vig": 0.18},
-	"L6": {"exp": 0.74, "tint": Color(0.99, 0.99, 1.00), "vol": 0.014, "ssao": 1.55,
-		"grain": 0.026, "vig": 0.22},
+	# L6「熄灯」：Wiki 原文 "No light permeates the level"。曝光归零、环境光归零、
+	# 雾/辉光/SSAO/颗粒/暗角全部关闭，保证截图与实机都是纯黑；导航交给声音。
+	"L6": {"exp": 0.0, "tint": Color(1.0, 1.0, 1.0), "vol": 0.0, "ssao": 0.0,
+		"glow": 0.0, "lift": 0.0, "grain": 0.0, "vig": 0.0},
 	# L7 海洋：水面反射
 	"L7": {"ssr": true},
 	"L8": {"exp": 0.88, "tint": Color(1.00, 0.98, 0.94)},
@@ -247,6 +249,11 @@ static func make_env(lv: Node3D) -> void:
 		"grain": float(look.get("grain", 0.018)),
 		"vig": float(look.get("vig", 0.14)),
 	}
+	# L6：把所有还能往画面上加一点亮度的通道全部封死。
+	# Wiki 说光在层内没有功能；环境光/背景/曝光/雾/辉光/颗粒/暗角任何一项留着，
+	# 截图就不再是纯黑，也不符合"无光"的设定。
+	if lid == "L6":
+		_seal_l6_dark(env, lv)
 
 	# 环境参数打一行，headless 和正常启动都能看到（也方便对截图）。
 	print("[env] %s tonemap=ACES exp=%.2f ssao=%.2f ssil=%s ssr=%s fog=%s vol=%.4f glow=%.2f/%.2f tint=%s" % [
@@ -257,6 +264,36 @@ static func make_env(lv: Node3D) -> void:
 
 	if outdoor:
 		_make_sun(lv, builder, def)
+
+## L6 专用：把所有能往画面上加亮度的通道清零。
+##
+## 只把 ambient 调成 0 还不够：背景色、雾、辉光、SSAO、色调映射曝光、
+## 甚至后期颗粒都会在纯黑画面上留下非零像素。这个函数逐项关掉，
+## 并用 exposure = 0 兜底任何漏网的 emissive/unshaded 材质。
+static func _seal_l6_dark(env: Environment, lv: Node3D) -> void:
+	env.background_mode = Environment.BG_COLOR
+	env.background_color = Color(0, 0, 0, 1)
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = Color(0, 0, 0, 1)
+	env.ambient_light_energy = 0.0
+	env.tonemap_mode = Environment.TONE_MAPPER_ACES
+	env.tonemap_exposure = 0.0
+	env.tonemap_white = 1.0
+	env.adjustment_enabled = false
+	env.glow_enabled = false
+	env.ssao_enabled = false
+	env.ssil_enabled = false
+	env.ssr_enabled = false
+	env.fog_enabled = false
+	env.volumetric_fog_enabled = false
+	lv.grade = {
+		"tint": Color(1, 1, 1),
+		"contrast": 1.0,
+		"sat": 1.0,
+		"lift": 0.0,
+		"grain": 0.0,
+		"vig": 0.0,
+	}
 
 ## 用雾色推一个很淡的色偏：先按亮度归一，再往白里拉 85%。
 ## 结果只带一点冷暖，不会把整层染成单色。
