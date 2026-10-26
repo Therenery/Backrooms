@@ -1724,12 +1724,17 @@ func _add_stains(holder: Node3D, data, cell: float) -> void:
 	holder.add_child(mmi)
 
 func _add_props(holder: Node3D, data, cell: float) -> void:
+	var l0 := str(def.get("id", "")) == "L0"
 	for pd in data.props:
 		var id := str(pd.get("id", ""))
-		if not ModelsDB.has(id):
-			continue
-		var info := ModelsDB.spawn_grounded(id, bool(pd.get("collide", false)))
-		var node: Node3D = info.get("node")
+		var node: Node3D = null
+		if l0:
+			node = _make_l0_fixture(id, bool(pd.get("collide", false)))
+		if node == null:
+			if not ModelsDB.has(id):
+				continue
+			var info := ModelsDB.spawn_grounded(id, bool(pd.get("collide", false)))
+			node = info.get("node")
 		if node == null:
 			continue
 		var pc: Vector2i = pd["cell"]
@@ -1738,6 +1743,114 @@ func _add_props(holder: Node3D, data, cell: float) -> void:
 		node.position.y = float(pd.get("y", 0.0))
 		node.rotation.y = float(int(pd.get("yaw", 0))) * TAU / 16.0
 		holder.add_child(node)
+
+## L0 的静态陈设不再是纯装饰：办公桌、饮水机、纸箱、灭火器都接上
+## ilabel()/interact()。映射只对 L0 生效，其他分块层的 props 保持原样。
+## 返回 null 表示这个 id 不归这里管，走原来的纯模型路径。
+func _make_l0_fixture(id: String, data_collide: bool) -> Node3D:
+	var f = PropsScript.Fixture.new()
+	f.collide = data_collide
+	match id:
+		"prop_water_cooler":
+			f.model = id
+			f.box = Vector3(0.40, 1.11, 0.40)
+			f.label_key = "interact_fountain"
+			f.inspect_key = "l0_search_cooler"
+			f.loot = ["almond", "water_bottle"]
+			f.once = true
+			f.sound = "world/drop"
+		"prop_shelf_metal":
+			f.model = id
+			f.box = Vector3(0.96, 2.00, 0.32)
+			f.label_key = "interact_shelf"
+			f.inspect_key = "l0_search_shelf"
+			f.loot = ["cloth", "plastic", "paper_pen"]
+			f.once = true
+			f.sound = "world/creak_2"
+		"prop_crate_wood":
+			f.model = id
+			f.box = Vector3(0.80, 0.70, 0.80)
+			f.label_key = "interact_crate"
+			f.inspect_key = "l0_search_crate"
+			f.loot = ["wood", "nails", "wood", "nails", "cloth"]
+			f.once = true
+			f.sound = "world/creak_3"
+		"prop_box_cardboard":
+			f.model = id
+			f.box = Vector3(0.50, 0.50, 0.50)
+			f.label_key = "interact_box"
+			f.inspect_key = "l0_search_box"
+			f.loot = ["paper_pen", "sticky_note", "cloth"]
+			f.once = true
+			f.sound = "world/page"
+		"prop_trash_can_metal":
+			f.model = id
+			f.box = Vector3(0.40, 0.70, 0.40)
+			f.label_key = "interact_trash"
+			f.inspect_key = "l0_search_trash"
+			f.loot = ["cloth", "plastic"]
+			f.once = true
+			f.sound = "world/drop"
+		"wet_floor_sign":
+			f.model = id
+			f.box = Vector3(0.60, 0.92, 0.60)
+			f.label_key = "interact_wet_floor"
+			f.inspect_key = "l0_look_wet_floor"
+		"prop_chair_school":
+			f.model = id
+			f.box = Vector3(0.50, 1.00, 0.50)
+			f.label_key = "interact_chair"
+			f.inspect_key = "l0_look_chair"
+		"plant":
+			f.model = id
+			f.box = Vector3(0.55, 1.10, 0.55)
+			f.label_key = "interact_plant"
+			f.inspect_key = "l0_look_plant"
+		"l0_desk":
+			f.model = "prop_desk_metal"
+			f.box = Vector3(1.50, 0.78, 0.85)
+			f.label_key = "interact_desk"
+			f.inspect_key = "l0_search_desk"
+			f.loot = ["paper_pen", "sticky_note", "cloth"]
+			f.once = true
+			f.collide = true
+			f.sound = "world/creak_2"
+		"l0_office_chair":
+			f.model = "prop_office_chair"
+			f.box = Vector3(0.62, 1.00, 0.62)
+			f.label_key = "interact_chair"
+			f.inspect_key = "l0_look_office_chair"
+		"l0_cabinet":
+			f.model = "prop_cabinet"
+			f.box = Vector3(0.80, 1.82, 0.62)
+			f.label_key = "interact_cabinet"
+			f.inspect_key = "l0_search_cabinet"
+			f.loot = ["paper_pen", "sticky_note", "cloth"]
+			f.once = true
+			f.collide = true
+			f.sound = "world/creak_3"
+		"l0_ext":
+			f.model = "prop_extinguisher_kr"
+			f.box = Vector3(0.30, 0.62, 0.30)
+			f.label_key = "interact_ext"
+			f.inspect_key = "l0_take_ext"
+			f.loot = ["fire_ext"]
+			f.once = true
+			f.remove_on_take = true
+			f.sound = "world/drop"
+		"l0_mop":
+			f.shape = "bucket"
+			f.color = Color(0.48, 0.50, 0.52)
+			f.box = Vector3(0.48, 0.90, 0.48)
+			f.label_key = "interact_mop"
+			f.inspect_key = "l0_search_mop"
+			f.loot = ["cloth"]
+			f.once = true
+			f.sound = "world/drop"
+		_:
+			return null
+	f.build()
+	return f
 
 func _add_loot(holder: Node3D, data, cell: float) -> void:
 	for lt in data.loot:

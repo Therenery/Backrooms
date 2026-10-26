@@ -37,6 +37,22 @@ const PROP_COLLIDE := {
 	"prop_shelf_metal": true,
 	"prop_water_cooler": true,
 }
+## 办公/保洁陈设：优先放进房间里，不挤占一格雷的走廊。
+## 这些 id 只在 L0 出现，由 chunk_streamer 的 L0 分支转成可互动节点。
+const FIXTURE_SETS := [
+	["l0_desk", "l0_office_chair"],
+	["l0_cabinet"],
+	["l0_ext"],
+	["l0_mop"],
+]
+## 新陈设用到的真实模型，进场时一并预热，避免第一次走到时卡一帧。
+const FIXTURE_MODEL_IDS := [
+	"prop_desk_metal", "prop_office_chair", "prop_cabinet", "prop_extinguisher_kr",
+]
+const FIXTURE_COLLIDE := {
+	"l0_desk": true,
+	"l0_cabinet": true,
+}
 
 ## 局部随机流。状态是 [seed, cx, cz, salt, counter]。
 ## 每次取数都重新做一次 hash，不保存递推状态，跨机器不会有浮点累积误差。
@@ -140,6 +156,10 @@ static func warmup_ids(def: Dictionary) -> Array:
 		if not seen.has(extra):
 			seen[extra] = true
 			out.append(extra)
+	for extra2 in FIXTURE_MODEL_IDS:
+		if not seen.has(extra2):
+			seen[extra2] = true
+			out.append(extra2)
 	var loot: Dictionary = def.get("loot", {})
 	var lk: Array = loot.keys()
 	lk.sort()
@@ -180,6 +200,38 @@ static func _choose_free(st: Array, used: Dictionary, avoid: Dictionary = {}) ->
 			if not used.has(c2) and not avoid.has(c2):
 				return c2
 	return Vector2i(4, 4)
+
+## 只在房间矩形里找空格，避免把带碰撞的办公桌摆进一格雷的走廊。
+static func _choose_room_cell(st: Array, rooms: Array, used: Dictionary,
+		avoid: Dictionary) -> Vector2i:
+	if rooms.is_empty():
+		return Vector2i(-1, -1)
+	var start := _rnd(st) % rooms.size()
+	for k in range(rooms.size()):
+		var r: Rect2i = rooms[(start + k) % rooms.size()]
+		var cells: Array = []
+		for z in range(r.position.y, r.position.y + r.size.y):
+			for x in range(r.position.x, r.position.x + r.size.x):
+				var c := Vector2i(x, z)
+				if not used.has(c) and not avoid.has(c):
+					cells.append(c)
+		if not cells.is_empty():
+			return cells[_rnd(st) % cells.size()]
+	return Vector2i(-1, -1)
+
+## 给成组陈设（桌+椅）找一格紧邻的空位。
+static func _free_neighbor(st: Array, c: Vector2i, used: Dictionary,
+		avoid: Dictionary) -> Vector2i:
+	var dirs := [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]
+	var off := _rnd(st) % 4
+	for k in range(4):
+		var n: Vector2i = c + dirs[(off + k) % 4]
+		if n.x < 0 or n.y < 0 or n.x >= Grid.CHUNK_CELLS or n.y >= Grid.CHUNK_CELLS:
+			continue
+		if used.has(n) or avoid.has(n):
+			continue
+		return n
+	return Vector2i(-1, -1)
 
 static func _add_loot(d, id: String, cell: Vector2i, count: int, ox: int, oz: int) -> void:
 	if id == "":
@@ -489,6 +541,30 @@ static func build(def: Dictionary, seed: int, cx: int, cz: int) -> Data:
 			"collide": bool(PROP_COLLIDE.get(pid, false)),
 		})
 		used[pc] = true
+
+	# 10.5) 办公/保洁陈设。L0 是废弃办公空间，桌柜、饮水机、灭火器和
+	# 拖把桶是这一层最自然的互动点；优先放进房间里，别堵住走廊。
+	# 普通块 1~2 组，和原有道具、补给一起把每块互动密度提到 L1 的量级。
+	var fixture_groups := 1
+	if _randf(st) < 0.45:
+		fixture_groups = 2
+	for _i in range(fixture_groups):
+		var fc := _choose_room_cell(st, rooms, used, avoid)
+		if fc.x < 0:
+			fc = _choose_free(st, used, avoid)
+		var set_ids: Array = _pick(st, FIXTURE_SETS)
+		for j in range(set_ids.size()):
+			var fcell := fc if j == 0 else _free_neighbor(st, fc, used, avoid)
+			if fcell.x < 0:
+				continue
+			var fid := str(set_ids[j])
+			d.props.append({
+				"id": fid,
+				"cell": fcell,
+				"yaw": _rangei(st, 0, 15),
+				"collide": bool(FIXTURE_COLLIDE.get(fid, false)),
+			})
+			used[fcell] = true
 
 	# 11) 普通块的低概率补给。地标块已经给了更多。
 	if lms.is_empty() and _randf(st) < 0.20:

@@ -274,9 +274,9 @@ func refresh(inv_only := false) -> void:
 	var p = get_tree().get_first_node_in_group("player")
 	if p == null:
 		return
-	# 随身格
-	for i in range(27 + 9):
-		var idx := i if i < 27 else i
+	# 随身格。背了双肩包会多 9 格，所以按实际数组长度来铺。
+	for i in range(p.inv.size()):
+		var idx := i
 		var b := _slot_button("inv", idx)
 		_style_slot(b, p.inv[idx])
 		inv_box.add_child(b)
