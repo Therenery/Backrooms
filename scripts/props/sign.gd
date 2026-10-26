@@ -32,4 +32,7 @@ func apply_size(h: float = 2.0) -> void:
 	if cs != null:
 		cs.position = Vector3(0, sign_h * 0.5, 0)
 		if cs.shape is BoxShape3D:
-			(cs.shape as BoxShape3D).size = Vector3(1.2, sign_h, 0.5)
+			# 场景里的 SubResource 被所有路牌实例共享，直接改 size 会污染同场景其它路牌
+			var box := (cs.shape as BoxShape3D).duplicate() as BoxShape3D
+			box.size = Vector3(1.2, sign_h, 0.5)
+			cs.shape = box

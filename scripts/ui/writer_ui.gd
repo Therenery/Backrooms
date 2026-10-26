@@ -12,7 +12,12 @@ var ok_btn: Button
 var cur_mode := ""
 var cur_payload := {}
 
-const NB_PATH := "user://notebook.txt"
+## 笔记本按存档隔离：不同世界的笔记互不覆盖
+func _notebook_path() -> String:
+	var wname := Game.world_name.strip_edges()
+	if wname == "":
+		wname = "world"
+	return "user://notebook_" + wname.validate_filename() + ".txt"
 
 func _ready() -> void:
 	add_to_group("ui")
@@ -23,6 +28,16 @@ func _ready() -> void:
 		_bind_scene()
 	else:
 		_build()
+	# 信号统一在两条路径汇合后连接：场景已有的按钮不走动态创建分支
+	_wire_buttons()
+
+## 场景版与代码生成版共用：按钮存在就连，避免某一分支漏接
+func _wire_buttons() -> void:
+	if ok_btn != null and not ok_btn.pressed.is_connected(_on_ok):
+		ok_btn.pressed.connect(_on_ok)
+	var cancel := panel.get_node_or_null("VBox/Row/CancelBtn") as Button
+	if cancel != null and not cancel.pressed.is_connected(_on_cancel):
+		cancel.pressed.connect(_on_cancel)
 
 ## 引用 scenes/ui/writer_ui.tscn 里已有的节点
 func _bind_scene() -> void:
@@ -88,13 +103,11 @@ func _build() -> void:
 	ok_btn.name = "OkBtn"
 	ok_btn.text = L.t("confirm")
 	ok_btn.custom_minimum_size = Vector2(90, 34)
-	ok_btn.pressed.connect(_on_ok)
 	row.add_child(ok_btn)
 	var cancel := Button.new()
 	cancel.name = "CancelBtn"
 	cancel.text = L.t("cancel")
 	cancel.custom_minimum_size = Vector2(90, 34)
-	cancel.pressed.connect(_on_cancel)
 	row.add_child(cancel)
 	dim.gui_input.connect(func(ev):
 		if ev is InputEventMouseButton and ev.pressed:
@@ -135,8 +148,9 @@ func open_writer(payload: Dictionary) -> void:
 		text_edit.grab_focus()
 
 func _load_notebook() -> String:
-	if FileAccess.file_exists(NB_PATH):
-		var f := FileAccess.open(NB_PATH, FileAccess.READ)
+	var path := _notebook_path()
+	if FileAccess.file_exists(path):
+		var f := FileAccess.open(path, FileAccess.READ)
 		if f:
 			return f.get_as_text()
 	return ""
@@ -149,7 +163,8 @@ func _on_ok() -> void:
 		"sticky":
 			get_tree().call_group("game", "writer_done", "sticky", line_edit.text)
 		"notebook":
-			var f := FileAccess.open(NB_PATH, FileAccess.WRITE)
+			var path := _notebook_path()
+			var f := FileAccess.open(path, FileAccess.WRITE)
 			if f:
 				f.store_string(text_edit.text)
 			Game.msg(L.t("msg_note_taken"), Color(0.8, 0.9, 1))

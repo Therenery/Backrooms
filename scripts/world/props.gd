@@ -302,6 +302,7 @@ class Vending extends Prop:
 		var cs := CollisionShape3D.new()
 		var b := BoxShape3D.new()
 		b.size = Vector3(1.2, 2.2, 1.0)
+		cs.shape = b
 		cs.position = Vector3(0, 1.1, 0)
 		add_child(cs)
 		collision_layer = Geom.LAYER_INTERACT
@@ -334,6 +335,7 @@ class Shelf extends Prop:
 		var cs := CollisionShape3D.new()
 		var b := BoxShape3D.new()
 		b.size = Vector3(2.2, 2.0, 0.9)
+		cs.shape = b
 		cs.position = Vector3(0, 1.0, 0)
 		add_child(cs)
 		collision_layer = Geom.LAYER_INTERACT
@@ -394,6 +396,7 @@ class Computer extends Prop:
 		var cs := CollisionShape3D.new()
 		var b := BoxShape3D.new()
 		b.size = Vector3(1.5, 1.6, 1.3)
+		cs.shape = b
 		cs.position = Vector3(0, 0.8, 0)
 		add_child(cs)
 		collision_layer = Geom.LAYER_INTERACT
@@ -410,11 +413,13 @@ class Bed extends Prop:
 		var cs := CollisionShape3D.new()
 		var b := BoxShape3D.new()
 		b.size = Vector3(1.3, 1.0, 2.4)
+		cs.shape = b
 		cs.position = Vector3(0, 0.5, 0)
 		add_child(cs)
 		collision_layer = Geom.LAYER_INTERACT
 	func interact(p) -> void:
 		au("Game").spawn_point = global_position + Vector3(0, 0.6, 0)
+		au("Game").spawn_level = au("Game").level_id
 		au("Game").add_stat("hp", 25)
 		au("Game").add_stat("sanity", 10)
 		au("Game").add_stat("stamina", 100)
@@ -436,6 +441,7 @@ class WindowEntity extends Prop:
 		var cs := CollisionShape3D.new()
 		var b := BoxShape3D.new()
 		b.size = Vector3(w + 0.6, h + 0.8, 1.6)
+		cs.shape = b
 		add_child(cs)
 		collision_layer = Geom.LAYER_INTERACT
 	func _process(delta: float) -> void:
@@ -578,6 +584,7 @@ class ContainerProp extends Prop:
 		var cs := CollisionShape3D.new()
 		var b := BoxShape3D.new()
 		b.size = size + Vector3(0.5, 0.3, 0.5)
+		cs.shape = b
 		cs.position = Vector3(0, size.y/2, 0)
 		if is_car:
 			cs.position.z = 0
@@ -604,6 +611,7 @@ class Sign extends Prop:
 		var cs := CollisionShape3D.new()
 		var b := BoxShape3D.new()
 		b.size = Vector3(1.2, h, 0.5)
+		cs.shape = b
 		cs.position = Vector3(0, h/2, 0)
 		add_child(cs)
 		collision_layer = Geom.LAYER_INTERACT
@@ -1003,6 +1011,7 @@ class ExtMount extends Prop:
 		var cs := CollisionShape3D.new()
 		var b := BoxShape3D.new()
 		b.size = Vector3(0.4, 0.8, 0.4)
+		cs.shape = b
 		cs.position = Vector3(0, 0.2, 0)
 		add_child(cs)
 		collision_layer = Geom.LAYER_INTERACT
@@ -1063,6 +1072,7 @@ class SewerGrate extends Prop:
 		var cs := CollisionShape3D.new()
 		var b := BoxShape3D.new()
 		b.size = Vector3(1.0, 0.5, 1.0)
+		cs.shape = b
 		cs.position = Vector3(0, 0.25, 0)
 		add_child(cs)
 		collision_layer = Geom.LAYER_INTERACT
@@ -1082,6 +1092,7 @@ class SewerLadder extends Prop:
 		var cs := CollisionShape3D.new()
 		var b := BoxShape3D.new()
 		b.size = Vector3(0.5, 2.4, 0.7)
+		cs.shape = b
 		cs.position = Vector3(0, 1.2, 0)
 		add_child(cs)
 		collision_layer = Geom.LAYER_INTERACT

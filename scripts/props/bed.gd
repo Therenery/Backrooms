@@ -9,6 +9,8 @@ func ilabel(_p) -> String:
 
 func interact(p) -> void:
 	Game.spawn_point = global_position + Vector3(0, 0.6, 0)
+	# 记下床位所在层：跨层后旧坐标在新层会把人刷进墙里
+	Game.spawn_level = Game.level_id
 	Game.add_stat("hp", 25)
 	Game.add_stat("sanity", 10)
 	Game.add_stat("stamina", 100)
