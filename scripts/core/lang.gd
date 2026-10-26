@@ -183,6 +183,10 @@ const STRINGS := {
 	"interact_hatch": ["掀开舱门", "Open the hatch"],
 	"interact_bones": ["查看骸骨", "Check the bones"],
 	"interact_vent": ["查看喷口", "Check the vent"],
+	"interact_ring": ["捞起泳圈", "Fish out the float ring"],
+	"interact_drain": ["查看排水口", "Check the drain"],
+	"interact_poolsign": ["读池边标牌", "Read the pool sign"],
+	"interact_tiles": ["拾起瓷砖", "Pick up a loose tile"],
 	"interact_bed": ["休息", "Rest"],
 	"interact_talk": ["交谈", "Talk"],
 	# 派对之主（Entity 167）

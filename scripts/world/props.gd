@@ -622,6 +622,14 @@ class Fixture extends Prop:
 				_build_bones()
 			elif shape == "vent":
 				_build_vent()
+			elif shape == "ring":
+				_build_ring()
+			elif shape == "drain":
+				_build_drain()
+			elif shape == "poolsign":
+				_build_poolsign()
+			elif shape == "tilestack":
+				_build_tilestack()
 			else:
 				add_child(Props.box_mesh(box, Geom.plain_material("l0fix_" + model, color, 0.9),
 					Vector3(0, box.y * 0.5, 0)))
@@ -887,6 +895,56 @@ class Fixture extends Prop:
 		p.mesh = sm
 		p.material_override = _l7_mat("vent_bubble", Color(0.55, 0.78, 0.80), 0.25, 0.50)
 		add_child(p)
+
+	## L37 泳圈：扁环 + 一圈白色握带，漂在水面。
+	func _build_ring() -> void:
+		var tm := TorusMesh.new()
+		tm.inner_radius = 0.20
+		tm.outer_radius = 0.33
+		var body := MeshInstance3D.new()
+		body.mesh = tm
+		body.material_override = _l7_mat("ring_body", color, 0.55)
+		body.position.y = 0.10
+		body.scale = Vector3(1.0, 0.55, 1.0)
+		add_child(body)
+		var band := MeshInstance3D.new()
+		var tm2 := TorusMesh.new()
+		tm2.inner_radius = 0.28
+		tm2.outer_radius = 0.35
+		band.mesh = tm2
+		band.material_override = _l7_mat("ring_band", Color(0.92, 0.92, 0.88), 0.60)
+		band.position.y = 0.10
+		band.scale = Vector3(1.0, 0.42, 1.0)
+		add_child(band)
+
+	## L37 排水口：方形铸铁箅子，四条缝，微微陷进瓷砖。
+	func _build_drain() -> void:
+		var b := Geom.Builder.new()
+		b.box(Vector3(-0.33, 0.0, -0.33), Vector3(0.33, 0.07, 0.33))
+		b.box(Vector3(-0.24, 0.02, -0.24), Vector3(0.24, 0.10, 0.24))
+		for k in range(4):
+			var zz := -0.17 + float(k) * 0.11
+			b.box(Vector3(-0.19, 0.04, zz - 0.025), Vector3(0.19, 0.11, zz + 0.025))
+		_merged_boxes(b, "drain", color, 0.80)
+
+	## L37 池边标牌：斜立的白板 + 深色边框，字迹已经泡糊了。
+	func _build_poolsign() -> void:
+		var b := Geom.Builder.new()
+		b.box(Vector3(-0.035, 0.0, -0.035), Vector3(0.035, 0.62, 0.035))
+		b.box(Vector3(-0.05, 0.60, -0.05), Vector3(0.05, 0.66, 0.05))
+		_merged_boxes(b, "poolsign_post", Color(0.42, 0.46, 0.47), 0.70)
+		var b2 := Geom.Builder.new()
+		b2.box_rot(Vector3(0.0, 0.86, 0.0), Vector3(0.56, 0.42, 0.035), -0.16)
+		b2.box_rot(Vector3(0.0, 0.90, 0.0), Vector3(0.48, 0.34, 0.045), -0.16)
+		_merged_boxes(b2, "poolsign_face", color, 0.42)
+
+	## L37 散落的瓷砖：三四片叠在一起，各差一个角度。
+	func _build_tilestack() -> void:
+		var b := Geom.Builder.new()
+		b.box_rot(Vector3(0.0, 0.02, 0.0), Vector3(0.30, 0.035, 0.30), 0.0)
+		b.box_rot(Vector3(0.03, 0.06, -0.02), Vector3(0.29, 0.035, 0.29), 0.35)
+		b.box_rot(Vector3(-0.02, 0.10, 0.03), Vector3(0.28, 0.035, 0.28), 0.85)
+		_merged_boxes(b, "tilestack", color, 0.38)
 
 	func interact(p) -> void:
 		if not enabled or (used and once):

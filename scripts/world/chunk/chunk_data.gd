@@ -45,6 +45,9 @@ const SURF_FIELD_YARD := 16
 ## L11 城市：广场与楼间铺装。沥青/人行道沿用上面两个值。
 ## 编号接在 L10 之后，两层的 surface 数组各自独立，但常量不能撞号。
 const SURF_PLAZA := 17
+## L37 浅水：白瓷砖池底 / 低洼处的沙。世界坐标分类，接缝两侧一致。
+const SURF_SHALLOW_TILE := 18
+const SURF_SHALLOW_SAND := 19
 
 var cx := 0
 var cz := 0

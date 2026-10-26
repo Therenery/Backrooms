@@ -112,6 +112,9 @@ func setup(lv: Node3D, def_in: Dictionary, seed_in: int) -> void:
 		if kit == "ocean":
 			# 入口平台顶面在 water_y + 0.83；玩家原点在脚底，留 7 cm 余量。
 			_spawn.y = float(d0.water_y) + 0.90
+		elif kit == "shallow":
+			# 出生格附近是浅台，水面下 0.5 m。玩家直接落进齐膝的水里。
+			_spawn.y = float(d0.water_y) + 0.14
 		elif d0.has_terrain():
 			var idx: int = 10 * Data.TERRAIN_N + 10
 			if idx >= 0 and idx < d0.terrain.size():
@@ -2592,6 +2595,10 @@ func _out_terrain_builders(data, mats: Dictionary, builders: Dictionary,
 	elif str(data.outdoor_kit) == "ocean":
 		# 海床的波长都在 40 m 以上，4.8 m 一格足够；水面网格仍保持 17×17。
 		sample_step = 2
+	elif str(data.outdoor_kit) == "shallow":
+		# 浅水池底只有 38 m 以上的缓起伏，5.2 m 一格足够；
+		# 水面网格仍按 17×17 走通用路径。
+		sample_step = 2
 	elif str(data.outdoor_kit) == "field":
 		# 麦田只有一个 76 m 波长的缓坡，5.2 m 一格足够；
 		# 碰撞另按 19×19 全分辨率重建，脚下仍是细地面。
@@ -2766,6 +2773,12 @@ func _out_surface_mat(kit: String, code: int) -> String:
 					return "moss"
 				_:
 					return "seabed"
+		"shallow":
+			match code:
+				Data.SURF_SHALLOW_SAND:
+					return "sand"
+				_:
+					return "tile"
 		"city":
 			match code:
 				Data.SURF_ASPHALT:
@@ -2929,6 +2942,20 @@ func _out_features(holder: Node3D, data, mats: Dictionary) -> void:
 				_out_tar_mound(holder, f, mats, fb)
 			"reef":
 				_out_reef(holder, f, mats, fb)
+			"shallow_pillar":
+				_out_shallow_pillar(holder, f, mats, fb)
+			"shallow_rail":
+				_out_shallow_rail(holder, f, mats, fb)
+			"shallow_doorframe":
+				_out_shallow_doorframe(holder, f, mats, fb)
+			"shallow_bench":
+				_out_shallow_bench(holder, f, mats, fb)
+			"shallow_colonnade":
+				_out_shallow_colonnade(holder, f, mats, fb)
+			"shallow_stairs":
+				_out_shallow_stairs(holder, data, f, mats, fb)
+			"shallow_ring":
+				_out_shallow_ring(holder, f, mats, fb)
 			"tear":
 				_out_tear(holder, data, f)
 	for key in fb.keys():
@@ -3350,6 +3377,126 @@ func _out_reef(holder: Node3D, f: Dictionary, mats: Dictionary, fb: Dictionary) 
 		_add_rock(rock, c, rr, sv + k * 17)
 		if k < 3:
 			_out_sphere_body(holder, c, rr * 0.72)
+
+# =====================================================================================
+# L37 浅水：水中构件。pos 是构件落点的局部坐标（块内），pos.y 已是池底高度。
+# 几何全部并进整块的 tile/metal 合批；碰撞用独立的旋转盒。
+# =====================================================================================
+
+## 白瓷砖方柱，从池底一直长出水面 2.4~3.2 m。顶帽略宽，像泳池的檐口。
+func _out_shallow_pillar(holder: Node3D, f: Dictionary, mats: Dictionary, fb: Dictionary) -> void:
+	var pos: Vector3 = f.get("pos", Vector3.ZERO)
+	var size: Vector3 = f.get("size", Vector3(0.8, 3.0, 0.8))
+	var yaw := float(f.get("yaw", 0.0))
+	var b := _ob("tile", mats, fb)
+	var c := pos + Vector3(0.0, size.y * 0.5, 0.0)
+	_add_oriented_box(b, c, size, Vector3(0.0, yaw, 0.0))
+	# 顶帽：水面之上的一点横向收头。
+	_add_oriented_box(b, Vector3(c.x, pos.y + size.y + 0.09, c.z),
+		Vector3(size.x * 1.22, 0.18, size.z * 1.22), Vector3(0.0, yaw, 0.0))
+	_out_box_body(holder, c, Vector3(maxf(size.x, size.z), size.y,
+		maxf(size.x, size.z)), yaw)
+
+## 一段金属扶手：两根立柱 + 一道横杆，立在没过半截的水里。
+func _out_shallow_rail(holder: Node3D, f: Dictionary, mats: Dictionary, fb: Dictionary) -> void:
+	var pos: Vector3 = f.get("pos", Vector3.ZERO)
+	var yaw := float(f.get("yaw", 0.0))
+	var length := float(f.get("length", 3.4))
+	var b := _ob("metal", mats, fb)
+	var basis := Basis.from_euler(Vector3(0.0, yaw, 0.0))
+	var dx := basis.x
+	var h := 0.86
+	for s: float in [-1.0, 1.0]:
+		var pc := pos + dx * (s * length * 0.5) + Vector3(0.0, h * 0.5, 0.0)
+		_add_oriented_box(b, pc, Vector3(0.09, h, 0.09), Vector3(0.0, yaw, 0.0))
+	var top_c := pos + Vector3(0.0, h, 0.0)
+	_add_oriented_box(b, top_c, Vector3(length, 0.07, 0.07), Vector3(0.0, yaw, 0.0))
+	_out_box_body(holder, pos + Vector3(0.0, h * 0.55, 0.0),
+		Vector3(length, h * 1.1, 0.20), yaw)
+
+## 半淹的门框：两根门垛 + 一根门楣。后面没有墙，也通向任何地方。
+func _out_shallow_doorframe(holder: Node3D, f: Dictionary, mats: Dictionary, fb: Dictionary) -> void:
+	var pos: Vector3 = f.get("pos", Vector3.ZERO)
+	var yaw := float(f.get("yaw", 0.0))
+	var w := float(f.get("w", 1.4))
+	var b := _ob("tile", mats, fb)
+	var jamb_h := 2.05
+	var lintel_y := jamb_h + 0.11
+	for s: float in [-1.0, 1.0]:
+		var off := w * 0.5 + 0.17
+		var jc := pos + Vector3(cos(yaw) * s * off, jamb_h * 0.5, -sin(yaw) * s * off)
+		_add_oriented_box(b, jc, Vector3(0.34, jamb_h, 0.34), Vector3(0.0, yaw, 0.0))
+		_out_box_body(holder, jc, Vector3(0.34, jamb_h, 0.34), yaw)
+	var lc := pos + Vector3(0.0, lintel_y, 0.0)
+	_add_oriented_box(b, lc, Vector3(w + 0.68, 0.22, 0.30), Vector3(0.0, yaw, 0.0))
+
+## 瓷砖长椅：座面在水面附近，支架陷在池底。 Wiki 没点名的陈设，
+## 用来给「这里曾经是给人用的地方」一个可坐的注脚。
+func _out_shallow_bench(holder: Node3D, f: Dictionary, mats: Dictionary, fb: Dictionary) -> void:
+	var pos: Vector3 = f.get("pos", Vector3.ZERO)
+	var yaw := float(f.get("yaw", 0.0))
+	var b := _ob("tile", mats, fb)
+	var m := _ob("metal", mats, fb)
+	var seat_y := 0.46
+	_add_oriented_box(b, pos + Vector3(0.0, seat_y, 0.0),
+		Vector3(1.55, 0.10, 0.46), Vector3(0.0, yaw, 0.0))
+	var basis := Basis.from_euler(Vector3(0.0, yaw, 0.0))
+	for s: float in [-1.0, 1.0]:
+		var leg_c := pos + basis.x * (s * 0.58) + Vector3(0.0, seat_y * 0.5, 0.0)
+		_add_oriented_box(m, leg_c, Vector3(0.08, seat_y, 0.08), Vector3(0.0, yaw, 0.0))
+	_out_box_body(holder, pos + Vector3(0.0, seat_y * 0.75, 0.0),
+		Vector3(1.55, seat_y * 1.5, 0.46), yaw)
+
+## 柱廊：一排更高的方柱，柱距 2.6 m，是这一层少有的「建筑感」。
+func _out_shallow_colonnade(holder: Node3D, f: Dictionary, mats: Dictionary, fb: Dictionary) -> void:
+	var pos: Vector3 = f.get("pos", Vector3.ZERO)
+	var yaw := float(f.get("yaw", 0.0))
+	var count := int(f.get("count", 5))
+	var sv := int(f.get("seed", 0))
+	var b := _ob("tile", mats, fb)
+	var basis := Basis.from_euler(Vector3(0.0, yaw, 0.0))
+	var spacing := 2.6
+	var half := float(count - 1) * spacing * 0.5
+	for k in range(count):
+		var pc := pos + basis.x * (float(k) * spacing - half)
+		var top := 3.4 + 0.9 * Grid.hash01(sv, k, 21, 0x37C1)
+		var ph := top - pc.y
+		var cc := pc + Vector3(0.0, ph * 0.5, 0.0)
+		_add_oriented_box(b, cc, Vector3(0.78, ph, 0.78), Vector3(0.0, yaw, 0.0))
+		_out_box_body(holder, cc, Vector3(0.78, ph, 0.78), yaw)
+
+## 楼梯：五级台阶从坑沿下到深水坑里。pos 是坑中心（局部坐标），
+## 每级贴着坑内已下切的地形，像瓷砖台阶铺在坡上。
+func _out_shallow_stairs(holder: Node3D, data, f: Dictionary, mats: Dictionary, fb: Dictionary) -> void:
+	var pos: Vector3 = f.get("pos", Vector3.ZERO)
+	var yaw := float(f.get("yaw", 0.0))
+	var steps := int(f.get("steps", 5))
+	var b := _ob("tile", mats, fb)
+	var basis := Basis.from_euler(Vector3(0.0, yaw, 0.0))
+	var step_d := 0.62
+	var width := 1.7
+	# 台阶沿 -basis.x 方向往坑心走；每级顶面贴地形 +6 cm。
+	for k in range(steps):
+		var sc := pos + basis.x * (-2.4 + float(k) * step_d)
+		var top_y := _terrain_h(data, sc.x, sc.z) + 0.06
+		_add_oriented_box(b, Vector3(sc.x, top_y - 0.14, sc.z),
+			Vector3(step_d + 0.10, 0.28, width), Vector3(0.0, yaw, 0.0))
+		_out_box_body(holder, Vector3(sc.x, top_y - 0.14, sc.z),
+			Vector3(step_d + 0.10, 0.28, width), yaw)
+
+## 长椅围出的歇脚浅滩：一圈短弧凳，面朝圆心。
+func _out_shallow_ring(holder: Node3D, f: Dictionary, mats: Dictionary, fb: Dictionary) -> void:
+	var pos: Vector3 = f.get("pos", Vector3.ZERO)
+	var radius := float(f.get("radius", 3.2))
+	var sv := int(f.get("seed", 0))
+	var b := _ob("tile", mats, fb)
+	var n := 4 + int(Grid.hash01(sv, 3, 1, 0x37C2) * 2.0)
+	for k in range(n):
+		var ang := TAU * float(k) / float(n) + Grid.hash01(sv, k, 2, 0x37C3) * 0.2
+		var c := pos + Vector3(cos(ang) * radius, 0.30, sin(ang) * radius)
+		var face := ang + PI * 0.5
+		_add_oriented_box(b, c, Vector3(1.40, 0.60, 0.40), Vector3(0.0, face, 0.0))
+		_out_box_body(holder, c, Vector3(1.40, 0.60, 0.40), face)
 
 func _feature_color_key(_kit: String, color: int, emissive: bool) -> String:
 	if emissive:
@@ -3784,6 +3931,15 @@ func _outdoor_materials(kit: String) -> Dictionary:
 		m["marker_post"] = Geom.plain_material("out_ocean_marker", Color(0.20, 0.20, 0.22), 0.72)
 		m["marker_glow"] = _emissive_material("out_ocean_marker_glow", Color(0.55, 0.85, 1.0), 1.1)
 		m["ocean_water"] = _ocean_water_material()
+	elif kit == "shallow":
+		# 浅水：白瓷砖池底（湿面低粗糙度，反光读得出釉面）、低洼沙、
+		# 水中构件共用瓷砖与金属两种材质。原页「白瓷砖、蓝绿色的水」。
+		m["tile"] = Geom.pbr_texture("brushed_concrete_04", 1.6,
+			Color(0.87, 0.93, 0.92), {"normal_scale": 0.50, "roughness": 0.34})
+		m["sand"] = Geom.pbr_texture("brushed_concrete_04", 2.8,
+			Color(0.62, 0.58, 0.46), {"normal_scale": 0.9, "roughness": 0.92})
+		m["metal"] = Geom.plain_material("out_shallow_metal", Color(0.56, 0.60, 0.62), 0.30)
+		m["water"] = _pool_water_material()
 	elif kit == "suburb":
 		# 郊区：夜里的湿沥青、石质人行道、深绿草坪。草坪用纯色，
 		# 夜里没有可读的草纹，贴图只会变成一片噪点。
@@ -4013,6 +4169,23 @@ func _ocean_water_material() -> StandardMaterial3D:
 	_mats["out:ocean_water"] = m
 	return m
 
+## L37 的池水：半透明蓝绿，白瓷砖在水下要透得出来；
+## 微弱的自发光让暗区里的水面仍然有一层青色的边。
+func _pool_water_material() -> StandardMaterial3D:
+	if _mats.has("out:pool_water"):
+		return _mats["out:pool_water"]
+	var m := StandardMaterial3D.new()
+	m.albedo_color = Color(0.30, 0.54, 0.53, 0.42)
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.roughness = 0.05
+	m.metallic = 0.12
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	m.emission_enabled = true
+	m.emission = Color(0.10, 0.22, 0.22)
+	m.emission_energy_multiplier = 0.22
+	_mats["out:pool_water"] = m
+	return m
+
 func _tar_material() -> StandardMaterial3D:
 	if _mats.has("out:tar"):
 		return _mats["out:tar"]
@@ -4058,6 +4231,10 @@ func _make_outdoor_extras(kit: String) -> void:
 		# 城市地平线和郊区一样靠一块大底板兜住；颜色取沥青暗灰，
 		# 站在街口看远处时不会露出一条天空接虚空的硬边。
 		_make_ground_skirt(Color(0.13, 0.14, 0.15), -0.03)
+	elif kit == "shallow":
+		# 浅水的水面只铺在活动块上；雾外用一块与雾同色的底板
+		# 压在水面之下接住地平线，「看不到岸」就不穿帮。
+		_make_ground_skirt(Color(0.66, 0.78, 0.77), -0.10)
 
 func _make_field_drizzle() -> void:
 	if _weather != null:
@@ -4629,7 +4806,7 @@ func _add_stains(holder: Node3D, data, cell: float) -> void:
 func _add_props(holder: Node3D, data, cell: float) -> void:
 	var lid := str(def.get("id", ""))
 	var fixtures := lid == "L0" or lid == "L1" or lid == "L7" or lid == "L9" \
-		or lid == "L10" or lid == "L11"
+		or lid == "L10" or lid == "L11" or lid == "L37"
 	var used_fixtures := _fixture_state() if fixtures else {}
 	for i in range(data.props.size()):
 		var pd: Dictionary = data.props[i]
@@ -4879,6 +5056,30 @@ func _make_fixture(id: String, data_collide: bool) -> Node3D:
 			f.model = "prop_office_chair"
 			f.box = Vector3(0.62, 1.00, 0.62)
 			f.label_key = "interact_chair"
+			f.sound = "world/creak_2"
+		"l37_ring":
+			f.shape = "ring"
+			f.box = Vector3(0.68, 0.22, 0.68)
+			f.color = Color(0.84, 0.46, 0.16)
+			f.label_key = "interact_ring"
+			f.sound = "world/drop"
+		"l37_drain":
+			f.shape = "drain"
+			f.box = Vector3(0.66, 0.12, 0.66)
+			f.color = Color(0.40, 0.44, 0.43)
+			f.label_key = "interact_drain"
+			f.sound = "world/creak_1"
+		"l37_sign":
+			f.shape = "poolsign"
+			f.box = Vector3(0.62, 0.92, 0.12)
+			f.color = Color(0.88, 0.89, 0.84)
+			f.label_key = "interact_poolsign"
+			f.sound = "world/page"
+		"l37_tiles":
+			f.shape = "tilestack"
+			f.box = Vector3(0.54, 0.18, 0.54)
+			f.color = Color(0.80, 0.86, 0.85)
+			f.label_key = "interact_tiles"
 			f.sound = "world/creak_2"
 		"l9_mailbox":
 			f.shape = "mailbox"

@@ -495,11 +495,15 @@ const LEVELS := [
 		"id": "L37", "num": "37", "title_zh": "浅水", "title_en": "Sublimity",
 		"net": false, "net_ms": 0,
 		"cls": 0, "builder": "water", "water_h": 0.26, "calm": true, "wiki": "level-37",
+		"gen": "chunk", "chunk_gen": "shallow", "outdoor_kit": "shallow",
 		"desc_zh": "纯白瓷砖与浅池，完全无生命。水里有泻盐——泡一会儿，理智会自己回来。",
 		"desc_en": "White tile and shallow pools, utterly lifeless. Epsom salt in the water quietly restores sanity.",
 		"size": [22, 22], "cell": 5.2, "wall_h": 3.6, "density": 0.33,
 		"col_wall": Color(0.85, 0.91, 0.90), "col_floor": Color(0.75, 0.84, 0.84), "col_ceil": Color(0.90, 0.95, 0.95),
-		"fog": Color(0.66, 0.78, 0.79), "fog_d": 0.030, "ambient": 0.60,
+		# 原页：蓝绿色的水、白瓷砖反光、光照角度刁钻、有些区域完全黑掉。
+		# 雾压到 60 m 外基本吞掉轮廓——「水很浅，但看不到岸」。
+		"fog": Color(0.72, 0.83, 0.82), "fog_d": 0.032, "ambient": 0.55, "ambient_floor": 0.42,
+		"sky_top": Color(0.58, 0.70, 0.71), "sky_horizon": Color(0.82, 0.89, 0.88), "sun_e": 0.0,
 		"light_chance": 0.28, "light_col": Color(0.85, 0.96, 1.0), "light_e": 2.4, "flicker": 0.06,
 		"sanity_drain": 0.55, "tear_max": 2, "tear_dark_bias": false,
 		"anim": {"freq": 140.0, "wave": 0, "gain": 0.020, "noise": 0.03},
