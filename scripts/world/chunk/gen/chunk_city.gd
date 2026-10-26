@@ -81,35 +81,31 @@ static func _open_everything(d, seed: int, cx: int, cz: int) -> void:
 	d.boundary_gates[Grid.SIDE_W] = Grid.edge_gates(seed, 0, cx - 1, cz)
 	d.spawn_cell = Vector2i(4, 4)
 
-static func _world_x(cx: int, i: int, cell: float) -> float:
-	return float(cx * Grid.CHUNK_CELLS * Data.TERRAIN_SUB + (i - 1)) * (cell / float(Data.TERRAIN_SUB))
-
-static func _world_z(cz: int, j: int, cell: float) -> float:
-	return float(cz * Grid.CHUNK_CELLS * Data.TERRAIN_SUB + (j - 1)) * (cell / float(Data.TERRAIN_SUB))
-
 ## 城市地面全平。高度场写 0，流式器铺沥青/人行道/广场板；
-## surface 按世界坐标分类，接缝两侧在同一采样点得到同一个值。
+## surface 按到块边界的距离分类，接缝两侧在同一采样点得到同一个值。
 static func _ground(d, seed: int, cx: int, cz: int) -> void:
 	d.terrain.resize(N * N)
 	d.terrain.fill(0.0)
 	d.surface.resize(N * N)
 	var cell: float = d.cell
+	var step := cell / float(Data.TERRAIN_SUB)
 	var span: float = float(Grid.CHUNK_CELLS) * cell
+	# 分类只看采样点到块边界的距离。世界坐标里 round(wx/span)*span 的
+	# 结果恒等于块原点或块末端，换算成局部坐标就是 min(lx, span-lx)；
+	# 直接算局部值，省掉每格两次世界坐标换算和两次除法（结果逐位一致）。
 	for j in range(N):
-		var wz := _world_z(cz, j, cell)
+		var lz := float(j - 1) * step
+		var dz := minf(lz, span - lz)
 		for i in range(N):
-			var wx := _world_x(cx, i, cell)
-			d.surface[j * N + i] = _surface_at(wx, wz, span)
-
-static func _surface_at(wx: float, wz: float, span: float) -> int:
-	var dx := absf(wx - roundf(wx / span) * span)
-	var dz := absf(wz - roundf(wz / span) * span)
-	var dist := minf(dx, dz)
-	if dist < ROAD_HALF:
-		return Data.SURF_ASPHALT
-	if dist < ROAD_HALF + WALK_W:
-		return Data.SURF_SIDEWALK
-	return Data.SURF_PLAZA
+			var lx := float(i - 1) * step
+			var dx := minf(lx, span - lx)
+			var dist := minf(dx, dz)
+			if dist < ROAD_HALF:
+				d.surface[j * N + i] = Data.SURF_ASPHALT
+			elif dist < ROAD_HALF + WALK_W:
+				d.surface[j * N + i] = Data.SURF_SIDEWALK
+			else:
+				d.surface[j * N + i] = Data.SURF_PLAZA
 
 # =====================================================================================
 # 四个象限：楼宇 / 停车场
