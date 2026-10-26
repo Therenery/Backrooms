@@ -862,10 +862,19 @@ func _loot_in_reach(sid: int, uid: int) -> bool:
 	if lv == null:
 		return false
 	var me: Vector3 = peers.get(sid, {}).get("pos", Vector3.ZERO)
-	for c in lv.get_children():
-		if not c.has_meta("loot_uid") or int(c.get_meta("loot_uid")) != uid:
-			continue
-		if c is Node3D:
-			return (c as Node3D).global_position.distance_to(me) <= LOOT_REACH
-		return true
-	return false
+	var hit := _find_loot_uid(lv, uid)
+	if hit == null:
+		return false
+	if hit is Node3D:
+		return (hit as Node3D).global_position.distance_to(me) <= LOOT_REACH
+	return true
+
+## 分块层的掉落是 ChunkStreamer -> 块节点 -> Pickup，必须递归找。
+func _find_loot_uid(node: Node, uid: int) -> Node:
+	for c in node.get_children():
+		if c.has_meta("loot_uid") and int(c.get_meta("loot_uid")) == uid:
+			return c
+		var found := _find_loot_uid(c, uid)
+		if found != null:
+			return found
+	return null
