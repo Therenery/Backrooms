@@ -417,7 +417,7 @@ func _reject(reason: String) -> void:
 	_no_reconnect = true
 	var txt := reason
 	if reason == "server_full":
-		txt = "服务器已满，请稍后再试" if L.current == "zh" else "Server is full, try again later"
+		txt = "服务器已满" if L.current == "zh" else "Server full"
 	Game.msg(txt, Color(1, 0.6, 0.6))
 	connect_fail.emit()
 	close_game()

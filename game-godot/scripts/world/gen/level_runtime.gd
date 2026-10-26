@@ -6,21 +6,6 @@ extends RefCounted
 # ---- 与 level.gd 同源的常量 ----
 const EntityScene := preload("res://scripts/entities/entity.gd")
 
-const BARKS := {
-	"L2": ["amb_drag", "amb_scream", "amb_thump"],
-	"L3": ["amb_thump", "amb_drag"],
-	"L5": ["amb_drag", "amb_cry"],
-	# L6 的听觉幻觉由 l6_audio.gd 统一调度，避免和这里的文字条重复。
-	"L7": ["amb_cry"],
-	"L8": ["amb_thump", "amb_drag"],
-	"L9": ["amb_phone"],
-	"L11": ["amb_phone", "amb_thump"],
-	"L93": ["amb_cry", "amb_drag"],
-	"L666": ["amb_scream", "amb_thump"],
-	"L404": ["amb_cry", "amb_thump"],
-	"L601": ["amb_drag"],
-}
-
 static func _process(lv, delta: float) -> void:
 	# **拼贴副本只提供几何，绝不能跑游戏逻辑。**
 	#
@@ -46,7 +31,6 @@ static func _process(lv, delta: float) -> void:
 	_tick_projectiles(lv, delta)
 	_tick_blackout(lv, delta)
 	_tick_warehouse_flicker(lv, delta)
-	_tick_ambient_bark(lv, delta)
 	_tick_wood_creak(lv, delta)
 	var authoritative = (not Net.connected) or Net.is_server
 	if authoritative:
@@ -162,17 +146,7 @@ static func _tick_warehouse_flicker(lv, delta: float) -> void:
 			lv._wh_flickering = true
 			lv._wh_flicker_dur = lv.rng.randf_range(0.6, 1.5)
 
-## ---- 环境的远处声响（氛围；Wiki 各层都有这种描写）----
-
-static func _tick_ambient_bark(lv, delta: float) -> void:
-	var lines: Array = BARKS.get(str(lv.def.get("id", "")), [])
-	if lines.is_empty():
-		return
-	lv.amb_bark_t -= delta
-	if lv.amb_bark_t > 0.0:
-		return
-	lv.amb_bark_t = lv.rng.randf_range(22.0, 55.0)
-	Game.msg(L.t(lines[lv.rng.randi() % lines.size()]), Color(0.55, 0.55, 0.6))
+## ---- 灯光闪烁 ----
 
 static func _tick_flicker(lv, _delta: float) -> void:
 	var t: float = Time.get_ticks_msec() / 1000.0
@@ -275,9 +249,7 @@ static func _tick_tar_pits(lv, delta: float) -> void:
 		Game.add_stat("sanity", -4.0 * delta)
 		if not lv._in_tar_notified:
 			lv._in_tar_notified = true
-			Game.msg("⚠️ " + ("陷入致命焦油坑！(Hands of Tar) 温度高达 95°C！"
-				if Settings.language == "zh"
-				else "Stuck in a deadly tar pit! (Hands of Tar) Up to 95°C hot!"), Color(1.0, 0.25, 0.15))
+			Game.msg(L.t("tar_pit"), Color(1.0, 0.25, 0.15))
 	else:
 		lv._in_tar_notified = false
 
@@ -298,13 +270,6 @@ static func _tick_hotel_halluc(lv, delta: float) -> void:
 				var tilt = lv.rng.randf_range(-0.035, 0.035)
 				tw.tween_property(cam, "rotation:z", tilt, 0.12)
 				tw.tween_property(cam, "rotation:z", 0.0, 0.25)
-			var halluc_keys: Array[String] = [
-				"halluc_whisper", "halluc_touch", "halluc_stare",
-				"halluc_gramophone", "halluc_laughter", "halluc_footsteps",
-				"halluc_behind", "halluc_eye", "halluc_elevator"
-			]
-			var hk: String = halluc_keys[lv.rng.randi() % halluc_keys.size()]
-			Game.msg(L.t(hk), Color(0.88, 0.80, 0.70, 0.92))
 			var audio_cues = [
 				"res://assets/audio/amb/low_1.ogg",
 				"res://assets/audio/amb/low_2.ogg",
@@ -373,9 +338,9 @@ static func _tick_dnight(lv, delta: float) -> void:
 		var tw2 = lv.create_tween()
 		tw2.tween_property(lv.env, "ambient_light_energy", 0.05 if lv.is_night else 0.85, 6.0)
 		if lv.is_night:
-			Game.msg("🎞 " + ("天黑了。放映开始。" if Settings.language == "zh" else "Night falls. The screening begins."), Color(0.9, 0.7, 0.5))
+			Game.msg(L.t("time_night"), Color(0.9, 0.7, 0.5))
 		else:
-			Game.msg("☀ " + ("天亮了。" if Settings.language == "zh" else "Day breaks."), Color(1, 0.95, 0.7))
+			Game.msg(L.t("time_day"), Color(1, 0.95, 0.7))
 
 static func _tick_horde(lv, delta: float) -> void:
 	if str(lv.def.get("id", "")) != "LEX":

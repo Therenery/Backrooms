@@ -12,7 +12,6 @@ func interact(p) -> void:
 		return
 	var left: int = p.give("fire_ext", 1)
 	if left <= 0:
-		Game.msg(L.t("ext_wall_take"), Color(1, 0.8, 0.6))
 		queue_free()
 	else:
 		Game.msg(L.t("inv_full"), Color(1, 0.8, 0.6))

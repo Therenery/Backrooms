@@ -19,4 +19,3 @@ func interact(p) -> void:
 		return
 	cooldown = 90.0
 	p.give("almond", 1)
-	Game.msg(Items.display_name("almond") + " +1", Color(0.8, 1.0, 0.8))

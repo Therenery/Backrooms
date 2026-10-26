@@ -216,21 +216,6 @@ func _tick_halluc(p: Node3D, delta: float) -> void:
 	# 幻觉偶尔给一点理智压力，但不足以单独把玩家耗死。
 	if _rng.randf() < 0.35:
 		Game.add_stat("sanity", -0.5)
-	if _rng.randf() < 0.28:
-		var zh := [
-			"……黑暗中有什么在爬。",
-			"……有人在很近的地方呼吸。",
-			"……走廊尽头传来低语。",
-			"……指甲刮过混凝土。",
-		]
-		var en := [
-			"...Something scuttles in the dark.",
-			"...Someone is breathing very close.",
-			"...Whispering at the end of the hall.",
-			"...Nails drag across concrete.",
-		]
-		var i := roll % zh.size()
-		Game.msg(zh[i] if Settings.language == "zh" else en[i], Color(0.62, 0.66, 0.76, 0.85))
 
 func _play_at(key: String, p: Node3D, dmin: float, dmax: float,
 		ymin: float, ymax: float, vol: float, pmin: float, pmax: float) -> void:
