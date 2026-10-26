@@ -45,6 +45,7 @@ scripts/world/chunk/
   gen/chunk_suburbs.gd L9 郊区生成器（街道/住宅/院落/地标）
   gen/chunk_field.gd   L10 麦田生成器（土路/树篱/耕地/农舍/水塘）
   gen/chunk_city.gd    L11 城市生成器（路网/四象限楼宇/底商/街头固定件）
+  gen/chunk_mall.gd    L33 商场生成器（中庭走廊/商铺隔间/卷帘门/扶梯井/喷泉）
 ```
 
 分层的意义：`chunk_data` 与各生成器完全不碰引擎节点，所以探针可以在无场景的情况下把 10 000 块跑完（0.605 ms/块），也可以在将来直接丢进线程池。`chunk_streamer` 是唯一把数据变成节点的地方。
@@ -67,6 +68,7 @@ scripts/world/chunk/
 | L10 | 麦田 | field | — | 土路/树篱/耕地/谷仓/水塘，见 `docs/L10.md` |
 | L11 | 不夜城 | city | — | 街区块网/可进入底商/卤素街灯，见 `docs/L11.md` |
 | L21 | 编号之门 | maze | fourdoors | |
+| L33 | 无尽商场 | mall | — | 中庭走廊/商铺隔间/卷帘门/停摆扶梯/喷泉，见 `docs/L33.md` |
 | L61 | 零食层 | rooms | snack | |
 | L93 | 山巅 | outdoor | mountain | |
 | L232 | 古董店 | rooms | library_antique | |

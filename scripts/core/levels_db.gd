@@ -805,21 +805,32 @@ const LEVELS := [
 		],
 	},
 	{
-		"id": "L33", "num": "33", "title_zh": "无尽商场", "title_en": "The Infinite Mall",
+		"id": "L33", "num": "33", "title_zh": "无尽商场", "title_en": "Endless Mall",
 		"net": true, "net_ms": 220,
-		"cls": 1, "builder": "garage", "wiki": "level-33",
-		"gar_col_step": 5, "gar_ramp": true, "gar_cars": 0.3, "gar_zone": "green",
-		"desc_zh": "废弃的购物中心,自动扶梯停在半空。地下一层的水池里有发光的水母群(无害)。三楼有 M.E.G. 前哨。",
-		"desc_en": "An abandoned mall with frozen escalators. Glowing jellyfish (harmless) drift in the basement pool. M.E.G. outpost on floor three.",
+		"cls": 1, "builder": "mall", "wiki": "level-33",
+		# 分块无限商场：中庭走廊跨块连续，两翼商铺隔间，块中央二选一：
+		# 中庭挑空（天窗井 + 停摆扶梯）或喷泉水池 / 假天窗。
+		"gen": "chunk", "chunk_gen": "mall",
+		"desc_zh": "废弃的购物中心，自动扶梯停在半空。多数店铺拉着卷帘门，导览牌还亮着。走得越深，灯越暗，霉斑和水渍爬得越高。",
+		"desc_en": "An abandoned mall with frozen escalators. Most shops are shuttered; the directory still glows. The deeper you go, the darker it gets.",
 		"size": [20, 20], "cell": 4.4, "wall_h": 3.4, "density": 0.35,
 		"col_wall": Color(0.70, 0.68, 0.64), "col_floor": Color(0.68, 0.66, 0.62), "col_ceil": Color(0.65, 0.65, 0.62),
-		"fog": Color(0.55, 0.52, 0.48), "fog_d": 0.018, "ambient": 0.58, "ambient_floor": 0.52, "exposure": 0.95,
-		"light_chance": 0.40, "light_col": Color(0.95, 0.95, 0.9), "light_e": 3.6, "flicker": 0.10,
+		# Wiki：日光灯管逐渐熄灭、霉斑上墙、地砖缺角、金属锈蚀。灯光压暗、
+		# 闪烁加重，雾带一点土黄的水汽感；中庭的假天光保持均匀白。
+		"fog": Color(0.50, 0.47, 0.42), "fog_d": 0.020, "ambient": 0.50, "ambient_floor": 0.46, "exposure": 0.95,
+		"light_chance": 0.40, "light_col": Color(0.97, 0.95, 0.86), "light_e": 3.2, "flicker": 0.22,
 		"sanity_drain": 0.5, "tear_max": 2, "tear_dark_bias": true,
 		"anim": {"freq": 88.0, "wave": 1, "gain": 0.03, "noise": 0.02},
-		"entities": [{"kind": "faceling", "chance": 0.06}, {"kind": "bone_thief", "chance": 0.004}, {"kind": "deathrat", "chance": 0.02}],
-		"loot": {"cloth": 0.05, "plastic": 0.06, "phone": 0.02, "fire_axe": 0.02, "squirt": 0.03},
+		# Wiki 点名：Hound / Duller / Death Rats / Skin-Stealer，暗处有 Smiler；
+		# 商场职员打扮的 Faceling 保留作氛围实体。
+		"entities": [{"kind": "faceling", "chance": 0.05}, {"kind": "hound", "chance": 0.03},
+			{"kind": "duller", "chance": 0.02}, {"kind": "deathrat", "chance": 0.04},
+			{"kind": "skinstealer", "chance": 0.02}, {"kind": "smiler", "chance": 0.02}],
+		"loot": {"plastic": 0.06, "cloth": 0.05, "almond": 0.06, "ration": 0.04,
+			"water_bottle": 0.04, "cashew": 0.03, "phone": 0.015, "glowstick": 0.02},
 		"bases": [{"group": "meg", "name_key": "base_meg_gamma", "kind": "trade", "greeting": "greeting_meg", "trades": "meg"}],
+		# Wiki 出口：从进来的门原路返回 Level 11（玻璃门）。Wiki 还写了
+		# 「办公区通道去 Level 45」，工程里没有 L45，见 docs/L33.md 差距一节。
 		"exits": [{"to": "L11", "kind": "door", "style": "glass", "w": 1, "chance": 1.0}],
 		"special": "l33",
 	},

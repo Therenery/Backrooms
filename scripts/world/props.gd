@@ -528,7 +528,9 @@ class Fixture extends Prop:
 			elif shape == "mailbox" or shape == "gate" or shape == "tap" \
 					or shape == "bin" or shape == "breaker" or shape == "car" \
 					or shape == "ad_pillar" or shape == "billboard" \
-					or shape == "barrier" or shape == "shelf" or shape == "memorial":
+					or shape == "barrier" or shape == "shelf" or shape == "memorial" \
+					or shape == "shutter" or shape == "fountain" \
+					or shape == "cart" or shape == "dirsign":
 				# 同一形状的盒子集合完全一样。网格只烘一次，所有实例共享同一份
 				# ArrayMesh；材质本来就按 "l9fix_<shape>" 缓存，观感不变。
 				# 实测 L11 每块的固定件几何从 0.53ms 降到 0.05ms。
@@ -540,6 +542,8 @@ class Fixture extends Prop:
 				var smi := MeshInstance3D.new()
 				smi.mesh = mesh
 				add_child(smi)
+				if shape == "fountain":
+					add_child(Props._fountain_water())
 			elif shape == "sheaf" or shape == "soilmound" or shape == "haybale" \
 					or shape == "scarecrow" or shape == "pump" or shape == "trough" \
 					or shape == "woodpile":
@@ -749,6 +753,47 @@ class Fixture extends Prop:
 			b.box(Vector3(-1.40, 0.0, -0.22), Vector3(1.40, 0.18, 0.22))
 			b.box(Vector3(-1.28, 0.18, -0.13), Vector3(1.28, 1.52, 0.13))
 			b.box(Vector3(-0.62, 0.94, -0.16), Vector3(0.62, 1.31, -0.12))
+		elif shape == "shutter":
+			# 商场卷帘门：10 条竖向板条交替进出成波纹 + 顶部导轨 + 底梁。
+			for k in range(10):
+				var sx3 := -1.85 + float(k) * 0.41
+				var dpt := 0.02 if (k & 1) == 0 else -0.02
+				b.box(Vector3(sx3, 0.10, -0.09 + dpt), Vector3(sx3 + 0.41, 3.05, 0.09 + dpt))
+			b.box(Vector3(-1.95, 3.05, -0.13), Vector3(1.95, 3.20, 0.13))
+			b.box(Vector3(-1.95, 0.0, -0.13), Vector3(1.95, 0.10, 0.13))
+		elif shape == "fountain":
+			# 商场喷泉：八边形池壁 + 池沿 + 中央柱与接水盘。水面单独一层。
+			for k in range(8):
+				var ang := TAU * float(k) / 8.0
+				var cx4 := cos(ang) * 1.05
+				var cz4 := sin(ang) * 1.05
+				b.box_rot(Vector3(cx4, 0.28, cz4), Vector3(0.86, 0.56, 0.18), ang)
+				b.box_rot(Vector3(cx4, 0.62, cz4), Vector3(0.94, 0.10, 0.26), ang)
+			b.box(Vector3(-0.16, 0.0, -0.16), Vector3(0.16, 0.92, 0.16))
+			b.box(Vector3(-0.34, 0.92, -0.34), Vector3(0.34, 1.00, 0.34))
+			b.box(Vector3(-0.26, 0.78, -0.26), Vector3(0.26, 0.84, 0.26))
+		elif shape == "cart":
+			# 购物车：底架 + 四轮 + 网篮（四壁与底）+ 把手。
+			for sx4 in [-0.26, 0.26]:
+				for sz5 in [-0.42, 0.42]:
+					b.box(Vector3(sx4 - 0.05, 0.06, sz5 - 0.05),
+						Vector3(sx4 + 0.05, 0.15, sz5 + 0.05))
+			b.box(Vector3(-0.31, 0.15, -0.47), Vector3(0.31, 0.21, 0.47))
+			b.box(Vector3(-0.31, 0.58, -0.47), Vector3(0.31, 0.62, 0.47))
+			for sgn in [-1.0, 1.0]:
+				b.box(Vector3(sgn * 0.27 - 0.04, 0.21, -0.47), Vector3(sgn * 0.27 + 0.04, 0.62, -0.40))
+				b.box(Vector3(sgn * 0.27 - 0.04, 0.21, 0.40), Vector3(sgn * 0.27 + 0.04, 0.62, 0.47))
+				b.box(Vector3(-0.31, 0.21, sgn * 0.43 - 0.04), Vector3(0.31, 0.62, sgn * 0.43 + 0.04))
+			b.box(Vector3(-0.36, 0.90, -0.03), Vector3(0.36, 0.97, 0.03))
+			b.box(Vector3(-0.32, 0.62, -0.025), Vector3(-0.28, 0.92, 0.025))
+			b.box(Vector3(0.28, 0.62, -0.025), Vector3(0.32, 0.92, 0.025))
+		elif shape == "dirsign":
+			# 导览牌：双柱 + 双面导览板 + 顶沿，正面嵌一块深色的楼层图。
+			for sx5 in [-0.72, 0.72]:
+				b.box(Vector3(sx5 - 0.05, 0.0, -0.05), Vector3(sx5 + 0.05, 2.18, 0.05))
+			b.box(Vector3(-0.86, 0.86, -0.09), Vector3(0.86, 1.98, 0.09))
+			b.box(Vector3(-0.90, 1.98, -0.12), Vector3(0.90, 2.10, 0.12))
+			b.box(Vector3(-0.74, 1.00, -0.115), Vector3(0.74, 1.86, -0.095))
 		else:
 			b.box(Vector3(-0.14, 0.0, -0.14), Vector3(0.14, 0.08, 0.14))
 			b.box(Vector3(-0.045, 0.06, -0.045), Vector3(0.045, 0.86, 0.045))
@@ -1681,6 +1726,27 @@ static func carousel() -> Node3D:
 	var c := CarouselParts.new()
 	c.build()
 	return c
+
+## 商场喷泉的水面。Teal 自发光，比水池暗一档——商场里没有灯专门照它。
+static var _fountain_water_mat: StandardMaterial3D = null
+static func _fountain_water() -> MeshInstance3D:
+	if _fountain_water_mat == null:
+		var m := StandardMaterial3D.new()
+		m.albedo_color = Color(0.22, 0.42, 0.46, 0.72)
+		m.emission_enabled = true
+		m.emission = Color(0.10, 0.30, 0.34)
+		m.emission_energy_multiplier = 0.5
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		m.roughness = 0.12
+		_fountain_water_mat = m
+	var water := MeshInstance3D.new()
+	var q := QuadMesh.new()
+	q.size = Vector2(1.90, 1.90)
+	water.mesh = q
+	water.rotation.x = PI / 2.0
+	water.position.y = 0.62
+	water.material_override = _fountain_water_mat
+	return water
 
 static func small_pool(size: Vector2) -> Node3D:
 	# L33 的水池（只是会发光的水面）

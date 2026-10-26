@@ -662,9 +662,12 @@ func _wall_material_info() -> Dictionary:
 		"L5":
 			# L5 旅馆暗红复古壁纸
 			return {"id": "decrepit_wallpaper", "tile_meters": 2.0, "tint": col}
-		"L1", "L33", "L810":
+		"L1", "L810":
 			# 车库混凝土墙
 			return {"id": "concrete_slab_wall_02", "tile_meters": 2.0, "tint": col}
+		"L33":
+			# 无尽商场：涂装墙裙 + 涂料墙面（分块商场不再沿用车库混凝土）
+			return {"id": "beige_wall_001", "tile_meters": 2.0, "tint": col}
 		"L2", "L6", "L21":
 			# 工业/管道层混凝土墙
 			return {"id": "concrete_slab_wall_02", "tile_meters": 2.0, "tint": col}
@@ -727,9 +730,12 @@ func _floor_material_info() -> Dictionary:
 			# 乘暗红 tint 后地板反照率 ≈0.008，怎么打光都是纯黑。
 			# 换 l0_carpet（线性 0.37）乘深酒红——材质亮了，颜色照样压得住。
 			return {"id": "l0_carpet", "tile_meters": 2.0, "tint": Color(0.42, 0.16, 0.14), "kind": "carpet_hotel"}
-		"L1", "L33", "L810":
+		"L1", "L810":
 			# 车库拉毛水泥地面
 			return {"id": "brushed_concrete_04", "tile_meters": 2.0, "tint": col, "kind": "concrete_garage"}
+		"L33":
+			# 无尽商场：脏地砖（走廊叠深色方格嵌片，见 chunk_streamer._populate_mall）
+			return {"id": "dirty_tiles", "tile_meters": 1.5, "tint": col, "kind": "tile_mall"}
 		"L11":
 			# L11 街道路面、停车场车道沥青
 			return {"id": "asphalt_04", "tile_meters": 4.0, "tint": Color(1, 1, 1), "kind": "asphalt_street"}
@@ -795,8 +801,11 @@ func _ceil_material_info() -> Dictionary:
 		return {"id": "wood", "tile_meters": 2.0, "tint": col}
 	if id == "L5":
 		return {"id": "beige_wall_001", "tile_meters": 2.0, "tint": col}
-	if id in ["L1", "L33", "L810"]:
+	if id in ["L1", "L810"]:
 		return {"id": "concrete_slab_wall_02", "tile_meters": 2.0, "tint": col}
+	if id == "L33":
+		# 无尽商场：矿棉板吊顶，中庭口由流式器开洞。
+		return {"id": "ceiling_interior", "tile_meters": 2.4, "tint": col}
 	# 室内矿棉板吊顶。矿棉板本色是灰白，色偏给太黄会像旧报纸。
 	return {"id": "ceiling_interior", "tile_meters": 2.4, "tint": Color(0.95, 0.94, 0.89)}
 

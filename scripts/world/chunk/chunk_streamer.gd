@@ -183,6 +183,17 @@ func _warmup() -> void:
 		if str(k) == "":
 			continue
 		PickupsScript.spawn(tmp, str(k), 1, Vector3.ZERO, {}, -1)
+	# 出口门第一次 build 要现场解析门扇样式与告示（实测 ~50ms，L33 玻璃门）。
+	# 出口落在哪一块不可预知，按本层 exits 的样式各造一扇打热。
+	for _e in def.get("exits", []):
+		if str(_e.get("kind", "")) != "door":
+			continue
+		var _er := RandomNumberGenerator.new()
+		_er.seed = 1
+		var _ed: Area3D = PropsScript.exit_door(
+			str(_e.get("style", "metal")), str(_e.get("to", "L2")), _er)
+		if _ed != null:
+			tmp.add_child(_ed)
 	# 室外层的实体模型/程序化外观第一次 setup 可能要 5~10 ms。
 	# 接入分块后实体按块生成，第一次出现会落在某次建块里，把 p99 顶出去。
 	# 进场时把本层可能出现的实体各实例化一次，把这份开销挪到读层阶段。
@@ -419,6 +430,8 @@ func _build_chunk(c: Vector2i) -> void:
 func _populate(holder: Node3D, data) -> Dictionary:
 	if data.has_terrain():
 		return _populate_outdoor(holder, data)
+	if str(def.get("chunk_gen", "")) == "mall":
+		return _populate_mall(holder, data)
 	_pt = Time.get_ticks_usec()
 	var S: float = float(data.size)
 	var H: float = float(data.height)
@@ -975,6 +988,483 @@ func _populate_city(holder: Node3D, data) -> Dictionary:
 	var walk := _out_walk_points(holder, data)
 	_mark("walk")
 	return {"data": data, "walk": walk, "lights": lights, "flickers": flickers}
+
+# =====================================================================================
+# L33 无尽商场：中央走廊 + 商铺隔间 + 中庭挑空天窗 + 停摆扶梯
+# =====================================================================================
+
+## 与 chunk_mall.gd 保持一致的空间常量。
+const MALL_SKY_H := 8.8
+const MALL_STORE_H := 2.9
+
+func _mall_materials() -> void:
+	if _mats.has("mall_dark"):
+		return
+	_mats["mall_dark"] = Geom.plain_material("mall_tile_dark", Color(0.20, 0.23, 0.26), 0.42)
+	_mats["mall_glass"] = Geom.plain_material("mall_glass", Color(0.10, 0.13, 0.15), 0.18)
+	_mats["mall_shutter"] = Geom.plain_material("mall_shutter", Color(0.40, 0.42, 0.44), 0.52)
+	_mats["mall_concrete"] = Geom.plain_material("mall_concrete", Color(0.52, 0.50, 0.47), 0.90)
+	_mats["mall_soil"] = Geom.plain_material("mall_soil", Color(0.16, 0.13, 0.10), 0.98)
+	_mats["mall_leaf"] = Geom.plain_material("mall_leaf", Color(0.20, 0.34, 0.16), 0.95)
+	_mats["mall_wood"] = Geom.plain_material("mall_wood", Color(0.42, 0.33, 0.24), 0.85)
+	_mats["mall_sky"] = _emissive_material("mall_skylight", Color(0.99, 0.97, 0.90), 1.55)
+	_mats["mall_neon1"] = _emissive_material("mall_neon1", Color(1.0, 0.25, 0.62), 1.90)
+	_mats["mall_neon2"] = _emissive_material("mall_neon2", Color(0.20, 0.85, 1.0), 1.90)
+	_mats["mall_neon3"] = _emissive_material("mall_neon3", Color(1.0, 0.62, 0.18), 1.90)
+	_mats["mall_glow"] = _emissive_material("mall_glow", Color(1.0, 0.88, 0.62), 0.75)
+
+func _populate_mall(holder: Node3D, data) -> Dictionary:
+	_pt = Time.get_ticks_usec()
+	_mall_materials()
+	var S: float = float(data.size)
+	var H: float = float(data.height)
+	var cell: float = float(data.cell)
+	var walk: Array = []
+	var lights: Array = []
+	var flickers: Array = []
+
+	# 结构件先按类型分桶，天花板/地板都要用到中庭矩形。
+	var atrium := Rect2()
+	var storefronts: Array = []
+	var escalators: Array = []
+	var flats: Array = []
+	var pillars: Array = []
+	var planters: Array = []
+	var benches: Array = []
+	var tables: Array = []
+	for st in data.structures:
+		match str(st.get("type", "")):
+			"skylight":
+				atrium = Rect2(float(int(st.get("x", 3))) * cell,
+					float(int(st.get("z", 3))) * cell, cell * 2.0, cell * 2.0)
+			"storefront":
+				storefronts.append(st)
+			"escalator":
+				escalators.append(st)
+			"skylight_flat":
+				flats.append(st)
+			"pillar":
+				pillars.append(st)
+			"planter":
+				planters.append(st)
+			"bench":
+				benches.append(st)
+			"table":
+				tables.append(st)
+
+	# 地板：整块一块板（走廊天窗只开在顶上），走廊再叠方格地砖的深色嵌片。
+	var fb := Geom.Builder.new()
+	fb.mat = _mats["floor"]
+	fb.want_tangents = false
+	fb.box(Vector3(0, -0.20, 0), Vector3(S, 0, S), 4)
+	var fmi: MeshInstance3D = fb.build(_mats["floor"])
+	fmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	holder.add_child(fmi)
+	_mark("floor")
+
+	var chk := Geom.Builder.new()
+	chk.mat = _mats["mall_dark"]
+	chk.want_tangents = false
+	chk.want_uv = false
+	# 走廊方格地砖：1.1 m 一格，深浅相间；深色格是薄嵌片，只建顶面。
+	var tile := 1.1
+	var ax0 := cell * 3.0
+	for gz in range(int(round(S / tile))):
+		for gx in range(8):
+			if (gx + gz) & 1 == 0:
+				continue
+			var x0 := ax0 + float(gx) * tile
+			var z0 := float(gz) * tile
+			chk.box(Vector3(x0, 0.002, z0), Vector3(x0 + tile, 0.014, z0 + tile), 4)
+	_add_builder(holder, chk)
+	_mark("checker")
+
+	# 天花板：中庭口开洞，其余整铺（只建朝下的面）。
+	var cb := Geom.Builder.new()
+	cb.mat = _mats["ceil"]
+	cb.want_tangents = false
+	if atrium.size.x > 0.0:
+		cb.box(Vector3(0, H, 0), Vector3(S, H + 0.20, atrium.position.y), 8)
+		cb.box(Vector3(0, H, atrium.end.y), Vector3(S, H + 0.20, S), 8)
+		cb.box(Vector3(0, H, atrium.position.y), Vector3(atrium.position.x, H + 0.20, atrium.end.y), 8)
+		cb.box(Vector3(atrium.end.x, H, atrium.position.y), Vector3(S, H + 0.20, atrium.end.y), 8)
+	else:
+		cb.box(Vector3(0, H, 0), Vector3(S, H + 0.20, S), 8)
+	var cmi: MeshInstance3D = cb.build(_mats["ceil"])
+	cmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	holder.add_child(cmi)
+	_mark("ceil")
+
+	var body := StaticBody3D.new()
+	body.collision_layer = Geom.LAYER_WORLD
+	body.collision_mask = 0
+	holder.add_child(body)
+	_add_box_shape(body, Vector3(0, -0.20, 0), Vector3(S, 0, S))
+
+	var wb := Geom.Builder.new()
+	wb.mat = _mats["wall"]
+	wb.want_tangents = false
+	var tb := Geom.Builder.new()
+	tb.mat = _mats["trim"]
+	tb.want_tangents = false
+	var bb := Geom.Builder.new()
+	bb.mat = _mats["beam"]
+	bb.want_tangents = false
+	_build_wall_rows(wb, tb, holder, data, cell, H)
+	_build_wall_cols(wb, tb, holder, data, cell, H)
+	_mark("walls")
+
+	# 商场构件：各材质一个 builder，最后统一提交。
+	var glass := Geom.Builder.new()
+	glass.mat = _mats["mall_glass"]
+	glass.want_tangents = false
+	glass.want_uv = false
+	var glow := Geom.Builder.new()
+	glow.mat = _mats["mall_glow"]
+	glow.want_tangents = false
+	glow.want_uv = false
+	var skb := Geom.Builder.new()
+	skb.mat = _mats["mall_sky"]
+	skb.want_tangents = false
+	skb.want_uv = false
+	var neon1 := Geom.Builder.new()
+	neon1.mat = _mats["mall_neon1"]
+	neon1.want_tangents = false
+	neon1.want_uv = false
+	var neon2 := Geom.Builder.new()
+	neon2.mat = _mats["mall_neon2"]
+	neon2.want_tangents = false
+	neon2.want_uv = false
+	var neon3 := Geom.Builder.new()
+	neon3.mat = _mats["mall_neon3"]
+	neon3.want_tangents = false
+	neon3.want_uv = false
+	var neons := [neon1, neon2, neon3]
+	var con := Geom.Builder.new()
+	con.mat = _mats["mall_concrete"]
+	con.want_tangents = false
+	con.want_uv = false
+	var leaf := Geom.Builder.new()
+	leaf.mat = _mats["mall_leaf"]
+	leaf.want_tangents = false
+	leaf.want_uv = false
+	var wood := Geom.Builder.new()
+	wood.mat = _mats["mall_wood"]
+	wood.want_tangents = false
+	wood.want_uv = false
+	var steel := Geom.Builder.new()
+	steel.mat = _mats["steel"]
+	steel.want_tangents = false
+	steel.want_uv = false
+
+	for st in storefronts:
+		_mall_storefront(st, cell, H, wb, glass, glow, neons)
+	for st in escalators:
+		_mall_escalator(st, cell, atrium, steel)
+	for st in flats:
+		_mall_flat_skylight(st, cell, H, bb, skb)
+	for st in pillars:
+		_mall_pillar(st, cell, H, wb, tb)
+	for st in planters:
+		_mall_planter(st, cell, con, leaf)
+	for st in benches:
+		_mall_bench(st, cell, wood)
+	for st in tables:
+		_mall_table(st, cell, wood)
+	if atrium.size.x > 0.0:
+		_mall_skylight(atrium, H, wb, bb, skb)
+	_mark("mallfeat")
+
+	# 吊顶龙骨：中庭口沿线断开。
+	for i in range(Grid.CHUNK_CELLS + 1):
+		var lx := float(i) * cell
+		if atrium.size.x > 0.0 and lx > atrium.position.x - 0.01 and lx < atrium.end.x + 0.01:
+			bb.box(Vector3(lx - 0.030, H - 0.035, 0), Vector3(lx + 0.030, H - 0.005, atrium.position.y))
+			bb.box(Vector3(lx - 0.030, H - 0.035, atrium.end.y), Vector3(lx + 0.030, H - 0.005, S))
+		else:
+			bb.box(Vector3(lx - 0.030, H - 0.035, 0), Vector3(lx + 0.030, H - 0.005, S))
+		var lz := float(i) * cell
+		if atrium.size.x > 0.0 and lz > atrium.position.y - 0.01 and lz < atrium.end.y + 0.01:
+			bb.box(Vector3(0, H - 0.035, lz - 0.030), Vector3(atrium.position.x, H - 0.005, lz + 0.030))
+			bb.box(Vector3(atrium.end.x, H - 0.035, lz - 0.030), Vector3(S, H - 0.005, lz + 0.030))
+		else:
+			bb.box(Vector3(0, H - 0.035, lz - 0.030), Vector3(S, H - 0.005, lz + 0.030))
+
+	# 灯盘：壳体并入龙骨，漫射罩与灯管分批。
+	var fx_b := Geom.Builder.new()
+	fx_b.mat = _mats["fixture"]
+	fx_b.want_tangents = false
+	var frame_b := Geom.Builder.new()
+	frame_b.mat = _mats["fixture_frame"]
+	frame_b.want_tangents = false
+	for ld in data.lights:
+		if ld.has("pos"):
+			continue
+		var lc: Vector2i = ld["cell"]
+		var lp := Grid.local_cell_center(lc, def)
+		lp.y = H
+		bb.box(lp + Vector3(-0.66, -0.055, -0.34), lp + Vector3(0.66, 0.015, 0.34))
+		frame_b.box(lp + Vector3(-0.64, -0.078, -0.32), lp + Vector3(0.64, -0.052, 0.32))
+		for tz in [-0.155, 0.155]:
+			fx_b.box(lp + Vector3(-0.56, -0.100, tz - 0.105),
+					lp + Vector3(0.56, -0.074, tz + 0.105))
+
+	_add_builder(holder, tb)
+	_add_builder(holder, bb)
+	_add_builder(holder, frame_b)
+	_add_builder(holder, fx_b)
+	_add_builder(holder, glass)
+	_add_builder(holder, glow)
+	_add_builder(holder, skb)
+	_add_builder(holder, neon1)
+	_add_builder(holder, neon2)
+	_add_builder(holder, neon3)
+	_add_builder(holder, con)
+	_add_builder(holder, leaf)
+	_add_builder(holder, wood)
+	_mark("mesh")
+
+	# 碰撞：墙 + 橱窗玻璃 + 扶梯钢件，合并成一张凹多边形。
+	var wverts := PackedVector3Array()
+	wverts.append_array(wb.verts)
+	wverts.append_array(glass.verts)
+	wverts.append_array(steel.verts)
+	if wverts.size() > 0:
+		var shape := ConcavePolygonShape3D.new()
+		shape.set_faces(wverts)
+		var cs := CollisionShape3D.new()
+		cs.shape = shape
+		body.add_child(cs)
+	_mark("collision")
+
+	_add_stains(holder, data, cell)
+	_mark("stains")
+	_add_props(holder, data, cell)
+	_mark("props")
+	_add_loot(holder, data, cell)
+	_mark("loot")
+	_add_crafting(holder, data, cell)
+	_add_landmarks(holder, data, cell)
+	_mark("landmark")
+
+	var warm := Color(0.98, 0.95, 0.86)
+	for ld in data.lights:
+		var l := OmniLight3D.new()
+		l.light_color = warm if int(ld.get("color", 0)) == 0 else Color(1.0, 0.25, 0.18)
+		l.light_energy = float(ld.get("energy", 1.6))
+		l.omni_range = float(ld.get("range", 10.5))
+		l.omni_attenuation = 1.15
+		l.light_specular = 0.35
+		l.shadow_enabled = false
+		if ld.has("pos"):
+			l.position = ld["pos"]
+		else:
+			var lp2 := Grid.local_cell_center(ld["cell"], def)
+			lp2.y = maxf(H * 0.5, 1.60)
+			l.position = lp2
+		holder.add_child(l)
+		lights.append(l)
+		if level != null:
+			level.lights_all.append(l)
+		if bool(ld.get("flicker", false)):
+			flickers.append({"l": l, "base": l.light_energy,
+				"seed": Grid.hash01(seed, data.cx, data.cz, 0x51F15EED) * 100.0,
+				"fx": null})
+	if level != null:
+		for f in flickers:
+			level.flickers.append(f)
+	_mark("lights")
+
+	var open: PackedByteArray = data.cell_open
+	for z in range(Grid.CHUNK_CELLS):
+		for x in range(Grid.CHUNK_CELLS):
+			if open[z * Grid.CHUNK_CELLS + x] != 0:
+				walk.append(holder.position + Vector3(
+					(float(x) + 0.5) * cell, 0.0, (float(z) + 0.5) * cell))
+	return {"data": data, "walk": walk, "lights": lights, "flickers": flickers}
+
+## 店面：楣梁 + 橱窗（窄口店）+ 霓虹招牌。
+## axis=0 西翼（隔墙 x=3，店面朝 +x），axis=1 东翼（隔墙 x=5，店面朝 -x）。
+func _mall_storefront(st: Dictionary, cell: float, H: float,
+		wb: Geom.Builder, glass: Geom.Builder, glow: Geom.Builder,
+		neons: Array) -> void:
+	var wing := int(st.get("axis", 0))
+	var fx := float(int(st.get("x", 3))) * cell
+	var z0 := float(int(st.get("z", 0))) * cell
+	var v := int(st.get("value", 0))
+	var kind := v & 3
+	var sign := 1.0 if wing == 0 else -1.0
+	var face := fx + sign * (WALL_T * 0.5)
+	# 楣梁：罩住开口格，从 2.9 m 到顶。
+	var lz0 := z0
+	var lz1 := z0 + cell * 2.0
+	if kind == 1:
+		var side := (v >> 5) & 1
+		lz0 = z0 + float(side) * cell
+		lz1 = lz0 + cell
+	wb.box(Vector3(fx - WALL_T * 0.5, MALL_STORE_H, lz0),
+		Vector3(fx + WALL_T * 0.5, H, lz1))
+	# 窄口店：未开口的格挂橱窗，暗玻璃或透光的假店堂。
+	if kind == 1:
+		var wz := z0 + float(1 - ((v >> 5) & 1)) * cell + cell * 0.5
+		var gz := wz - 1.55
+		glass.box(Vector3(face + sign * 0.02, 0.72, gz),
+			Vector3(face + sign * 0.09, 2.42, gz + 3.10))
+		glass.box(Vector3(face + sign * 0.02, 0.64, gz),
+			Vector3(face + sign * 0.11, 0.72, gz + 3.10))
+		glass.box(Vector3(face + sign * 0.02, 2.42, gz),
+			Vector3(face + sign * 0.11, 2.50, gz + 3.10))
+		if (v & (1 << 4)) != 0:
+			glow.box(Vector3(face - sign * 0.10, 0.80, gz + 0.25),
+				Vector3(face - sign * 0.04, 2.30, gz + 2.85))
+	# 霓虹招牌：挂楣梁上，一块色板加一条细霓虹管。
+	var nc := (v >> 2) & 3
+	if nc > 0 and kind != 2:
+		var nb: Geom.Builder = neons[nc - 1]
+		var cz := z0 + cell
+		nb.box(Vector3(face + sign * 0.10, MALL_STORE_H + 0.24, cz - 1.25),
+			Vector3(face + sign * 0.20, MALL_STORE_H + 0.66, cz + 1.25))
+		nb.box(Vector3(face + sign * 0.10, MALL_STORE_H + 0.10, cz - 1.05),
+			Vector3(face + sign * 0.15, MALL_STORE_H + 0.16, cz + 1.05))
+
+## 停摆扶梯：12 级梯级 + 双侧栏板 + 上端平台与栏杆。
+## value bit0：车道（0 西 / 1 东），bit2：上行方向（0 北 / 1 南）。
+func _mall_escalator(st: Dictionary, cell: float, atrium: Rect2,
+		steel: Geom.Builder) -> void:
+	var v := int(st.get("value", 0))
+	var lane := 0 if (v & 1) == 0 else 1
+	var north := (v & 2) == 0
+	var lx := atrium.position.x + 2.2 if lane == 0 else atrium.end.x - 2.2
+	# 井内跑步：下端在井的一侧，上端平台贴另一侧，全程缩在 8.8 m 井口里。
+	var z_bot := atrium.end.y - 1.15 if north else atrium.position.y + 1.15
+	var z_land := atrium.position.y + 1.05 if north else atrium.end.y - 1.05
+	var rise := 2.62
+	var steps := 12
+	for i in range(steps):
+		var t := float(i) / float(steps - 1)
+		var zc: float = z_bot + (z_land - z_bot) * t
+		var sy := rise * t
+		# 梯级
+		steel.box(Vector3(lx - 0.50, sy, zc - 0.21), Vector3(lx + 0.50, sy + 0.17, zc + 0.21))
+		# 桁架侧板：贴着梯级下面走
+		for sx in [-0.56, 0.50]:
+			steel.box(Vector3(lx + sx, sy - 0.42, zc - 0.19),
+				Vector3(lx + sx + 0.06, sy - 0.02, zc + 0.19))
+		# 栏板：每级一块，顶到 0.95 高
+		for sx2 in [-0.60, 0.54]:
+			steel.box(Vector3(lx + sx2, sy + 0.17, zc - 0.20),
+				Vector3(lx + sx2 + 0.06, sy + 1.12, zc + 0.20))
+	# 上端平台 + 三面栏杆（井壁一侧封死）。
+	var dir := -1.0 if north else 1.0
+	var pz := z_land + dir * 0.95
+	steel.box(Vector3(lx - 0.70, rise - 0.24, pz - 1.0),
+		Vector3(lx + 0.70, rise, pz + 1.0))
+	var rail_z := pz + dir * 1.0
+	steel.box(Vector3(lx - 0.70, rise + 0.82, rail_z - 0.03),
+		Vector3(lx + 0.70, rise + 0.90, rail_z + 0.03))
+	steel.box(Vector3(lx - 0.70, rise, rail_z - 0.03),
+		Vector3(lx - 0.64, rise + 0.90, rail_z + 0.03))
+	steel.box(Vector3(lx + 0.64, rise, rail_z - 0.03),
+		Vector3(lx + 0.70, rise + 0.90, rail_z + 0.03))
+	for sz in [pz - 1.0, pz + 1.0]:
+		steel.box(Vector3(lx - 0.70, rise, sz - 0.03), Vector3(lx - 0.64, rise + 0.90, sz + 0.03))
+		steel.box(Vector3(lx + 0.64, rise, sz - 0.03), Vector3(lx + 0.70, rise + 0.90, sz + 0.03))
+	# 底部裙板：盖住第一级以下的桁架。
+	steel.box(Vector3(lx - 0.56, -0.06, minf(z_bot, z_land) - 0.20),
+		Vector3(lx + 0.56, 0.10, maxf(z_bot, z_land) + 0.20))
+
+## 中庭天窗井：井口包边 + 井壁 + 顶框 + 四块发光天窗。
+func _mall_skylight(r: Rect2, H: float, wb: Geom.Builder,
+		bb: Geom.Builder, skb: Geom.Builder) -> void:
+	var x0 := r.position.x
+	var x1 := r.end.x
+	var z0 := r.position.y
+	var z1 := r.end.y
+	# 井口包边：收住天花板剖面。
+	wb.box(Vector3(x0 - 0.20, H - 0.34, z0 - 0.20), Vector3(x1 + 0.20, H + 0.10, z0 + 0.20))
+	wb.box(Vector3(x0 - 0.20, H - 0.34, z1 - 0.20), Vector3(x1 + 0.20, H + 0.10, z1 + 0.20))
+	wb.box(Vector3(x0 - 0.20, H - 0.34, z0), Vector3(x0 + 0.20, H + 0.10, z1))
+	wb.box(Vector3(x1 - 0.20, H - 0.34, z0), Vector3(x1 + 0.20, H + 0.10, z1))
+	# 井壁。
+	wb.box(Vector3(x0 - 0.15, H + 0.10, z0 - 0.15), Vector3(x1 + 0.15, MALL_SKY_H, z0 + 0.15))
+	wb.box(Vector3(x0 - 0.15, H + 0.10, z1 - 0.15), Vector3(x1 + 0.15, MALL_SKY_H, z1 + 0.15))
+	wb.box(Vector3(x0 - 0.15, H + 0.10, z0), Vector3(x0 + 0.15, MALL_SKY_H, z1))
+	wb.box(Vector3(x1 - 0.15, H + 0.10, z0), Vector3(x1 + 0.15, MALL_SKY_H, z1))
+	# 顶框：井字梁。
+	bb.box(Vector3(x0 - 0.15, MALL_SKY_H - 0.22, z0 - 0.15), Vector3(x1 + 0.15, MALL_SKY_H + 0.06, z0 + 0.15))
+	bb.box(Vector3(x0 - 0.15, MALL_SKY_H - 0.22, z1 - 0.15), Vector3(x1 + 0.15, MALL_SKY_H + 0.06, z1 + 0.15))
+	bb.box(Vector3(x0 - 0.15, MALL_SKY_H - 0.22, z0), Vector3(x0 + 0.15, MALL_SKY_H + 0.06, z1))
+	bb.box(Vector3(x1 - 0.15, MALL_SKY_H - 0.22, z0), Vector3(x1 + 0.15, MALL_SKY_H + 0.06, z1))
+	var mx := (x0 + x1) * 0.5
+	var mz := (z0 + z1) * 0.5
+	bb.box(Vector3(mx - 0.09, MALL_SKY_H - 0.22, z0), Vector3(mx + 0.09, MALL_SKY_H + 0.06, z1))
+	bb.box(Vector3(x0, MALL_SKY_H - 0.22, mz - 0.09), Vector3(x1, MALL_SKY_H + 0.06, mz + 0.09))
+	# 四块发光天窗。
+	skb.box(Vector3(x0 + 0.10, MALL_SKY_H - 0.02, z0 + 0.10), Vector3(mx - 0.05, MALL_SKY_H + 0.04, mz - 0.05), 8)
+	skb.box(Vector3(mx + 0.05, MALL_SKY_H - 0.02, z0 + 0.10), Vector3(x1 - 0.10, MALL_SKY_H + 0.04, mz - 0.05), 8)
+	skb.box(Vector3(x0 + 0.10, MALL_SKY_H - 0.02, mz + 0.05), Vector3(mx - 0.05, MALL_SKY_H + 0.04, z1 - 0.10), 8)
+	skb.box(Vector3(mx + 0.05, MALL_SKY_H - 0.02, mz + 0.05), Vector3(x1 - 0.10, MALL_SKY_H + 0.04, z1 - 0.10), 8)
+
+## 假天窗：走廊天花嵌一条发光板（贴着矿棉板吊顶下沿）。
+func _mall_flat_skylight(st: Dictionary, cell: float, H: float,
+		bb: Geom.Builder, skb: Geom.Builder) -> void:
+	var zc := float(int(st.get("z", 2))) * cell + cell * 0.5
+	var x0 := cell * 3.0 + 0.35
+	var x1 := cell * 5.0 - 0.35
+	var z0 := zc - 1.55
+	var z1 := zc + 1.55
+	bb.box(Vector3(x0 - 0.12, H - 0.16, z0 - 0.12), Vector3(x1 + 0.12, H - 0.02, z0 + 0.02))
+	bb.box(Vector3(x0 - 0.12, H - 0.16, z1 - 0.02), Vector3(x1 + 0.12, H - 0.02, z1 + 0.12))
+	bb.box(Vector3(x0 - 0.12, H - 0.16, z0), Vector3(x0 + 0.02, H - 0.02, z1))
+	bb.box(Vector3(x1 - 0.02, H - 0.16, z0), Vector3(x1 + 0.12, H - 0.02, z1))
+	skb.box(Vector3(x0, H - 0.06, z0), Vector3(x1, H, z1), 8)
+
+func _mall_pillar(st: Dictionary, cell: float, H: float,
+		wb: Geom.Builder, tb: Geom.Builder) -> void:
+	var px := (float(int(st.get("x", 0))) + 0.5) * cell
+	var pz := (float(int(st.get("z", 0))) + 0.5) * cell
+	wb.box(Vector3(px - 0.26, 0, pz - 0.26), Vector3(px + 0.26, H, pz + 0.26))
+	tb.box(Vector3(px - 0.30, 0, pz - 0.30), Vector3(px + 0.30, 0.14, pz + 0.30))
+
+## 花池：贴店面隔墙，长边沿 z。value 低 8 位决定灌木的三团错位。
+func _mall_planter(st: Dictionary, cell: float, con: Geom.Builder,
+		leaf: Geom.Builder) -> void:
+	var px := int(st.get("x", 3))
+	# 花池中心贴在隔墙内侧：西翼墙线在 3*cell，东翼在 5*cell。
+	var wall := cell * 3.0 if px == 3 else cell * 5.0
+	var cx: float = wall + 0.95 if px == 3 else wall - 0.95
+	var z := float(int(st.get("z", 2))) * cell
+	var v := int(st.get("value", 0))
+	con.box(Vector3(cx - 0.42, 0.0, z - 0.80), Vector3(cx + 0.42, 0.52, z + 0.80))
+	con.box(Vector3(cx - 0.46, 0.52, z - 0.84), Vector3(cx + 0.46, 0.58, z + 0.84))
+	con.box(Vector3(cx - 0.36, 0.46, z - 0.74), Vector3(cx + 0.36, 0.52, z + 0.74))
+	leaf.box(Vector3(cx - 0.30, 0.58, z - 0.66), Vector3(cx + 0.30, 1.02, z + 0.66))
+	for k in range(3):
+		var ox := (float((v >> (k * 2)) & 3) - 1.5) * 0.16
+		var oz := (float((v >> (6 + k * 2)) & 3) - 1.5) * 0.22
+		leaf.box(Vector3(cx + ox - 0.16, 1.00, z + oz - 0.20),
+			Vector3(cx + ox + 0.16, 1.34 + float(k) * 0.10, z + oz + 0.20))
+
+## 商场长椅：座面 + 靠背 + 两只脚。value 决定靠背朝向。
+func _mall_bench(st: Dictionary, cell: float, wood: Geom.Builder) -> void:
+	var cx := (float(int(st.get("x", 0))) + 0.5) * cell
+	var cz := (float(int(st.get("z", 0))) + 0.5) * cell
+	var back_east := (int(st.get("value", 0)) & 1) == 0
+	wood.box(Vector3(cx - 0.95, 0.42, cz - 0.26), Vector3(cx + 0.95, 0.52, cz + 0.26))
+	var bx := cx + (0.90 if back_east else -0.90)
+	wood.box(Vector3(bx - 0.05, 0.52, cz - 0.95), Vector3(bx + 0.05, 0.96, cz + 0.95))
+	for lx in [cx - 0.78, cx + 0.78]:
+		wood.box(Vector3(lx - 0.04, 0.0, cz - 0.22), Vector3(lx + 0.04, 0.42, cz + 0.22))
+
+## 美食广场圆桌：柱脚 + 桌面 + 两只对置方凳。
+func _mall_table(st: Dictionary, cell: float, wood: Geom.Builder) -> void:
+	var cx := (float(int(st.get("x", 0))) + 0.5) * cell
+	var cz := (float(int(st.get("z", 0))) + 0.5) * cell
+	wood.box(Vector3(cx - 0.09, 0.0, cz - 0.09), Vector3(cx + 0.09, 0.74, cz + 0.09))
+	wood.box(Vector3(cx - 0.44, 0.74, cz - 0.44), Vector3(cx + 0.44, 0.80, cz + 0.44))
+	for dz in [-0.72, 0.72]:
+		wood.box(Vector3(cx - 0.20, 0.0, cz + dz - 0.20),
+			Vector3(cx + 0.20, 0.46, cz + dz + 0.20))
 
 func _field_features(holder: Node3D, data, mats: Dictionary, fb: Dictionary,
 		body: StaticBody3D) -> PackedVector3Array:
@@ -4629,7 +5119,7 @@ func _add_stains(holder: Node3D, data, cell: float) -> void:
 func _add_props(holder: Node3D, data, cell: float) -> void:
 	var lid := str(def.get("id", ""))
 	var fixtures := lid == "L0" or lid == "L1" or lid == "L7" or lid == "L9" \
-		or lid == "L10" or lid == "L11"
+		or lid == "L10" or lid == "L11" or lid == "L33"
 	var used_fixtures := _fixture_state() if fixtures else {}
 	for i in range(data.props.size()):
 		var pd: Dictionary = data.props[i]
@@ -5059,6 +5549,67 @@ func _make_fixture(id: String, data_collide: bool) -> Node3D:
 			f.label_key = "interact_memorial"
 			f.message_key = "l11_memorial_text"
 			f.sound = "world/page"
+		# ---- L33 无尽商场 ----
+		"l33_shutter":
+			f.shape = "shutter"
+			f.box = Vector3(4.05, 3.20, 0.24)
+			f.color = Color(0.40, 0.42, 0.44)
+			f.label_key = "interact_shutter"
+			f.message_key = "l33_msg_shutter"
+			f.collide = true
+			f.solid = true
+			f.sound = "world/creak_1"
+		"l33_fountain":
+			f.shape = "fountain"
+			f.box = Vector3(2.60, 0.95, 2.60)
+			f.color = Color(0.62, 0.63, 0.66)
+			f.label_key = "interact_mall_fountain"
+			f.message_key = "l33_msg_fountain"
+			f.collide = true
+			f.solid = true
+			f.sound = "world/drop"
+		"l33_dirsign":
+			f.shape = "dirsign"
+			f.box = Vector3(1.70, 2.30, 0.50)
+			f.color = Color(0.30, 0.32, 0.36)
+			f.label_key = "interact_dirsign"
+			f.message_key = "l33_msg_dirsign"
+			f.sound = "world/page"
+		"l33_cart":
+			f.shape = "cart"
+			f.box = Vector3(0.68, 1.02, 1.05)
+			f.color = Color(0.55, 0.57, 0.60)
+			f.label_key = "interact_cart"
+			f.msg_key = "l33_msg_cart"
+			f.loot = ["plastic", "cloth", "paper_pen"]
+			f.once = true
+			f.sound = "world/creak_2"
+		"l33_shelf":
+			f.model = "prop_shelf_steel"
+			f.box = Vector3(1.90, 2.00, 0.62)
+			f.color = Color(0.38, 0.40, 0.42)
+			f.label_key = "interact_shelf"
+			f.msg_key = "l33_msg_shelf"
+			f.loot = ["almond", "ration", "plastic", "cloth"]
+			f.once = true
+			f.sound = "world/creak_2"
+		"l33_counter":
+			f.shape = "shelf"
+			f.box = Vector3(2.20, 1.10, 0.80)
+			f.color = Color(0.45, 0.36, 0.26)
+			f.label_key = "interact_counter"
+			f.msg_key = "l33_msg_counter"
+			f.loot = ["ration", "almond", "water_bottle"]
+			f.once = true
+			f.sound = "world/page"
+		"l33_bin":
+			f.shape = "bin"
+			f.box = Vector3(0.56, 0.96, 0.56)
+			f.color = Color(0.30, 0.34, 0.31)
+			f.label_key = "interact_trash"
+			f.loot = ["cloth", "plastic"]
+			f.once = true
+			f.sound = "world/drop"
 		_:
 			return null
 	f.build()
