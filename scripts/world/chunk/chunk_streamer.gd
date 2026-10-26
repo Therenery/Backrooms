@@ -159,7 +159,9 @@ func _warmup() -> void:
 		for ed in def.get("entities", []):
 			kinds.append(str(ed.get("kind", "")))
 		if kit == "mountain":
+			# L93 的实体只来自帐篷：hound（dog）与 Wretch。
 			kinds.append("dog")
+			kinds.append("wretch")
 		for k in kinds:
 			var ks := str(k)
 			if ks == "" or seen_kinds.has(ks):
@@ -879,10 +881,23 @@ func _out_spike(f: Dictionary, mats: Dictionary, fb: Dictionary) -> void:
 	var r := float(f.get("radius", 0.2))
 	var sv := int(f.get("seed", 0))
 	var b := _ob("rock", mats, fb)
-	var tip := pos + Vector3(0, -h, 0) if t == "stalactite" else pos + Vector3(0, h, 0)
+	# 混乱生长的石尖：水平偏移按高度比例缩放，tip 仍留在 floor/ceil 之间。
+	var tilt: Vector2 = f.get("tilt", Vector2.ZERO)
+	var down := -1.0 if t == "stalactite" else 1.0
+	var dir := Vector3(tilt.x * h, down * h, tilt.y * h)
+	var tip := pos + dir
 	_add_cone(b, pos, tip, r, 7)
 	if t == "column":
 		_add_cone(b, tip, pos, r * 0.8, 7)
+	elif bool(f.get("branch", false)):
+		# 分叉短刺：沿主锥 55% 处斜出一根，给剪影加锯齿感。
+		var mid := pos + dir * 0.55
+		var side := Vector3(dir.z, 0.0, -dir.x)
+		if side.length_squared() < 0.0001:
+			side = Vector3.RIGHT
+		side = side.normalized()
+		var bdir := (side * 0.95 + dir.normalized() * 0.55).normalized()
+		_add_cone(b, mid, mid + bdir * h * 0.42, r * 0.55, 6)
 
 func _out_fungus(f: Dictionary, mats: Dictionary, fb: Dictionary) -> void:
 	var pos: Vector3 = f.get("pos", Vector3.ZERO)

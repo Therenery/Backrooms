@@ -398,6 +398,10 @@ static func _build_cave(d, def: Dictionary, seed: int, cx: int, cz: int) -> void
 					"pos": Vector3(lx2, ceil_y, lz2),
 					"radius": _rangef(st, 0.10, 0.38),
 					"height": h,
+					# 原页的 stalagspike 会朝混乱方向生长，还会分叉成锯齿。
+					# 水平偏移压在 0.32 倍高度内，石尖仍然留在净空里。
+					"tilt": Vector2(_rangef(st, -0.32, 0.32), _rangef(st, -0.32, 0.32)),
+					"branch": _chance(st, 0.18),
 					"seed": _rnd(st) & 0xFFFF,
 				})
 			if do_stag:
@@ -407,6 +411,8 @@ static func _build_cave(d, def: Dictionary, seed: int, cx: int, cz: int) -> void
 					"pos": Vector3(lx2, floor_y, lz2),
 					"radius": _rangef(st, 0.08, 0.30),
 					"height": h2,
+					"tilt": Vector2(_rangef(st, -0.32, 0.32), _rangef(st, -0.32, 0.32)),
+					"branch": _chance(st, 0.18),
 					"seed": _rnd(st) & 0xFFFF,
 				})
 			if do_col and gap > 3.4:
@@ -415,6 +421,8 @@ static func _build_cave(d, def: Dictionary, seed: int, cx: int, cz: int) -> void
 					"pos": Vector3(lx2, floor_y, lz2),
 					"radius": _rangef(st, 0.18, 0.34),
 					"height": gap,
+					"tilt": Vector2(_rangef(st, -0.22, 0.22), _rangef(st, -0.22, 0.22)),
+					"branch": false,
 					"seed": _rnd(st) & 0xFFFF,
 				})
 	# 塌方堆：一组堆在一起的碎石与石板。
@@ -662,7 +670,9 @@ static func _build_mountain(d, def: Dictionary, seed: int, cx: int, cz: int) -> 
 			d.entity = true
 			d.entity_cell = Vector2i(
 				clampi(int(lx5 / cell), 0, 7), clampi(int(lz5 / cell), 0, 7))
-			d.entity_kind = "dog"
+			# 原页只允许帐篷里出现实体：hound 与 Wretch 共占 30%，
+			# 这里按 7:3 分配。帐外的雪坡上不会再刷任何实体。
+			d.entity_kind = "wretch" if _chance(st, 0.30) else "dog"
 	if _chance(st, 0.045):
 		var lx6 := _rangef(st, 2.0, size - 2.0)
 		var lz6 := _rangef(st, 2.0, size - 2.0)
@@ -993,7 +1003,10 @@ static func _place_generic(d, def: Dictionary, seed: int, cx: int, cz: int) -> v
 			"surface": surf,
 		})
 	# 实体：几何层已经标了 kind 的块不再重复掷骰。
-	if not d.entity and (cx != 0 or cz != 0) and _chance(st, 0.002):
+	# L93 的实体只能来自帐篷（原页写「All discovered entities ... perish in Level 93」，
+	# Smilers / Howlers 之类非实体也不会刷新）。雪坡上不补掷。
+	if str(d.outdoor_kit) != "mountain" and not d.entity \
+			and (cx != 0 or cz != 0) and _chance(st, 0.002):
 		d.entity = true
 		d.entity_cell = _pick_walk_cell(st)
 		d.entity_kind = _pick_entity(def, st, ["smiler", "deathmoth", "faceling"])
