@@ -18,6 +18,10 @@ const RECIPES := [
 	{"out": "smiler_spray", "n": 1, "shapeless": ["almond", "firesalt", "plastic"], "table": true},
 	# 合成台套件：塑件 + 电子件凑合一台折叠工作台
 	{"out": "crafting_kit", "n": 1, "shapeless": ["plastic", "plastic", "plastic", "electronics"], "table": false},
+	# 木料 + 钉子也能钉一张：L0 的纸箱、木箱里正缺这种材料出口
+	{"out": "crafting_kit", "n": 1, "shapeless": ["wood", "wood", "nails", "nails"], "table": false},
+	# BackOS 要装进一台能开机的机器：旧笔记本 + 系统盘 = Object 93
+	{"out": "obj93", "n": 1, "shapeless": ["laptop", "backos"], "table": true},
 	# 火盐提纯：2 火药 + 酒精（瞎捣鼓出的粗火盐）
 	{"out": "firesalt", "n": 3, "shapeless": ["gunpowder", "gunpowder", "alcohol"], "table": true},
 	# 雷管组合：电子件 + 火药
