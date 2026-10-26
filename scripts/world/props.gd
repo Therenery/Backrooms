@@ -476,6 +476,8 @@ class Fixture extends Prop:
 	var collide := false
 	var color := Color(0.5, 0.5, 0.5)
 	var sound := ""
+	# 同尺寸碰撞盒共享资源。海面上每块都要建几件，BoxShape3D 的分配不值得重复。
+	static var _box_cache := {}
 
 	func build() -> void:
 		var attached := false
@@ -485,32 +487,165 @@ class Fixture extends Prop:
 				add_child(r["node"])
 				attached = true
 		if not attached:
-			if shape == "bucket":
-				var body := MeshInstance3D.new()
-				var cyl := CylinderMesh.new()
-				cyl.top_radius = 0.23
-				cyl.bottom_radius = 0.18
-				cyl.height = 0.36
-				body.mesh = cyl
-				body.material_override = Geom.plain_material("l0fix_bucket", color, 0.62)
-				body.position.y = 0.18
-				add_child(body)
-				add_child(Props.box_mesh(Vector3(0.035, 0.85, 0.035),
-					Geom.plain_material("l0fix_mop", Color(0.52, 0.42, 0.28), 0.9),
-					Vector3(0.16, 0.62, 0.02)))
-			else:
-				add_child(Props.box_mesh(box, Geom.plain_material("l0fix_" + model, color, 0.9),
-					Vector3(0, box.y * 0.5, 0)))
+			match shape:
+				"bucket":
+					var body := MeshInstance3D.new()
+					var cyl := CylinderMesh.new()
+					cyl.top_radius = 0.23
+					cyl.bottom_radius = 0.18
+					cyl.height = 0.36
+					body.mesh = cyl
+					body.material_override = Geom.plain_material("l0fix_bucket", color, 0.62)
+					body.position.y = 0.18
+					add_child(body)
+					add_child(Props.box_mesh(Vector3(0.035, 0.85, 0.035),
+						Geom.plain_material("l0fix_mop", Color(0.52, 0.42, 0.28), 0.9),
+						Vector3(0.16, 0.62, 0.02)))
+				"debris":
+					_build_debris()
+				"buoy":
+					_build_buoy()
+				"cable":
+					_build_cable()
+				"hatch":
+					_build_hatch()
+				"bones":
+					_build_bones()
+				"vent":
+					_build_vent()
+				_:
+					add_child(Props.box_mesh(box, Geom.plain_material("l0fix_" + model, color, 0.9),
+						Vector3(0, box.y * 0.5, 0)))
 		var cs := CollisionShape3D.new()
-		var b := BoxShape3D.new()
-		b.size = box + Vector3(0.18, 0.12, 0.18)
-		cs.shape = b
+		cs.shape = _box_shared(box + Vector3(0.18, 0.12, 0.18))
 		cs.position = Vector3(0, box.y * 0.5, 0)
 		add_child(cs)
 		collision_layer = Geom.LAYER_INTERACT
 		collision_mask = 0
 		monitoring = false
 		monitorable = true
+
+	static func _box_shared(size: Vector3) -> BoxShape3D:
+		var k := "%.3f/%.3f/%.3f" % [size.x, size.y, size.z]
+		var b: BoxShape3D = _box_cache.get(k)
+		if b == null:
+			b = BoxShape3D.new()
+			b.size = size
+			_box_cache[k] = b
+		return b
+
+	func _l7_mat(key: String, col: Color, rough := 0.85, emit := 0.0) -> StandardMaterial3D:
+		return Geom.plain_material("l7fix_" + key, col, rough, emit)
+
+	## 把若干盒子合成一个网格节点。纯色材质不需要切线和 UV，
+	## 走 Builder 的快路径；每件陈设从 3~6 个节点降到 1 个。
+	func _merged_boxes(b: Geom.Builder, key: String, col: Color, rough := 0.85) -> void:
+		b.want_tangents = false
+		b.want_uv = false
+		add_child(b.build(_l7_mat(key, col, rough)))
+
+	## 漂浮的木板与桶：几块错开的板子，泡水后颜色发暗。
+	func _build_debris() -> void:
+		var b := Geom.Builder.new()
+		b.box_rot(Vector3(0.0, 0.10, 0.0), Vector3(0.92, 0.07, 0.20), 0.42)
+		b.box_rot(Vector3(0.06, 0.18, 0.10), Vector3(0.66, 0.06, 0.17), -0.68)
+		b.box_rot(Vector3(-0.24, 0.14, 0.16), Vector3(0.34, 0.28, 0.26), 0.80)
+		_merged_boxes(b, "debris_wood", color, 0.92)
+
+	## 航标浮筒：橙色球体 + 短杆 + 顶部冷光灯。
+	func _build_buoy() -> void:
+		var body := MeshInstance3D.new()
+		var sm := SphereMesh.new()
+		sm.radius = 0.30
+		sm.height = 0.60
+		body.mesh = sm
+		body.material_override = _l7_mat("buoy_body", color, 0.55)
+		body.position.y = 0.32
+		add_child(body)
+		var pole := MeshInstance3D.new()
+		var cyl := CylinderMesh.new()
+		cyl.top_radius = 0.045
+		cyl.bottom_radius = 0.055
+		cyl.height = 0.52
+		pole.mesh = cyl
+		pole.material_override = _l7_mat("buoy_pole", Color(0.24, 0.24, 0.22), 0.60)
+		pole.position.y = 0.66
+		add_child(pole)
+		var lamp := MeshInstance3D.new()
+		var ls := SphereMesh.new()
+		ls.radius = 0.055
+		ls.height = 0.11
+		lamp.mesh = ls
+		lamp.material_override = _l7_mat("buoy_lamp", Color(0.55, 0.85, 1.0), 0.40, 1.40)
+		lamp.position.y = 0.95
+		add_child(lamp)
+
+	## 漂浮的缆绳：三圈错开、微微倾斜的黑色线圈。网格资源复用一份。
+	func _build_cable() -> void:
+		var mat := _l7_mat("cable", color, 0.86)
+		var tm := TorusMesh.new()
+		tm.inner_radius = 0.22
+		tm.outer_radius = 0.30
+		for k in range(3):
+			var ti := MeshInstance3D.new()
+			ti.mesh = tm
+			ti.material_override = mat
+			ti.position = Vector3(0.0, 0.07 + float(k) * 0.10, 0.0)
+			ti.rotation = Vector3(0.35 * float(k), float(k) * 0.7, 0.12)
+			ti.scale = Vector3.ONE * (1.0 + 0.18 * float(k))
+			add_child(ti)
+
+	## 沉在海底的舱门：厚边框 + 盖板 + 拉杆。
+	func _build_hatch() -> void:
+		var b := Geom.Builder.new()
+		b.box_rot(Vector3(0.0, 0.025, 0.0), Vector3(1.02, 0.05, 1.02), 0.0)
+		b.box_rot(Vector3(0.0, 0.10, 0.0), Vector3(0.88, 0.11, 0.88), 0.03)
+		b.box_rot(Vector3(0.06, 0.18, 0.10), Vector3(0.30, 0.05, 0.07), 0.0)
+		_merged_boxes(b, "hatch", color, 0.72)
+
+	## 人形/鱼类骸骨：脊骨、四根肋骨、一个头骨。
+	func _build_bones() -> void:
+		var b := Geom.Builder.new()
+		b.box_rot(Vector3(0.0, 0.06, 0.0), Vector3(0.05, 0.05, 0.78), 0.0)
+		for k in range(4):
+			b.box_rot(Vector3(0.0, 0.10 + float(k) * 0.07, -0.26 + float(k) * 0.17),
+				Vector3(0.62 - float(k) * 0.06, 0.045, 0.05), 0.10 * float(k))
+		_merged_boxes(b, "bone", color, 0.88)
+		var skull := MeshInstance3D.new()
+		var ss := SphereMesh.new()
+		ss.radius = 0.13
+		ss.height = 0.20
+		skull.mesh = ss
+		skull.material_override = _l7_mat("bone", color, 0.88)
+		skull.position = Vector3(0.0, 0.13, -0.46)
+		add_child(skull)
+
+	## 冒泡的焦油喷口：黑色石圈 + 中央孔 + 少量上升气泡。
+	func _build_vent() -> void:
+		var b := Geom.Builder.new()
+		b.box_rot(Vector3(0.0, 0.07, 0.0), Vector3(0.86, 0.14, 0.86), 0.0)
+		b.box_rot(Vector3(0.0, 0.10, 0.0), Vector3(0.36, 0.16, 0.36), 0.0)
+		_merged_boxes(b, "vent", color, 0.95)
+		var p := CPUParticles3D.new()
+		p.amount = 5
+		p.lifetime = 2.2
+		p.emitting = true
+		p.direction = Vector3.UP
+		p.spread = 14.0
+		p.gravity = Vector3(0.0, 0.45, 0.0)
+		p.initial_velocity_min = 0.18
+		p.initial_velocity_max = 0.32
+		p.scale_amount_min = 0.02
+		p.scale_amount_max = 0.05
+		p.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
+		p.emission_sphere_radius = 0.16
+		p.position = Vector3(0.0, 0.12, 0.0)
+		var sm := SphereMesh.new()
+		sm.radius = 0.030
+		sm.height = 0.060
+		p.mesh = sm
+		p.material_override = _l7_mat("vent_bubble", Color(0.55, 0.78, 0.80), 0.25, 0.50)
+		add_child(p)
 
 	func interact(p) -> void:
 		if not enabled or (used and once):

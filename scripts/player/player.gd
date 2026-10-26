@@ -22,6 +22,13 @@ const RUN_SPEED := 5.6
 const CROUCH_SPEED := 1.7
 const FLY_SPEED := 9.0
 const JUMP_VEL := 4.8
+## L7 游泳：横向速度低于走路，垂直靠跳跃/蹲伏控制。
+const SWIM_SPEED := 2.2
+const SWIM_RUN := 3.5
+const SWIM_UP := 2.3
+const SWIM_DOWN := 2.3
+## Wiki 原文：空气允许屏息约 30 分钟。这里按秒计。
+const BREATH_MAX := 1800.0
 const INV_MAIN := 27
 const INV_HOT := 9
 const INV_PACK := 9          # 背上双肩包后解锁的扩展格
@@ -39,6 +46,14 @@ var light_charge := 0.0      # 手持光源剩余时间（打火机/荧光棒）
 var phone_light := false
 var battery := 100.0         # 个人设备电量
 var net_timer := 0.0
+## L7 水下状态：屏息余量、相机环境覆盖、入水/出水边沿。
+var breath := BREATH_MAX
+var underwater := false
+var swimming := false
+var _uw_env: Environment = null
+var _breath_warn_low := false
+var _breath_warn_crit := false
+var _was_underwater := 0.0
 
 # 这些节点在 scenes/player/player.tscn 里；_ready() 时按路径取。
 # 取不到就代码生成（回退路径，见 _build_nodes）。
@@ -414,11 +429,14 @@ func _physics_process(delta: float) -> void:
 
 	if flying or spectator:
 		_fly_move(delta)
+	elif _swim_ready():
+		_swim_move(delta)
 	else:
 		_walk_move(delta)
 	move_and_slide()
 	_guard_bounds()
 	speed2d = Vector2(velocity.x, velocity.z).length()
+	_tick_water(delta)
 	_tick_stats(delta)
 	_head_bob(delta)
 	_tick_camera_feel(delta)
@@ -468,6 +486,7 @@ func _input_dir() -> Vector3:
 	return d
 
 func _walk_move(delta: float) -> void:
+	swimming = false
 	var dir := _input_dir()
 	var want_run := Input.is_action_pressed("sprint") and Game.stamina > 1.0
 	crouched = Input.is_action_pressed("crouch")
@@ -502,6 +521,7 @@ func _walk_move(delta: float) -> void:
 	head.position.y = lerpf(head.position.y, 1.05 if crouched else 1.68, 0.15)
 
 func _fly_move(delta: float) -> void:
+	swimming = false
 	var dir := _input_dir().normalized()
 	var up := 0.0
 	if Input.is_action_pressed("jump"):
@@ -514,13 +534,144 @@ func _fly_move(delta: float) -> void:
 	if velocity.length() < 0.01:
 		velocity = Vector3.ZERO
 
+# =====================================================================================
+# L7 游泳 / 水下状态
+# =====================================================================================
+
+func _level_def() -> Dictionary:
+	var lvl = get_tree().get_first_node_in_group("level")
+	if lvl == null:
+		return {}
+	var d = lvl.get("def")
+	return d if d is Dictionary else {}
+
+func _water_y() -> float:
+	var lvl = get_tree().get_first_node_in_group("level")
+	if lvl == null or not lvl.has_meta("water_y"):
+		return -1.0e20
+	return float(lvl.get_meta("water_y"))
+
+## 身体没入水中且脚离开地面时切换到游泳。站在海床/坡道上仍走原来的
+## 行走逻辑（水中减速已在 _walk_move 里处理），避免浮力把人顶离地面。
+func _swim_ready() -> bool:
+	if not bool(_level_def().get("swim", false)):
+		return false
+	var wy := _water_y()
+	if wy < -1.0e19:
+		return false
+	if is_on_floor():
+		return false
+	return global_position.y < wy - 0.10
+
+func _swim_move(delta: float) -> void:
+	swimming = true
+	crouched = false
+	var dir := _input_dir()
+	var want_run := Input.is_action_pressed("sprint") and Game.stamina > 1.0 and not ui_locked
+	var speed := SWIM_RUN if want_run else SWIM_SPEED
+	if dir.length() > 0.01 and not ui_locked:
+		dir = dir.normalized()
+		velocity.x = move_toward(velocity.x, dir.x * speed, 6.0 * delta)
+		velocity.z = move_toward(velocity.z, dir.z * speed, 6.0 * delta)
+		Game.add_stat("stamina", (-7.0 if want_run else 4.0) * delta)
+	else:
+		velocity.x = move_toward(velocity.x, 0.0, 2.2 * delta)
+		velocity.z = move_toward(velocity.z, 0.0, 2.2 * delta)
+		Game.add_stat("stamina", 8.0 * delta)
+	var vy_target := 0.45
+	if Input.is_action_pressed("jump"):
+		vy_target = SWIM_UP
+	if Input.is_action_pressed("crouch"):
+		vy_target = -SWIM_DOWN
+	velocity.y = move_toward(velocity.y, vy_target, 4.5 * delta)
+	# 浮力上限：脚最多升到水面下 1.12 m，头肩留在水面上换气。
+	var wy := _water_y()
+	if wy > -1.0e19 and global_position.y > wy - 1.12 and velocity.y > 0.0:
+		velocity.y = 0.0
+	var cap_shape := cap.shape as CapsuleShape3D
+	cap_shape.height = lerpf(cap_shape.height, 1.8, 0.2)
+	cap.position.y = cap_shape.height * 0.5
+	head.position.y = lerpf(head.position.y, 1.68, 0.15)
+
+func _tick_water(delta: float) -> void:
+	var d := _level_def()
+	if not bool(d.get("swim", false)):
+		if underwater:
+			underwater = false
+			_apply_underwater(false)
+		return
+	var wy := _water_y()
+	var uw := wy > -1.0e19 and cam != null and cam.global_position.y < wy
+	if uw != underwater:
+		underwater = uw
+		_apply_underwater(uw)
+		if uw:
+			_was_underwater = 0.0
+		elif _was_underwater > 1.2:
+			# 上浮到水面才允许换气，入水前的那口气已经用掉了。
+			Audio.play_at_player("breath/in_1", -8.0)
+	if uw:
+		_was_underwater += delta
+		breath = maxf(breath - delta, 0.0)
+		if breath <= 120.0 and not _breath_warn_low:
+			_breath_warn_low = true
+			Game.msg(L.t("l7_breath_low"), Color(0.65, 0.85, 0.95))
+		if breath <= 30.0 and not _breath_warn_crit:
+			_breath_warn_crit = true
+			Game.msg(L.t("l7_breath_critical"), Color(1.0, 0.55, 0.35))
+		if breath <= 0.0:
+			# 原文只说屏息约 30 分钟，没有写缺氧伤害；这里只压理智，不扣血。
+			Game.add_stat("sanity", -1.6 * delta)
+		get_tree().call_group("hud", "set_breath", breath, true)
+	else:
+		if breath < BREATH_MAX:
+			breath = minf(BREATH_MAX, breath + 8.0 * delta)
+		_breath_warn_low = false
+		_breath_warn_crit = false
+		get_tree().call_group("hud", "set_breath", breath, false)
+
+## 入水/出水一次性的视觉、音频与 HUD 切换。相机环境覆盖只在水下生效，
+## 出水面立刻恢复 WorldEnvironment，避免把整层的雾和天空一起带出水面。
+func _apply_underwater(on: bool) -> void:
+	if cam != null:
+		if on:
+			if _uw_env == null:
+				_uw_env = _make_uw_env()
+			cam.environment = _uw_env
+		else:
+			cam.environment = null
+	Audio.set_underwater(on)
+	get_tree().call_group("hud", "set_underwater", on)
+
+func _make_uw_env() -> Environment:
+	var e := Environment.new()
+	e.background_mode = Environment.BG_COLOR
+	e.background_color = Color(0.012, 0.055, 0.075)
+	e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	e.ambient_light_color = Color(0.12, 0.28, 0.34)
+	e.ambient_light_energy = 0.60
+	e.tonemap_mode = Environment.TONE_MAPPER_ACES
+	e.tonemap_exposure = 0.90
+	e.tonemap_white = 1.25
+	e.fog_enabled = true
+	e.fog_light_color = Color(0.025, 0.100, 0.130)
+	e.fog_density = 0.085
+	e.fog_aerial_perspective = 0.0
+	e.fog_sky_affect = 0.0
+	e.ssr_enabled = true
+	e.glow_enabled = true
+	e.glow_intensity = 0.30
+	e.adjustment_enabled = true
+	e.adjustment_brightness = Settings.gamma_to_brightness()
+	return e
+
 var _bob_t := 0.0
 var _footstep_timer := 0.0
 var _heart_cd := 0.0    # 下一次心跳
 var _breath_cd := 0.0   # 下一次喘息
 
 func _tick_footstep(delta: float) -> void:
-	if flying or Game.is_spectator() or not is_on_floor():
+	if underwater or flying or Game.is_spectator() or not is_on_floor():
 		_footstep_timer = 0.0
 		return
 	if speed2d < 0.25:

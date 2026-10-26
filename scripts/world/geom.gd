@@ -1628,6 +1628,34 @@ class Builder:
 		if faces & 32:  # -Z
 			quad(Vector3(x0, y0, z0), Vector3(x1, y0, z0), Vector3(x1, y1, z0), Vector3(x0, y1, z0), Vector3(0, 0, -1))
 
+	## 绕 Y 轴旋转的长方体。小陈设把几块板/框合成一个网格时用得到。
+	func box_rot(center: Vector3, size: Vector3, yaw: float, faces := 63) -> void:
+		var h := size * 0.5
+		var rot := Basis(Vector3.UP, yaw)
+		var c := PackedVector3Array()
+		c.resize(8)
+		var k := 0
+		for sx in range(2):
+			var lx := -h.x if sx == 0 else h.x
+			for sy in range(2):
+				var ly := -h.y if sy == 0 else h.y
+				for sz in range(2):
+					var lz := -h.z if sz == 0 else h.z
+					c[k] = center + rot * Vector3(lx, ly, lz)
+					k += 1
+		if faces & 1:
+			quad(c[4], c[5], c[7], c[6], rot * Vector3(1, 0, 0))
+		if faces & 2:
+			quad(c[1], c[0], c[2], c[3], rot * Vector3(-1, 0, 0))
+		if faces & 4:
+			quad(c[2], c[6], c[7], c[3], rot * Vector3(0, 1, 0))
+		if faces & 8:
+			quad(c[1], c[5], c[4], c[0], rot * Vector3(0, -1, 0))
+		if faces & 16:
+			quad(c[5], c[1], c[3], c[7], rot * Vector3(0, 0, 1))
+		if faces & 32:
+			quad(c[0], c[4], c[6], c[2], rot * Vector3(0, 0, -1))
+
 	func is_empty() -> bool:
 		return verts.is_empty()
 

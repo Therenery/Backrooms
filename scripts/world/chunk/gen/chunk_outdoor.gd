@@ -943,7 +943,7 @@ static func _pick_entity(def: Dictionary, st: Array, fallback: Array) -> String:
 ## 切出点朝向：洞穴地板、山壁、抽象空间的空气。
 static func _tear_surface(kit: String) -> String:
 	match kit:
-		"cave":
+		"cave", "ocean":
 			return "floor"
 		"mountain":
 			return "wall"
