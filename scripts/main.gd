@@ -493,6 +493,8 @@ func request_travel(target: String, method := "noclip") -> void:
 		await _load_level(target)
 		if method == "door":
 			Audio.play_at_player("door/close_" + str(randi_range(1, 4)))
+		if player != null and is_instance_valid(player):
+			SubtitleFeed.say("sub_travel", player.global_position)
 		get_tree().call_group("hud", "fade_in")
 		await get_tree().create_timer(0.45).timeout
 		travel_lock = false

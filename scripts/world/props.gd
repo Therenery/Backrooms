@@ -1205,7 +1205,7 @@ class FirePatch extends Node3D:
 			var g: Node = ml.root.get_node_or_null("Game") if (ml and ml.root) else null
 			if pl and pl.global_position.distance_to(global_position) < 1.2 \
 					and g != null and not g.is_creative() and not g.is_spectator():
-				pl.hurt(4.0 * g.diff_scale_damage(), "fire")
+				pl.hurt(4.0 * g.diff_scale_damage(), "fire", global_position)
 			for e_raw in get_tree().get_nodes_in_group("damageable"):
 				var e = e_raw
 				if e.global_position.distance_to(global_position) < 1.4:

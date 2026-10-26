@@ -197,6 +197,15 @@ func _rebuild(box: VBoxContainer) -> void:
 		Audio.play_ui("switch")
 		Settings.set_val("tutorial", on))
 	box.add_child(tu)
+	# 字幕（无障碍）：默认关；关闭时 SubtitleFeed 不建任何节点
+	var sub := CheckBox.new()
+	sub.text = L.t("set_subtitles")
+	sub.button_pressed = Settings.subtitles
+	sub.tooltip_text = L.t("set_subtitles_hint")
+	sub.toggled.connect(func(on):
+		Audio.play_ui("switch")
+		Settings.set_val("subtitles", on))
+	box.add_child(sub)
 
 	# 键位
 	box.add_child(_sec(L.t("set_controls")))
