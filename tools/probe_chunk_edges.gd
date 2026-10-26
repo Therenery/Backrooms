@@ -3,6 +3,7 @@ extends SceneTree
 ## 门洞位置、墙体开合、可达性完全一致。
 ##
 ## 用法：godot --headless --path . --script res://tools/probe_chunk_edges.gd
+## 可选用户参数：-- --level L3（默认 L0）
 ## 退出码 0 = 全部通过。
 
 const Grid := preload("res://scripts/world/chunk/chunk_grid.gd")
@@ -30,7 +31,13 @@ func _process(_delta: float) -> bool:
 	if done:
 		return true
 	done = true
-	var def: Dictionary = root.get_node("Levels").get_def("L0")
+	# 支持指定层（默认 L0，保持原有行为）。
+	var uargs := OS.get_cmdline_user_args()
+	var level_id := "L0"
+	var ui := uargs.find("--level")
+	if ui >= 0 and ui + 1 < uargs.size():
+		level_id = str(uargs[ui + 1])
+	var def: Dictionary = root.get_node("Levels").get_def(level_id)
 	var seed := 20261026
 	# 固定随机序列，保证每次跑的是同一批接缝（探针自己也要可复现）。
 	var h := 0x1234567
@@ -108,8 +115,8 @@ func _process(_delta: float) -> bool:
 			print("  FAIL reverse edge mismatch at axis=%d (%d,%d)" % [axis, ex, ez])
 
 	_ok(bad == 0, "%d edges, %d bad" % [checked, bad])
-	print("[edges] edges=%d axis_ns=%d axis_ew=%d gates=%d avg_gates=%.2f bad=%d" %
-		[checked, axis_count[1], axis_count[0], total_gates,
+	print("[edges] level=%s edges=%d axis_ns=%d axis_ew=%d gates=%d avg_gates=%.2f bad=%d" %
+		[level_id, checked, axis_count[1], axis_count[0], total_gates,
 		float(total_gates) / float(maxi(checked, 1)), bad])
 	print("PROBE edges %s" % ("PASS" if fails == 0 else "FAIL"))
 	quit(0 if fails == 0 else 1)

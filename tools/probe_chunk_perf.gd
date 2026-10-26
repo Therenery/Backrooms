@@ -23,7 +23,13 @@ func _process(_delta: float) -> bool:
 	if _stage == 0:
 		_stage = 1
 		var lv_db = root.get_node_or_null("Levels")
-		_def = lv_db.get_def("L0")
+		# 支持指定层（默认 L0，保持原有行为）。
+		var uargs := OS.get_cmdline_user_args()
+		var level_id := "L0"
+		var ui := uargs.find("--level")
+		if ui >= 0 and ui + 1 < uargs.size():
+			level_id = str(uargs[ui + 1])
+		_def = lv_db.get_def(level_id)
 		_lv = Node3D.new()
 		_lv.set_script(load("res://scripts/world/level.gd"))
 		_lv.setup(_def, 20261026)
@@ -90,8 +96,8 @@ func _report() -> void:
 			over25 += 1
 	var cm = _lv.chunk_mgr
 	var st: Dictionary = cm.build_stats()
-	print("[perf] walk=%.0fm frames=%d avg=%.3fms p50=%.3fms p99=%.3fms max=%.3fms over25ms=%d" %
-		[_dist, n, avg, p50, p99, mx, over25])
+	print("[perf] level=%s walk=%.0fm frames=%d avg=%.3fms p50=%.3fms p99=%.3fms max=%.3fms over25ms=%d" %
+		[str(_def.get("id", "?")), _dist, n, avg, p50, p99, mx, over25])
 	print("[perf] chunk_build n=%d avg=%.2fms p99=%.2fms max=%.2fms" %
 		[int(st["n"]), float(st["avg"]), float(st["p99"]), float(st["max"])])
 	print("[perf] peak_nodes=%d max_active=%d final_active=%d" %
