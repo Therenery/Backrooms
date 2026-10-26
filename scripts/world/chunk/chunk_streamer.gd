@@ -336,6 +336,8 @@ func _populate(holder: Node3D, data) -> Dictionary:
 	_build_wall_cols(wb, tb, holder, data, cell, H)
 	_build_structures(wb, tb, holder, data, cell, H)
 	_mark("walls")
+	_build_l0_details(holder, data, cell, H)
+	_mark("l0detail")
 
 	# 吊顶 T 型龙骨。灯盘壳体也并进 beam builder，省 draw call。
 	for i in range(Grid.CHUNK_CELLS + 1):
@@ -633,6 +635,131 @@ func _build_structures(wb: Geom.Builder, tb: Geom.Builder,
 			hb.box(Vector3(hx - 0.72, H - 0.030, hz - 0.55), Vector3(hx + 0.72, H - 0.008, hz + 0.55))
 			_add_builder(holder, hb)
 
+## L0 墙面/地面细部：插座、通风口、告示牌、荧光灯、湿地毯。
+## 墙面小件按材质合并成 2~3 个 mesh；交互用不可见的 Area3D，避免每件一个 draw call。
+func _build_l0_details(holder: Node3D, data, cell: float, H: float) -> void:
+	var plate_b := Geom.Builder.new()
+	plate_b.mat = _mats["socket"]
+	plate_b.want_tangents = false
+	var metal_b := Geom.Builder.new()
+	metal_b.mat = _mats["detail"]
+	metal_b.want_tangents = false
+	var dark_b := Geom.Builder.new()
+	dark_b.mat = _mats["detail_dark"]
+	dark_b.want_tangents = false
+	var sign_keys := ["l0_sign_wet", "l0_sign_staff", "l0_sign_exit"]
+	for st in data.structures:
+		var kind := str(st.get("type", ""))
+		var x := int(st.get("x", 0))
+		var z := int(st.get("z", 0))
+		if kind == "l0_lamp":
+			# 灯管本体已经由灯位建好，这里只给一盏可走近查看的交互盒。
+			var lp := Grid.local_cell_center(Vector2i(x, z), def)
+			var lamp := PropsScript.l0_detail("lamp", "interact_lamp", "l0_inspect_lamp", "",
+				Vector3(1.45, 0.55, 0.95))
+			lamp.position = lp + Vector3(0, H - 0.32, 0)
+			holder.add_child(lamp)
+			continue
+		if kind == "l0_carpet":
+			_add_damp_carpet(holder, data, Vector2i(x, z), cell)
+			continue
+		if kind != "l0_socket" and kind != "l0_vent" and kind != "l0_sign":
+			continue
+		var axis := int(st.get("axis", 0))
+		var face := int(st.get("value", 1))
+		if face == 0:
+			face = 1
+		var nrm := Vector3(0, 0, float(face)) if axis == 0 else Vector3(float(face), 0, 0)
+		var tan := Vector3(1, 0, 0) if axis == 0 else Vector3(0, 0, 1)
+		var surf := Vector3((float(x) + 0.5) * cell, 0.0, float(z) * cell) \
+			if axis == 0 else Vector3(float(x) * cell, 0.0, (float(z) + 0.5) * cell)
+		surf += nrm * (WALL_T * 0.5)
+		var area_center := surf
+		var area_size := Vector3(0.54, 0.52, 0.54)
+		var label_key := ""
+		var inspect_key := ""
+		var sign_key := ""
+		match kind:
+			"l0_socket":
+				# 86 型面板：9 × 12 厘米，两个插孔在下半部。
+				_detail_box(plate_b, surf, tan, nrm, 0.09, 0.12, 0.27, 0.010)
+				_detail_box(dark_b, surf, tan, nrm, 0.020, 0.030, 0.312, 0.006, 0.007, -0.017)
+				_detail_box(dark_b, surf, tan, nrm, 0.020, 0.030, 0.312, 0.006, 0.007, 0.017)
+				area_center = surf + nrm * 0.16 + Vector3(0, 0.34, 0)
+				label_key = "interact_socket"
+				inspect_key = "l0_inspect_socket"
+			"l0_vent":
+				# 回风格栅：外框 + 深色内腔 + 四条叶片，离地约 2.4 米。
+				var vy := H - 0.72
+				_detail_box(metal_b, surf, tan, nrm, 0.50, 0.30, vy, 0.020)
+				_detail_box(dark_b, surf, tan, nrm, 0.42, 0.22, vy + 0.04, 0.008, 0.008)
+				for k in range(4):
+					_detail_box(metal_b, surf, tan, nrm, 0.42, 0.022,
+						vy + 0.06 + float(k) * 0.045, 0.014, 0.014)
+				area_center = surf + nrm * 0.18 + Vector3(0, vy + 0.15, 0)
+				area_size = Vector3(0.62, 0.55, 0.62)
+				label_key = "interact_vent"
+				inspect_key = "l0_inspect_vent"
+			"l0_sign":
+				_detail_box(metal_b, surf, tan, nrm, 0.52, 0.20, 1.36, 0.014)
+				var hv := Grid.hash_u32(seed, data.cx * 131 + x, data.cz * 17 + z, 0x5105A1)
+				sign_key = str(sign_keys[hv % sign_keys.size()])
+				area_center = surf + nrm * 0.16 + Vector3(0, 1.46, 0)
+				area_size = Vector3(0.60, 0.46, 0.60)
+				label_key = "interact_sign"
+		var node := PropsScript.l0_detail(kind, label_key, inspect_key, sign_key, area_size)
+		node.position = area_center
+		holder.add_child(node)
+		if kind == "l0_sign":
+			var lb := PropsScript.make_label3d(_lang_text(sign_key), 26, Color(0.90, 0.88, 0.80))
+			lb.billboard = BaseMaterial3D.BILLBOARD_DISABLED
+			lb.double_sided = false
+			lb.pixel_size = 0.0016
+			lb.outline_size = 2
+			lb.position = -nrm * 0.152
+			if axis == 0:
+				lb.rotation.y = 0.0 if face > 0 else PI
+			else:
+				lb.rotation.y = PI * 0.5 if face > 0 else -PI * 0.5
+			node.add_child(lb)
+	_add_builder(holder, plate_b)
+	_add_builder(holder, metal_b)
+	_add_builder(holder, dark_b)
+
+## 按墙面局部坐标系放一个薄盒：tan 沿墙，nrm 垂直墙面，y0 是离地高度。
+func _detail_box(b: Geom.Builder, surf: Vector3, tan: Vector3, nrm: Vector3,
+		w: float, h: float, y0: float, depth: float,
+		n_off := 0.0, t_off := 0.0) -> void:
+	var c := surf + tan * t_off + nrm * n_off + Vector3(0, y0 + h * 0.5, 0)
+	var ht := tan * (w * 0.5)
+	var hn := nrm * (depth * 0.5)
+	var up := Vector3(0, h * 0.5, 0)
+	b.box(c - ht - hn - up, c + ht + hn + up)
+
+## 湿地毯：比地面略高的半透明深色薄片，形状按块哈希轻微变化。
+func _add_damp_carpet(holder: Node3D, data, lc: Vector2i, cell: float) -> void:
+	var c := Grid.local_cell_center(lc, def)
+	var hs := Grid.hash01(seed, data.cx * 73 + lc.x, data.cz * 91 + lc.y, 0xDA3B)
+	var mi := MeshInstance3D.new()
+	var pm := PlaneMesh.new()
+	pm.size = Vector2(cell * (0.50 + hs * 0.22), cell * (0.36 + (1.0 - hs) * 0.20))
+	mi.mesh = pm
+	mi.material_override = _mats["damp"]
+	mi.basis = Basis(Vector3.UP, hs * TAU) * Basis(Vector3.RIGHT, -PI * 0.5)
+	mi.position = c + Vector3(0, 0.016, 0)
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	holder.add_child(mi)
+	var d := PropsScript.l0_detail("carpet", "interact_carpet", "l0_inspect_carpet", "",
+		Vector3(cell * 0.60, 0.55, cell * 0.52))
+	d.position = c + Vector3(0, 0.30, 0)
+	holder.add_child(d)
+
+func _lang_text(key: String) -> String:
+	var ln = get_node_or_null("/root/L")
+	if ln != null and ln.has_method("t"):
+		return str(ln.t(key))
+	return key
+
 func _add_stains(holder: Node3D, data, cell: float) -> void:
 	var n := 5 + int(Grid.hash_u32(seed, data.cx, data.cz, 0x51A1F00D) % 4)
 	var mm := MultiMesh.new()
@@ -879,6 +1006,11 @@ func _make_materials() -> void:
 	_mats["hole"] = Geom.plain_material("chunk_hole_l0", Color(0.025, 0.022, 0.018), 0.98)
 	_mats["fixture"] = _fixture_material()
 	_mats["stain"] = _stain_material()
+	# L0 细部：泛黄的塑料面板、旧金属格栅/铭牌、格栅内腔、湿地毯。
+	_mats["socket"] = Geom.plain_material("l0_socket_plate", Color(0.82, 0.79, 0.68), 0.55)
+	_mats["detail"] = Geom.plain_material("l0_metal_detail", Color(0.40, 0.40, 0.38), 0.68)
+	_mats["detail_dark"] = Geom.plain_material("l0_metal_dark", Color(0.07, 0.065, 0.06), 0.88)
+	_mats["damp"] = _damp_material()
 
 func _pbr(info: Dictionary) -> Material:
 	var extra := {}
@@ -901,6 +1033,15 @@ func _stain_material() -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
 	m.albedo_color = Color(0.055, 0.050, 0.045, 0.30)
 	m.roughness = 0.28
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	return m
+
+## 湿地毯比普通污渍更暗、更亮一点（低粗糙度 = 潮气反光）。
+func _damp_material() -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_color = Color(0.075, 0.062, 0.048, 0.46)
+	m.roughness = 0.16
 	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	m.cull_mode = BaseMaterial3D.CULL_DISABLED
 	return m

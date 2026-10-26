@@ -238,6 +238,58 @@ static func _add_loot(d, id: String, cell: Vector2i, count: int, ox: int, oz: in
 		return
 	d.loot.append({"id": id, "cell": cell, "count": count, "ox": ox, "oz": oz})
 
+## L0 的墙面/地面细部：插座、通风口、告示牌、湿地毯、可检查的灯管。
+## 只取“两侧至少有一侧开放”的内部墙，避开门洞与拱门，保证互动射线够得着。
+static func _wall_candidates(d, st: Array) -> Array:
+	var out: Array = []
+	for z in range(1, Grid.CHUNK_CELLS):
+		for x in range(Grid.CHUNK_CELLS):
+			if not d.has_wall_h(x, z) or d.door_h(x, z) != 0:
+				continue
+			var n_open: bool = d.is_open(Vector2i(x, z - 1))
+			var s_open: bool = d.is_open(Vector2i(x, z))
+			if not (n_open or s_open):
+				continue
+			var face := 1
+			if n_open and s_open:
+				face = 1 if (_rnd(st) & 1) == 0 else -1
+			elif n_open:
+				face = -1
+			out.append({"axis": 0, "x": x, "z": z, "face": face})
+	for x in range(1, Grid.CHUNK_CELLS):
+		for z in range(Grid.CHUNK_CELLS):
+			if not d.has_wall_v(x, z) or d.door_v(x, z) != 0:
+				continue
+			var w_open: bool = d.is_open(Vector2i(x - 1, z))
+			var e_open: bool = d.is_open(Vector2i(x, z))
+			if not (w_open or e_open):
+				continue
+			var face2 := 1
+			if w_open and e_open:
+				face2 = 1 if (_rnd(st) & 1) == 0 else -1
+			elif w_open:
+				face2 = -1
+			out.append({"axis": 1, "x": x, "z": z, "face": face2})
+	return out
+
+static func _take_wall(cands: Array, st: Array):
+	if cands.is_empty():
+		return null
+	var i := _rnd(st) % cands.size()
+	var c = cands[i]
+	cands.remove_at(i)
+	return c
+
+static func _add_wall_detail(d, kind: String, cands: Array, st: Array) -> bool:
+	var c = _take_wall(cands, st)
+	if c == null:
+		return false
+	d.structures.append({
+		"type": kind, "axis": int(c["axis"]), "x": int(c["x"]),
+		"z": int(c["z"]), "value": int(c["face"]),
+	})
+	return true
+
 static func _add_light(d, cell: Vector2i, st: Array, color_id: int = 0) -> void:
 	d.lights.append({
 		"cell": cell,
@@ -565,6 +617,27 @@ static func build(def: Dictionary, seed: int, cx: int, cz: int) -> Data:
 				"collide": bool(FIXTURE_COLLIDE.get(fid, false)),
 			})
 			used[fcell] = true
+
+	# 10.8) 原页里反复出现的细部：插座、通风口、告示牌、湿地毯，
+	#       以及一盏可以走近查看的荧光灯。它们不改变空间与连通性，
+	#       只把“废弃办公后场”的生活痕迹铺到每一块，避免走廊只有墙和灯。
+	var wall_cands := _wall_candidates(d, st)
+	_add_wall_detail(d, "l0_socket" if (_rnd(st) & 1) == 0 else "l0_vent", wall_cands, st)
+	if _randf(st) < 0.35:
+		_add_wall_detail(d, "l0_vent" if (_rnd(st) & 1) == 0 else "l0_socket", wall_cands, st)
+	if _randf(st) < 0.45:
+		_add_wall_detail(d, "l0_sign", wall_cands, st)
+	if not d.lights.is_empty():
+		var lamp_cell: Vector2i = d.lights[0]["cell"]
+		d.structures.append({
+			"type": "l0_lamp", "axis": 0, "x": lamp_cell.x, "z": lamp_cell.y, "value": 0,
+		})
+	if _randf(st) < 0.60:
+		var wet_cell := _choose_free(st, used, avoid)
+		d.structures.append({
+			"type": "l0_carpet", "axis": 0, "x": wet_cell.x, "z": wet_cell.y, "value": 0,
+		})
+		used[wet_cell] = true
 
 	# 11) 普通块的低概率补给。地标块已经给了更多。
 	if lms.is_empty() and _randf(st) < 0.20:

@@ -817,6 +817,8 @@ func _use(s: Dictionary) -> void:
 				_place_table(s)
 			elif id == "backpack":
 				_wear_backpack()
+			elif id == "wallet":
+				_use_wallet(s)
 			elif str(d.get("use_msg_key", "")) != "":
 				_inspect_item(s)
 		"material":
@@ -824,7 +826,7 @@ func _use(s: Dictionary) -> void:
 				_inspect_item(s)
 
 ## 没有直接消耗效果的物品：使用时给一句定位说明 + 一点手感音。
-## 木料/钉子/BackOS/钱包都走这里，避免"拿起来毫无反应"。
+## 木料/钉子/BackOS 都走这里，避免"拿起来毫无反应"。
 func _inspect_item(s: Dictionary) -> void:
 	var d := Items.get_def(s["id"])
 	var key := str(d.get("use_msg_key", ""))
@@ -846,6 +848,21 @@ func _wear_backpack() -> void:
 	take_at(INV_MAIN + hot, 1)
 	Audio.play_at_player("world/pickup_1")
 	Game.msg(L.t("pack_worn"), Color(0.8, 1.0, 0.85))
+
+## 钱包：夹层里留着一枚冲压币，只能翻出一次；之后只剩没用的卡。
+func _use_wallet(s: Dictionary) -> void:
+	var meta: Dictionary = s.get("meta", {})
+	if bool(meta.get("searched", false)):
+		Game.msg(L.t("wallet_empty"), Color(0.92, 0.92, 0.85))
+		Audio.play_at_player("world/page")
+		return
+	if give("presses", 1) > 0:
+		Game.msg(L.t("inv_full"), Color(1.0, 0.7, 0.5))
+		return
+	meta["searched"] = true
+	s["meta"] = meta
+	Audio.play_at_player("world/pickup_1")
+	Game.msg(L.t("wallet_coin"), Color(1.0, 0.88, 0.6))
 
 func _use_tool(s: Dictionary) -> void:
 	var id: String = s["id"]
@@ -1082,12 +1099,33 @@ func _place_table(s: Dictionary) -> void:
 	if hit.is_empty():
 		Game.msg(L.t("place_no_room"), Color(1.0, 0.72, 0.5))
 		return
+	var pos: Vector3 = hit.get("position", to)
+	var nrm: Vector3 = hit.get("normal", Vector3.UP)
+	if nrm.y >= 0.7:
+		# 已经打在地面上
+		pos += Vector3(0, 0.02, 0)
+	elif nrm.y > -0.7:
+		# 打在墙上：从命中点向下找地面，把工作台放在墙脚，并往外让出半米。
+		var fall_from := pos + nrm * 0.30 + Vector3(0, 0.9, 0)
+		var fq := PhysicsRayQueryParameters3D.create(
+			fall_from, fall_from + Vector3(0, -3.0, 0), Geom.LAYER_WORLD, [self])
+		var fh := space.intersect_ray(fq)
+		var fn: Vector3 = fh.get("normal", Vector3.UP)
+		if fh.is_empty() or fn.y < 0.7:
+			Game.msg(L.t("place_no_room"), Color(1.0, 0.72, 0.5))
+			return
+		pos = fh.get("position", pos) + Vector3(nrm.x, 0, nrm.z).normalized() * 0.55
+		pos.y += 0.02
+	else:
+		# 吊顶：不能把工作台钉在天花板上
+		Game.msg(L.t("place_no_room"), Color(1.0, 0.72, 0.5))
+		return
 	var lvl = get_tree().get_first_node_in_group("level")
 	if lvl == null:
 		Game.msg(L.t("place_no_room"), Color(1.0, 0.72, 0.5))
 		return
 	var t := Props.crafting_table()
-	t.position = hit.get("position", to) + Vector3(0, 0.02, 0)
+	t.position = pos
 	lvl.add_child(t)
 	take_at(INV_MAIN + hot, 1)
 	Audio.play_at_player("world/craft")

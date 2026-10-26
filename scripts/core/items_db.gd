@@ -327,9 +327,8 @@ var ITEMS := {
 	"wallet": {
 		"name_zh": "钱包", "name_en": "Wallet",
 		"kind": "misc", "shape": "box", "color": Color(0.28, 0.20, 0.16), "stack": 1,
-		"desc_zh": "几张卡、一点零钱、一张过期的会员卡。在这里一文不值，可你还是揣着。",
-		"desc_en": "A few cards, some loose change, an expired loyalty card. Worthless down here. You keep it anyway.",
-		"use_msg_key": "use_wallet", "use_sfx": "world/page",
+		"desc_zh": "从前厅带进来的钱包。卡和零钱在这里没用，夹层里那枚冲压币还能换点东西。",
+		"desc_en": "The wallet you carried in. Cards and loose change are worthless here; the press coin in the inner fold still trades.",
 	},
 	"house_keys": {
 		"name_zh": "家门钥匙", "name_en": "House Keys",

@@ -534,6 +534,36 @@ class Fixture extends Prop:
 		if remove_on_take:
 			queue_free()
 
+## L0 的墙面与地面细部：插座、通风口、告示牌、荧光灯、湿地毯。
+## 几何由 chunk_streamer 批量合并，这个节点只负责交互命中与提示。
+class L0Detail extends Prop:
+	var kind := "socket"
+	var inspect_key := ""
+	var read_key := ""
+	var once := false
+	var used := false
+
+	func build(size: Vector3) -> void:
+		var cs := CollisionShape3D.new()
+		var b := BoxShape3D.new()
+		b.size = size
+		cs.shape = b
+		add_child(cs)
+		collision_layer = Geom.LAYER_INTERACT
+		collision_mask = 0
+		monitoring = false
+		monitorable = true
+
+	func interact(_p) -> void:
+		if not enabled or (used and once):
+			return
+		used = true
+		var ln := lang_node()
+		var gn := au("Game")
+		var key := read_key if read_key != "" else inspect_key
+		if gn != null and ln != null and key != "":
+			gn.msg(ln.t(key), Color(0.91, 0.90, 0.84))
+
 ## 容器：冰箱 / 喷泉 / 汽车 / 文件柜
 class ContainerProp extends Prop:
 	var loot_table := []
@@ -740,6 +770,17 @@ static func container(kind2: String, loot: Array) -> Area3D:
 			c.label_key = "interact_shelf"
 			c.build()
 	return c
+
+## L0 细部互动物。几何在 chunk_streamer 里批量合并，这里只建命中盒。
+static func l0_detail(kind: String, label_key: String,
+		inspect_key: String, read_key: String, size: Vector3) -> Area3D:
+	var d: L0Detail = L0Detail.new()
+	d.kind = kind
+	d.label_key = label_key
+	d.inspect_key = inspect_key
+	d.read_key = read_key
+	d.build(size)
+	return d
 
 static func sign(text_zh: String, text_en: String, h := 2.2) -> Area3D:
 	var cached := _from_scene("sign")
