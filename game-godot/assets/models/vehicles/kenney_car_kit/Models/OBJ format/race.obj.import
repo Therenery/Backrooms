@@ -1,0 +1,25 @@
+[remap]
+
+importer="wavefront_obj"
+importer_version=1
+type="Mesh"
+uid="uid://cckmyvftwklpw"
+path="res://.godot/imported/race.obj-a6d1ee90c26916e52c4c7b64febdd94a.mesh"
+
+[deps]
+
+files=["res://.godot/imported/race.obj-a6d1ee90c26916e52c4c7b64febdd94a.mesh"]
+
+source_file="res://assets/models/vehicles/kenney_car_kit/Models/OBJ format/race.obj"
+dest_files=["res://.godot/imported/race.obj-a6d1ee90c26916e52c4c7b64febdd94a.mesh", "res://.godot/imported/race.obj-a6d1ee90c26916e52c4c7b64febdd94a.mesh"]
+
+[params]
+
+generate_tangents=true
+generate_lods=true
+generate_shadow_mesh=true
+generate_lightmap_uv2=false
+generate_lightmap_uv2_texel_size=0.2
+scale_mesh=Vector3(1, 1, 1)
+offset_mesh=Vector3(0, 0, 0)
+force_disable_mesh_compression=false
