@@ -54,12 +54,20 @@ func match_recipe(grid_ids: Array, in_table: bool) -> Dictionary:
 	var have := {}
 	for id in grid_ids:
 		have[id] = have.get(id, 0) + 1
+	# 合成格里的非空材料总数必须与配方输入数一致：只够配方的子集时，
+	# 多出来的材料会被 UI 统一扣掉一整个格子，等于被吞。总数相等时
+	# 逐项 >= 已能保证两边多重集完全相同。
+	var total := grid_ids.size()
 	for r in RECIPES:
 		if r.get("table", false) and not in_table:
 			continue
 		var need := {}
+		var need_total := 0
 		for id in r["shapeless"]:
 			need[id] = need.get(id, 0) + 1
+			need_total += 1
+		if total != need_total:
+			continue
 		var ok := true
 		for id in need.keys():
 			if have.get(id, 0) < need[id]:

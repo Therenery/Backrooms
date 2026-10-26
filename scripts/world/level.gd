@@ -1628,7 +1628,8 @@ var _projectiles: Array = []
 var _creak_timer := 0.0
 
 func get_spawn() -> Vector3:
-	if Game.spawn_point != Vector3.INF:
+	# 床位的坐标只在它所在层有效：跨层沿用旧坐标会把玩家刷进墙里/半空
+	if Game.spawn_point != Vector3.INF and Game.spawn_level == str(def.get("id", "")):
 		return Game.spawn_point
 	return player_spawn
 
@@ -1636,8 +1637,8 @@ func get_spawn() -> Vector3:
 ## 玩家一进来就卡进模型里。这里用玩家胶囊做形状查询，被挡住就沿螺旋外扩
 ## 找一个不重叠的落点。必须在节点入树、物理空间就绪后调用一次。
 func ensure_spawn_clear() -> void:
-	if Game.spawn_point != Vector3.INF:
-		return  # 玩家自设重生点不动
+	if Game.spawn_point != Vector3.INF and Game.spawn_level == str(def.get("id", "")):
+		return  # 玩家自设重生点不在本层时不适用，本层的默认出生点仍需清障
 	var space := get_world_3d().direct_space_state
 	if space == null:
 		return

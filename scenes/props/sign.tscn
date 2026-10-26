@@ -18,6 +18,9 @@ texture_filter = 5
 [sub_resource type="BoxMesh" id="BoxMesh_0dgfe"]
 size = Vector3(1, 0.5, 0.05)
 
+[sub_resource type="BoxShape3D" id="BoxShape3D_sign"]
+size = Vector3(1.2, 2, 0.5)
+
 [node name="Sign" type="Area3D" unique_id=1274182296]
 collision_layer = 8
 script = ExtResource("1_script")
@@ -34,3 +37,4 @@ mesh = SubResource("BoxMesh_0dgfe")
 
 [node name="BodyShape" type="CollisionShape3D" parent="." unique_id=270166343]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 0)
+shape = SubResource("BoxShape3D_sign")

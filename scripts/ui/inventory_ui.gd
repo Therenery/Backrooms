@@ -33,6 +33,11 @@ func _ready() -> void:
 		_bind_scene()
 	else:
 		_build()
+	# 场景版 ResultBtn 是普通 Button，没有走 _slot_button 的 gui_input 通道，
+	# 必须显式接 pressed，否则点产物格毫无反应
+	var res_btn := result_ui.get("btn") as Button
+	if res_btn != null and not res_btn.pressed.is_connected(_craft_click):
+		res_btn.pressed.connect(_craft_click)
 	_add_close_button()
 
 ## 引用场景里已有的节点（名字与 _build() 里起的名字一一对应）
@@ -416,8 +421,6 @@ func _on_slot_click(zone: String, idx: int, btn: int) -> void:
 					if cur_n <= 0:
 						cursor = {}
 			refresh(true)
-		"result":
-			_craft_click()
 
 func _craft() -> Array:
 	# 无序配方按放入的种类匹配（同类多份需占多格，与 Minecraft 一致）
@@ -456,9 +459,18 @@ func _craft_click() -> void:
 			else:
 				main.set_craft_slot(in_table, gi, s)
 	var p = get_tree().get_first_node_in_group("player")
-	p.give(r[1], r[2])
+	var left: int = p.give(r[1], r[2])
+	_drop_craft_leftover(p, r[1], left)
 	Audio.play_at_player("world/craft")
 	refresh(true)
+
+## 背包放不下的合成产物落到玩家脚下：合成已经消耗了材料，产物不能凭空消失
+func _drop_craft_leftover(p, id: String, left: int) -> void:
+	if p == null or left <= 0:
+		return
+	get_tree().call_group("level", "spawn_pickup", id, left,
+		p.global_position + Vector3(0, 0.4, 0), {})
+	Game.msg(L.t("inv_full"), Color(1, 0.8, 0.6))
 
 func _recipe_ui(p) -> void:
 	for c in recipe_box.get_children():
@@ -500,7 +512,8 @@ func _craft_from_book(r: Dictionary) -> void:
 			return
 	for id in need.keys():
 		p.take_item(id, need[id])
-	p.give(r["out"], int(r["n"]))
+	var left: int = p.give(r["out"], int(r["n"]))
+	_drop_craft_leftover(p, r["out"], left)
 	Audio.play_at_player("world/craft")
 	refresh()
 
