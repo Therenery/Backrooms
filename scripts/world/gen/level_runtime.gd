@@ -179,7 +179,7 @@ static func _tick_flicker(lv, _delta: float) -> void:
 	var fk = float(lv.def.get("flicker", 0.0))
 	var id = str(lv.def.get("id", ""))
 	for f in lv.flickers:
-		var l: OmniLight3D = f["l"]
+		var l: Light3D = f["l"]
 		# LOOK2：克制。常态只有 ±8% 上下的亮度毛刺；偶发掉光也只掉到 55%，
 		# 频率压到每盏灯平均十几秒一次。灯罩贴片（fx）的能量跟着同步，
 		# 这样灯管本体和光池一起暗，不会出现"灯亮着但地上没光"的割裂感。
@@ -192,7 +192,9 @@ static func _tick_flicker(lv, _delta: float) -> void:
 		var fx = f.get("fx")
 		if fx != null and is_instance_valid(fx):
 			fx.visible = l.visible and e > 0.05
-			(fx as MeshInstance3D).material_override.emission_energy_multiplier = 2.6 * (e / maxf(f["base"], 0.01))
+			# LOOK4：基数跟灯盘 emit_e（detail_builder）保持一致，闪烁贴片
+			# 常态亮度才和周围常亮灯盘一样，看不出哪盏是"被选中"的。
+			(fx as MeshInstance3D).material_override.emission_energy_multiplier = 4.2 * (e / maxf(f["base"], 0.01))
 	# Level 3 紫化
 	if lv.def.get("purple", false):
 		var ph = sin(t * 0.2) * 0.5 + 0.5

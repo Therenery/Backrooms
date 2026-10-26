@@ -176,6 +176,17 @@ static func _extract_wall_segments(level: Node3D, def: Dictionary) -> Array:
 				segments.append({"start": Vector3(0, 0, z), "end": Vector3(tw * 0.45, 0, z), "normal": Vector3(0, 0, 1), "center": Vector3(tw * 0.225, 0, z), "length": tw * 0.45, "door": true})
 				segments.append({"start": Vector3(tw * 0.55, 0, z), "end": Vector3(tw, 0, z), "normal": Vector3(0, 0, 1), "center": Vector3(tw * 0.775, 0, z), "length": tw * 0.45, "door": true})
 
+	var grid_based: bool = grid.size() == W and W > 0 and H > 0
+	# LOOK4：网格层的墙段原先记在墙体**中心面**上（cx±hcell），而迷宫墙厚 0.3m——
+	# 踢脚线/插座/挂件按「中心面 + 2.5cm」摆放全部埋死在墙里，从来没显示过。
+	# 这里统一把网格层墙段推到真实内表面（半墙厚 0.15m），开放层段本来就在表面上。
+	var wall_half: float = float(def.get("wall_t", 0.3)) * 0.5
+	if grid_based:
+		for seg0 in segments:
+			var n0: Vector3 = seg0["normal"]
+			seg0["start"] = seg0["start"] + n0 * wall_half
+			seg0["end"] = seg0["end"] + n0 * wall_half
+			seg0["center"] = seg0["center"] + n0 * wall_half
 	return segments
 
 ## -------------------------------------------------------------------------------------------------
@@ -242,12 +253,14 @@ static func _build_construction(level: Node3D, segments: Array, builder: String,
 		var seg_len: float = float(seg["length"])
 		var dir := (e - s).normalized()
 
-		# --- 1.1 踢脚线：墙脚 10cm 高，厚 2.5cm，随墙面走向 ---
+		# --- 1.1 踢脚线：墙脚 12cm 高，厚 2.5cm，随墙面走向 ---
+		# LOOK4：底面下沉 2cm 埋进地板（底边与地板共面会 z-fight 出亮缝，
+		# 看起来像踢脚线悬空），高度 10→12cm 更接近真实构造比例。
 		var sk_thick := 0.025
-		var sk_h := 0.10
+		var sk_h := 0.12
 		var sk_p0 := s + n * sk_thick
 		var sk_p1 := e + n * sk_thick
-		var min_b := Vector3(minf(s.x, sk_p1.x), 0.0, minf(s.z, sk_p1.z))
+		var min_b := Vector3(minf(s.x, sk_p1.x), -0.02, minf(s.z, sk_p1.z))
 		var max_b := Vector3(maxf(s.x, sk_p1.x), sk_h, maxf(s.z, sk_p1.z))
 		trim_b.box(min_b, max_b)
 		skirting_count += 1
@@ -293,7 +306,9 @@ static func _build_construction(level: Node3D, segments: Array, builder: String,
 			vent_count += 1
 
 		# --- 1.6 告示牌：出口指示(绿)/禁止吸烟/楼层号 ---
-		if seg_len >= 3.5 and rng.randf() < 0.22:
+		# LOOK4：L0 不放。Wikidot 原文 L0 是 barren 的空黄迷宫，没有任何标牌；
+		# 且绿色自发光指示牌的 glow 会把整片天花板染成淡绿（实测踩坑）。
+		if id != "L0" and seg_len >= 3.5 and rng.randf() < 0.22:
 			var sign_pos := s.lerp(e, rng.randf_range(0.3, 0.7)) + n * 0.018
 			var sign_type := rng.randi() % 3
 			if sign_type == 0:
@@ -587,22 +602,32 @@ static func _build_stains(level: Node3D, segments: Array, walk_pts: Array, build
 	var wet: bool = builder in ["garage", "bathroom", "station", "pipes", "city", "suburb"] \
 		or id in ["L37", "L268", "L61", "L3", "L11"]
 	var damp_carpet: bool = id in ["L0", "L26"]
+	# LOOK4：污渍改用软边 blob 贴图——原来纯色 PlaneMesh 边缘是硬切线，
+	# 实测截图里「地面一块边缘生硬的暗影」。alpha 曲线由贴图承担。
+	var stain_tex: Texture2D = load("res://assets/textures/stain_soft.png")
 	var floor_mat: StandardMaterial3D
 	if wet:
-		floor_mat = _get_mat("stain_wet", Color(0.05, 0.05, 0.06, 0.35), 0.14)
+		floor_mat = _get_mat("stain_wet", Color(0.05, 0.05, 0.06), 0.14)
 	elif damp_carpet:
-		# LOOK3：水渍更明显——粗糙度压到 0.28（湿面反光）、alpha 提到 0.30。
-		# 潮湿地毯要能看出「这里刚被水泡过」，太淡就只剩脏没有湿。
-		floor_mat = _get_mat("stain_damp", Color(0.07, 0.065, 0.06, 0.30), 0.28)
+		# LOOK3：水渍更明显——粗糙度压到 0.22（湿面反光）。
+		# LOOK4 iter3：0.06 的近黑水渍把地板带拖到 0.273（原拍 0.404），
+		# 提亮到只比地毯深一档，湿斑的存在感靠低粗糙度反光撑。
+		floor_mat = _get_mat("stain_damp", Color(0.10, 0.095, 0.085), 0.22)
 	else:
-		floor_mat = _get_mat("stain_dry", Color(0.09, 0.08, 0.07, 0.30), 0.95)
-	floor_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	var scuff_mat := _get_mat("stain_scuff", Color(0.10, 0.10, 0.10, 0.22), 0.90)
+		floor_mat = _get_mat("stain_dry", Color(0.09, 0.08, 0.07), 0.95)
+	if stain_tex != null:
+		floor_mat.albedo_texture = stain_tex
+		floor_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		floor_mat.metallic = 0.0
+		# 湿斑中心的反光靠 roughness，贴图 alpha 只管形状
+	else:
+		floor_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	var scuff_mat := _get_mat("stain_scuff", Color(0.10, 0.10, 0.10), 0.90)
 	scuff_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 
 	# --- 地面污渍 ---
 	var area_sqm := float(walk_pts.size()) * 16.0
-	var floor_n := clampi(int(area_sqm / 65.0), 14, 90)
+	var floor_n := clampi(int(area_sqm / 48.0), 14, 110)
 	var floor_mm := MultiMeshInstance3D.new()
 	var pm := PlaneMesh.new()
 	pm.size = Vector2(1.0, 1.0)
@@ -622,7 +647,7 @@ static func _build_stains(level: Node3D, segments: Array, walk_pts: Array, build
 			p = walk_pts[rng.randi() % walk_pts.size()] + Vector3(rng.randf_range(-1.2, 1.2), 0, rng.randf_range(-1.2, 1.2))
 		if p.distance_to(spawn) < 2.0:
 			continue
-		var s := rng.randf_range(0.5, 1.6)
+		var s := rng.randf_range(0.7, 2.2)
 		var basis := Basis.from_scale(Vector3(s, 1.0, s * rng.randf_range(0.6, 1.0))).rotated(Vector3.UP, rng.randf() * TAU)
 		floor_xforms.append(Transform3D(basis, Vector3(p.x, 0.02, p.z)))
 	_apply_multimesh(floor_mm, floor_xforms)
@@ -929,8 +954,8 @@ static func _build_light_fixtures(level: Node3D, def: Dictionary, wall_h: float,
 	# 两批走同一套几何，玩家看到的灯具不会因为有没有真实光源而长得不一样。
 	var positions: Array = []
 	for l_node in level.lights_all:
-		if is_instance_valid(l_node) and l_node is OmniLight3D:
-			positions.append((l_node as OmniLight3D).position)
+		if is_instance_valid(l_node) and l_node is Light3D:
+			positions.append((l_node as Light3D).position)
 	for p in level.capped_pts:
 		positions.append(p)
 	if positions.is_empty():
@@ -942,22 +967,34 @@ static func _build_light_fixtures(level: Node3D, def: Dictionary, wall_h: float,
 		light_col = level.FLUOR_COLOR
 	var builder: String = str(def.get("builder", "maze"))
 
-	# 灯具金属壳材质（工矿灯/筒灯继续用深色金属）
+	# LOOK4：灯具金属壳材质（工矿灯/筒灯继续用深色金属）。
+	# 浅色壳体带一点微弱自发光——掠射角看灯盘时漫射罩几乎侧立看不见，
+	# 壳体不发亮的话整盏灯就是一块暗色方块（实测截图踩坑）。
 	var fixture_mat := _get_mat("fixture_metal", Color(0.25, 0.25, 0.26), 0.55, 0.6)
 	var fixture_b := Geom.Builder.new()
 	fixture_b.mat = fixture_mat
 
 	# LOOK3：荧光灯盘的浅色烤漆壳（0.6×1.2m 吸顶灯盘）。
 	# 上一轮用深色金属壳，从下面看是一块黑板上嵌白条，很假。
-	var shell_mat := _get_mat("fixture_shell", Color(0.82, 0.81, 0.77), 0.45, 0.0)
+	# _get_mat 是全局缓存，发光版用独立 key，免得污染其他 builder 的壳体。
+	var shell_mat: StandardMaterial3D
+	if builder in ["office", "corridor", "maze"]:
+		shell_mat = _get_mat("fixture_shell_lit", Color(0.82, 0.81, 0.77), 0.45, 0.0,
+			Color(1.0, 0.96, 0.88), 0.55)
+	else:
+		shell_mat = _get_mat("fixture_shell", Color(0.82, 0.81, 0.77), 0.45, 0.0)
 	var shell_b := Geom.Builder.new()
 	shell_b.mat = shell_mat
 
-	# 自发光面罩材质 (反照率压到 0.75 以下，自发光强度 2.6，确保触发 glow 阈值 1.0)
+	# 自发光面罩材质 (反照率压到 0.75 以下，自发光强度 3.2，稳过 glow 阈值 1.0)
 	var emit_col := light_col
 	var emit_e := 1.9
 	if builder in ["office", "corridor", "maze"]:
-		emit_e = 2.6
+		# LOOK4 iter6 实测：全图最亮像素只有 0.757——灯盘在 ACES 下根本到不了
+		# 白点，看起来就是一块淡色板（问题 4 的根因）。原拍灯芯是过曝的
+		# （ref 0.4% 像素 = 1.0）。自发光 5.0：HDR 冲过 glow 阈值 1.0 出光晕，
+		# 面罩本体直接贴白点，跟胶片过曝一致。
+		emit_e = 4.2
 	var emit_mat := _get_mat("fixture_emissive:" + light_col.to_html(false), emit_col, 0.20, 0.0, emit_col, emit_e)
 	var emit_b := Geom.Builder.new()
 	emit_b.mat = emit_mat
@@ -966,19 +1003,22 @@ static func _build_light_fixtures(level: Node3D, def: Dictionary, wall_h: float,
 
 	for pos: Vector3 in positions:
 		if builder in ["office", "corridor", "maze"]:
-			# LOOK3 荧光灯盘：0.6×1.2m 浅色吸顶灯罩 + 两根 1.1m 灯管。
+			# LOOK3 荧光灯盘：0.6×1.2m 浅色吸顶灯罩。
 			# 灯位 pos.y = 天花板下 0.12m：壳体上沿顶到天花板，不留悬浮缝。
+			# LOOK4：两根细灯管从下面看只剩两条线，画面主体是 0.82 灰白的
+			# 壳底——灯盘看起来是块不发光的淡色方块。改成整面漫射罩：
+			# 1.14×0.54 的发光面板凸出壳体下沿 8mm，仰视整块都是亮的，
+			# 壳底只剩一圈浅色边框，跟真实荧光灯盘一致。
 			var hx := 0.60   # 沿 X 半长（1.2m 灯盘）
 			var hz := 0.30   # 沿 Z 半宽（0.6m 灯盘）
 			var top_y := pos.y + 0.10
 			var bot_y := pos.y - 0.02
-			# 浅色灯罩壳体
-			shell_b.box(Vector3(pos.x - hx, bot_y, pos.z - hz),
+			# 浅色灯罩壳体（底面抬高，给漫射罩让位）
+			shell_b.box(Vector3(pos.x - hx, bot_y + 0.012, pos.z - hz),
 						Vector3(pos.x + hx, top_y, pos.z + hz))
-			# 两根灯管（沿 X 走向，Z 向错开 ±0.10），下沿略微凸出壳体
-			for tz in [-0.10, 0.10]:
-				emit_b.box(Vector3(pos.x - hx + 0.05, bot_y - 0.022, pos.z + tz - 0.024),
-						   Vector3(pos.x + hx - 0.05, bot_y - 0.004, pos.z + tz + 0.024))
+			# 整面漫射罩（外沿几乎贴壳体边，凸出 15mm，掠射角也能看到亮面）
+			emit_b.box(Vector3(pos.x - hx + 0.015, bot_y - 0.015, pos.z - hz + 0.015),
+					   Vector3(pos.x + hx - 0.015, bot_y + 0.008, pos.z + hz - 0.015))
 			fixture_count += 1
 		elif builder in ["garage", "pipes", "station"]:
 			# 工矿灯 / 工业罩灯 (八角圆罩)

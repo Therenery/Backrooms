@@ -80,6 +80,14 @@ static func _gen_maze(lv) -> void:
 	var wall_builder = lv._b("wall")
 	var floor_builder = lv._b("floor")
 	var ceil_builder = lv._b("ceil")
+	# LOOK4：L0 壁纸拆 4 个 uv 相位变体，墙面按格点奇偶选材质，
+	# 同一张贴图 2 米一循环的污渍图案就看不出来了。变体 0 走主 builder，
+	# 其余在 _commit 之后单独提交（无碰撞的视觉重复面不需要额外刚体，
+	# 碰撞由主墙承担——变体墙和主墙在空间上互斥，不会穿模）。
+	var wall_variants: Array = []
+	if str(lv.def.get("id", "")) == "L0":
+		for k in range(1, 4):
+			wall_variants.append(lv._b("wall", k))
 	# LOOK3：L0 用确定性间距布灯（每 4~6 个可走格点一盏），随机掷点会造成
 	# 有的走廊三步一灯、有的整段黑透。light_every=0 时保持旧的 light_chance 行为。
 	var light_every := int(lv.def.get("light_every", 0))
@@ -92,12 +100,14 @@ static func _gen_maze(lv) -> void:
 				lv.walk_pts.append(c)
 			# 四面墙（只生成一侧避免重复）
 			if (not inf or i > 0) and lv._wall_between(i, j, i - 1, j):
-				if not lv._wall_with_door(wall_builder, i, j, i - 1, j):
-					wall_builder.box(Vector3(c.x - lv.cell/2 - 0.15, 0, c.z - lv.cell/2 - 0.15),
+				var wb0: Geom.Builder = wall_builder if wall_variants.is_empty() else wall_variants[(i + j) % wall_variants.size()]
+				if not lv._wall_with_door(wb0, i, j, i - 1, j):
+					wb0.box(Vector3(c.x - lv.cell/2 - 0.15, 0, c.z - lv.cell/2 - 0.15),
 						Vector3(c.x - lv.cell/2 + 0.15, lv.wall_h, c.z + lv.cell/2 + 0.15))
 			if (not inf or j > 0) and lv._wall_between(i, j, i, j - 1):
-				if not lv._wall_with_door(wall_builder, i, j, i, j - 1):
-					wall_builder.box(Vector3(c.x - lv.cell/2 - 0.15, 0, c.z - lv.cell/2 - 0.15),
+				var wb1: Geom.Builder = wall_builder if wall_variants.is_empty() else wall_variants[(i * 3 + j) % wall_variants.size()]
+				if not lv._wall_with_door(wb1, i, j, i, j - 1):
+					wb1.box(Vector3(c.x - lv.cell/2 - 0.15, 0, c.z - lv.cell/2 - 0.15),
 						Vector3(c.x + lv.cell/2 + 0.15, lv.wall_h, c.z - lv.cell/2 + 0.15))
 			if i == lv.W - 1 and (not inf) and lv._wall_between(i, j, i + 1, j):
 				wall_builder.box(Vector3(c.x + lv.cell/2 - 0.15, 0, c.z - lv.cell/2 - 0.15),
@@ -124,6 +134,14 @@ static func _gen_maze(lv) -> void:
 	if not lv.def.get("no_ceil", false):
 		ceil_builder.box(Vector3(-1, lv.wall_h, -1), Vector3(tw + 1, lv.wall_h + 0.6, th + 1), 8 | 4)
 	lv._commit(wall_builder, floor_builder, ceil_builder)
+	# LOOK4：变体墙与主墙同样需要碰撞体（各墙互斥，四面都可能是变体墙）
+	for bv: Geom.Builder in wall_variants:
+		if bv.is_empty():
+			continue
+		var mv: MeshInstance3D = bv.build(bv.mat)
+		mv.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+		lv.add_child(mv)
+		mv.add_child(Geom.add_collision(mv))
 	# 门板是独立节点（要绕合页转），只能放在合批之后
 	lv._place_doors()
 
@@ -138,7 +156,9 @@ static func _gen_maze(lv) -> void:
 		lv._remodel_deco()
 	match str(lv.def.get("id", "")):
 		"L0":
-			lv._wallpaper_trim(Color(0.35, 0.32, 0.28))
+			# LOOK4：踢脚线颜色贴近墙色略深一档（原来 0.35,0.32,0.28 偏黑，
+			# 画面里像一条与黄墙无关的黑带）。
+			lv._wallpaper_trim(Color(0.46, 0.40, 0.30))
 		"L3":
 			lv._server_racks()
 		"L4":

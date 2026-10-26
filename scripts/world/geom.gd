@@ -1330,6 +1330,19 @@ static func pbr_texture(id: String, tile_meters := 2.0, tint := Color.WHITE, ext
 	m.uv1_scale = Vector3(1.0 / tile_meters, 1.0 / tile_meters, 1.0 / tile_meters)
 	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 
+	# LOOK4：mult 在 tex_tint 之后直接乘反照率。tex_tint 只留色相会把亮度
+	# 归一到 0.9 上下，潮湿地毯要压成脏黄棕就过不去了，得有真正的压暗通道。
+	if extra.has("mult"):
+		var mc: Color = extra["mult"]
+		m.albedo_color = Color(
+			clampf(m.albedo_color.r * mc.r, 0.0, 1.0),
+			clampf(m.albedo_color.g * mc.g, 0.0, 1.0),
+			clampf(m.albedo_color.b * mc.b, 0.0, 1.0))
+	# LOOK4：uv_off 平移世界三平面投影的采样原点。同一张壁纸配几个偏移，
+	# 相邻的墙取到贴图不同相位，2 米一循环的污渍图案就看不出来了。
+	if extra.has("uv_off"):
+		m.uv1_offset = extra["uv_off"]
+
 	# 统一三平面世界坐标投影，彻底解决大面拉伸和转角接缝
 	var triplanar: bool = bool(extra.get("triplanar", true))
 	if triplanar:

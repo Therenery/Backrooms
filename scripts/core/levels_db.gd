@@ -71,7 +71,12 @@ const LEVELS := [
 		"fog": Color(0.78, 0.72, 0.49), "fog_d": 0.030, "ambient": 0.80,
 		# LOOK3：确定性布灯（每 4~6 个可走格点一盏），灯更强、衰减更长，
 		# 让墙面和地毯真的被荧光灯染黄。flicker 0.35×0.35 ≈ 12% 灯管闪烁，保持。
-		"light_every": 5, "light_col": Color(1.0, 0.95, 0.75), "light_e": 1.6,
+		# LOOK4：light_down —— 灯盘改朝下 SpotLight3D，天花板不再被照成最亮带，
+		# 灯下地面出现光池（对照 Wikidot 原拍：天花板 0.475 < 墙 0.517）。
+		# light_every 5→2：原拍走廊里每 2~3 米一盏灯盘，5 格（≈21m）一盏稀到
+		# 出生点视角里一盏都看不见；2 格（≈8.4m）才对上原拍的密度。
+		"light_down": true,
+		"light_every": 2, "light_col": Color(1.0, 0.95, 0.75), "light_e": 1.75,
 		"light_range_mult": 1.25, "light_att": 0.6, "flicker": 0.35,
 		"sanity_drain": 1.0, "tear_max": 4, "tear_wall_only": true, "tear_dark_bias": true,
 		# 荧光灯嗡鸣：60Hz 正弦（与 amb/hum_* 的基频对齐，不打架），音量压到很低，
