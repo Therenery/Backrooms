@@ -18,6 +18,7 @@ var volume_ui := 0.8
 var shadows := true
 var post_fx := true      # 胶片颗粒 + 暗角；关掉画面更"干净"，帧率基本不变
 var tutorial := true     # 新手引导；关掉就不再弹（也会把"已看过"标记写上）
+var subtitles := false   # 可选音频字幕（无障碍）；默认关，关闭时不建任何字幕节点
 var player_name := ""
 var last_port := 25565
 
@@ -81,6 +82,7 @@ func load_cfg() -> void:
 	shadows = c.get_value("general", "shadows", true)
 	post_fx = c.get_value("general", "post_fx", true)
 	tutorial = c.get_value("general", "tutorial", true)
+	subtitles = c.get_value("general", "subtitles", false)
 	player_name = c.get_value("general", "player_name", "")
 	last_port = c.get_value("general", "last_port", 25565)
 	binds.clear()
@@ -112,6 +114,7 @@ func save_cfg() -> void:
 	c.set_value("general", "shadows", shadows)
 	c.set_value("general", "post_fx", post_fx)
 	c.set_value("general", "tutorial", tutorial)
+	c.set_value("general", "subtitles", subtitles)
 	c.set_value("general", "player_name", player_name)
 	c.set_value("general", "last_port", last_port)
 	for a in binds.keys():

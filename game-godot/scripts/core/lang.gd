@@ -578,8 +578,25 @@ const STRINGS := {
 	# 设置
 	"set_sanity_fx": ["低理智屏幕特效", "Low-sanity screen effects"],
 	"set_tutorial": ["新手引导", "Tutorial"],
+	"set_subtitles": ["字幕", "Subtitles"],
+	"set_subtitles_hint": ["右下角显示声音方向与事件名", "Show sound direction and event names bottom-right"],
 	"ui_lang_zh": ["中文", "Chinese"],
 	"ui_binds_default_hint": ["WASD · Shift · Space · Ctrl · E · F · G · Tab · T · Z · Q · V · P · 鼠标左键(使用) 右键(投掷)", "WASD · Shift · Space · Ctrl · E · F · G · Tab · T · Z · Q · V · P · LMB (Use) RMB (Throw)"],
+
+	# 音频字幕：只说事件本身，每条 <= 4 个汉字。
+	"amb_scream": ["惨叫", "Scream"],
+	"amb_drag": ["拖行声", "Dragging"],
+	"amb_thump": ["敲击", "Thud"],
+	"amb_cry": ["哭声", "Crying"],
+	"amb_phone": ["电话铃", "Phone ring"],
+	"sub_growl": ["嘶吼", "Growl"],
+	"sub_steps": ["脚步", "Steps"],
+	"sub_creak": ["吱呀", "Creak"],
+	"sub_hurt": ["受伤", "Hurt"],
+	"sub_travel": ["切层", "New level"],
+	"sub_whisper": ["耳语", "Whisper"],
+	"sub_scratch": ["抓挠", "Scratch"],
+	"sub_scuttle": ["爬行", "Scuttle"],
 
 	# L1 可居区（合并时从 feat/l1play 补回）
 	"ext_wall_take": ["从墙上取下灭火器", "Take the fire extinguisher"],

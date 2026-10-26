@@ -32,6 +32,7 @@ static func _process(lv, delta: float) -> void:
 	_tick_blackout(lv, delta)
 	_tick_warehouse_flicker(lv, delta)
 	_tick_wood_creak(lv, delta)
+	_tick_ambient_event(lv, delta)
 	var authoritative = (not Net.connected) or Net.is_server
 	if authoritative:
 		lv.entity_timer -= delta
@@ -409,6 +410,57 @@ static func _tick_wood_creak(lv, delta: float) -> void:
 			var cpos: Vector3 = p.global_position + offset
 			var sound = "world/creak_" + str(randi_range(1, 3))
 			Audio.play_world(sound, cpos, -18.0, randf_range(0.92, 1.08))
+			SubtitleFeed.say("sub_creak", cpos)
+
+## ---- 环境事件音：惨叫 / 拖行 / 敲击 / 哭声 / 电话铃 ----
+##
+## 旧版把这些事件当文字消息弹出来（amb_bark），重构后整段丢了。
+## 现在由 event/ 下的一次性音效在玩家周围 8~26m 随机位置播放，
+## 字幕开启时 SubtitleFeed 再按声源方位显示一行。间隔 30~65 秒，
+## 不抢主线声音，也不至于每走两步就响一次。
+const AMB_EVENTS := {
+	"L2": ["amb_drag", "amb_scream", "amb_thump"],
+	"L3": ["amb_thump", "amb_drag"],
+	"L5": ["amb_drag", "amb_cry"],
+	"L6": ["amb_scream", "amb_cry"],
+	"L7": ["amb_cry"],
+	"L8": ["amb_thump", "amb_drag"],
+	"L9": ["amb_phone"],
+	"L11": ["amb_phone", "amb_thump"],
+	"L93": ["amb_cry", "amb_drag"],
+	"L666": ["amb_scream", "amb_thump"],
+	"L404": ["amb_cry", "amb_thump"],
+	"L601": ["amb_drag"],
+}
+
+const AMB_SOUNDS := {
+	"amb_scream": "event/scream_1",
+	"amb_drag": "event/drag_1",
+	"amb_thump": "event/thump_1",
+	"amb_cry": "event/cry_1",
+	"amb_phone": "event/phone_1",
+}
+
+static func _tick_ambient_event(lv, delta: float) -> void:
+	var keys: Array = AMB_EVENTS.get(str(lv.def.get("id", "")), [])
+	if keys.is_empty():
+		return
+	if not lv.has_meta("amb_event_t"):
+		lv.set_meta("amb_event_t", lv.rng.randf_range(18.0, 40.0))
+	var t := float(lv.get_meta("amb_event_t")) - delta
+	if t > 0.0:
+		lv.set_meta("amb_event_t", t)
+		return
+	lv.set_meta("amb_event_t", lv.rng.randf_range(30.0, 65.0))
+	var p = lv.get_tree().get_first_node_in_group("player")
+	if p == null:
+		return
+	var key: String = keys[lv.rng.randi() % keys.size()]
+	var ang: float = float(lv.rng.randf()) * TAU
+	var dist: float = float(lv.rng.randf_range(8.0, 26.0))
+	var pos: Vector3 = p.global_position + Vector3(cos(ang) * dist, lv.rng.randf_range(0.0, 2.5), sin(ang) * dist)
+	Audio.play_world(str(AMB_SOUNDS.get(key, "")), pos, -14.0, lv.rng.randf_range(0.92, 1.06))
+	SubtitleFeed.say(key, pos)
 
 static func _tick_projectiles(lv, delta: float) -> void:
 	var done = []

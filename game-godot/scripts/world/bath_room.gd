@@ -54,6 +54,7 @@ func _try_spawn() -> void:
 	if flat.distance_to(pos) > 0.05:
 		_door.look_at(flat, Vector3.UP)
 	Audio.play_world("creak_2", pos, -15.0, 1.3)
+	SubtitleFeed.say("sub_creak", pos)
 
 ## 白漆门 + 门框，尺寸贴近真实厕所门。
 func _build_door() -> Node3D:
@@ -83,6 +84,8 @@ func _close_door(p) -> void:
 	var pos: Vector3 = _door.global_position
 	Audio.play_world("creak_1", pos, -4.0, 0.8)
 	Audio.play_world("growl_1", pos, -17.0, 1.8)   # 门后的轻笑
+	SubtitleFeed.say("sub_creak", pos)
+	SubtitleFeed.say("sub_growl", pos)
 	_door.queue_free()
 	_door = null
 	if p.has_method("give"):

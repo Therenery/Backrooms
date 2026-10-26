@@ -702,11 +702,13 @@ func _tick_stats(delta: float) -> void:
 	if Game.hp <= 0.0 and not dead:
 		die("entity")
 
-func hurt(dmg: float, _cause := "") -> void:
+func hurt(dmg: float, _cause := "", from_pos = null) -> void:
 	if dead or Game.is_creative() or Game.is_spectator():
 		return
 	Game.add_stat("hp", -dmg)
 	get_tree().call_group("ui", "damage_flash")
+	# 受击字幕朝伤害来源；没给来源（摔落 / 自伤）就按正前。
+	SubtitleFeed.say("sub_hurt", from_pos if from_pos is Vector3 else global_position)
 	if Game.hp <= 0.0:
 		die("entity", _cause)
 

@@ -1538,7 +1538,7 @@ func _physics_process(delta: float) -> void:
 					if staring and attack_cd <= 0.0:
 						attack_cd = 2.0
 						# 对视去骨：无声无息，骨头抽光，尸体完好
-						_bone_target.hurt(9999.0, def.get("name", ["", ""])[0])
+						_bone_target.hurt(9999.0, def.get("name", ["", ""])[0], global_position)
 						_bone_target = null
 						_bt_lock_t = 0.0
 						_bt_digest = 120.0
@@ -1663,6 +1663,7 @@ func _tick_host_drag(delta: float) -> void:
 	if _host_beat_cd <= 0.0:
 		_host_beat_cd = 0.7
 		Audio.play_world("entity/growl_2", global_position, -3.0, 0.62)
+		SubtitleFeed.say("sub_growl", global_position)
 		Game.msg(L.t("party_host_struggle"), Color(0.95, 0.45, 0.5))
 	if _host_drag_t >= float(def.get("feed_time", 2.5)):
 		_end_drag(true)
@@ -1682,7 +1683,7 @@ func _end_drag(kill: bool) -> void:
 		if v != null and is_instance_valid(v):
 			if v.has_meta("dragged_by"):
 				v.remove_meta("dragged_by")
-			v.hurt(9999.0, "派对之主")
+			v.hurt(9999.0, "派对之主", global_position)
 	else:
 		_host_state = "idle"
 		if v != null and is_instance_valid(v) and v.has_meta("dragged_by"):
@@ -1811,7 +1812,7 @@ func _pg_grab_tick(delta: float, p: Node3D) -> void:
 		_grab_target = null
 		_grab_t = 0.0
 		Game.msg(L.t("partygoer_convert"), Color(0.9, 0.2, 0.25))
-		p.hurt(9999.0, def.get("name", ["", ""])[0])
+		p.hurt(9999.0, def.get("name", ["", ""])[0], global_position)
 
 ## 玩家这刀/这拳打在哪个部位。近战没有命中点数据，用攻击者的视线反推：
 ## 从相机位置沿视线方向量各部位中心，视线离哪个部位中心最近且在
@@ -2062,7 +2063,7 @@ func _trigger_burst(burst_dmg: float, do_blind: bool) -> void:
 		var fwd := Vector3(sin(rotation.y), 0, cos(rotation.y)).normalized()
 		var to_p_h := Vector3(to_p.x, 0, to_p.z).normalized()
 		if fwd.dot(to_p_h) >= 0.866:
-			p.hurt(burst_dmg * Game.diff_scale_dmg(), def.get("name", ["", ""])[0])
+			p.hurt(burst_dmg * Game.diff_scale_dmg(), def.get("name", ["", ""])[0], global_position)
 			if do_blind:
 				get_tree().call_group("ui", "flash", Color(0.85, 0.98, 0.85, 0.92), randf_range(3.0, 5.0))
 
@@ -2264,7 +2265,7 @@ func _try_attack(p) -> void:
 	attack_cd = 1.25
 	var dmg := float(def.get("dmg", 10)) * Game.diff_scale_dmg()
 	if dmg > 0.0:
-		p.hurt(dmg, def.get("name", ["", ""])[0])
+		p.hurt(dmg, def.get("name", ["", ""])[0], global_position)
 	# 派对客（Entity 67）旧版「抓伤感染」已删：原文说诅咒属超自然，
 	# 与病毒感染无关；转化判定在 _pg_grab_tick（缠满 3 秒）里做。
 
@@ -2363,8 +2364,10 @@ func _bt_mimic_tick(delta: float) -> void:
 		var surfaces: Array = ["carpet", "concrete", "grass", "snow", "wood"]
 		var surf: String = surfaces[randi() % surfaces.size()]
 		Audio.play_world("footstep/%s_%d" % [surf, randi() % 5], pos, -2.0, 1.0)
+		SubtitleFeed.say("sub_steps", pos)
 	else:
 		Audio.play_world("entity/growl_1", pos, -2.0, 0.9)
+		SubtitleFeed.say("sub_growl", pos)
 ## 派对之主（Entity 167）：贴在墙或顶上的静态实体。
 ## 状态：idle 闭眼 / alert 睁眼 / drag 拖人 / fed 吞完休息
 var _host_on_ceiling := false
@@ -2403,6 +2406,7 @@ func _play_entity_growl(vol_db := 0.0, pitch_mult := 1.0) -> void:
 	var sound := "entity/growl_" + str(randi_range(1, 5))
 	var pitch := _base_growl_pitch() * pitch_mult * randf_range(0.95, 1.05)
 	Audio.play_world(sound, global_position, vol_db, pitch)
+	SubtitleFeed.say("sub_growl", global_position)
 
 func _move_to_dark(delta: float, speed := 1.2) -> void:
 	var lvl = get_tree().get_first_node_in_group("level")
@@ -2456,7 +2460,7 @@ func _fly_to_light(delta: float, speed: float) -> void:
 	var p := _nearest_player()
 	if p and _dist(p) < float(def.get("attack_r", 2.2)) and attack_cd <= 0.0:
 		attack_cd = 3.0
-		p.hurt(float(def.get("dmg", 6)) * Game.diff_scale_dmg(), def.get("name", ["x", "x"])[1])
+		p.hurt(float(def.get("dmg", 6)) * Game.diff_scale_dmg(), def.get("name", ["x", "x"])[1], global_position)
 
 func _path_clear(dir: Vector3) -> bool:
 	var space := get_world_3d().direct_space_state

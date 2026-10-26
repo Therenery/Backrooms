@@ -5,13 +5,14 @@
 
 ## 总览
 
-- 索引键总数：**98**（`audio_manifest.gd` 的 `FILES`，每键在运行时注册为 3 种形式：
-  相对名 / 文件名 / `res://` 路径，故 audio.gd 启动日志显示 294 个索引条目；
+- 索引键总数：**103**（`audio_manifest.gd` 的 `FILES`，每键在运行时注册为 3 种形式：
+  相对名 / 文件名 / `res://` 路径，故 audio.gd 启动日志显示 309 个索引条目；
   历史版本 76 键 × 3 = 228）。
 - 素材目录：`assets/audio/`，全 Ogg Vorbis、44.1 kHz。
 - 清单与文件差集：**空**（2026-10-26 校验，双向 `comm` 均为空）。
 - 新增 17 键由 `tools/audio_gen/gen_all.sh` 用 ffmpeg 滤镜本地合成；
-  L6 的 5 个听觉导航键由 `tools/audio_gen/gen_l6.py` 用 numpy + ffmpeg 合成。
+  L6 的 5 个听觉导航键由 `tools/audio_gen/gen_l6.py` 用 numpy + ffmpeg 合成；
+  音频字幕的 5 个环境事件音由 `tools/audio_gen/gen_amb.sh` 用 ffmpeg 合成。
   全部无第三方素材，CC0（见 CREDITS.md）。
 
 ## key 一览
@@ -68,6 +69,20 @@
 `Audio.get_loop_sample()` 置 `loop=true`；交叉淡化把循环接缝抹平。
 L6 的 SFX 短混响由 `Audio.set_l6_room(true)` 临时挂在 SFX 总线上，
 离开层级时移除。素材参数与生成过程见 `docs/MAZE.md` 2.4。
+
+### 音频字幕的 5 个环境事件音（`tools/audio_gen/gen_amb.sh`）
+
+| key | 时长 | 声道 | 峰值 | 大小 | 内容 |
+| --- | --- | --- | --- | --- | --- |
+| event/scream_1 | 2.09 s | 1 | -6.0 dB | 24 KB | 620→390Hz 下滑 + 颤音 + 气声，短回声 |
+| event/drag_1 | 1.80 s | 1 | -6.0 dB | 20 KB | 3.1Hz 起伏的摩擦噪声 + 刮擦基音 |
+| event/thump_1 | 0.95 s | 1 | -4.0 dB | 12 KB | 52Hz 重击 + 短噪声，两次短反射 |
+| event/cry_1 | 2.91 s | 1 | -7.7 dB | 32 KB | 430Hz 颤音 + 1.35Hz 抽泣包络 |
+| event/phone_1 | 2.34 s | 1 | -9.0 dB | 28 KB | 440+480Hz 双音，0.95s 周期响两次 |
+
+这 5 个键**不放** `amb/`：`audio.gd` 会把 `amb/` 前缀的流自动置
+`loop=true`，而它们是一次性事件音。放在 `event/` 后按普通 `play_world()`
+播放，循环标记保持 false。
 
 ## 合成方法（可复现）
 
@@ -127,6 +142,61 @@ ffmpeg -f lavfi -i "aevalsrc='${M1_L}|${M1_R}':s=44100:d=122" \
 注：直接对比「头 2s vs 尾 2s」的波形相关系数是错的——118s 处与 0s 处
 相位本来就不同（41.2Hz 的 118×120/… 非整周期），相关性低属预期，
 缝接续性测试才是正确判据。
+
+## 可选音频字幕（Subtitles）
+
+Minecraft 式无障碍选项：默认关闭，开启后屏幕右下角显示「方向 + 极短事件名」，
+例如 `◀ 惨叫`、`▶ 拖行声`、`▲ 敲击`。关闭时没有任何字幕文字。
+
+### 设置项
+
+- 位置：设置 → 通用 → **字幕 / Subtitles**（`scripts/ui/settings_ui.gd`）。
+- 默认：**关**。持久化到 `user://settings.cfg` 的 `[general] subtitles`
+  （`scripts/core/settings.gd` 的 `subtitles` 字段，走现有 `set_val()` / `save_cfg()`）。
+- 语言切换只改 `language`，不会动 `subtitles`；切回中文/英文时开关保持原状。
+
+### 机制
+
+- `SubtitleFeed`（autoload，`scripts/core/subtitle_feed.gd`）是唯一入口：
+  `SubtitleFeed.say(key: String, world_pos: Vector3)`。
+  关闭时第一行就 `return`，不创建 HUD 节点，也没有 `_process`。
+- 方向按声源相对玩家朝向算八方位：`▲ ↗ ▶ ↘ ▼ ↙ ◀ ↖`。
+  `arrow_for(origin, forward, source)` 是纯函数，探针用固定朝向与坐标验证。
+- 渲染在 `scripts/ui/subtitle_hud.gd`，不属于 `hud.gd`：
+  右下角、半透明底、每条单行；同一 key 2 秒内重复触发只刷新方向与计时，
+  不叠新行；同时最多 3 行，超出的旧行先移除，正常到时的行 3 秒后淡出 0.45 秒。
+- 语言切换时已显示的行会按新语言重画。
+
+### 覆盖的事件
+
+| 类别 | key | 中文 / English | 触发点 |
+| --- | --- | --- | --- |
+| 环境 | amb_scream | 惨叫 / Scream | 层级环境事件 |
+| 环境 | amb_drag | 拖行声 / Dragging | 层级环境事件 |
+| 环境 | amb_thump | 敲击 / Thud | 层级环境事件 |
+| 环境 | amb_cry | 哭声 / Crying | 层级环境事件 |
+| 环境 | amb_phone | 电话铃 / Phone ring | 层级环境事件 |
+| 实体 | sub_growl | 嘶吼 / Growl | 实体低吼、派对之主拖拽 |
+| 实体 | sub_steps | 脚步 / Steps | 实体脚步（骨盗模仿）、L6 幻觉脚步 |
+| 环境 | sub_creak | 吱呀 / Creak | 木地板吱呀、厕所门 |
+| 幻觉 | sub_whisper | 耳语 / Whisper | L6 幻觉耳语 |
+| 幻觉 | sub_scratch | 抓挠 / Scratch | L6 幻觉抓挠 |
+| 幻觉 | sub_scuttle | 爬行 / Scuttle | L6 幻觉爬行 |
+| 玩家 | sub_hurt | 受伤 / Hurt | `player.hurt()`，方向指向攻击来源 |
+| 玩家 | sub_travel | 切层 / New level | `request_travel()` 切换层级成功 |
+
+L6 的呼吸幻觉**不给**字幕：只是近距离生理声，没有可用的方位信息。
+每条中文不超过 4 个汉字，英文同样短；只说事件本身。
+
+### 验收
+
+```bash
+godot --headless --path . --script res://tools/probe_subtitles.gd
+# checks: 27 / errors: 0 / PROBE OK
+
+godot --headless --path . --script tools/smoke_levels.gd
+# errors: 0 / SMOKE OK
+```
 
 ## 仍然缺的 key
 
