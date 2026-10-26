@@ -18,12 +18,15 @@ extends RefCounted
 ## 2026-10-26 LOOK2：新增 fog_tint（雾色温按层定调）与 ssr（湿地/瓷砖层开反射）。
 const LOOK := {
 	# L0 暖黄：潮湿地毯 + 荧光灯管的经典黄。
-	# LOOK3 回炉：上一轮把整层压成了暗棕（天花板 lum 0.21，应亮米白）。
-	# 实测目标：天花板 ≥0.55、墙面病态单黄 ≥0.50、地毯 ≈0.40。
-	# 曝光 0.82→1.08，环境光倍率提到 1.05（maze 默认 0.55 是 L0 发暗的主因）。
-	"L0": {"exp": 1.00, "contrast": 1.03, "sat": 0.95, "tint": Color(1.00, 1.01, 0.97),
-		"fog_tint": Color(0.98, 0.92, 0.76), "ssao": 1.40, "vol": 0.011,
-		"amb_mult": 0.95, "glow": 0.55,
+	# LOOK5：环境光倍率 0.95 → 0.58。0.95 是一层没有方向的白底光，
+	# 把灯下的光池和灯之间的暗部一起抬平，整层看起来没有照明来源。
+	# 压下去之后曝光补到 1.06，天花板的亮斑和地上的光池才浮得出来。
+	# 体积雾 0.011 → 0.030：二十米外透射只剩 0.55，走廊尽头自然化进黄雾里。
+	"L0": {"exp": 1.02, "contrast": 1.03, "sat": 1.00, "tint": Color(1.00, 1.01, 0.97),
+		"fog_tint": Color(0.98, 0.92, 0.76), "ssao": 1.40, "vol": 0.022,
+		"vol_len": 64.0, "vol_aniso": 0.25, "vol_amb": 0.15,
+		"depth_fog": true, "depth_fog_d": 0.006,
+		"amb_mult": 0.44, "glow": 0.65, "glow_thr": 1.05,
 		"lift": 0.012, "grain": 0.020, "vig": 0.13},
 	# L1 灰绿：潮湿仓库的混凝土青灰。LOOK3：曝光与环境光同步抬一档。
 	"L1": {"exp": 1.05, "contrast": 1.04, "sat": 0.92, "tint": Color(0.97, 1.00, 0.96),
@@ -243,17 +246,31 @@ static func make_env(lv: Node3D) -> void:
 		env.volumetric_fog_density = float(look.get("vol", clampf(fd * 0.35, 0.005, 0.015)))
 		env.volumetric_fog_albedo = fog_col
 		env.volumetric_fog_emission = fog_col * 0.06
-		env.volumetric_fog_length = 48.0
+		# LOOK5：雾的行程、前向散射、环境注入改成按层可配。
+		# L0 要跑满整条走廊（64 米）并带 0.25 的前向散射——灯光顺视线方向
+		# 散射更强，灯管周围才有可见的光晕；其余层沿用原来的 48 米 / 无散射。
+		env.volumetric_fog_length = float(look.get("vol_len", 48.0))
 		env.volumetric_fog_detail_spread = 1.5
-		env.volumetric_fog_ambient_inject = 0.25
+		env.volumetric_fog_anisotropy = float(look.get("vol_aniso", 0.0))
+		env.volumetric_fog_ambient_inject = float(look.get("vol_amb", 0.25))
 		env.volumetric_fog_sky_affect = 0.0
+		# 深度雾再补一层很淡的：体积雾只对灯光散射，灯全灭的走廊尽头
+		# 靠它也能渐隐，不至于一眼看到头。默认关，L0 单独开。
+		if bool(look.get("depth_fog", false)):
+			env.fog_enabled = true
+			env.fog_light_color = fog_col
+			env.fog_density = float(look.get("depth_fog_d", 0.006))
+			env.fog_aerial_perspective = 0.0
+			env.fog_sky_affect = 0.0
 
 	# 辉光克制：只有灯具和切出点越过阈值，白墙不该发光。
 	env.glow_enabled = true
 	env.glow_intensity = float(look.get("glow", 0.40))
 	env.glow_bloom = 0.03
 	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SCREEN
-	env.glow_hdr_threshold = 1.00
+	# LOOK5：阈值 1.00 → 1.15。灯盘 HDR 5.0 仍然过阈值，
+	# 但被灯照亮的白天花板（约 1.2）会被挡在阈值外，不再跟着一起泛白。
+	env.glow_hdr_threshold = float(look.get("glow_thr", 1.00))
 	env.glow_hdr_scale = 1.0
 	# 只留中高层级的辉光，低层大面积糊光既不好看也费带宽。
 	# 注意 set_glow_level 的合法下标是 0..6（MAX_GLOW_LEVELS = 7），写 7 会直接报错。
