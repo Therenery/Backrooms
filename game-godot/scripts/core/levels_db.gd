@@ -405,13 +405,17 @@ const LEVELS := [
 		"id": "L10", "num": "10", "title_zh": "麦田", "title_en": "Bumper Crop",
 		"net": true, "net_ms": 650,
 		"cls": 1, "builder": "field", "no_ceil": true, "wheat": true, "wiki": "level-10",
+		# 分块无限麦田：格宽 5.2 m，一块 41.6 m。旧 field 生成器保留作回退。
+		"gen": "chunk", "chunk_gen": "field", "outdoor_kit": "field",
 		"field_road_off": 0.5, "field_crop": "wheat", "field_fence": true, "field_silo": true,
 		"desc_zh": "无边的麦田，永远的阴天正午，偶有细雨。沿土路走，可能走到 Level 11。",
 		"desc_en": "Endless wheat under a fixed overcast noon, occasional light rain. The dirt road may lead to Level 11.",
-		"size": [40, 40], "cell": 6.4, "wall_h": 2.4, "density": 0.0,
+		"size": [40, 40], "cell": 5.2, "wall_h": 2.4, "density": 0.0,
 		"col_wall": Color(0.73, 0.66, 0.42), "col_floor": Color(0.79, 0.64, 0.31), "col_ceil": Color(0.75, 0.78, 0.80),
-		"fog": Color(0.55, 0.58, 0.60), "fog_d": 0.014, "ambient": 0.36, "ambient_floor": 0.36, "exposure": 0.70, "outdoor": true,
-		"sky_top": Color(0.42, 0.46, 0.52), "sky_horizon": Color(0.58, 0.60, 0.62), "sun_e": 0.40,
+		"fog": Color(0.55, 0.58, 0.60), "fog_d": 0.014, "ambient": 0.40, "ambient_floor": 0.40, "exposure": 0.95, "outdoor": true,
+		# 原页：overcast, leaden sky，光照不随时间变化。天空压成铅灰，
+		# 定向光只做阴天的漫射主光，开阴影但能量不高。
+		"sky_top": Color(0.33, 0.35, 0.38), "sky_horizon": Color(0.50, 0.52, 0.53), "sun_e": 0.55,
 		"light_chance": 0.0, "light_col": Color(0.95, 0.93, 0.85), "light_e": 2.2, "flicker": 0.0,
 		"sanity_drain": 0.35, "tear_max": 0, "tear_disabled": true,
 		"anim": {"freq": 66.0, "wave": 0, "gain": 0.012, "noise": 0.03},
@@ -421,7 +425,7 @@ const LEVELS := [
 		# 谷仓营地（base_loot）放 M.E.G. 常备补给：杏仁水、口粮、绷带。
 		"initial_loot": {"wood": 4, "nails": 3, "almond": 2, "ration": 1, "bandage": 1},
 		"base_loot": {"almond": 2, "ration": 2, "bandage": 1, "wood": 1, "nails": 1},
-		"loot": {},
+		"loot": {"wood": 0.26, "nails": 0.18, "almond": 0.18, "water_bottle": 0.18, "cloth": 0.20},
 		"bases": [{"group": "meg", "name_key": "base_granary", "kind": "rest",
 			"greeting": "greeting_meg", "trades": "meg"}],
 		"travel": {"to": "L11", "meters": 150, "cue": "road"},
@@ -430,13 +434,22 @@ const LEVELS := [
 	{
 		"id": "L11", "num": "11", "title_zh": "不夜城", "title_en": "The City That Never Sleeps",
 		"net": true, "net_ms": 80,
-		"cls": 2, "builder": "city", "exposure": 0.85, "no_ceil": true, "hub_doors": true, "wiki": "level-11",
+		"cls": 2, "builder": "city", "exposure": 1.00, "no_ceil": true, "hub_doors": true, "wiki": "level-11",
+		# 分块无限城市：路网沿块边界铺开，四象限放楼宇/停车场，中央 8×8 m 广场。
+		"gen": "chunk", "chunk_gen": "city", "outdoor_kit": "city", "outdoor": true,
+		# 原页正文没有天空、太阳与昼夜描述；图片说明出现「blue sky streaked with
+		# thin clouds」。这里按薄云黄昏做，太阳压低，让街灯与店面灯的光池
+		# 看得见；不照抄 L9 的永夜。
+		"sky_top": Color(0.22, 0.31, 0.46), "sky_horizon": Color(0.56, 0.60, 0.66),
+		"cloud_cover": 0.52, "sky_cover_col": Color(0.90, 0.93, 0.96),
+		"sun_e": 0.32, "ssao_i": 1.15,
 		"desc_zh": "无人的不夜城，安全的贸易中枢。商店永远有货——在你不看它们的时候补满。本层的切出点能通向几乎任何层级。",
 		"desc_en": "An empty sleepless city and a safe trade hub. Shops restock while unwatched. Noclip spots here can lead almost anywhere.",
-		"size": [24, 24], "cell": 5.5, "wall_h": 11.0, "density": 0.62, "outdoor": true,
+		"size": [24, 24], "cell": 5.5, "wall_h": 11.0, "density": 0.62,
 		"col_wall": Color(0.48, 0.49, 0.50), "col_floor": Color(0.18, 0.19, 0.20), "col_ceil": Color(0.16, 0.18, 0.21),
-		"fog": Color(0.15, 0.16, 0.22), "fog_d": 0.016, "ambient": 0.30,
-		"light_chance": 0.42, "light_col": Color(0.75, 0.82, 0.91), "light_e": 2.9, "flicker": 0.10,
+		"fog": Color(0.38, 0.41, 0.46), "fog_d": 0.012, "ambient": 0.36, "ambient_floor": 0.36,
+		"amb_col": Color(0.48, 0.53, 0.60),
+		"light_chance": 0.42, "light_col": Color(1.0, 0.84, 0.62), "light_e": 2.9, "flicker": 0.10,
 		"sanity_drain": 0.22, "tear_max": 5, "tear_anywhere": true, "tear_dark_bias": true,
 		"anim": {"freq": 58.0, "wave": 0, "gain": 0.016, "noise": 0.02},
 		"entities": [{"kind": "faceling", "chance": 0.05}, {"kind": "hound", "chance": 0.02},

@@ -35,6 +35,10 @@ func _process(_delta: float) -> bool:
 		_lv.set_script(load("res://scripts/world/level.gd"))
 		_lv.setup(_def, 20261026)
 		root.add_child(_lv)
+		# --slow 打开逐块日志，建块超过 25ms 时打印坐标与耗时。
+		if uargs.has("--slow"):
+			_lv.chunk_mgr.debug_builds = true
+		_lv.chunk_mgr.debug_builds = true
 		_player = Node3D.new()
 		_player.name = "PerfPlayer"
 		var ps := GDScript.new()

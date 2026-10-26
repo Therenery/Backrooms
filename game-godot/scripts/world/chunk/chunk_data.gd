@@ -36,6 +36,15 @@ const SURF_ABS_C := 8
 const SURF_ASPHALT := 9
 const SURF_SIDEWALK := 10
 const SURF_LAWN := 11
+## L10 麦田：耕作土 / 田边草地 / 岸边土 / 水底淤泥 / 农院。世界坐标分类。
+const SURF_FIELD_SOIL := 12
+const SURF_FIELD_GRASS := 13
+const SURF_FIELD_DIRT := 14
+const SURF_FIELD_WATERBED := 15
+const SURF_FIELD_YARD := 16
+## L11 城市：广场与楼间铺装。沥青/人行道沿用上面两个值。
+## 编号接在 L10 之后，两层的 surface 数组各自独立，但常量不能撞号。
+const SURF_PLAZA := 17
 
 var cx := 0
 var cz := 0
