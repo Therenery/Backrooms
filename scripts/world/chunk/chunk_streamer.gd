@@ -1024,13 +1024,14 @@ func _field_road(f: Dictionary, data, mats: Dictionary, fb: Dictionary) -> void:
 			var x := edge + inward * off
 			var h0 := _terrain_h(data, x, a)
 			var h1 := _terrain_h(data, x, c)
-			b.quad(Vector3(x - w * 0.5, h0 + 0.10, a), Vector3(x - w * 0.5, h1 + 0.10, c),
-				Vector3(x + w * 0.5, h1 + 0.10, c), Vector3(x + w * 0.5, h0 + 0.10, a),
+			b.quad(Vector3(x + w * 0.5, h0 + 0.10, a), Vector3(x + w * 0.5, h1 + 0.10, c),
+				Vector3(x - w * 0.5, h1 + 0.10, c), Vector3(x - w * 0.5, h0 + 0.10, a),
 				Vector3.UP)
 		else:
 			var z := edge + inward * off
 			var h0 := _terrain_h(data, a, z)
 			var h1 := _terrain_h(data, c, z)
+			# axis 1 原绕向已是从上方看 CW，保持不变；axis 0 旧写法是 CCW。
 			b.quad(Vector3(a, h0 + 0.10, z - w * 0.5), Vector3(c, h1 + 0.10, z - w * 0.5),
 				Vector3(c, h1 + 0.10, z + w * 0.5), Vector3(a, h0 + 0.10, z + w * 0.5),
 				Vector3.UP)
@@ -2460,14 +2461,16 @@ func _sub_house(f: Dictionary, mats: Dictionary, fb: Dictionary) -> void:
 	var ez1 := z1 + ov
 	var nl := Vector3(-rh, (xc - ex0), 0.0).normalized()
 	var nr := Vector3(rh, (ex1 - xc), 0.0).normalized()
-	roof.quad(Vector3(ex0, H, ez0), Vector3(ex0, H, ez1),
-		Vector3(xc, H + rh, ez1), Vector3(xc, H + rh, ez0), nl)
+	# 屋面顶点倒序（正面朝外上，从街面可见）；旧绕向从外侧被剔除，
+	# 房子看起来像被掀了顶。谷仓屋面用 CULL_DISABLED 规避，这里直接修绕向。
 	roof.quad(Vector3(xc, H + rh, ez0), Vector3(xc, H + rh, ez1),
-		Vector3(ex1, H, ez1), Vector3(ex1, H, ez0), nr)
-	roof.triangle(Vector3(ex0, H, ez0), Vector3(xc, H + rh, ez0),
-		Vector3(ex1, H, ez0), Vector3(0.0, 0.0, -1.0))
-	roof.triangle(Vector3(ex0, H, ez1), Vector3(ex1, H, ez1),
-		Vector3(xc, H + rh, ez1), Vector3(0.0, 0.0, 1.0))
+		Vector3(ex0, H, ez1), Vector3(ex0, H, ez0), nl)
+	roof.quad(Vector3(ex1, H, ez0), Vector3(ex1, H, ez1),
+		Vector3(xc, H + rh, ez1), Vector3(xc, H + rh, ez0), nr)
+	roof.triangle(Vector3(ex1, H, ez0), Vector3(xc, H + rh, ez0),
+		Vector3(ex0, H, ez0), Vector3(0.0, 0.0, -1.0))
+	roof.triangle(Vector3(xc, H + rh, ez1), Vector3(ex1, H, ez1),
+		Vector3(ex0, H, ez1), Vector3(0.0, 0.0, 1.0))
 	if style == 3:
 		wood.box(Vector3(x0 + w * 0.72, H + rh * 0.55, z0 + d * 0.35),
 			Vector3(x0 + w * 0.72 + 0.55, H + rh + 0.65, z0 + d * 0.35 + 0.55), 63)
@@ -2655,12 +2658,16 @@ func _out_terrain_builders(data, mats: Dictionary, builders: Dictionary,
 			var n01 := normals[j1 * n + i]
 			var n11 := normals[j1 * n + i1]
 
+			# 绕向：地板写成从上方看 CW（geometric 朝下），可见与可碰撞
+			# 面朝上；洞顶反之（从下方看 CW），玩家在洞内抬头可碰撞。
+			# 旧写法按 quad 注释的"从法线侧看逆时针"传入，实测整层地板
+			# 从上方被剔除且 Body/Ray 全部穿过（diag_spawn_ground 复现）。
 			if ceiling:
-				b.tri_n(p00, p10, p01, n00, n10, n01)
-				b.tri_n(p10, p11, p01, n10, n11, n01)
-			else:
 				b.tri_n(p00, p01, p10, n00, n01, n10)
 				b.tri_n(p10, p01, p11, n10, n01, n11)
+			else:
+				b.tri_n(p00, p10, p01, n00, n10, n01)
+				b.tri_n(p10, p11, p01, n10, n11, n01)
 	return
 
 ## 洞穴地板碰撞：按 19×19 全分辨率重建，只写三角形顶点。
@@ -2682,8 +2689,9 @@ func _out_floor_collision(data) -> PackedVector3Array:
 			var p10 := Vector3(x1, h[j * n + i1], z0)
 			var p01 := Vector3(x0, h[j1 * n + i], z1)
 			var p11 := Vector3(x1, h[j1 * n + i1], z1)
-			faces.append(p00); faces.append(p01); faces.append(p10)
-			faces.append(p10); faces.append(p01); faces.append(p11)
+			# 从上方看 CW（geometric 朝下），玩家与射线从上方可碰撞。
+			faces.append(p00); faces.append(p10); faces.append(p01)
+			faces.append(p10); faces.append(p11); faces.append(p01)
 	return faces
 
 func _out_avg_surface(data, i: int, j: int) -> int:
@@ -3672,7 +3680,9 @@ func _add_rock(b: Geom.Builder, center: Vector3, radius: float, sv: int) -> void
 			c = d
 			d = tmp
 			n = -n
-		b.triangle(a, c, d, n)
+		# n 已翻成朝外：着色法线用 n（朝外），顶点写 (a,d,c) 让
+		# geometric 朝内——正面（可见/可碰撞）落在岩体外侧。
+		b.triangle(a, d, c, n)
 
 func _add_octa(b: Geom.Builder, center: Vector3, radius: float, sv: int) -> void:
 	_add_rock(b, center, radius, sv)
@@ -3698,7 +3708,8 @@ func _add_cone(b: Geom.Builder, base: Vector3, tip: Vector3, radius: float, side
 			a = c
 			c = tmp
 			n = -n
-		b.triangle(a, c, tip, n)
+		# 同 _add_rock：着色法线朝外，顶点倒序让正面落在外侧。
+		b.triangle(a, tip, c, n)
 
 func _add_disk(b: Geom.Builder, center: Vector3, radius: float, sides: int) -> void:
 	var ring: Array = []
@@ -3723,10 +3734,11 @@ func _add_tent(b: Geom.Builder, pos: Vector3, yaw: float) -> void:
 	var rr := pos + up + az
 	var left_n := basis * Vector3(-0.72, 0.69, 0.0)
 	var right_n := basis * Vector3(0.72, 0.69, 0.0)
-	b.quad(bl, fl, rr, rl, left_n)
-	b.quad(fr, br, rl, rr, right_n)
-	b.triangle(bl, rl, br, -basis.z)
-	b.triangle(fl, fr, rr, basis.z)
+	# 顶点倒序：正面（可见侧）落在帐篷外侧，着色法线仍朝外上。
+	b.quad(rl, rr, fl, bl, left_n)
+	b.quad(rr, rl, br, fr, right_n)
+	b.triangle(br, rl, bl, -basis.z)
+	b.triangle(fl, rr, fr, basis.z)
 
 # =====================================================================================
 # 室外材质 / 灯光 / 天气 / 远山
