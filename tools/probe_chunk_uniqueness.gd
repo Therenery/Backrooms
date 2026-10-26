@@ -5,6 +5,7 @@ extends SceneTree
 ## 不含坐标、种子、灯、道具、补给、地标。
 ##
 ## 用法：godot --headless --path . --script res://tools/probe_chunk_uniqueness.gd
+## 可选用户参数：-- --level L3 --side 45（默认 L0、100）
 
 const Gen := preload("res://scripts/world/chunk/chunk_gen.gd")
 
@@ -14,9 +15,18 @@ func _process(_delta: float) -> bool:
 	if done:
 		return true
 	done = true
-	var def: Dictionary = root.get_node("Levels").get_def("L0")
+	# 支持指定层与采样边长（默认 L0 / 100，保持原有行为）。
+	var uargs := OS.get_cmdline_user_args()
+	var level_id := "L0"
+	var side := 100
+	var ui := uargs.find("--level")
+	if ui >= 0 and ui + 1 < uargs.size():
+		level_id = str(uargs[ui + 1])
+	ui = uargs.find("--side")
+	if ui >= 0 and ui + 1 < uargs.size():
+		side = maxi(1, int(uargs[ui + 1]))
+	var def: Dictionary = root.get_node("Levels").get_def(level_id)
 	var seed := 20261026
-	var side := 100           # 100×100 = 10000 块
 	var n := side * side
 	var counts := {}
 	var t0 := Time.get_ticks_usec()
@@ -47,8 +57,8 @@ func _process(_delta: float) -> bool:
 			if int(counts[k]) > 1:
 				dup_example = str(k)
 				break
-	print("[uniqueness] chunks=%d distinct=%d duplicates=%d dup_ratio=%.4f%%" %
-		[n, distinct, dup, 100.0 * float(dup) / float(n)])
+	print("[uniqueness] level=%s chunks=%d distinct=%d duplicates=%d dup_ratio=%.4f%%" %
+		[level_id, n, distinct, dup, 100.0 * float(dup) / float(n)])
 	print("[uniqueness] max_multiplicity=%d sig=%s" % [max_multi, max_sig])
 	print("[uniqueness] avg_walls=%.1f avg_doors=%.2f avg_gates=%.2f" %
 		[float(walls_total) / float(n), float(doors_total) / float(n),

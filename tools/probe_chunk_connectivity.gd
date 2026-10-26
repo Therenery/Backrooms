@@ -3,6 +3,7 @@ extends SceneTree
 ## 统计有多少块从出生点走不到。
 ##
 ## 用法：godot --headless --path . --script res://tools/probe_chunk_connectivity.gd
+## 可选用户参数：-- --level L3（默认 L0）
 
 const Grid := preload("res://scripts/world/chunk/chunk_grid.gd")
 const Gen := preload("res://scripts/world/chunk/chunk_gen.gd")
@@ -16,7 +17,13 @@ func _process(_delta: float) -> bool:
 	if done:
 		return true
 	done = true
-	var def: Dictionary = root.get_node("Levels").get_def("L0")
+	# 支持指定层（默认 L0，保持原有行为）。
+	var uargs := OS.get_cmdline_user_args()
+	var level_id := "L0"
+	var ui := uargs.find("--level")
+	if ui >= 0 and ui + 1 < uargs.size():
+		level_id = str(uargs[ui + 1])
+	var def: Dictionary = root.get_node("Levels").get_def(level_id)
 	var seed := 20261026
 	var side := 50
 	var C := Grid.CHUNK_CELLS
@@ -85,8 +92,8 @@ func _process(_delta: float) -> bool:
 		r = int(r / C)
 		per_chunk[r] = true
 	var unreachable := side * side - per_chunk.size()
-	print("[connectivity] chunks=%d cells=%d reached=%d (%.2f%%) build=%.0fms" %
-		[side * side, total, reached, 100.0 * float(reached) / float(total), build_ms])
+	print("[connectivity] level=%s chunks=%d cells=%d reached=%d (%.2f%%) build=%.0fms" %
+		[level_id, side * side, total, reached, 100.0 * float(reached) / float(total), build_ms])
 	print("[connectivity] unreachable_chunks=%d" % unreachable)
 	var ok := unreachable == 0
 	print("PROBE connectivity %s" % ("PASS" if ok else "FAIL"))
