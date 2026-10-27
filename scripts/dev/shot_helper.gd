@@ -165,11 +165,19 @@ func _open_device_for_shot() -> void:
 				return
 		return
 	pl.give(id, 1)
-	for i in range(pl.inv.size()):
-		if not pl.inv[i].is_empty() and str(pl.inv[i].get("id", "")) == id:
-			if i >= 27:
-				pl.hot = i - 27
+	var flat: Array = pl.get_inventory()
+	var idx := -1
+	for i in range(flat.size()):
+		if not flat[i].is_empty() and str(flat[i].get("id", "")) == id:
+			idx = i
 			break
+	if idx >= 9:
+		pl.set_flat_item(0, flat[idx].duplicate(true))
+		pl.set_flat_item(idx, {})
+		idx = 0
+	if idx >= 0:
+		pl.hot = idx
+	pl.inv_updated()
 	pl.use_held(false)
 
 ## 注入一批鼠标移动事件，检查玩家的视角有没有真的转。
@@ -220,14 +228,15 @@ func _key_report() -> void:
 	# 初始装备
 	var pl = get_tree().get_first_node_in_group("player")
 	if pl:
+		var flat: Array = pl.get_inventory()
 		var items: Array = []
 		for i in range(9):
-			var s: Dictionary = pl.inv[27 + i] if pl.inv.size() > 27 + i else {}
+			var s: Dictionary = flat[i] if i < flat.size() else {}
 			if not s.is_empty():
 				items.append("%s×%d" % [str(s.get("id", "?")), int(s.get("n", 0))])
 		print("ITEMTEST 快捷栏: ", items if not items.is_empty() else "【空】")
 		var all: Array = []
-		for s in pl.inv:
+		for s in flat:
 			if not s.is_empty():
 				all.append(str(s.get("id", "?")))
 		print("ITEMTEST 背包全部: ", all)

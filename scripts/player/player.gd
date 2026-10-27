@@ -29,11 +29,30 @@ const SWIM_UP := 2.3
 const SWIM_DOWN := 2.3
 ## Wiki 原文：空气允许屏息约 30 分钟。这里按秒计。
 const BREATH_MAX := 1800.0
-const INV_MAIN := 27
+## 快捷栏格数（HUD 底部 9 格）。扁平物品数组的前 INV_HOT 格就是快捷栏。
 const INV_HOT := 9
-const INV_PACK := 9          # 背上双肩包后解锁的扩展格
 
-var inv: Array = []          # 每项 {id, n, meta}
+## 穿戴槽位固定顺序；get_inventory() 按这个顺序拼扁平数组。
+const SLOT_ORDER := [
+	"hand_l", "hand_r",
+	"pocket_0", "pocket_1", "pocket_2", "pocket_3",
+	"satchel_l", "satchel_r",
+	"waist",
+	"back", "chest",
+	"towed",
+]
+## 不装容器也自带 1 格的槽位。
+const FIXED_SLOTS := ["hand_l", "hand_r", "pocket_0", "pocket_1", "pocket_2", "pocket_3"]
+## 容器物品的 slot 字段 -> 可以装它的穿戴槽位。
+const CONTAINER_TARGETS := {
+	"satchel": ["satchel_l", "satchel_r"],
+	"waist": ["waist"],
+	"back": ["back", "chest"],
+	"towed": ["towed"],
+}
+
+## 物品栏：槽位名 -> {container: 容器物品 id 或 "", items: [{id,n,meta}, ...]}
+var inv: Dictionary = {}
 var hot := 0
 var flying := false
 var dead := false
@@ -89,12 +108,11 @@ func _ready() -> void:
 	flash.visible = false
 	_build_body_model()
 
-	# 背包格子必须在 _ready() 里就位。
-	# 注意：这四行必须留在 _ready() 内 —— 我加身体模型时曾把它们误嵌进
-	# _build_body_model() 的函数体，结果 inv 一直是空数组，
-	# give()/inv[27] 全部越界（smoke_play 立刻报 Out of bounds）。
-	for i in range(inv_capacity()):
-		inv.append({})
+	# 物品栏必须在 _ready() 里就位：HUD/UI 下一帧就会读它。
+	# 注意：这行必须留在 _ready() 内 —— 我加身体模型时曾把初始化误嵌进
+	# _build_body_model() 的函数体，结果 inv 一直是空的，
+	# give()/current_slot() 全部拿不到东西（smoke_play 立刻报错）。
+	_clear_inventory()
 	if Game.is_creative():
 		flying = true
 
@@ -167,15 +185,117 @@ func _build_nodes() -> void:
 	hl.light_color = Color(1.0, 0.8, 0.55)
 	hd.add_child(hl)
 
-func slot_idx(i: int) -> int:
-	return i
+## 初始化空物品栏：固定槽位各 1 格，容器槽位等着穿戴。
+func _clear_inventory() -> void:
+	inv.clear()
+	for slot in SLOT_ORDER:
+		inv[slot] = {"container": "", "items": []}
+		if slot in FIXED_SLOTS:
+			inv[slot]["items"].append({})
 
-## 实际可用格子数：基础 36 格，背上双肩包再加 9 格。
+## 槽位里的格子数组。返回的是真实引用，改它等于改背包。
+func slot_items(slot: String) -> Array:
+	var s: Dictionary = inv.get(slot, {})
+	if s.is_empty():
+		return []
+	return s.get("items", [])
+
+## 槽位当前格数：固定槽位 1 格；容器槽位空着是 0，装了容器按容器容量。
+func slot_capacity(slot: String) -> int:
+	var s: Dictionary = inv.get(slot, {})
+	var cid := str(s.get("container", ""))
+	if cid != "":
+		return int(Items.get_def(cid).get("capacity", 0))
+	return 1 if slot in FIXED_SLOTS else 0
+
+## 往槽位里装容器（双肩包/挎包/腰包/拉杆箱）。槽位类型不匹配或已占用则失败。
+func equip_container(slot: String, id: String) -> bool:
+	var ok := _equip_container_raw(slot, id)
+	if ok:
+		inv_updated()
+	return ok
+
+## 不触发界面刷新的内部版本，读档过程中批量调用。
+func _equip_container_raw(slot: String, id: String) -> bool:
+	var d := Items.get_def(id)
+	if str(d.get("kind", "")) != "container":
+		return false
+	var targets: Array = CONTAINER_TARGETS.get(str(d.get("slot", "")), [])
+	if not targets.has(slot):
+		return false
+	if str(inv.get(slot, {}).get("container", "")) != "":
+		return false
+	var cap := int(d.get("capacity", 0))
+	if cap <= 0:
+		return false
+	var items: Array = []
+	for i in range(cap):
+		items.append({})
+	inv[slot] = {"container": id, "items": items}
+	return true
+
+## 卸下容器：返回 {container, items}，槽位恢复为空；没装容器返回 {}。
+func unequip_container(slot: String) -> Dictionary:
+	var s: Dictionary = inv.get(slot, {})
+	var cid := str(s.get("container", ""))
+	if cid == "":
+		return {}
+	var out := {"container": cid, "items": (s.get("items", []) as Array).duplicate(true)}
+	inv[slot] = {"container": "", "items": []}
+	inv_updated()
+	return out
+
+## 扁平下标 -> {slot, local}。get_inventory()/HUD/旧 UI 都按扁平下标访问。
+func _flat_addr(i: int) -> Dictionary:
+	var off := 0
+	for slot in SLOT_ORDER:
+		var n := slot_capacity(slot)
+		if i < off + n:
+			return {"slot": slot, "local": i - off}
+		off += n
+	return {}
+
+## 扁平下标对应的真实格子。返回空字典表示越界，但字典引用仍指向原格。
+func flat_item(i: int) -> Dictionary:
+	var a := _flat_addr(i)
+	if a.is_empty():
+		return {}
+	var items: Array = slot_items(str(a["slot"]))
+	var local: int = int(a["local"])
+	if local < 0 or local >= items.size():
+		return {}
+	return items[local]
+
+## 写回扁平下标对应的格子（不刷新界面，调用方负责 inv_updated）。
+func set_flat_item(i: int, item: Dictionary) -> void:
+	var a := _flat_addr(i)
+	if a.is_empty():
+		return
+	var items: Array = slot_items(str(a["slot"]))
+	items[int(a["local"])] = item
+
+## 全部槽位总格数：基础 6，满配 32，拉杆箱再 +12。
+func inv_total_capacity() -> int:
+	var n := 0
+	for slot in SLOT_ORDER:
+		n += slot_capacity(slot)
+	return n
+
+## 已占用的格子数（HUD 显示用）。
+func inv_used() -> int:
+	var n := 0
+	for slot in SLOT_ORDER:
+		for s in slot_items(slot):
+			if not s.is_empty():
+				n += 1
+	return n
+
+## 旧接口：现在返回扁平总格数。
 func inv_capacity() -> int:
-	return INV_MAIN + INV_HOT + (INV_PACK if Game.pack_worn else 0)
+	return inv_total_capacity()
 
 func current_slot() -> Dictionary:
-	return inv[INV_MAIN + hot]
+	return flat_item(hot)
 
 func give(id: String, n := 1, meta := {}) -> int:
 	var left := _give_impl(id, n, meta)
@@ -189,41 +309,29 @@ func give(id: String, n := 1, meta := {}) -> int:
 func _give_impl(id: String, n := 1, meta := {}) -> int:
 	# 返回放不进去的数量
 	var stack := Items.stack_of(id)
-	# 1) 先和已有的同类堆叠（全背包范围）
-	for i in range(inv.size()):
-		if inv[i].get("id", "") == id and inv[i]["n"] < stack:
-			var take: int = min(n, stack - inv[i]["n"])
-			inv[i]["n"] += take
-			n -= take
-			if n <= 0:
-				inv_updated()
-				return 0
-	# 2) 找空格放新的。**优先快捷栏**（27..35）：
-	#    新到手的东西应该能马上用，而不是先塞进主背包深处，
-	#    那样按 1-9 拿不到，玩家会以为"没捡到"。
-	for i in range(INV_MAIN, INV_MAIN + INV_HOT):
-		if inv[i].is_empty():
-			var take: int = min(n, stack)
-			inv[i] = {"id": id, "n": take, "meta": meta.duplicate()}
-			n -= take
-			if n <= 0:
-				inv_updated()
-				return 0
-	# 3) 快捷栏满了再放主背包
-	for i in range(INV_MAIN):
-		if inv[i].is_empty():
-			var take: int = min(n, stack)
-			inv[i] = {"id": id, "n": take, "meta": meta.duplicate()}
-			n -= take
-			if n <= 0:
-				inv_updated()
-				return 0
-	# 4) 主背包也满了才用双肩包扩展格
-	for i in range(INV_MAIN + INV_HOT, inv.size()):
-		if inv[i].is_empty():
-			var take: int = min(n, stack)
-			inv[i] = {"id": id, "n": take, "meta": meta.duplicate()}
-			n -= take
+	# 1) 先和已有同类堆叠（所有槽位，包括容器里的）
+	for slot in SLOT_ORDER:
+		var items := slot_items(slot)
+		for i in range(items.size()):
+			var s: Dictionary = items[i]
+			if s.get("id", "") == id and int(s["n"]) < stack:
+				var take: int = mini(n, stack - int(s["n"]))
+				s["n"] = int(s["n"]) + take
+				n -= take
+				if n <= 0:
+					inv_updated()
+					return 0
+	# 2) 找空格。扁平顺序开头就是快捷栏（手、口袋、左挎包），
+	#    新到手的东西优先落在能被 1-9 直接选中的格子里。
+	var total := inv_total_capacity()
+	for i in range(total):
+		var a := _flat_addr(i)
+		var items2: Array = slot_items(str(a["slot"]))
+		var local: int = int(a["local"])
+		if items2[local].is_empty():
+			var take2: int = mini(n, stack)
+			items2[local] = {"id": id, "n": take2, "meta": meta.duplicate()}
+			n -= take2
 			if n <= 0:
 				inv_updated()
 				return 0
@@ -231,26 +339,25 @@ func _give_impl(id: String, n := 1, meta := {}) -> int:
 	return n
 
 func has_item(id: String) -> int:
-	var n := 0
-	for s in inv:
-		if s.get("id", "") == id:
-			n += s["n"]
-	return n
+	return count_item(id)
 
+## 找第一个匹配 meta 的格子，返回扁平下标；找不到 -1。
 func find_item_meta(id: String, key: String, val) -> int:
-	for i in range(inv.size()):
-		if inv[i].get("id", "") == id and str(inv[i].get("meta", {}).get(key, "")) == str(val):
+	var total := inv_total_capacity()
+	for i in range(total):
+		var s := flat_item(i)
+		if s.get("id", "") == id and str(s.get("meta", {}).get(key, "")) == str(val):
 			return i
 	return -1
 
 func take_at(i: int, n := 1) -> Dictionary:
-	if i < 0 or i >= inv.size() or inv[i].is_empty():
+	var s: Dictionary = flat_item(i)
+	if s.is_empty():
 		return {}
-	var s: Dictionary = inv[i]
-	s["n"] -= n
+	s["n"] = int(s["n"]) - n
 	var out := {"id": s["id"], "n": n, "meta": s.get("meta", {})}
-	if s["n"] <= 0:
-		inv[i] = {}
+	if int(s["n"]) <= 0:
+		set_flat_item(i, {})
 	inv_updated()
 	return out
 
@@ -258,39 +365,112 @@ func take_item(id: String, n := 1) -> bool:
 	if count_item(id) < n:
 		return false
 	var left := n
-	for i in range(inv.size()):
+	for slot in SLOT_ORDER:
+		var items := slot_items(slot)
+		for i in range(items.size()):
+			if left <= 0:
+				break
+			var s: Dictionary = items[i]
+			if s.get("id", "") == id:
+				var t: int = mini(int(s["n"]), left)
+				s["n"] = int(s["n"]) - t
+				left -= t
+				if int(s["n"]) <= 0:
+					items[i] = {}
 		if left <= 0:
 			break
-		if inv[i].get("id", "") == id:
-			var t: int = min(inv[i]["n"], left)
-			inv[i]["n"] -= t
-			left -= t
-			if inv[i]["n"] <= 0:
-				inv[i] = {}
 	inv_updated()
 	return true
 
 func count_item(id: String) -> int:
 	var n := 0
-	for s in inv:
-		if s.get("id", "") == id:
-			n += s.get("n", 0)
+	for slot in SLOT_ORDER:
+		for s in slot_items(slot):
+			if s.get("id", "") == id:
+				n += int(s.get("n", 0))
 	return n
 
 func inv_updated() -> void:
 	get_tree().call_group("ui", "refresh_inventory")
 	_update_held()
 
+## 扁平数组：按 SLOT_ORDER 把所有槽位的 items 依次拼起来。
+## 旧 UI / 存档探针继续用这个接口；要改单个格子用 set_flat_item()。
 func get_inventory() -> Array:
+	var out: Array = []
+	for slot in SLOT_ORDER:
+		for s in slot_items(slot):
+			out.append((s as Dictionary).duplicate(true))
+	return out
+
+## 存档用：完整槽位字典的深拷贝。
+func get_inv_state() -> Dictionary:
 	return inv.duplicate(true)
 
-func set_inventory(a: Array) -> void:
-	inv.clear()
-	for s in a:
-		inv.append(s if typeof(s) == TYPE_DICTIONARY else {})
-	while inv.size() < inv_capacity():
-		inv.append({})
+## 读档：新档传槽位字典，旧档传扁平数组，两种都接。
+func set_inventory(v) -> void:
+	if typeof(v) == TYPE_DICTIONARY:
+		_load_state_inv(v)
+	elif typeof(v) == TYPE_ARRAY:
+		_load_legacy_inv(v)
+	else:
+		_clear_inventory()
 	inv_updated()
+
+func _load_state_inv(d: Dictionary) -> void:
+	_clear_inventory()
+	for slot in SLOT_ORDER:
+		var raw = d.get(slot, null)
+		if typeof(raw) != TYPE_DICTIONARY:
+			continue
+		var cid := str(raw.get("container", ""))
+		if cid != "" and not _equip_container_raw(slot, cid):
+			continue
+		var raw_items = raw.get("items", [])
+		if typeof(raw_items) != TYPE_ARRAY:
+			continue
+		var items := slot_items(slot)
+		for i in range(mini(items.size(), (raw_items as Array).size())):
+			var it = raw_items[i]
+			items[i] = it.duplicate(true) if typeof(it) == TYPE_DICTIONARY else {}
+
+## 旧档（36/45 格扁平数组）：前 6 格按顺序进双手和口袋，其余依次装进
+## back/chest 双肩包、左右挎包、腰包、拉杆箱，合计 6 + 8 + 8 + 3 + 3 + 4 + 12 = 44 格；
+## 45 格满档仍剩的追加到拉杆箱末尾，只提示不丢弃。
+func _load_legacy_inv(a: Array) -> void:
+	_clear_inventory()
+	var base := ["hand_l", "hand_r", "pocket_0", "pocket_1", "pocket_2", "pocket_3"]
+	for i in range(mini(base.size(), a.size())):
+		var it = a[i]
+		if typeof(it) == TYPE_DICTIONARY and str(it.get("id", "")) != "":
+			slot_items(str(base[i]))[0] = it.duplicate(true)
+	var rest: Array = []
+	for i in range(base.size(), a.size()):
+		var it2 = a[i]
+		if typeof(it2) == TYPE_DICTIONARY and str(it2.get("id", "")) != "":
+			rest.append(it2.duplicate(true))
+	var plan := [
+		["back", "backpack"], ["chest", "backpack"],
+		["satchel_l", "satchel"], ["satchel_r", "satchel"],
+		["waist", "waist_bag"], ["towed", "suitcase"],
+	]
+	for p in plan:
+		if rest.is_empty():
+			break
+		if _equip_container_raw(str(p[0]), str(p[1])):
+			_fill_slot_stacks(str(p[0]), rest)
+	if not rest.is_empty():
+		# 全部容器装满后仍有剩（只可能出现在 45 格满档）：追加到拉杆箱末尾，
+		# 超出容量也保留，让存档和界面的遍历照常带上它们。
+		slot_items("towed").append_array(rest)
+		push_warning("旧存档物品超出全部容器容量，%d 组已追加到拉杆箱末尾" % rest.size())
+
+func _fill_slot_stacks(slot: String, stacks: Array) -> void:
+	var items := slot_items(slot)
+	for i in range(items.size()):
+		if stacks.is_empty():
+			return
+		items[i] = stacks.pop_front()
 
 func _input(event: InputEvent) -> void:
 	# 视角旋转放在 _input，不放 _unhandled_input：
@@ -485,12 +665,26 @@ func _input_dir() -> Vector3:
 		d += transform.basis.x
 	return d
 
+## 载重减速：背和胸同时有包 ×0.85；拖着拉杆箱 ×0.75，并且不能跑。
+func carry_speed_mult() -> float:
+	var m := 1.0
+	var back: Dictionary = inv.get("back", {})
+	var chest: Dictionary = inv.get("chest", {})
+	if str(back.get("container", "")) != "" and str(chest.get("container", "")) != "":
+		m *= 0.85
+	if str(inv.get("towed", {}).get("container", "")) != "":
+		m *= 0.75
+	return m
+
+func can_sprint() -> bool:
+	return str(inv.get("towed", {}).get("container", "")) == ""
+
 func _walk_move(delta: float) -> void:
 	swimming = false
 	var dir := _input_dir()
-	var want_run := Input.is_action_pressed("sprint") and Game.stamina > 1.0
+	var want_run := Input.is_action_pressed("sprint") and Game.stamina > 1.0 and can_sprint()
 	crouched = Input.is_action_pressed("crouch")
-	var speed := CROUCH_SPEED if crouched else (RUN_SPEED if want_run else WALK_SPEED)
+	var speed := (CROUCH_SPEED if crouched else (RUN_SPEED if want_run else WALK_SPEED)) * carry_speed_mult()
 	# 水中减速
 	if get_meta("in_water", false):
 		speed *= 0.45
@@ -567,7 +761,8 @@ func _swim_move(delta: float) -> void:
 	swimming = true
 	crouched = false
 	var dir := _input_dir()
-	var want_run := Input.is_action_pressed("sprint") and Game.stamina > 1.0 and not ui_locked
+	var want_run := Input.is_action_pressed("sprint") and Game.stamina > 1.0 \
+		and not ui_locked and can_sprint()
 	var speed := SWIM_RUN if want_run else SWIM_SPEED
 	if dir.length() > 0.01 and not ui_locked:
 		dir = dir.normalized()
@@ -679,7 +874,8 @@ func _tick_footstep(delta: float) -> void:
 		return
 	
 	# 按移动速度决定步频：走约 0.55 秒一步，跑约 0.36 秒一步，站住不走
-	var want_run: bool = Input.is_action_pressed("sprint") and Game.stamina > 1.0 and not crouched
+	var want_run: bool = Input.is_action_pressed("sprint") and Game.stamina > 1.0 \
+		and not crouched and can_sprint()
 	var interval := 0.55
 	if crouched:
 		interval = 0.75
@@ -804,7 +1000,7 @@ func _tick_camera_feel(delta: float) -> void:
 	cam.rotation = Vector3(ny * sway_amp, nx * sway_amp, nx * sway_amp * 0.5)
 	# 2) 奔跑 FOV：平滑推到 82 左右。基础 FOV 已经 ≥82 就不再推（玩家自己调高了）。
 	var want_run: bool = Input.is_action_pressed("sprint") and Game.stamina > 1.0 \
-		and speed2d > WALK_SPEED + 0.5 and not crouched and is_on_floor()
+		and speed2d > WALK_SPEED + 0.5 and not crouched and is_on_floor() and can_sprint()
 	var target_fov := Settings.fov + clampf(82.0 - Settings.fov, 0.0, 8.0) * (1.0 if want_run else 0.0)
 	if _fov_cur <= 0.0:
 		_fov_cur = Settings.fov
@@ -962,7 +1158,7 @@ func _use(s: Dictionary) -> void:
 			if id == "cashew":
 				_attract_lure(float(use.get("lure", 40.0)))
 			_apply_use(use)
-			take_at(INV_MAIN + hot, 1)
+			take_at(hot, 1)
 		"food":
 			var use2: Dictionary = d.get("use", {})
 			Audio.play_at_player("player/eat")
@@ -976,7 +1172,7 @@ func _use(s: Dictionary) -> void:
 			if fkey != "":
 				Game.msg(L.t(fkey), Color(0.9, 1.0, 0.85))
 			_apply_use(use2)
-			take_at(INV_MAIN + hot, 1)
+			take_at(hot, 1)
 		"tool":
 			_use_tool(s)
 		"device":
@@ -984,11 +1180,11 @@ func _use(s: Dictionary) -> void:
 				_inspect_item(s)
 			else:
 				get_tree().call_group("ui", "open_device", str(d.get("device_os", "pocket")), id)
+		"container":
+			_wear_container(s)
 		"misc":
 			if str(d.get("placeable", "")) == "crafting_table":
 				_place_table(s)
-			elif id == "backpack":
-				_wear_backpack()
 			elif str(d.get("use_msg_key", "")) != "":
 				_inspect_item(s)
 		"material":
@@ -1007,17 +1203,25 @@ func _inspect_item(s: Dictionary) -> void:
 	if sfx != "":
 		Audio.play_at_player(sfx)
 
-## 双肩包：背上后永久多 9 格，物品本身消耗掉。
-func _wear_backpack() -> void:
-	if Game.pack_worn:
+## 容器类物品（双肩包/挎包/腰包/拉杆箱）：找合适且空着的穿戴槽装上，物品消耗掉。
+func _wear_container(s: Dictionary) -> void:
+	var id: String = s["id"]
+	var target := _free_container_slot(id)
+	if target == "":
 		Game.msg(L.t("pack_already"), Color(0.9, 0.85, 0.6))
 		return
-	Game.pack_worn = true
-	for i in range(INV_PACK):
-		inv.append({})
-	take_at(INV_MAIN + hot, 1)
+	take_at(hot, 1)
+	equip_container(target, id)
 	Audio.play_at_player("world/pickup_1")
-	Game.msg(L.t("pack_worn"), Color(0.8, 1.0, 0.85))
+	var cap := int(Items.get_def(id).get("capacity", 0))
+	Game.msg(L.tf("container_equipped", [Items.display_name(id), cap]), Color(0.8, 1.0, 0.85))
+
+func _free_container_slot(id: String) -> String:
+	var targets: Array = CONTAINER_TARGETS.get(str(Items.get_def(id).get("slot", "")), [])
+	for slot in targets:
+		if str(inv.get(slot, {}).get("container", "")) == "":
+			return str(slot)
+	return ""
 
 func _use_tool(s: Dictionary) -> void:
 	var id: String = s["id"]
@@ -1029,12 +1233,12 @@ func _use_tool(s: Dictionary) -> void:
 			return
 		light_charge = float(tool.get("hand_light", 6.0)) * 10.0
 		if tool.get("temp", false):
-			take_at(INV_MAIN + hot, 1)
+			take_at(hot, 1)
 		return
 	if tool.has("repel_kind"):
 		_repel_in_front(str(tool.get("repel_kind")), float(tool.get("range", 4.0)))
 		if randf() < 0.34:
-			take_at(INV_MAIN + hot, 1)
+			take_at(hot, 1)
 		return
 	if tool.has("spray"):
 		_spray(s, tool)
@@ -1136,9 +1340,9 @@ func _wallmark(kind2: String) -> void:
 		lvl.add_wall_mark(hit["position"], hit["normal"], MARK_SYMS[mark_symbol_idx], col, kind2)
 	Game.msg(L.tf("wall_marked", [Props.mark_symbol_label(MARK_SYMS[mark_symbol_idx])]), Color(1, 1, 0.85))
 	if kind2 == "chalk":
-		take_at(INV_MAIN + hot, 1)
+		take_at(hot, 1)
 	elif randf() < 0.18:
-		take_at(INV_MAIN + hot, 1)
+		take_at(hot, 1)
 		Game.msg(L.t("marker_dry"), Color(1, 0.8, 0.6))
 
 func _extinguish(s: Dictionary) -> void:
@@ -1229,7 +1433,7 @@ func _throw(s: Dictionary) -> void:
 	if th.get("needs_lighter", false) and count_item("lighter") <= 0:
 		Game.msg(L.t("lighter_need"), Color(1, 0.7, 0.5))
 		return
-	take_at(INV_MAIN + hot, 1)
+	take_at(hot, 1)
 	Audio.play_at_player("player/throw")
 	# 投掷物：简单抛物线 -> 命中点在准星方向 6m 处
 	get_tree().call_group("level", "throw_projectile", self, id, th, cam.global_position, -cam.global_transform.basis.z)
@@ -1262,7 +1466,7 @@ func _place_table(s: Dictionary) -> void:
 	var t := Props.crafting_table()
 	t.position = hit.get("position", to) + Vector3(0, 0.02, 0)
 	lvl.add_child(t)
-	take_at(INV_MAIN + hot, 1)
+	take_at(hot, 1)
 	Audio.play_at_player("world/craft")
 	Game.msg(L.t("place_table"), Color(0.85, 1.0, 0.85))
 
@@ -1271,7 +1475,7 @@ func drop_held() -> void:
 	if s.is_empty():
 		return
 	Audio.play_at_player("world/drop")
-	var out := take_at(INV_MAIN + hot, 1)
+	var out := take_at(hot, 1)
 	var meta: Dictionary = out.get("meta", {})
 	# 发光物品扔在地上还是亮着的（引开笑魇的经典操作）
 	var dd: Dictionary = Items.get_def(out["id"])

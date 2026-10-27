@@ -23,11 +23,19 @@ func run() -> void:
 	print("  computer_ui=", _comp != null, "  inventory_ui=", _inv != null)
 	if _comp == null:
 		return
-	for i in range(_pl.inv.size()):
-		if not _pl.inv[i].is_empty() and str(_pl.inv[i].get("id", "")) == "phone":
-			if i >= 27:
-				_pl.hot = i - 27
+	var flat: Array = _pl.get_inventory()
+	var idx := -1
+	for i in range(flat.size()):
+		if not flat[i].is_empty() and str(flat[i].get("id", "")) == "phone":
+			idx = i
 			break
+	if idx >= 9:
+		_pl.set_flat_item(0, flat[idx].duplicate(true))
+		_pl.set_flat_item(idx, {})
+		_pl.inv_updated()
+		idx = 0
+	if idx >= 0:
+		_pl.hot = idx
 	print("  选中手机并按下使用键……（等开机动画）")
 	_pl.use_held(false)
 	_stage = 1

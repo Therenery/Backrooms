@@ -658,8 +658,9 @@ func exec_command(cmd: String) -> void:
 				return
 			var p = _me()
 			if p:
-				for i in range(p.inv.size()):
-					p.inv[i] = {}
+				# 只清格子里的物品，穿在身上的容器保留。
+				for i in range(p.inv_total_capacity()):
+					p.set_flat_item(i, {})
 				p.inv_updated()
 			ok(L.t("cmd_clear_ok"))
 		"kill":

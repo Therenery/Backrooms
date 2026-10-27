@@ -32,9 +32,9 @@ func latest_save() -> String:
 
 func save_game(player: Node3D) -> bool:
 	save_dir_exists()
-	var inv := []
-	if player and player.has_method("get_inventory"):
-		inv = player.get_inventory()
+	var inv_state := {}
+	if player and player.has_method("get_inv_state"):
+		inv_state = player.get_inv_state()
 	var data := {
 		"world_name": Game.world_name,
 		"seed": Game.world_seed,
@@ -50,9 +50,9 @@ func save_game(player: Node3D) -> bool:
 		"stamina": Game.stamina, "infection": Game.infection,
 		# 皇家口粮的增益还在倒计时，读档后要继续生效，不能白吃
 		"buff_time": Game.buff_time,
-		"pack_worn": Game.pack_worn,
 		"pos": null, "spawn": null,
-		"inventory": inv,
+		# 槽位字典：{槽位: {container: 容器id 或 "", items: [...]}}
+		"inv": inv_state,
 		"time": Time.get_unix_time_from_system(),
 		"vfs": VFS.to_dict() if get_node_or_null("/root/VFS") else {},
 	}
@@ -82,6 +82,13 @@ func load_game(wname: String) -> Dictionary:
 	if typeof(v) != TYPE_DICTIONARY:
 		return {}
 	return v
+
+## 读档兼容：新档的 inv 是槽位字典，旧档的 inventory 是扁平数组。
+## 旧档里的 pack_worn 已经废弃，直接忽略。
+func saved_inventory(data: Dictionary):
+	if typeof(data.get("inv", null)) == TYPE_DICTIONARY:
+		return data["inv"]
+	return data.get("inventory", [])
 
 func delete_save(wname: String) -> void:
 	var p := DIR + "/" + wname + ".json"
@@ -128,7 +135,6 @@ func apply_loaded(data: Dictionary) -> void:
 	Game.infection = float(data.get("infection", 0.0))
 	# 旧存档没有 buff_time，按 0 处理（没有增益）
 	Game.buff_time = float(data.get("buff_time", 0.0))
-	Game.pack_worn = bool(data.get("pack_worn", false))
 	Game.explored = {}
 	var ex = data.get("explored", [])
 	if typeof(ex) == TYPE_ARRAY:

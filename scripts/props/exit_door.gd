@@ -81,7 +81,7 @@ func interact(p) -> void:
 			Audio.play_ui("error")
 			Game.msg(L.t("interact_door_locked"), Color(1, 0.7, 0.5))
 			return
-		if str(p.inv[idx].get("meta", {}).get("level", "")) != locked_key:
+		if str(p.flat_item(idx).get("meta", {}).get("level", "")) != locked_key:
 			Audio.play_ui("error")
 			Game.msg(L.t("interact_door_wrongkey"), Color(1, 0.7, 0.5))
 			return

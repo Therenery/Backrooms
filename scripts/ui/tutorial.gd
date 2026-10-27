@@ -154,7 +154,7 @@ func _inv_total() -> int:
 	if p == null or not "inv" in p:
 		return 0
 	var n := 0
-	for s in p.inv:
+	for s in p.get_inventory():
 		n += int(s.get("n", 0))
 	return n
 

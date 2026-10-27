@@ -6,15 +6,13 @@ extends CanvasLayer
 const HudStats := preload("res://scripts/ui/hud_stats.gd")
 ## 图标总表（路径/映射都集中在 ui_icons.gd）
 const Icons := preload("res://scripts/ui/ui_icons.gd")
+## 设计令牌：HUD 不再自造颜色，和背包面板共用一套暖金/近黑
+const MenuStyle := preload("res://scripts/ui/menu_style.gd")
 
-# 快捷栏图标统一压暗：物品色本身很亮（杏仁水接近白），直接贴在暗底格上
-# 像卡通贴纸。乘一层暖灰让它退到背景里，跟发黄的墙纸/档案纸质感一致。
-const HOT_ICON_TINT := Color(0.85, 0.82, 0.74, 0.92)
-# 格子底色：暖调深灰褐（不是纯黑），描边只比底色亮一点。
-const HOT_CELL_BG := Color(0.108, 0.100, 0.088, 0.74)
-const HOT_CELL_BORDER := Color(0.55, 0.50, 0.40, 0.22)
-const HOT_SEL_BG := Color(0.152, 0.132, 0.104, 0.88)
-const HOT_SEL_BORDER := Color(0.66, 0.53, 0.32, 0.72)
+## 快捷槽只有两只手：0=hand_l、1=hand_r，与 player.hot 的下标一致。
+const HAND_COUNT := 2
+const HAND_PX := 56.0
+const WEIGHT_PX := 120.0
 
 # 状态条已经全部移除：血量/体力/饥饿/理智不再用条形和数字显示，
 # 改成画面边缘的晕影、呼吸压暗、颗粒和心跳节奏（见 _build_body_fx / _update_body_fx）。
@@ -27,6 +25,10 @@ var breath_lbl: Label
 var _uw_target := 0.0
 var _body_msg_cd := 0.0
 var hotbar_nodes := []
+## 右下角负重条：只有一条 120x4 的细线，不显示数字。
+var weight_bar: Control
+var weight_fill: ColorRect
+var _weight_sig := ""
 var cross: Control
 var interact_lbl: Label
 var interact_icon: TextureRect
@@ -202,6 +204,7 @@ func _ready() -> void:
 		_build()
 	# 身体反馈叠层：血量/体力/饥饿的画面表达（没有任何数值条）
 	_build_body_fx()
+	_build_weight_bar()
 	_build_goal()
 	_build_pickup_toasts()
 	_build_breath()
@@ -253,47 +256,107 @@ func _bind_scene() -> void:
 			bl.visible = false
 	var hb := get_node_or_null("HotbarHolder/Hotbar")
 	if hb != null:
-		var idx := 0
+		# 旧场景里烘焙的是 9 格快捷栏，现在只要两只手。
+		# 先从容器里摘掉再 queue_free：隐藏的控件仍占布局，直接释放会晚一帧才收窄。
 		for cell in hb.get_children():
-			idx += 1
-			var inner := cell.get_node_or_null("Inner")
-			var nm := cell.get_node_or_null("Inner/Name")
-			var cnt := cell.get_node_or_null("Inner/Count")
-			var kn := cell.get_node_or_null("Inner/KeyNum")
-			# 场景里可能没有 KeyNum（旧版烘焙的），就地补一个
-			if kn == null and nm != null:
-				kn = Label.new()
-				kn.name = "KeyNum"
-				kn.text = str(idx)
-				kn.add_theme_font_size_override("font_size", 9)
-				kn.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-				(cell.get_node_or_null("Inner") if cell.get_node_or_null("Inner") != null else cell).add_child(kn)
-			if nm != null and cnt != null:
-				# 旧场景的格子没有图标位，就地补一个（不改场景文件也能生效）
-				var ic: TextureRect = null
-				if inner != null:
-					ic = inner.get_node_or_null("Icon") as TextureRect
-				if ic == null and inner != null:
-					ic = TextureRect.new()
-					ic.name = "Icon"
-					ic.custom_minimum_size = Vector2(48, 24)
-					ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-					ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-					ic.mouse_filter = Control.MOUSE_FILTER_IGNORE
-					inner.add_child(ic)
-					inner.move_child(ic, 0)
-					nm.custom_minimum_size = Vector2(48, 16)
-					nm.add_theme_font_size_override("font_size", 8)
-					cnt.add_theme_font_size_override("font_size", 9)
-					(cell as Control).custom_minimum_size = Vector2(54, 72)
-				# 场景里的 KeyNum 没有文本（烘焙时是空的），这里补上 1..9
-				if kn != null:
-					kn.text = str(idx)
-					kn.add_theme_font_size_override("font_size", 8)
-				hotbar_nodes.append({"cell": cell, "nm": nm, "cnt": cnt, "key": kn, "icon": ic})
+			hb.remove_child(cell)
+			cell.queue_free()
+		_build_hand_bar(hb)
 		# 场景里烘焙的是固定 offset（按 1280x720 算的），这里重新按锚点居中，
 		# 换分辨率/截图工具用 1600x900 时快捷栏才不会浮在半空。
 		_place_center(hb, 0.5, 1.0, 0.0, -40.0, "HotbarHolder")
+
+## 两只手的快捷槽：56x56、间距 8，图标 + 右下角数量。
+## 格子运行时生成，场景里只留一个空的 Hotbar 容器。
+func _build_hand_bar(hb: HBoxContainer) -> void:
+	hb.add_theme_constant_override("separation", 8)
+	for i in range(HAND_COUNT):
+		var cell := PanelContainer.new()
+		cell.name = "Hand%d" % i
+		cell.custom_minimum_size = Vector2(HAND_PX, HAND_PX)
+		cell.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		cell.add_theme_stylebox_override("panel", _hand_style(false))
+		var inner := Control.new()
+		inner.name = "Inner"
+		inner.custom_minimum_size = Vector2(HAND_PX, HAND_PX)
+		inner.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		cell.add_child(inner)
+		var ic := TextureRect.new()
+		ic.name = "Icon"
+		ic.set_anchors_preset(Control.PRESET_FULL_RECT)
+		ic.offset_left = 8.0
+		ic.offset_top = 8.0
+		ic.offset_right = -8.0
+		ic.offset_bottom = -8.0
+		ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		ic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		inner.add_child(ic)
+		var cnt := Label.new()
+		cnt.name = "Count"
+		cnt.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+		cnt.offset_left = -30.0
+		cnt.offset_top = -18.0
+		cnt.offset_right = -3.0
+		cnt.offset_bottom = -1.0
+		cnt.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		cnt.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		cnt.add_theme_font_size_override("font_size", 11)
+		cnt.add_theme_color_override("font_color", MenuStyle.GOLD)
+		var ink := MenuStyle.INK
+		ink.a = 0.85
+		cnt.add_theme_color_override("font_outline_color", ink)
+		cnt.add_theme_constant_override("outline_size", 3)
+		cnt.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		inner.add_child(cnt)
+		hb.add_child(cell)
+		hotbar_nodes.append({"cell": cell, "cnt": cnt, "icon": ic})
+
+## 手持槽底：近黑底 + 细描边；当前手用 2px 暖金，另一只压成暗金 1px。
+func _hand_style(on: bool) -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	sb.set_corner_radius_all(2)
+	sb.bg_color = MenuStyle.INK_SOFT
+	sb.bg_color.a = 0.72 if on else 0.55
+	if on:
+		sb.set_border_width_all(2)
+		sb.border_color = MenuStyle.GOLD
+	else:
+		sb.set_border_width_all(1)
+		var dim := MenuStyle.GOLD_DIM
+		dim.a = 0.85
+		sb.border_color = dim
+	return sb
+
+## 右下角负重条：120x4 细线，条上不写字。
+## 高于 80% 换成锈红，提醒玩家快满了，但不弹提示。
+func _build_weight_bar() -> void:
+	if weight_bar != null and is_instance_valid(weight_bar):
+		return
+	weight_bar = Control.new()
+	weight_bar.name = "WeightBar"
+	weight_bar.custom_minimum_size = Vector2(WEIGHT_PX, 4.0)
+	weight_bar.size = Vector2(WEIGHT_PX, 4.0)
+	weight_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var track := ColorRect.new()
+	track.name = "Track"
+	var track_col := MenuStyle.INK_SOFT
+	track_col.a = 0.65
+	track.color = track_col
+	track.set_anchors_preset(Control.PRESET_FULL_RECT)
+	track.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	weight_bar.add_child(track)
+	weight_fill = ColorRect.new()
+	weight_fill.name = "Fill"
+	weight_fill.color = MenuStyle.GOLD_DIM
+	weight_fill.size = Vector2(0, 4)
+	weight_fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	weight_bar.add_child(weight_fill)
+	_place_center(weight_bar, 1.0, 1.0, -84.0, -24.0, "WeightHolder")
+	# 压在黑屏过渡之下，切层黑幕时不会被这条细线透出来
+	var holder := get_node_or_null("WeightHolder")
+	if holder != null and fade != null and fade.get_parent() == self:
+		move_child(holder, fade.get_index())
 
 func _build() -> void:
 	# 准星（屏幕正中）
@@ -318,65 +381,11 @@ func _build() -> void:
 	press_lbl.position = Vector2(0, 90)
 	bl.add_child(press_lbl)
 
-	# 快捷栏（底部正中）
+	# 双手持槽（底部正中）
 	var hb := HBoxContainer.new()
 	hb.name = "Hotbar"
-	hb.add_theme_constant_override("separation", 6)
 	_place_center(hb, 0.5, 1.0, 0.0, -40.0, "HotbarHolder")
-	for i in range(9):
-		var cell := PanelContainer.new()
-		cell.name = "Cell%d" % (i + 1)
-		cell.custom_minimum_size = Vector2(54, 72)
-		# 四角微圆角（参考图：圆角暗底格）
-		var sb0 := StyleBoxFlat.new()
-		sb0.set_corner_radius_all(3)
-		sb0.bg_color = HOT_CELL_BG
-		sb0.border_width_left = 1
-		sb0.border_width_top = 1
-		sb0.border_width_right = 1
-		sb0.border_width_bottom = 1
-		sb0.border_color = HOT_CELL_BORDER
-		sb0.content_margin_left = 2
-		sb0.content_margin_right = 2
-		sb0.content_margin_top = 2
-		sb0.content_margin_bottom = 1
-		cell.add_theme_stylebox_override("panel", sb0)
-		var inner := VBoxContainer.new()
-		inner.name = "Inner"
-		inner.add_theme_constant_override("separation", 0)
-		cell.add_child(inner)
-		# 物品图标（白色单色图，按物品色染色；没图标的物品留空）
-		var ic := TextureRect.new()
-		ic.name = "Icon"
-		ic.custom_minimum_size = Vector2(48, 24)
-		ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		ic.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		inner.add_child(ic)
-		var nm := Label.new()
-		nm.name = "Name"
-		nm.add_theme_font_size_override("font_size", 8)
-		nm.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		nm.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		nm.clip_text = true
-		nm.custom_minimum_size = Vector2(48, 16)
-		inner.add_child(nm)
-		var cnt := Label.new()
-		cnt.name = "Count"
-		cnt.add_theme_font_size_override("font_size", 9)
-		cnt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		cnt.add_theme_color_override("font_color", Color(0.82, 0.72, 0.50, 0.85))
-		inner.add_child(cnt)
-		# 按键数字（1..9），参考图里每格底部都有
-		var kn := Label.new()
-		kn.name = "KeyNum"
-		kn.text = str(i + 1)
-		kn.add_theme_font_size_override("font_size", 8)
-		kn.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		kn.add_theme_color_override("font_color", Color(1, 1, 1, 0.35))
-		inner.add_child(kn)
-		hb.add_child(cell)
-		hotbar_nodes.append({"cell": cell, "nm": nm, "cnt": cnt, "key": kn, "icon": ic})
+	_build_hand_bar(hb)
 
 	# 互动提示（准星下方）：图标 + 键帽 + 文案
 	interact_row = _make_interact_row()
@@ -493,6 +502,27 @@ func refresh_status() -> void:
 		press_lbl.visible = pr > 0
 		press_lbl.text = ("⬤ " + L.t("hud_presses") + ": " + str(pr)) if pr > 0 else ""
 	refresh_hotbar_if_needed(p)
+	_refresh_weight(p)
+
+## 负重条：已用格 / 总格。空槽也算容量（拉杆箱装上之后总格数会跳）。
+func _refresh_weight(p) -> void:
+	if weight_bar == null or not is_instance_valid(weight_bar):
+		return
+	if p is Dictionary or p == null or not p.has_method("inv_total_capacity"):
+		weight_bar.visible = false
+		return
+	var total: int = p.inv_total_capacity()
+	var used: int = p.inv_used()
+	var ratio := 0.0
+	if total > 0:
+		ratio = clampf(float(used) / float(total), 0.0, 1.0)
+	weight_bar.visible = true
+	var sig := "%d/%d" % [used, total]
+	if sig == _weight_sig:
+		return
+	_weight_sig = sig
+	weight_fill.size = Vector2(WEIGHT_PX * ratio, 4.0)
+	weight_fill.color = MenuStyle.GHOST_RUST if ratio > 0.8 else MenuStyle.GOLD_DIM
 
 ## 生成一张「边缘暗、中间透明」的径向渐变，用来当晕影。
 ## 只在启动时算一次 256x256，之后靠 modulate 改颜色和透明度。
@@ -724,10 +754,29 @@ func _update_body_fx(delta: float) -> void:
 			_body_msg_cd = 30.0
 
 var _hot_sig := ""
+
+## HUD 只认扁平物品数组：真玩家走 flat_item()，截图工具传的演示字典直接取 inv。
+func _hotbar_slot(p, i: int) -> Dictionary:
+	if p is Dictionary:
+		var arr: Array = p.get("inv", [])
+		if i >= 0 and i < arr.size():
+			var s: Dictionary = arr[i]
+			return s
+		return {}
+	if p != null and p.has_method("flat_item"):
+		return p.flat_item(i)
+	return {}
+
+func _hot_index(p) -> int:
+	if p is Dictionary:
+		return int(p.get("hot", 0))
+	return int(p.hot) if p != null else 0
+
 func refresh_hotbar_if_needed(p) -> void:
-	var sig := str(p.hot)
-	for i in range(9):
-		var s: Dictionary = p.inv[27 + i] if p.inv.size() > 27 + i else {}
+	var sel := _hot_index(p)
+	var sig := str(sel)
+	for i in range(HAND_COUNT):
+		var s := _hotbar_slot(p, i)
 		sig += "|" + str(s.get("id", "")) + ":" + str(s.get("n", 0))
 	if sig == _hot_sig:
 		return
@@ -735,53 +784,32 @@ func refresh_hotbar_if_needed(p) -> void:
 	refresh_hotbar(p)
 
 func refresh_hotbar(p) -> void:
-	for i in range(9):
-		var slot: Dictionary = p.inv[27 + i] if p.inv.size() > 27 + i else {}
+	var sel := _hot_index(p)
+	for i in range(HAND_COUNT):
+		if i >= hotbar_nodes.size():
+			break
+		var slot := _hotbar_slot(p, i)
 		var n: Dictionary = hotbar_nodes[i]
 		var ic: TextureRect = n.get("icon")
+		var cnt: Label = n.get("cnt")
+		var cell: PanelContainer = n.get("cell")
 		if slot.is_empty():
-			n["nm"].text = ""
-			n["cnt"].text = ""
+			if cnt != null:
+				cnt.text = ""
 			if ic != null:
 				ic.texture = null
 		else:
-			n["nm"].text = Icons.short_name(slot["id"])
-			n["cnt"].text = str(slot["n"]) if slot["n"] > 1 else ""
+			if cnt != null:
+				cnt.text = str(slot["n"]) if int(slot.get("n", 1)) > 1 else ""
 			# 图标按物品色染色；没对应图标的物品用白色块顶替，不留空
 			if ic != null:
 				var t2 := Icons.item_tex(slot["id"])
 				if t2 == null:
 					t2 = Icons.white_tex()
 				ic.texture = t2
-				# 乘一层暖灰压暗 + 略降不透明度，图标不再像亮色贴纸
-				ic.modulate = Icons.item_color(slot["id"]) * HOT_ICON_TINT
-		# 选中高亮：暗底 + 1px 旧铜色描边（原来是 2px 亮黄，太扎眼）
-		var sb := StyleBoxFlat.new()
-		sb.set_corner_radius_all(3)
-		if i == p.hot:
-			sb.bg_color = HOT_SEL_BG
-			sb.border_width_bottom = 1
-			sb.border_width_top = 1
-			sb.border_width_left = 1
-			sb.border_width_right = 1
-			sb.border_color = HOT_SEL_BORDER
-		else:
-			sb.bg_color = HOT_CELL_BG
-			sb.border_width_bottom = 1
-			sb.border_width_top = 1
-			sb.border_width_left = 1
-			sb.border_width_right = 1
-			sb.border_color = HOT_CELL_BORDER
-		(n["cell"] as PanelContainer).add_theme_stylebox_override("panel", sb)
-		# 格子底部的按键数字（参考图里每格下面有 1..9）
-		var kn = n.get("key")
-		if kn != null:
-			kn.add_theme_color_override("font_color",
-				Color(0.78, 0.66, 0.44, 0.90) if i == p.hot else Color(0.80, 0.76, 0.68, 0.34))
-		# 选中格的物品名高亮
-		if n.get("nm") != null:
-			(n["nm"] as Label).add_theme_color_override("font_color",
-				Color(0.94, 0.91, 0.84, 0.95) if i == p.hot else Color(0.88, 0.85, 0.79, 0.70))
+				ic.modulate = Icons.item_color(slot["id"])
+		if cell != null:
+			cell.add_theme_stylebox_override("panel", _hand_style(i == sel))
 
 ## 兼容旧调用：只给文案，图标按"通用可交互"处理。
 func set_interact(text: String) -> void:
@@ -926,6 +954,41 @@ func _process(delta: float) -> void:
 			t += "\nFacing: %.2f, %.2f" % [p.rotation.x, p.rotation.y]
 		t += "\nHP:%.1f HUN:%.1f SAN:%.1f STA:%.1f" % [Game.hp, Game.hunger, Game.sanity, Game.stamina]
 		debug_lbl.text = t
+
+## 滚轮在两只手之间切；3..9 键直接吃掉。
+##
+## player.gd 的 _unhandled_input 按 9 格循环（而背包已经只剩两只手），
+## 但它不允许改，所以 HUD 在 _input 阶段先把这些事件截下来：
+## _input 比 _unhandled_input 先收到，set_input_as_handled 后玩家就收不到了。
+## 只在真正游玩时拦截（鼠标被捕获 = 没有菜单/背包/聊天），否则会吞掉输入框里的数字。
+func _input(event: InputEvent) -> void:
+	if not Game.in_game:
+		return
+	var p = get_tree().get_first_node_in_group("player")
+	if p == null or p is Dictionary:
+		return
+	if p.get("dead") == true or p.get("ui_locked") == true:
+		return
+	if get_tree().paused:
+		return
+	if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
+		return
+	if event is InputEventMouseButton and event.pressed:
+		var mb := event as InputEventMouseButton
+		var target := -1
+		if mb.button_index == MOUSE_BUTTON_WHEEL_UP:
+			target = 0
+		elif mb.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+			target = 1
+		if target >= 0:
+			if int(p.get("hot")) != target:
+				p.set("hot", target)
+				p.inv_updated()
+			get_viewport().set_input_as_handled()
+	elif event is InputEventKey and event.pressed and not event.echo:
+		var k := (event as InputEventKey).physical_keycode
+		if k >= KEY_3 and k <= KEY_9:
+			get_viewport().set_input_as_handled()
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and event.physical_keycode == KEY_F3 and not event.echo:

@@ -80,10 +80,11 @@ func _process(_delta: float) -> bool:
 		var p2 = load("res://scenes/player/player.tscn").instantiate()
 		root.add_child(p2)
 		p2.give(str(id), 1)
-		# 找它在哪个槽，选中它
+		# 找它在哪个扁平格，选中它
+		var flat: Array = p2.get_inventory()
 		var idx := -1
-		for i in range(p2.inv.size()):
-			if not p2.inv[i].is_empty() and str(p2.inv[i].get("id", "")) == str(id):
+		for i in range(flat.size()):
+			if not flat[i].is_empty() and str(flat[i].get("id", "")) == str(id):
 				idx = i
 				break
 		if idx < 0:
@@ -91,8 +92,13 @@ func _process(_delta: float) -> bool:
 			print("  【没进背包】", id)
 			p2.free()
 			continue
-		if idx >= 27:
-			p2.hot = idx - 27
+		if idx >= 9:
+			# 快捷栏只有前 9 格，测不到就把物品挪进第一格再选中。
+			p2.set_flat_item(0, flat[idx].duplicate(true))
+			p2.set_flat_item(idx, {})
+			p2.inv_updated()
+			idx = 0
+		p2.hot = idx
 		p2.use_held(false)   # 使用
 		p2.use_held(true)    # 投掷
 		p2.free()

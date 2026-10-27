@@ -3,7 +3,7 @@ extends Node
 ## display_name() 会把编号前缀到名字上作为唯一标记；现实物品 num 为空。
 
 # kind: drink 饮品 / food 食物 / throw 投掷 / tool 工具 / device 设备
-#       material 材料 / key 钥匙 / misc 杂物
+#       material 材料 / key 钥匙 / misc 杂物 / container 容器（可穿戴）
 # shape: bottle / box / can / tool / key / device / coin —— 决定掉落物外观
 
 var ITEMS := {
@@ -316,13 +316,56 @@ var ITEMS := {
 		"desc_en": "Clean bottled water. Quenches thirst, does nothing for your head.",
 		"use": {"hunger": 6, "hp": 3},
 	},
+	"huoxiang": {
+		"name_zh": "藿香正气水", "name_en": "Huoxiang Zhengqi Water",
+		"kind": "drink", "shape": "bottle", "color": Color(0.42, 0.28, 0.12), "stack": 8,
+		"desc_zh": "小玻璃瓶装的中成药，又苦又冲。中暑、胸闷、头昏时灌一支，暑气能压下去。",
+		"desc_en": "A small amber vial of Chinese herbal medicine, bitter and pungent. Down one for heatstroke, chest tightness or dizziness.",
+		"use": {"hp": 3, "sanity": 12, "hunger": 2, "cure": "heat"},
+	},
+	"gasoline": {
+		"name_zh": "汽油", "name_en": "Gasoline",
+		"kind": "material", "shape": "can", "color": Color(0.78, 0.55, 0.16), "stack": 8,
+		"desc_zh": "铁皮桶里的汽油，给载具加油用。",
+		"desc_en": "Gasoline in a jerry can. Fuel for vehicles.",
+		"fuel": true,
+	},
+	"fruit": {
+		"name_zh": "水果", "name_en": "Fruit",
+		"kind": "food", "shape": "box", "color": Color(0.85, 0.45, 0.25), "stack": 12,
+		"desc_zh": "随手摘来的果子，洗不洗都那样。咬下去汁水很足。",
+		"desc_en": "Fruit picked wherever you found it. Juicy enough, washed or not.",
+		"use": {"hunger": 22, "sanity": 3},
+	},
+	"satchel": {
+		"name_zh": "挎包", "name_en": "Satchel",
+		"kind": "container", "shape": "box", "color": Color(0.45, 0.35, 0.24), "stack": 1,
+		"slot": "satchel", "capacity": 3,
+		"desc_zh": "斜挎在身侧的小包，能塞下三样小东西。左右各背一个。",
+		"desc_en": "A small shoulder bag for three odds and ends. Wear one on each side.",
+	},
+	"waist_bag": {
+		"name_zh": "腰包", "name_en": "Waist Bag",
+		"kind": "container", "shape": "box", "color": Color(0.30, 0.32, 0.28), "stack": 1,
+		"slot": "waist", "capacity": 4,
+		"desc_zh": "系在腰上的方包，四格，拿取比背包顺手。",
+		"desc_en": "A square bag strapped at the waist. Four slots, handier than a backpack.",
+	},
+	"suitcase": {
+		"name_zh": "拉杆箱", "name_en": "Suitcase",
+		"kind": "container", "shape": "box", "color": Color(0.25, 0.28, 0.34), "stack": 1,
+		"slot": "towed", "capacity": 12,
+		"desc_zh": "带轮子的硬壳拉杆箱，能装不少东西，但拖着它就跑不起来了。",
+		"desc_en": "A hard-shell suitcase on wheels. Hauls a lot, but you can't run while dragging it.",
+	},
 
 	# ---- 前厅随身物品：玩家是刚从现实切进来的普通人，身上带着什么纯看运气 ----
 	"backpack": {
 		"name_zh": "双肩包", "name_en": "Backpack",
-		"kind": "misc", "shape": "box", "color": Color(0.22, 0.26, 0.32), "stack": 1,
-		"desc_zh": "从前厅背过来的双肩包，拉链有点卡。里面的东西是你自己装的。",
-		"desc_en": "The backpack you carried in from the Frontrooms. The zipper sticks. Whatever is inside, you packed it yourself.",
+		"kind": "container", "shape": "box", "color": Color(0.22, 0.26, 0.32), "stack": 1,
+		"slot": "back", "capacity": 8,
+		"desc_zh": "从前厅背过来的双肩包，拉链有点卡。能装八格；背上一个，胸前再挂一个会明显拖慢脚步。",
+		"desc_en": "The backpack you carried in from the Frontrooms. The zipper sticks. Holds eight slots; wear a second one across your chest and the weight will slow you down.",
 	},
 	"wallet": {
 		"name_zh": "钱包", "name_en": "Wallet",
