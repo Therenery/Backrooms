@@ -155,6 +155,10 @@ const STRINGS := {
 	"hud_stamina": ["体力", "Stamina"],
 	"hud_presses": ["冲压币", "Presses"],
 	"hud_breath": ["屏息 %s", "Breath %s"],
+	# 手持槽上方的操作提示
+	"hud_hand_active": ["左键 / 右键", "LMB / RMB"],
+	"hud_hand_scroll_up": ["滚轮 ↑", "Wheel ↑"],
+	"hud_hand_scroll_down": ["滚轮 ↓", "Wheel ↓"],
 	"l7_breath_low": ["需要换气", "Need air"],
 	"l7_breath_critical": ["快憋不住了", "Running out of air"],
 	"interact_prefix": ["按 %s", "Press %s"],
@@ -262,6 +266,12 @@ const STRINGS := {
 	"inv_slot_empty": ["空槽", "Empty slot"],
 	"inv_wear_tip": ["%s · %d/%d", "%s · %d/%d"],
 	"inv_unequipped": ["已卸下 %s", "Unequipped %s"],
+	# 容器区空态占位框 / 配方书
+	"inv_no_container": ["未装备容器", "No container equipped"],
+	"inv_equip_hint": ["双击背包里的容器物品可装备", "Double-click a container item to equip it"],
+	"inv_craftable": ["可合成", "Craftable"],
+	"inv_more_recipes": ["还有 %d 项", "%d more"],
+	"inv_no_recipes": ["无可用配方", "No recipes available"],
 	"slot_hand_l": ["左手", "Left Hand"],
 	"slot_hand_r": ["右手", "Right Hand"],
 	"slot_satchel_l": ["左挎包", "Left Satchel"],

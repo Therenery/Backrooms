@@ -1,5 +1,5 @@
 extends CanvasLayer
-## 槽位背包：左侧人形 + 穿戴槽，右侧口袋与当前容器格子，下方随身合成。
+## 槽位背包：左侧人形 + 穿戴槽，右侧口袋与当前容器格子，下方随身合成与配方书。
 ## 数据全部走 player 的槽位字典接口（slot_items / slot_capacity / equip_container …）。
 ## 格子与按钮一律运行时生成，场景文件里只有根节点。
 
@@ -19,32 +19,43 @@ const WEAR_SLOTS := [
 	"back", "chest", "waist", "towed",
 ]
 const POCKETS := ["pocket_0", "pocket_1", "pocket_2", "pocket_3"]
-## 穿戴槽在 200x286 人形画布上的位置（34x34）
+## 穿戴槽在 240x344 人形画布上的位置（40x40）。
+## 槽位中心贴在重做后的剪影关节上：胸口/腰包压在躯干上，手持槽落在手腕外侧。
 const WEAR_POS := {
-	"hand_l": Vector2(37, 136),
-	"hand_r": Vector2(129, 136),
-	"satchel_l": Vector2(26, 54),
-	"satchel_r": Vector2(140, 54),
-	"back": Vector2(38, 98),
-	"chest": Vector2(83, 86),
-	"waist": Vector2(83, 130),
-	"towed": Vector2(83, 250),
+	"hand_l": Vector2(45, 164),
+	"hand_r": Vector2(155, 164),
+	"satchel_l": Vector2(32, 65),
+	"satchel_r": Vector2(168, 65),
+	"back": Vector2(46, 118),
+	"chest": Vector2(100, 84),
+	"waist": Vector2(100, 128),
+	"towed": Vector2(100, 300),
 }
-const CELL_PX := 48.0
-const CRAFT_PX := 44.0
-const WEAR_PX := 34.0
+const CELL_PX := 56.0
+const CRAFT_PX := 64.0
+const WEAR_PX := 40.0
+const FIG_SIZE := Vector2(240, 344)
+## 配方书：宽 160（物品名放大到 15px 后需要更宽），最多列 5 条，超出折成「还有 N 项」
+const BOOK_W := 160.0
+const BOOK_ROWS := 5
 
 var panel: Control
 var wrap_ref: Control
+var frame_ref: Control
 var close_btn: Button
 var title_ref: Label
 var pocket_title: Label
 var sel_title: Label
-var grid_hint: Label
 var pocket_grid: GridContainer
 var inv_grid: GridContainer
 var craft_grid: GridContainer
 var craft_title: Label
+var craft_book_title: Label
+var result_title: Label
+var craft_book_list: VBoxContainer
+var empty_box: Control
+var empty_main: Label
+var empty_sub: Label
 var capacity_prefix: Label
 var capacity_nums: Label
 var close_hint: Label
@@ -95,17 +106,34 @@ func _build() -> void:
 	wrap.name = "Wrap"
 	wrap_ref = wrap
 	wrap.set_anchors_preset(Control.PRESET_CENTER)
-	wrap.position = Vector2(-340, -260)
-	wrap.custom_minimum_size = Vector2(680, 520)
+	# 字号与格子放大后，2x2 内容约 601 高、3x3 约 671 高；高度由 _fit_panel 按模式给。
+	# 用锚点偏移而不是 position：position 在父节点已布局时会被当成绝对坐标。
+	wrap.offset_left = -410
+	wrap.offset_top = -310
+	wrap.offset_right = 410
+	wrap.offset_bottom = 310
+	wrap.custom_minimum_size = Vector2(820, 620)
 	MenuStyle.apply_panel(wrap)
+	# 底色换成更实的一层，不再靠 INK_SOFT 半透明；1px 内建描边清掉，改由 1.5px 自绘外框
+	var sb := wrap.get_theme_stylebox("panel") as StyleBoxFlat
+	if sb != null:
+		sb.bg_color = Color(0.085, 0.085, 0.092, 0.97)
+		sb.set_border_width_all(0)
+		sb.content_margin_top = 16
+		sb.content_margin_bottom = 16
 	panel.add_child(wrap)
+
+	# 1.5px 外框：StyleBoxFlat 的 border 只吃整数像素，这里单独自绘
+	frame_ref = PanelFrame.new()
+	frame_ref.name = "Frame"
+	panel.add_child(frame_ref)
 
 	var root := VBoxContainer.new()
 	root.name = "Root"
 	root.add_theme_constant_override("separation", 6)
 	wrap.add_child(root)
 
-	title_ref = _make_label("", 22, MenuStyle.GOLD)
+	title_ref = _make_label("", 24, MenuStyle.GOLD)
 	title_ref.name = "Title"
 	root.add_child(title_ref)
 
@@ -117,7 +145,7 @@ func _build() -> void:
 	# ---- 左：人形 + 穿戴槽 ----
 	var figure := BodyFigure.new()
 	figure.name = "Body"
-	figure.custom_minimum_size = Vector2(200, 286)
+	figure.custom_minimum_size = FIG_SIZE
 	figure.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	cols.add_child(figure)
 	for slot_name in WEAR_SLOTS:
@@ -137,7 +165,8 @@ func _build() -> void:
 	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	cols.add_child(right)
 
-	pocket_title = _make_label("", 12, MenuStyle.GOLD)
+	right.add_child(_make_divider())
+	pocket_title = _make_section_label("")
 	pocket_title.name = "PocketTitle"
 	right.add_child(pocket_title)
 
@@ -148,13 +177,15 @@ func _build() -> void:
 	pocket_grid.add_theme_constant_override("v_separation", 6)
 	right.add_child(pocket_grid)
 
-	sel_title = _make_label("", 12, MenuStyle.GOLD)
+	right.add_child(_make_divider())
+	sel_title = _make_section_label("")
 	sel_title.name = "SelTitle"
 	right.add_child(sel_title)
 
 	var grid_area := VBoxContainer.new()
 	grid_area.name = "GridArea"
-	grid_area.custom_minimum_size = Vector2(0, 156)
+	# 与空态占位框同高：3x3 工作台模式下右列也不会超出面板
+	grid_area.custom_minimum_size = Vector2(0, 140)
 	grid_area.add_theme_constant_override("separation", 0)
 	right.add_child(grid_area)
 
@@ -165,19 +196,33 @@ func _build() -> void:
 	inv_grid.add_theme_constant_override("v_separation", 6)
 	grid_area.add_child(inv_grid)
 
-	grid_hint = _make_label("", 12, MenuStyle.MUTED)
-	grid_hint.name = "GridHint"
-	grid_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	grid_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	grid_hint.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	grid_hint.custom_minimum_size = Vector2(0, 148)
-	grid_area.add_child(grid_hint)
+	# 空态占位框：1px 虚线边，宽撑满容器区、高 140，框内居中两行提示
+	empty_box = EmptyBox.new()
+	empty_box.name = "EmptyBox"
+	empty_box.custom_minimum_size = Vector2(0, 140)
+	empty_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	grid_area.add_child(empty_box)
+	var empty_col := VBoxContainer.new()
+	empty_col.name = "EmptyCol"
+	empty_col.set_anchors_preset(Control.PRESET_FULL_RECT)
+	empty_col.alignment = BoxContainer.ALIGNMENT_CENTER
+	empty_col.add_theme_constant_override("separation", 4)
+	empty_col.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	empty_box.add_child(empty_col)
+	empty_main = _make_label("", 15, MenuStyle.MUTED)
+	empty_main.name = "EmptyMain"
+	empty_main.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	empty_col.add_child(empty_main)
+	empty_sub = _make_label("", 12, MenuStyle.MUTED)
+	empty_sub.name = "EmptySub"
+	empty_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	empty_col.add_child(empty_sub)
 
 	var cap_row := HBoxContainer.new()
 	cap_row.name = "CapacityRow"
 	cap_row.add_theme_constant_override("separation", 6)
 	right.add_child(cap_row)
-	capacity_prefix = _make_label("", 11, MenuStyle.GOLD_DIM)
+	capacity_prefix = _make_label("", 12, MenuStyle.GOLD_DIM)
 	cap_row.add_child(capacity_prefix)
 	capacity_nums = _make_label("", 12, MenuStyle.GOLD)
 	cap_row.add_child(capacity_nums)
@@ -185,39 +230,101 @@ func _build() -> void:
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	cap_row.add_child(spacer)
-	close_hint = _make_label("", 10, MenuStyle.MUTED)
+	close_hint = _make_label("", 12, MenuStyle.MUTED)
 	close_hint.name = "CloseHint"
 	cap_row.add_child(close_hint)
 
-	craft_title = _make_label("", 12, MenuStyle.GOLD_DIM)
-	craft_title.name = "CraftTitle"
-	right.add_child(craft_title)
-
+	# ---- 右侧下方：合成区 + 配方书，整块居中 ----
+	right.add_child(_make_divider())
+	# 与上面的格子区留 12px：外层 VBox 间距 4 + 这里 8
+	var craft_block := MarginContainer.new()
+	craft_block.name = "CraftBlock"
+	craft_block.add_theme_constant_override("margin_top", 8)
+	right.add_child(craft_block)
+	# 左右两列顶对齐：左列是标题 + 合成格，右列是配方书
 	var craft_row := HBoxContainer.new()
 	craft_row.name = "CraftRow"
-	craft_row.add_theme_constant_override("separation", 8)
-	right.add_child(craft_row)
+	craft_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	craft_row.add_theme_constant_override("separation", 12)
+	craft_block.add_child(craft_row)
+
+	var craft_col := VBoxContainer.new()
+	craft_col.name = "CraftCol"
+	craft_col.add_theme_constant_override("separation", 4)
+	craft_row.add_child(craft_col)
+
+	var cells := HBoxContainer.new()
+	cells.name = "CraftCells"
+	cells.add_theme_constant_override("separation", 8)
+	craft_col.add_child(cells)
+
+	# 左：Crafting 标题 + 合成格，标题只压在自己的格子上
+	var craft_left := VBoxContainer.new()
+	craft_left.name = "CraftLeft"
+	craft_left.add_theme_constant_override("separation", 4)
+	cells.add_child(craft_left)
+	craft_title = _make_section_label("")
+	craft_title.name = "CraftTitle"
+	craft_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	craft_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	craft_left.add_child(craft_title)
+
 	craft_grid = GridContainer.new()
 	craft_grid.name = "CraftGrid"
 	craft_grid.columns = 2
 	craft_grid.add_theme_constant_override("h_separation", 6)
 	craft_grid.add_theme_constant_override("v_separation", 6)
-	craft_row.add_child(craft_grid)
+	craft_left.add_child(craft_grid)
+
+	# 右：Result 标题 + [箭头 + 产物格]，箭头与产物格垂直居中
+	var out_col := VBoxContainer.new()
+	out_col.name = "ResultCol"
+	out_col.add_theme_constant_override("separation", 4)
+	cells.add_child(out_col)
+	result_title = _make_section_label("")
+	result_title.name = "ResultTitle"
+	result_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	result_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	out_col.add_child(result_title)
+
+	var out_row := HBoxContainer.new()
+	out_row.name = "ResultRow"
+	out_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	out_row.add_theme_constant_override("separation", 8)
+	out_row.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	out_col.add_child(out_row)
 	var arrow := _make_label("→", 18, MenuStyle.GOLD_DIM)
 	arrow.name = "Arrow"
 	arrow.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	craft_row.add_child(arrow)
+	arrow.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	out_row.add_child(arrow)
 	var res := CellView.new()
 	res.name = "ResultBtn"
 	res.size_px = CRAFT_PX
 	res.custom_minimum_size = Vector2(CRAFT_PX, CRAFT_PX)
+	# 产物格保持 64x64，只做垂直居中，不随所在列拉伸
+	res.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	res.pressed.connect(_craft_click)
-	craft_row.add_child(res)
+	out_row.add_child(res)
 	result_ui = {"btn": res}
+
+	# 配方书：合成区右侧的窄列表，内容在 _rebuild_book() 里按现有材料生成
+	var book := VBoxContainer.new()
+	book.name = "CraftBook"
+	book.custom_minimum_size = Vector2(BOOK_W, 0)
+	book.add_theme_constant_override("separation", 4)
+	craft_row.add_child(book)
+	craft_book_title = _make_section_label("")
+	craft_book_title.name = "BookTitle"
+	book.add_child(craft_book_title)
+	craft_book_list = VBoxContainer.new()
+	craft_book_list.name = "BookList"
+	craft_book_list.add_theme_constant_override("separation", 2)
+	book.add_child(craft_book_list)
 
 	cursor_lbl = Label.new()
 	cursor_lbl.name = "Cursor"
-	cursor_lbl.add_theme_font_size_override("font_size", 12)
+	cursor_lbl.add_theme_font_size_override("font_size", 15)
 	cursor_lbl.add_theme_color_override("font_color", MenuStyle.GOLD)
 	cursor_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(cursor_lbl)
@@ -227,7 +334,28 @@ func _make_label(text: String, size: int, col: Color) -> Label:
 	l.text = text
 	l.add_theme_font_size_override("font_size", size)
 	l.add_theme_color_override("font_color", col)
+	# 字号整体放大后行高 +3px，避免多行文本和格子互相挤压
+	l.add_theme_constant_override("line_spacing", 3)
 	return l
+
+## 分区标题：14px、字距 +2、眉标金；Label 没有字距属性，用 FontVariation.spacing_glyph
+func _make_section_label(text: String) -> Label:
+	var l := _make_label(text, 14, MenuStyle.EYEBROW_GOLD)
+	var fv := FontVariation.new()
+	fv.base_font = MenuStyle.system_font(600)
+	fv.spacing_glyph = 2
+	l.add_theme_font_override("font", fv)
+	return l
+
+## 分区之间的 1px 分隔线
+func _make_divider() -> ColorRect:
+	var r := ColorRect.new()
+	r.name = "Divider"
+	r.color = MenuStyle.GOLD_FAINT
+	r.custom_minimum_size = Vector2(0, 1)
+	r.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	r.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return r
 
 ## 右上角关闭按钮（×）
 func _add_close_button() -> void:
@@ -249,6 +377,21 @@ func _place_close() -> void:
 	if close_btn == null or wrap_ref == null:
 		return
 	close_btn.position = wrap_ref.position + Vector2(wrap_ref.size.x - 38, 8)
+	if frame_ref != null:
+		frame_ref.position = wrap_ref.position
+		frame_ref.size = wrap_ref.size
+
+## 面板高度随合成格模式变化：3x3 工作台比 2x2 多一行 64px 格
+func _fit_panel() -> void:
+	if wrap_ref == null:
+		return
+	var h := 680.0 if in_table else 620.0
+	var half := h * 0.5
+	wrap_ref.offset_left = -410
+	wrap_ref.offset_top = -half
+	wrap_ref.offset_right = 410
+	wrap_ref.offset_bottom = half
+	wrap_ref.custom_minimum_size = Vector2(820, h)
 
 # ---------------------------------------------------------------- 开关
 
@@ -257,6 +400,7 @@ func open_crafting(table_mode: bool) -> void:
 
 func open(table_mode: bool) -> void:
 	in_table = table_mode
+	_fit_panel()
 	if not is_open():
 		var p = _player()
 		sel_slot = _default_sel(p) if p != null else ""
@@ -316,6 +460,7 @@ func refresh(_inv_only := false) -> void:
 	_rebuild_wear(p)
 	_rebuild_container(p)
 	_rebuild_craft()
+	_rebuild_book(p)
 	_refresh_capacity(p)
 	_refresh_result()
 	_cursor_text()
@@ -329,6 +474,14 @@ func _apply_lang() -> void:
 		capacity_prefix.text = L.t("inv_capacity") + " " + L.t("inv_used_short")
 	if craft_title != null:
 		craft_title.text = L.t("inv_craft_table") if in_table else L.t("inv_craft")
+	if craft_book_title != null:
+		craft_book_title.text = L.t("inv_recipes")
+	if result_title != null:
+		result_title.text = L.t("inv_result")
+	if empty_main != null:
+		empty_main.text = L.t("inv_no_container")
+	if empty_sub != null:
+		empty_sub.text = L.t("inv_equip_hint")
 	if close_hint != null:
 		close_hint.text = "Tab/Esc " + L.t("close")
 	if close_btn != null:
@@ -372,17 +525,15 @@ func _rebuild_container(p) -> void:
 	if sel_slot == "":
 		sel_title.text = L.t("inv_container")
 		inv_grid.visible = false
-		grid_hint.visible = true
-		grid_hint.text = L.t("inv_select_hint")
+		empty_box.visible = true
 	elif cap <= 0:
 		sel_title.text = _slot_label(sel_slot) + " · " + L.t("inv_slot_empty")
 		inv_grid.visible = false
-		grid_hint.visible = true
-		grid_hint.text = L.t("inv_slot_empty")
+		empty_box.visible = true
 	else:
 		sel_title.text = _slot_label(sel_slot) + " · " + Items.display_name(cid)
 		inv_grid.visible = true
-		grid_hint.visible = false
+		empty_box.visible = false
 		for i in range(cap):
 			var b := _make_inv_cell(sel_slot, i, CELL_PX)
 			_apply_cell(b, _cell(p, sel_slot, i))
@@ -399,6 +550,64 @@ func _rebuild_craft() -> void:
 		b.set_cell_data(data)
 		b.tooltip_text = _cell_tooltip(data)
 		craft_grid.add_child(b)
+
+## 配方书：用背包 + 合成格里的现有材料匹配配方表，最多列 5 条。
+## 同一产物有多条配方（杏仁水炸弹三种做法）只列一次，避免重复占行。
+func _rebuild_book(p) -> void:
+	if craft_book_list == null:
+		return
+	_clear(craft_book_list)
+	var have := {}
+	if p != null:
+		for i in range(p.inv_total_capacity()):
+			var s: Dictionary = p.flat_item(i)
+			if s.is_empty():
+				continue
+			var id := str(s.get("id", ""))
+			have[id] = int(have.get(id, 0)) + int(s.get("n", 1))
+	for gs in _get_craft_grid():
+		if gs is Dictionary and not (gs as Dictionary).is_empty():
+			var gid := str(gs.get("id", ""))
+			have[gid] = int(have.get(gid, 0)) + int(gs.get("n", 1))
+	var seen := {}
+	var outs: Array = []
+	for r in Recipes.craftable_now(have, in_table):
+		var oid := str(r.get("out", ""))
+		if oid == "" or seen.has(oid):
+			continue
+		seen[oid] = true
+		outs.append(oid)
+	if outs.is_empty():
+		var none := _make_label(L.t("inv_no_recipes"), 12, MenuStyle.MUTED)
+		none.name = "NoRecipes"
+		none.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		none.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		craft_book_list.add_child(none)
+		return
+	var shown: int = mini(outs.size(), BOOK_ROWS)
+	for i in range(shown):
+		craft_book_list.add_child(_book_row(str(outs[i])))
+	if outs.size() > BOOK_ROWS:
+		var more := _make_label(L.tf("inv_more_recipes", [outs.size() - BOOK_ROWS]), 12, MenuStyle.MUTED)
+		more.name = "More"
+		craft_book_list.add_child(more)
+
+## 配方书的一条：物品图标 + 名称（超宽省略）
+func _book_row(id: String) -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 6)
+	var t := Icons.item_tex(id)
+	if t == null:
+		t = Icons.white_tex()
+	var ic := Icons.make_icon(t, 20.0, Icons.item_color(id))
+	ic.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(ic)
+	var l := _make_label(Items.name_of(id), 15, MenuStyle.BODY)
+	l.name = "Name"
+	l.clip_text = true
+	l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(l)
+	return row
 
 func _refresh_capacity(p) -> void:
 	var total: int = p.inv_total_capacity()
@@ -827,40 +1036,69 @@ func _player():
 
 # ---------------------------------------------------------------- 自绘控件
 
-## 人形轮廓：头/躯干/双臂/双腿，全部用 MenuStyle 令牌。
+## 人形剪影：实心圆头 + 圆角躯干 + 8px 圆头四肢，直接按 240x344 画布落点。
+## 脚底在 y=304（画布底部往上 40px），头顶约 y=10，整体撑满左侧区域。
 class BodyFigure:
 	extends Control
 	const MS := preload("res://scripts/ui/menu_style.gd")
+	## 剪影填充：比面板底色暖一档的中性色，靠 GOLD_DIM 描边从暗底里分层
+	const FILL := Color(0.16, 0.15, 0.14)
 
 	func _draw() -> void:
+		# 腿和脚先画，腿根由躯干盖住
+		_limb(PackedVector2Array([Vector2(109, 120), Vector2(107, 214), Vector2(104, 296)]))
+		_limb(PackedVector2Array([Vector2(131, 120), Vector2(133, 214), Vector2(136, 296)]))
+		_limb(PackedVector2Array([Vector2(104, 300), Vector2(92, 300)]))
+		_limb(PackedVector2Array([Vector2(136, 300), Vector2(148, 300)]))
+		# 手臂：肩 → 肘 → 腕，肩端同样被躯干压住
+		_limb(PackedVector2Array([Vector2(101, 66), Vector2(78, 112), Vector2(66, 176)]))
+		_limb(PackedVector2Array([Vector2(139, 66), Vector2(162, 112), Vector2(174, 176)]))
+		# 颈：压在躯干和头之间
+		_limb(PackedVector2Array([Vector2(120, 36), Vector2(120, 58)]))
+		# 躯干：54x74，圆角 6
 		var torso := StyleBoxFlat.new()
-		torso.bg_color = MS.INK_SOFT
+		torso.bg_color = FILL
 		torso.border_color = MS.GOLD_DIM
-		torso.set_border_width_all(1)
-		torso.set_corner_radius_all(10)
-		draw_style_box(torso, Rect2(76, 62, 48, 96))
-		draw_circle(Vector2(100, 32), 19.0, MS.INK_SOFT)
-		draw_arc(Vector2(100, 32), 19.0, 0.0, TAU, 40, MS.GOLD_DIM, 1.2, true)
-		draw_line(Vector2(100, 50), Vector2(100, 63), MS.GOLD_DIM, 1.0, true)
-		var arm_l := PackedVector2Array([Vector2(80, 70), Vector2(60, 110), Vector2(54, 148)])
-		var arm_r := PackedVector2Array([Vector2(120, 70), Vector2(140, 110), Vector2(146, 148)])
-		draw_polyline(arm_l, MS.GOLD_DIM, 5.0, true)
-		draw_polyline(arm_r, MS.GOLD_DIM, 5.0, true)
-		var leg_l := PackedVector2Array([Vector2(90, 158), Vector2(86, 196), Vector2(82, 242)])
-		var leg_r := PackedVector2Array([Vector2(110, 158), Vector2(114, 196), Vector2(118, 242)])
-		draw_polyline(leg_l, MS.GOLD_DIM, 6.0, true)
-		draw_polyline(leg_r, MS.GOLD_DIM, 6.0, true)
-		draw_line(Vector2(58, 248), Vector2(142, 248),
-			Color(MS.GOLD_DIM.r, MS.GOLD_DIM.g, MS.GOLD_DIM.b, 0.35), 1.0, true)
+		torso.set_border_width_all(2)
+		torso.set_corner_radius_all(6)
+		draw_style_box(torso, Rect2(93, 56, 54, 74))
+		# 头：实心圆 r16 + 2px 描边
+		draw_circle(Vector2(120, 26), 16.0, FILL)
+		draw_arc(Vector2(120, 26), 16.0, 0.0, TAU, 64, MS.GOLD_DIM, 2.0, true)
 
-## 一个物品格：底色 + 细描边 + 图标 + 短名 + 数量
+	## 8px 圆头粗线：先画 10px GOLD_DIM 外圈，再压 8px 填充，端点和拐角补圆
+	func _limb(pts: PackedVector2Array) -> void:
+		draw_polyline(pts, MS.GOLD_DIM, 10.0, true)
+		draw_polyline(pts, FILL, 8.0, true)
+		for p in pts:
+			draw_circle(p, 5.0, MS.GOLD_DIM)
+			draw_circle(p, 4.0, FILL)
+
+## 面板外框：StyleBoxFlat 的描边只支持整数像素，1.5px 由这里自绘
+class PanelFrame:
+	extends Control
+	const MS := preload("res://scripts/ui/menu_style.gd")
+
+	func _ready() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		resized.connect(queue_redraw)
+
+	func _draw() -> void:
+		draw_rect(Rect2(Vector2.ZERO, size).grow(-0.75), MS.GOLD_DIM, false, 1.5)
+
+## 一个物品格：底色 + 2px 描边 + 大图标 + 右下角数量
 class CellView:
 	extends Button
 	const MS := preload("res://scripts/ui/menu_style.gd")
 	const ICONS := preload("res://scripts/ui/ui_icons.gd")
+	## 图标内缩：6px（56 格画 44、64 格画 52），比原来的固定 26/24 更饱满
+	const ICON_INSET := 6.0
+	## 数量角标：13px，右下角距边 4px
+	const COUNT_PX := 13
+	const COUNT_MARGIN := 4.0
 
 	var cell_data: Dictionary = {}
-	var size_px := 48.0
+	var size_px := 56.0
 	var hover := false
 	var _font: Font = null
 
@@ -889,32 +1127,33 @@ class CellView:
 
 	func _draw() -> void:
 		var r := Rect2(Vector2.ZERO, size)
-		draw_rect(r, Color(MS.INK_SOFT.r, MS.INK_SOFT.g, MS.INK_SOFT.b, 0.55))
+		# 空槽用更暖的实底，装了东西的一格稍微再实一点
+		var bg := Color(0.11, 0.10, 0.09, 0.86) if not cell_data.is_empty() \
+			else Color(0.11, 0.10, 0.09, 0.72)
+		draw_rect(r, bg)
 		if hover:
-			draw_rect(r, MS.GOLD, false, 1.0)
+			draw_rect(r, MS.GOLD, false, 2.0)
 		else:
-			draw_rect(r, Color(MS.GOLD_DIM.r, MS.GOLD_DIM.g, MS.GOLD_DIM.b, 0.6), false, 1.0)
+			draw_rect(r, Color(MS.GOLD_DIM.r, MS.GOLD_DIM.g, MS.GOLD_DIM.b, 0.6), false, 2.0)
 		if cell_data.is_empty():
 			return
 		var id := str(cell_data.get("id", ""))
 		var n := int(cell_data.get("n", 1))
 		var tex := ICONS.item_tex(id)
 		var col := ICONS.item_color(id)
-		var ic_sz := 26.0 if size.x >= 46.0 else 24.0
-		var ic_pos := Vector2((size.x - ic_sz) * 0.5, 2.0)
+		var ic_sz := size.x - ICON_INSET * 2.0
+		var ic_pos := Vector2(ICON_INSET, ICON_INSET)
 		if tex != null:
 			draw_texture_rect(tex, Rect2(ic_pos, Vector2(ic_sz, ic_sz)), false, col)
 		else:
 			draw_rect(Rect2(ic_pos + Vector2(3, 3), Vector2(ic_sz - 6, ic_sz - 6)), col)
-		if _font == null:
+		if _font == null or n <= 1:
 			return
-		draw_string(_font, Vector2(0, size.y - 3.0), ICONS.short_name(id, 5),
-			HORIZONTAL_ALIGNMENT_CENTER, size.x, 8, MS.BODY)
-		if n > 1:
-			draw_string_outline(_font, Vector2(0, 12.0), str(n),
-				HORIZONTAL_ALIGNMENT_RIGHT, size.x - 3.0, 9, 3, Color(0, 0, 0, 0.8))
-			draw_string(_font, Vector2(0, 12.0), str(n),
-				HORIZONTAL_ALIGNMENT_RIGHT, size.x - 3.0, 9, MS.GOLD)
+		var tx := Vector2(0, size.y - COUNT_MARGIN)
+		draw_string_outline(_font, tx, str(n), HORIZONTAL_ALIGNMENT_RIGHT,
+			size.x - COUNT_MARGIN, COUNT_PX, 3, Color(0, 0, 0, 0.85))
+		draw_string(_font, tx, str(n), HORIZONTAL_ALIGNMENT_RIGHT,
+			size.x - COUNT_MARGIN, COUNT_PX, MS.GOLD)
 
 ## 穿戴槽：空着是虚线框；装了容器显示容器色块 + 已用/容量；手持物显示图标 + 数量
 class WearSlot:
@@ -964,20 +1203,22 @@ class WearSlot:
 		elif hover:
 			draw_rect(r, MS.GOLD, false, 1.0)
 		elif empty:
-			_dashed(r.grow(-0.5), Color(MS.GOLD_DIM.r, MS.GOLD_DIM.g, MS.GOLD_DIM.b, 0.55))
+			# 空槽虚线提到 0.34，在实底面板上能一眼看全 8 个槽
+			_dashed(r.grow(-0.5), Color(MS.GOLD_FAINT.r, MS.GOLD_FAINT.g, MS.GOLD_FAINT.b, 0.34))
+		elif container_id != "":
+			# 装了容器：GOLD 1.5px 实线，和普通物品槽区分开
+			draw_rect(r, MS.GOLD, false, 1.5)
 		else:
 			draw_rect(r, Color(MS.GOLD_DIM.r, MS.GOLD_DIM.g, MS.GOLD_DIM.b, 0.9), false, 1.0)
 		if container_id != "":
 			_draw_block(container_id)
 			if _font != null:
-				draw_string(_font, Vector2(0, size.y - 2.0), "%d/%d" % [used, cap],
-					HORIZONTAL_ALIGNMENT_RIGHT, size.x - 3.0, 7, MS.GOLD)
+				_draw_count("%d/%d" % [used, cap])
 		elif not item.is_empty():
 			var id := str(item.get("id", ""))
 			_draw_block(id)
 			if _font != null and int(item.get("n", 1)) > 1:
-				draw_string(_font, Vector2(0, size.y - 2.0), str(item.get("n", 1)),
-					HORIZONTAL_ALIGNMENT_RIGHT, size.x - 3.0, 7, MS.GOLD)
+				_draw_count(str(item.get("n", 1)))
 
 	func _draw_block(id: String) -> void:
 		var tex := ICONS.item_tex(id)
@@ -988,8 +1229,33 @@ class WearSlot:
 		else:
 			draw_rect(Rect2(ir.position + Vector2(2, 2), ir.size - Vector2(4, 4)), col)
 
+	## 右下角小角标：10px（原来 7px 在 40 槽里几乎看不见），带 2px 暗描边
+	func _draw_count(text: String) -> void:
+		var tx := Vector2(0, size.y - 3.0)
+		draw_string_outline(_font, tx, text, HORIZONTAL_ALIGNMENT_RIGHT,
+			size.x - 4.0, 10, 2, Color(0, 0, 0, 0.8))
+		draw_string(_font, tx, text, HORIZONTAL_ALIGNMENT_RIGHT,
+			size.x - 4.0, 10, MS.GOLD)
+
 	func _dashed(r: Rect2, col: Color) -> void:
 		draw_dashed_line(r.position, Vector2(r.end.x, r.position.y), col, 1.0, 3.0)
 		draw_dashed_line(Vector2(r.end.x, r.position.y), r.end, col, 1.0, 3.0)
 		draw_dashed_line(r.end, Vector2(r.position.x, r.end.y), col, 1.0, 3.0)
 		draw_dashed_line(Vector2(r.position.x, r.end.y), r.position, col, 1.0, 3.0)
+
+## 容器区空态占位框：1px 虚线边（GOLD_FAINT），文字由外部 Label 叠在框中央。
+class EmptyBox:
+	extends Control
+	const MS := preload("res://scripts/ui/menu_style.gd")
+
+	func _ready() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		resized.connect(queue_redraw)
+
+	func _draw() -> void:
+		var r := Rect2(Vector2.ZERO, size).grow(-0.5)
+		var col := MS.GOLD_FAINT
+		draw_dashed_line(r.position, Vector2(r.end.x, r.position.y), col, 1.0, 4.0)
+		draw_dashed_line(Vector2(r.end.x, r.position.y), r.end, col, 1.0, 4.0)
+		draw_dashed_line(r.end, Vector2(r.position.x, r.end.y), col, 1.0, 4.0)
+		draw_dashed_line(Vector2(r.position.x, r.end.y), r.position, col, 1.0, 4.0)

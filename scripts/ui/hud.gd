@@ -11,8 +11,10 @@ const MenuStyle := preload("res://scripts/ui/menu_style.gd")
 
 ## 快捷槽只有两只手：0=hand_l、1=hand_r，与 player.hot 的下标一致。
 const HAND_COUNT := 2
-const HAND_PX := 56.0
-const WEIGHT_PX := 120.0
+const HAND_PX := 64.0
+const HAND_GAP := 10.0
+const WEIGHT_PX := 160.0
+const WEIGHT_H := 6.0
 
 # 状态条已经全部移除：血量/体力/饥饿/理智不再用条形和数字显示，
 # 改成画面边缘的晕影、呼吸压暗、颗粒和心跳节奏（见 _build_body_fx / _update_body_fx）。
@@ -25,7 +27,10 @@ var breath_lbl: Label
 var _uw_target := 0.0
 var _body_msg_cd := 0.0
 var hotbar_nodes := []
-## 右下角负重条：只有一条 120x4 的细线，不显示数字。
+## 手持槽上方的一行 12px 提示：激活手显示操作，另一只显示切换它的滚轮方向。
+var hand_hint_row: HBoxContainer
+var hand_hints := []
+## 右下角负重条：只有一条 160x6 的细线，不显示数字。
 var weight_bar: Control
 var weight_fill: ColorRect
 var _weight_sig := ""
@@ -205,6 +210,7 @@ func _ready() -> void:
 	# 身体反馈叠层：血量/体力/饥饿的画面表达（没有任何数值条）
 	_build_body_fx()
 	_build_weight_bar()
+	_build_hand_hints()
 	_build_goal()
 	_build_pickup_toasts()
 	_build_breath()
@@ -213,6 +219,12 @@ func _ready() -> void:
 	Game.message.connect(push_msg)
 	Game.level_entered.connect(show_level_title)
 	Game.mode_changed.connect(func(): pass)
+	# 手持提示的文案在 refresh_hotbar 里取 L.t；切语言时清掉签名让它下一帧重刷
+	if not L.language_changed.is_connected(_on_lang_changed):
+		L.language_changed.connect(_on_lang_changed)
+
+func _on_lang_changed() -> void:
+	_hot_sig = ""
 
 ## 引用 scenes/ui/hud.tscn 里已有的节点
 func _bind_scene() -> void:
@@ -266,10 +278,10 @@ func _bind_scene() -> void:
 		# 换分辨率/截图工具用 1600x900 时快捷栏才不会浮在半空。
 		_place_center(hb, 0.5, 1.0, 0.0, -40.0, "HotbarHolder")
 
-## 两只手的快捷槽：56x56、间距 8，图标 + 右下角数量。
+## 两只手的快捷槽：64x64、间距 10，图标内缩 6px + 右下角数量。
 ## 格子运行时生成，场景里只留一个空的 Hotbar 容器。
 func _build_hand_bar(hb: HBoxContainer) -> void:
-	hb.add_theme_constant_override("separation", 8)
+	hb.add_theme_constant_override("separation", int(HAND_GAP))
 	for i in range(HAND_COUNT):
 		var cell := PanelContainer.new()
 		cell.name = "Hand%d" % i
@@ -284,10 +296,10 @@ func _build_hand_bar(hb: HBoxContainer) -> void:
 		var ic := TextureRect.new()
 		ic.name = "Icon"
 		ic.set_anchors_preset(Control.PRESET_FULL_RECT)
-		ic.offset_left = 8.0
-		ic.offset_top = 8.0
-		ic.offset_right = -8.0
-		ic.offset_bottom = -8.0
+		ic.offset_left = 6.0
+		ic.offset_top = 6.0
+		ic.offset_right = -6.0
+		ic.offset_bottom = -6.0
 		ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 		ic.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -312,10 +324,56 @@ func _build_hand_bar(hb: HBoxContainer) -> void:
 		hb.add_child(cell)
 		hotbar_nodes.append({"cell": cell, "cnt": cnt, "icon": ic})
 
+## 手持槽正上方的一行操作提示。
+## 两格宽度与手持槽一致（64 + 10 间距），整行和槽同轴居中；
+## 激活手显示「左键 / 右键」，另一只显示切换到它的滚轮方向。
+func _build_hand_hints() -> void:
+	if hand_hint_row != null and is_instance_valid(hand_hint_row):
+		return
+	hand_hints.clear()
+	hand_hint_row = HBoxContainer.new()
+	hand_hint_row.name = "HandHints"
+	hand_hint_row.add_theme_constant_override("separation", int(HAND_GAP))
+	hand_hint_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	for i in range(HAND_COUNT):
+		var l := Label.new()
+		l.name = "Hint%d" % i
+		l.custom_minimum_size = Vector2(HAND_PX, 0)
+		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		l.add_theme_font_size_override("font_size", 12)
+		l.add_theme_color_override("font_color", Color(0.62, 0.60, 0.55))
+		# 提示压在明亮的地面/墙面上时，靠一圈暗描边保住可读性
+		l.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.6))
+		l.add_theme_constant_override("outline_size", 3)
+		l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		hand_hint_row.add_child(l)
+		hand_hints.append(l)
+	# 手持槽中心在距底 40px、槽高 64：提示行中心放到槽顶再往上 17px
+	_place_center(hand_hint_row, 0.5, 1.0, 0.0, -(40.0 + HAND_PX * 0.5 + 17.0), "HandHintHolder")
+
+## 按当前激活手刷新提示文案；切语言后由 _on_lang_changed 清签名触发重刷。
+func _refresh_hand_hints(p) -> void:
+	var sel := _hot_index(p)
+	for i in range(hand_hints.size()):
+		var l: Label = hand_hints[i]
+		if l == null or not is_instance_valid(l):
+			continue
+		if i == sel:
+			l.text = L.t("hud_hand_active")
+		elif i == 0:
+			l.text = L.t("hud_hand_scroll_up")
+		else:
+			l.text = L.t("hud_hand_scroll_down")
+
 ## 手持槽底：近黑底 + 细描边；当前手用 2px 暖金，另一只压成暗金 1px。
 func _hand_style(on: bool) -> StyleBoxFlat:
 	var sb := StyleBoxFlat.new()
 	sb.set_corner_radius_all(2)
+	# 默认 content margin 会取边框宽度，槽子会被撑成 66/68px；清零保证就是 64x64
+	sb.content_margin_left = 0
+	sb.content_margin_right = 0
+	sb.content_margin_top = 0
+	sb.content_margin_bottom = 0
 	sb.bg_color = MenuStyle.INK_SOFT
 	sb.bg_color.a = 0.72 if on else 0.55
 	if on:
@@ -328,15 +386,15 @@ func _hand_style(on: bool) -> StyleBoxFlat:
 		sb.border_color = dim
 	return sb
 
-## 右下角负重条：120x4 细线，条上不写字。
+## 右下角负重条：160x6 细线，距屏幕右下各 24px，条上不写字。
 ## 高于 80% 换成锈红，提醒玩家快满了，但不弹提示。
 func _build_weight_bar() -> void:
 	if weight_bar != null and is_instance_valid(weight_bar):
 		return
 	weight_bar = Control.new()
 	weight_bar.name = "WeightBar"
-	weight_bar.custom_minimum_size = Vector2(WEIGHT_PX, 4.0)
-	weight_bar.size = Vector2(WEIGHT_PX, 4.0)
+	weight_bar.custom_minimum_size = Vector2(WEIGHT_PX, WEIGHT_H)
+	weight_bar.size = Vector2(WEIGHT_PX, WEIGHT_H)
 	weight_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var track := ColorRect.new()
 	track.name = "Track"
@@ -349,10 +407,12 @@ func _build_weight_bar() -> void:
 	weight_fill = ColorRect.new()
 	weight_fill.name = "Fill"
 	weight_fill.color = MenuStyle.GOLD_DIM
-	weight_fill.size = Vector2(0, 4)
+	weight_fill.size = Vector2(0, WEIGHT_H)
 	weight_fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	weight_bar.add_child(weight_fill)
-	_place_center(weight_bar, 1.0, 1.0, -84.0, -24.0, "WeightHolder")
+	# 右/下边各留 24px：中心点 = 距边 24 + 自身一半
+	_place_center(weight_bar, 1.0, 1.0,
+		-(24.0 + WEIGHT_PX * 0.5), -(24.0 + WEIGHT_H * 0.5), "WeightHolder")
 	# 压在黑屏过渡之下，切层黑幕时不会被这条细线透出来
 	var holder := get_node_or_null("WeightHolder")
 	if holder != null and fade != null and fade.get_parent() == self:
@@ -521,7 +581,7 @@ func _refresh_weight(p) -> void:
 	if sig == _weight_sig:
 		return
 	_weight_sig = sig
-	weight_fill.size = Vector2(WEIGHT_PX * ratio, 4.0)
+	weight_fill.size = Vector2(WEIGHT_PX * ratio, WEIGHT_H)
 	weight_fill.color = MenuStyle.GHOST_RUST if ratio > 0.8 else MenuStyle.GOLD_DIM
 
 ## 生成一张「边缘暗、中间透明」的径向渐变，用来当晕影。
@@ -810,6 +870,7 @@ func refresh_hotbar(p) -> void:
 				ic.modulate = Icons.item_color(slot["id"])
 		if cell != null:
 			cell.add_theme_stylebox_override("panel", _hand_style(i == sel))
+	_refresh_hand_hints(p)
 
 ## 兼容旧调用：只给文案，图标按"通用可交互"处理。
 func set_interact(text: String) -> void:
