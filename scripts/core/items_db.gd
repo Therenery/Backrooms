@@ -238,6 +238,13 @@ var ITEMS := {
 		"desc_en": "Half a can of red paint, prised open. Pour it at your feet and follow it back later.",
 		"use_tool": {"paint": true},
 	},
+	"knife": {
+		"name_zh": "小刀", "name_en": "Pocket Knife",
+		"kind": "tool", "shape": "knife", "color": Color(0.74, 0.74, 0.77), "stack": 1,
+		"desc_zh": "折刀，刃口卷了但还能用。比空手快，也比空手重。",
+		"desc_en": "A folding knife, edge rolled but serviceable. Faster and heavier than a bare fist.",
+		"use_tool": {"melee": 9.0},
+	},
 	# ---- 喷漆罐 ----
 	# 和粉笔/马克笔共用同一套墙面标记：按 R 换符号，喷出去的颜色由罐子定。
 	# 一罐喷一次，用完就空。

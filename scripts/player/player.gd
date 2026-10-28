@@ -1292,6 +1292,9 @@ func _use_tool(s: Dictionary) -> void:
 	var id: String = s["id"]
 	var d := Items.get_def(id)
 	var tool: Dictionary = d.get("use_tool", {})
+	if tool.has("melee"):
+		_melee(float(tool["melee"]))
+		return
 	if tool.has("paint"):
 		_pour_paint()
 		return
@@ -1498,6 +1501,16 @@ func _punch() -> void:
 		# 世界反馈：小幅击退
 		if e.has_method("_repel"):
 			pass
+
+## 近战挥击：拿着刀斧时左键不再是"用"，而是砍。比空手快一点、重一倍。
+func _melee(dmg: float) -> void:
+	if punch_cd > 0.0:
+		return
+	punch_cd = 0.30
+	Audio.play_at_player("player/punch_1", -3.0)
+	var e = _entity_in_front(2.0, 0.5)
+	if e:
+		e.hurt(dmg + (1.5 if Game.buff_time > 0.0 else 0.0), self)
 
 func _throw(s: Dictionary) -> void:
 	var id: String = s["id"]

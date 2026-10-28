@@ -154,7 +154,7 @@ const LEVELS := [
 			{"kind": "bone_thief", "chance": 0.004}, {"kind": "human", "chance": 0.02}, {"kind": "deathrat", "chance": 0.015}, {"kind": "lightguide", "chance": 0.005}],
 		"loot": {"almond": 0.09, "firesalt": 0.03, "cloth": 0.05, "plastic": 0.05, "alcohol": 0.02,
 			"gunpowder": 0.012, "electronics": 0.02, "paper_pen": 0.04, "sticky_note": 0.04, "chalk": 0.035, "marker": 0.02, "notebook_item": 0.01, "fire_ext": 0.01,
-			"thermos": 0.02, "spray_blue": 0.02},
+			"thermos": 0.02, "spray_blue": 0.02, "knife": 0.02},
 		"initial_loot": {"almond": 5, "firesalt": 1, "cloth": 2},
 		"bases": [
 			{"group": "meg", "name_key": "base_meg_alpha", "kind": "home", "greeting": "greeting_meg",

@@ -69,6 +69,8 @@ static func _build_mesh(id: String) -> Mesh:
 			return _thermos_mesh()
 		"spray":
 			return _spray_mesh()
+		"knife":
+			return _knife_mesh()
 		"can":
 			var c := CylinderMesh.new()
 			c.top_radius = 0.080
@@ -128,6 +130,18 @@ static func _bottle_mesh() -> ArrayMesh:
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	for p in parts:
 		st.append_from(p[0], 0, Transform3D(Basis.IDENTITY, Vector3(0, p[1], 0)))
+	return st.commit()
+
+## 小刀：刀身 + 刀柄，两段盒子拼起来，总长 0.21m。
+static func _knife_mesh() -> ArrayMesh:
+	var blade := BoxMesh.new()
+	blade.size = Vector3(0.012, 0.026, 0.130)
+	var grip := BoxMesh.new()
+	grip.size = Vector3(0.018, 0.030, 0.080)
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	st.append_from(blade, 0, Transform3D(Basis.IDENTITY, Vector3(0, 0.002, -0.040)))
+	st.append_from(grip, 0, Transform3D(Basis.IDENTITY, Vector3(0, 0, 0.062)))
 	return st.commit()
 
 ## 喷漆罐：细长罐身 + 顶部一小截喷头。

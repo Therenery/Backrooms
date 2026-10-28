@@ -13,7 +13,7 @@ func _process(_d: float) -> bool:
 		quit(1)
 		return true
 	var vis = load("res://scripts/world/item_visual.gd")
-	var ids := ["thermos", "thermos_almond", "spray_red", "spray_blue", "paint_can"]
+	var ids := ["thermos", "thermos_almond", "spray_red", "spray_blue", "paint_can", "knife"]
 	for id in ids:
 		var d: Dictionary = items.get_def(id)
 		if d.is_empty():
