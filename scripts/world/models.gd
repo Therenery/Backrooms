@@ -67,6 +67,7 @@ const SCALE_FIX := {
 	"user_house94": 0.42,        # 6.78x9.52x5.94 -> 2.85x4.00x2.49（整栋房子，L94 的墙才 2.1 米）
 	"user_map": 0.022,           # 实测 44.79x19.71x89.59 -> 0.99x0.43x1.97（整张后室地图板，目前没有调用方）
 	"user_neon": 1.0,            # 5.11m，招牌
+	"user_hazmat": 0.493,        # 实测 3.648m -> 1.80m（人形，Y 轴朝上）
 	# ---- 下载的写实家具 / 道具 ----
 	# 系数 = 目标高度 / 实测高度，实测值由 tools/diag_prop_heights.gd 打出。
 	# 没列出的就是实测已经符合真实比例，按 1.0 用。
@@ -314,6 +315,10 @@ const CATALOG := {
 	# dog: Wolf (Quaternius, CC-BY 3.0)
 	# bone_thief: Giant (Quaternius, CC-BY 3.0)
 	"user_faceling": "imported/user/user_faceling",
+	# hazmat: Character Hazmat (Quaternius, CC0, via poly.pizza) —— 黄色防护服人形，
+	# 自带 Idle/Run/Walk/Death 等 17 个动画。包里混了 14 把武器网格（都不带 skin），
+	# 所以这个模型要走 STRIP_UNSKINNED，见下面 spawn()。
+	"user_hazmat": "imported/user/user_hazmat",
 	"user_wretch": "imported/user/user_wretch",
 	"user_dog": "imported/user/user_dog",
 	"user_bone_thief": "imported/user/user_bone_thief",
@@ -537,6 +542,7 @@ static func get_aabb(name: String) -> AABB:
 		n = _instantiate_gltf(name)
 	if n == null:
 		return AABB()
+	_strip_junk(n, name)
 	var box := _calc_aabb(n)
 	n.free()
 	box = AABB(box.position * get_scale(name), box.size * get_scale(name))
@@ -545,6 +551,18 @@ static func get_aabb(name: String) -> AABB:
 		box = _rot_aabb(box, Basis.from_euler(rot * (PI / 180.0)))
 	_aabbs[name] = box
 	return box
+
+## 这些模型自带没用的网格（user_hazmat 的包里塞了 14 把枪），
+## 实例化后按"没有 skin 就不是身体"的规则藏掉，量尺寸时也一并跳过。
+const STRIP_UNSKINNED := ["user_hazmat"]
+
+static func _strip_junk(n: Node, name: String) -> void:
+	if not (name in STRIP_UNSKINNED):
+		return
+	for mi in n.find_children("*", "MeshInstance3D", true, false):
+		var mm: MeshInstance3D = mi
+		if mm.skin == null:
+			mm.visible = false
 
 static func _calc_aabb(root: Node) -> AABB:
 	var result := AABB()
@@ -561,6 +579,9 @@ static func _calc_aabb(root: Node) -> AABB:
 			xf = xf * (cur as Node3D).transform
 		if cur is VisualInstance3D:
 			var vi := cur as VisualInstance3D
+			# 被藏掉的网格（武器之类）不参与尺寸计算
+			if not vi.visible:
+				continue
 			var box := vi.get_aabb()
 			for p in [box.position, box.position + box.size,
 					box.position + Vector3(box.size.x, 0, 0), box.position + Vector3(0, box.size.y, 0),
@@ -589,6 +610,7 @@ static func spawn(name: String) -> Dictionary:
 		n = _instantiate_gltf(name)
 	if n == null:
 		return {"node": null, "size": Vector3.ZERO, "height": 0.0, "scale": 1.0}
+	_strip_junk(n, name)
 	var sc := get_scale(name)
 	n.scale = Vector3(sc, sc, sc)
 	n.rotation_degrees = get_rot(name)

@@ -291,6 +291,7 @@ const STRINGS := {
 	"fill_no_water": ["这里没有能灌的水。", "No water to fill from here."],
 	"alarm_wound": ["上弦了。它响它的，你走你的。", "Wound. It makes the noise; you make the distance."],
 	"alarm_take": ["拿起闹钟（会停）", "Pick up the clock (stops it)"],
+	"interact_corpse": ["搜身", "Search the body"],
 	"alarm_no_battery": ["没装电池。", "No battery in it."],
 	"battery_use": ["一节五号干电池，外壳有点发胀。给电池闹钟用。", "A single AA cell, the casing slightly swollen. Goes in the battery clock."],
 	"obj_badge": ["后室物品", "Backrooms Object"],
