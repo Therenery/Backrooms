@@ -276,6 +276,16 @@ var ITEMS := {
 		"desc_en": "Blue spray paint, a shade flatter than the red.",
 		"use_tool": {"wallmarks": "spray"},
 	},
+	# ---- 闹钟 ----
+	# 上弦后放在地上会响十几秒。响的时候整层的实体都往这边走——
+	# 它的用处是替你出声，不是告诉你几点。响完自己停，还能捡回来再上一次弦。
+	"alarm_clock": {
+		"name_zh": "发条闹钟", "name_en": "Wind-Up Alarm Clock",
+		"kind": "tool", "shape": "clock", "color": Color(0.74, 0.68, 0.56), "stack": 1,
+		"desc_zh": "双铃发条闹钟，后盖的旋钮还能拧。上弦放在地上，它会替你响一阵子。",
+		"desc_en": "A twin-bell wind-up alarm clock; the knob on the back still turns. Wind it, set it down, and it makes noise on your behalf.",
+		"use_tool": {"alarm": true},
+	},
 	# ---- 保温瓶 ----
 	# 后室里的水基本都是杏仁水，所以保温瓶是"容器"而不是"饮料"：
 	# 空的能反复灌，灌满了喝掉又变回空的。不额外记状态，两个 id 来回换就够了。

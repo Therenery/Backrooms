@@ -82,7 +82,7 @@ const LEVELS := [
 		"anim": {"freq": 60.0, "wave": 0, "gain": 0.010, "noise": 0.004},
 		"entities": [{"kind": "lightguide", "chance": 0.004}],
 		"loot": {"almond": 0.09, "ration": 0.03, "cloth": 0.04, "plastic": 0.03, "paper_pen": 0.03, "sticky_note": 0.035, "chalk": 0.03, "marker": 0.015, "notebook_item": 0.008,
-			"thermos": 0.02, "paint_can": 0.015, "spray_red": 0.02},
+			"thermos": 0.02, "paint_can": 0.015, "spray_red": 0.02, "alarm_clock": 0.012},
 		# 开局先撒一批：Level 0 是新手层，Wiki 里杏仁水也是这里最常见的补给。
 		# 打火机是前期关键道具（点酒精/燃烧瓶），在 L0 保底出一份。
 		"initial_loot": {"almond": 8, "lighter": 1, "sticky_note": 2, "chalk": 2, "paper_pen": 2},
@@ -102,7 +102,7 @@ const LEVELS := [
 		"sanity_drain": 0.0, "tear_max": 2, "tear_dark_bias": false,
 		"anim": {"freq": 48.0, "wave": 0, "gain": 0.012, "noise": 0.004},
 		"entities": [],
-		"loot": {"almond": 0.08, "ration": 0.05, "notebook_item": 0.05, "paper_pen": 0.04, "radio": 0.03},
+		"loot": {"almond": 0.08, "ration": 0.05, "notebook_item": 0.05, "paper_pen": 0.04, "radio": 0.03, "alarm_clock": 0.015},
 		"bases": [],
 		"exits": [
 			{"to": "L0", "kind": "door", "style": "metal", "w": 1, "chance": 0.6},

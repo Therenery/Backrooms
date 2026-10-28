@@ -289,6 +289,7 @@ const STRINGS := {
 	"ink_empty": ["笔没水了。", "The pen has run dry."],
 	"ink_use": ["一小瓶黑墨水，拧开有股化学味。", "A small bottle of black ink, faintly chemical."],
 	"fill_no_water": ["这里没有能灌的水。", "No water to fill from here."],
+	"alarm_wound": ["上弦了。它响它的，你走你的。", "Wound. It makes the noise; you make the distance."],
 	"obj_badge": ["后室物品", "Backrooms Object"],
 	"obj_no": ["Object %s", "Object %s"],
 	"item_use": ["使用", "Use"],

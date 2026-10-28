@@ -16,6 +16,8 @@ extends CharacterBody3D
 const ModelsDB := preload("res://scripts/world/models.gd")
 ## 图标总表（交互提示用哪个图标）
 const Icons := preload("res://scripts/ui/ui_icons.gd")
+## 上弦闹钟：放下之后自己响，响的时候把整层实体往那边引
+const AlarmClockScript := preload("res://scripts/props/alarm_clock.gd")
 
 const WALK_SPEED := 3.4
 const RUN_SPEED := 5.6
@@ -1301,6 +1303,9 @@ func _use_tool(s: Dictionary) -> void:
 	if tool.has("fill"):
 		_fill_thermos()
 		return
+	if tool.get("alarm", false):
+		_wind_alarm()
+		return
 	if tool.has("hand_light"):
 		# 光源失效层：打火机/荧光棒点不亮，也不消耗物品。
 		if _no_flash_here():
@@ -1590,6 +1595,29 @@ func _fill_thermos() -> void:
 	take_at(hot, 1)
 	Audio.play_at_player("player/drink")
 	Game.msg(L.t("fill_ok"), Color(0.8, 1.0, 0.85))
+
+## 上弦闹钟：放在脚前的地上，它响它的，你走你的。
+## 响的那十几秒整层的实体都会朝它走，所以别放在自己打算躲的地方。
+func _wind_alarm() -> void:
+	var space := get_world_3d().direct_space_state
+	if space == null:
+		return
+	var from := global_position + Vector3(0, 1.0, 0)
+	var q := PhysicsRayQueryParameters3D.create(from, from + Vector3(0, -2.0, 0), Geom.LAYER_WORLD, [self])
+	var hit := space.intersect_ray(q)
+	var parent := get_parent()
+	if parent == null:
+		return
+	# 射线没打到地面（脚下那块区块还在流式加载、或者人正站在半空）就放在脚底。
+	# 玩家总归是站在什么东西上的，不该因为一次射线落空就不让放。
+	var spot: Vector3 = hit.get("position", global_position)
+	var c := AlarmClockScript.new()
+	c.position = spot + Vector3(0, 0.01, 0)
+	c.rotation.y = randf() * TAU
+	parent.add_child(c)
+	take_at(hot, 1)
+	Audio.play_at_player("world/drop")
+	Game.msg(L.t("alarm_wound"), Color(1.0, 0.85, 0.55))
 
 func _attract_lure(r: float) -> void:
 	get_tree().call_group("level", "lure_entities", global_position, r)

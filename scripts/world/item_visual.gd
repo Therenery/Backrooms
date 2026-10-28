@@ -73,6 +73,8 @@ static func _build_mesh(id: String) -> Mesh:
 			return _knife_mesh()
 		"pen":
 			return _pen_mesh()
+		"clock":
+			return _clock_mesh()
 		"can":
 			var c := CylinderMesh.new()
 			c.top_radius = 0.080
@@ -199,6 +201,24 @@ static func _thermos_mesh() -> ArrayMesh:
 		st.append_from(p[0], 0, Transform3D(Basis.IDENTITY, Vector3(0, p[1], 0)))
 	return st.commit()
 
+## 闹钟：竖立的圆盘表身 + 顶上两只铃 + 底下一小块底座，总高约 0.20m。
+## 表盘朝 +Z——捡起来看正面就是表，放地上也是正面朝外。
+static func _clock_mesh() -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	# 表身：圆柱的轴从 Y 掰到 Z，立起来当表盘
+	var body := _cyl(0.072, 0.072, 0.055, 14)
+	st.append_from(body, 0, Transform3D(Basis(Vector3.RIGHT, PI * 0.5), Vector3(0, 0.086, 0)))
+	# 两只铃：左右各一，压在表身上沿
+	for sx in [-1.0, 1.0]:
+		var bell := _cyl(0.024, 0.030, 0.030, 10)
+		st.append_from(bell, 0, Transform3D(Basis(Vector3.RIGHT, PI * 0.5), Vector3(sx * 0.046, 0.170, 0)))
+	# 底座：让它在平面上能站住，别悬着
+	var base := BoxMesh.new()
+	base.size = Vector3(0.096, 0.016, 0.070)
+	st.append_from(base, 0, Transform3D(Basis.IDENTITY, Vector3(0, 0.008, 0)))
+	return st.commit()
+
 static func _junk_mesh(kind: String) -> Mesh:
 	match kind:
 		"paper":
@@ -256,6 +276,10 @@ static func _build_mat(id: String) -> StandardMaterial3D:
 			m.roughness = 0.45
 		"bottle":
 			m.roughness = 0.25
+		"clock":
+			# 黄铜壳子：一点金属感，暗处还能看出是金属不是塑料
+			m.metallic = 0.42
+			m.roughness = 0.48
 		"tool":
 			m.roughness = 0.60
 		_:
