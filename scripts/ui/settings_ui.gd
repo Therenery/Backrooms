@@ -98,18 +98,24 @@ func _slider_row(label: String, vmin: float, vmax: float, val: float, cb: Callab
 	s.max_value = vmax
 	s.step = 0.01
 	s.value = val
-	s.custom_minimum_size = Vector2(280, 0)
-	# 滑条的槽与把手也套暖金，别用默认的蓝色
-	var grab := StyleBoxFlat.new()
-	grab.bg_color = MenuStyle.GOLD
-	grab.set_corner_radius_all(2)
-	grab.content_margin_top = 6
-	grab.content_margin_bottom = 6
-	var bg_sb := StyleBoxFlat.new()
-	bg_sb.bg_color = Color(1, 1, 1, 0.12)
-	bg_sb.set_corner_radius_all(2)
-	s.add_theme_stylebox_override("grabber_area", bg_sb)
-	s.add_theme_stylebox_override("slider", bg_sb)
+	s.custom_minimum_size = Vector2(280, 18)
+	# 滑条三件套：slider=整条槽、grabber_area=已选段、grabber_area_highlight=拖动时。
+	# 关键点是 content_margin：StyleBoxFlat 的最小高度由内容边距决定，
+	# 不设边距时槽高度是 0，界面上只剩一个孤零零的白色把手（旧版就是这样，
+	# 八行滑条看起来像八个悬空的点）。这里上下各 3px，槽高 6px，把手 14px 压在上面。
+	var track := StyleBoxFlat.new()
+	track.bg_color = Color(1, 1, 1, 0.10)
+	track.set_corner_radius_all(3)
+	track.content_margin_top = 3
+	track.content_margin_bottom = 3
+	var fill := StyleBoxFlat.new()
+	fill.bg_color = Color(MenuStyle.GOLD.r, MenuStyle.GOLD.g, MenuStyle.GOLD.b, 0.85)
+	fill.set_corner_radius_all(3)
+	fill.content_margin_top = 3
+	fill.content_margin_bottom = 3
+	s.add_theme_stylebox_override("slider", track)
+	s.add_theme_stylebox_override("grabber_area", fill)
+	s.add_theme_stylebox_override("grabber_area_highlight", fill)
 	row.add_child(s)
 	var v := Label.new()
 	v.text = fmt % val
