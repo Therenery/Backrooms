@@ -166,8 +166,9 @@ static func build(holder: Node3D, data, cell: float, uid_of := Callable(), taken
 		n_items += arr.size()
 
 	var n_dec := _add_stains(holder, data, cell, rng)
+	var n_oil := _add_oil(holder, data, cell, rng)
 	if OS.has_environment("DETAIL_DEBUG"):
-		print("[detail] chunk ", data.cx, ",", data.cz, " items=", n_items, " decals=", n_dec)
+		print("[detail] chunk ", data.cx, ",", data.cz, " items=", n_items, " decals=", n_dec, " oil=", n_oil)
 
 ## 渗水/污渍贴花。
 ##
@@ -267,6 +268,78 @@ static func _add_stains(holder: Node3D, data, cell: float, rng: RandomNumberGene
 		holder.add_child(mi)
 		made += 1
 	return made
+
+## 地面油渍 / 沥青渍。
+##
+## 贴图直接用水渍那一套，把 albedo 压到近黑——水痕的软边和油迹的软边是一回事，
+## 区别只在颜色和光泽。车库、仓库这类地方多，纯办公室偶尔一摊，露天层不撒。
+const OIL_IDS := ["Leaking002", "Leaking004", "Leaking006", "Leaking008"]
+
+static func _oil_count(rng: RandomNumberGenerator) -> int:
+	var b := ""
+	var lv: Dictionary = Levels.get_def(Game.level_id)
+	if not lv.is_empty():
+		b = str(lv.get("builder", ""))
+	if b == "garage" or b == "warehouse":
+		return rng.randi_range(1, 4)
+	if b == "water" or b == "field" or b == "suburb":
+		return 0
+	return rng.randi_range(0, 1)
+
+static func _add_oil(holder: Node3D, data, cell: float, rng: RandomNumberGenerator) -> int:
+	var n := _oil_count(rng)
+	if n <= 0:
+		return 0
+	var S: float = float(data.size)
+	var open: PackedByteArray = data.cell_open
+	var made := 0
+	for _i in range(n):
+		var idx := -1
+		for _t in range(6):
+			var cand := rng.randi_range(0, 63)
+			if open[cand] == 1:
+				idx = cand
+				break
+		if idx < 0:
+			continue
+		var gx := idx % 8
+		var gz := int(idx / 8)
+		var lx := (float(gx) + rng.randf_range(0.2, 0.8)) * cell - S * 0.5
+		var lz := (float(gz) + rng.randf_range(0.2, 0.8)) * cell - S * 0.5
+		var tex_id: String = str(OIL_IDS[rng.randi_range(0, OIL_IDS.size() - 1)])
+		var tex := _decal_tex(tex_id)
+		if tex == null:
+			continue
+		var mi := MeshInstance3D.new()
+		var q := QuadMesh.new()
+		# 油摊比水渍大：贴着地面一大片，边缘靠贴图自己化开
+		var w := rng.randf_range(1.5, 3.0)
+		q.size = Vector2(w, w * rng.randf_range(0.75, 1.15))
+		mi.mesh = q
+		mi.material_override = _oil_mat(tex_id, tex)
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mi.position = Vector3(lx, 0.012, lz)
+		mi.rotation = Vector3(-PI * 0.5, rng.randf() * TAU, 0)
+		holder.add_child(mi)
+		made += 1
+	return made
+
+## 油渍材质：同一张贴图压到近黑，粗糙度压低一点，让它在暗处有一点湿亮。
+static func _oil_mat(id: String, tex: Texture2D) -> StandardMaterial3D:
+	var key := "oil:" + id
+	if _mats.has(key):
+		return _mats[key]
+	var m := StandardMaterial3D.new()
+	m.albedo_texture = tex
+	m.albedo_color = Color(0.055, 0.050, 0.048, 0.96)
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_PER_PIXEL
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	m.roughness = 0.34
+	m.metallic = 0.0
+	m.no_depth_test = false
+	_mats[key] = m
+	return m
 
 ## 污渍贴片材质（按贴图 id 缓存，一块里的多处污渍共用同一个材质）
 static func _stain_mat(id: String, tex: Texture2D) -> StandardMaterial3D:

@@ -285,6 +285,8 @@ const STRINGS := {
 	"body_hungry": ["饥饿", "Hungry"],
 	"pickup_take": ["拾取 %s", "Take %s"],
 	"mouse_right": ["右键", "RMB"],
+	"fill_ok": ["灌满了杏仁水。", "Filled with Almond Water."],
+	"fill_no_water": ["这里没有能灌的水。", "No water to fill from here."],
 	"obj_badge": ["后室物品", "Backrooms Object"],
 	"obj_no": ["Object %s", "Object %s"],
 	"item_use": ["使用", "Use"],

@@ -231,6 +231,48 @@ var ITEMS := {
 		"desc_zh": "高级折纸做的纸鹤，1~5 英寸。被动、不伤人。据说是好运的象征。",
 		"desc_en": "Paper cranes folded from high-quality origami paper, 1-5 inches across. Passive and non-hostile. Said to be a symbol of good luck.",
 	},
+	"paint_can": {
+		"name_zh": "油漆罐", "name_en": "Paint Can",
+		"kind": "tool", "shape": "can", "color": Color(0.80, 0.22, 0.14), "stack": 1,
+		"desc_zh": "半罐红漆，盖子被撬开过。倒在脚前的地上留一片，回头能顺着找回来。",
+		"desc_en": "Half a can of red paint, prised open. Pour it at your feet and follow it back later.",
+		"use_tool": {"paint": true},
+	},
+	# ---- 喷漆罐 ----
+	# 和粉笔/马克笔共用同一套墙面标记：按 R 换符号，喷出去的颜色由罐子定。
+	# 一罐喷一次，用完就空。
+	"spray_red": {
+		"name_zh": "红漆喷罐", "name_en": "Red Spray Can",
+		"kind": "tool", "shape": "spray", "color": Color(0.78, 0.15, 0.11), "stack": 6,
+		"desc_zh": "红色喷漆。按 R 换符号，对着墙喷一个箭头或叉，回来时顺着找。",
+		"desc_en": "Red spray paint. Press R to change the symbol, spray an arrow or a cross on a wall, follow it back.",
+		"use_tool": {"wallmarks": "spray"},
+	},
+	"spray_blue": {
+		"name_zh": "蓝漆喷罐", "name_en": "Blue Spray Can",
+		"kind": "tool", "shape": "spray", "color": Color(0.16, 0.32, 0.86), "stack": 6,
+		"desc_zh": "蓝色喷漆，漆面比红的更哑一点。",
+		"desc_en": "Blue spray paint, a shade flatter than the red.",
+		"use_tool": {"wallmarks": "spray"},
+	},
+	# ---- 保温瓶 ----
+	# 后室里的水基本都是杏仁水，所以保温瓶是"容器"而不是"饮料"：
+	# 空的能反复灌，灌满了喝掉又变回空的。不额外记状态，两个 id 来回换就够了。
+	"thermos": {
+		"name_zh": "空保温瓶", "name_en": "Empty Thermos",
+		"kind": "tool", "shape": "thermos", "color": Color(0.62, 0.63, 0.60), "stack": 4,
+		"desc_zh": "厚壁不锈钢保温瓶，瓶盖能拧下来当杯子。后室的水基本都是杏仁水，灌满就能带走。",
+		"desc_en": "A thick-walled steel thermos; the cap doubles as a cup. Most water down here is Almond Water — fill it and carry it.",
+		"use_tool": {"fill": true},
+	},
+	"thermos_almond": {
+		"name_zh": "保温瓶（杏仁水）", "name_en": "Thermos (Almond Water)",
+		"kind": "drink", "shape": "thermos", "color": Color(0.94, 0.88, 0.68), "stack": 4,
+		"desc_zh": "灌满的保温瓶。喝完瓶子还在，找水再灌。",
+		"desc_en": "Filled to the neck. Drinking leaves the bottle behind — fill it again.",
+		"use": {"sanity": 22, "hp": 3, "hunger": 3},
+		"returns": "thermos",
+	},
 	# ---- 散落物 ----
 	# 地上那些零碎和补给共用一个物品表：都能捡、都能堆叠、都能扔。
 	# 表里只写"它是什么"，不写"它有没有用"——那是玩家看着自己的背包决定的。

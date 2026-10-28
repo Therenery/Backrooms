@@ -65,6 +65,10 @@ static func _build_mesh(id: String) -> Mesh:
 			return f
 		"bottle":
 			return _bottle_mesh()
+		"thermos":
+			return _thermos_mesh()
+		"spray":
+			return _spray_mesh()
 		"can":
 			var c := CylinderMesh.new()
 			c.top_radius = 0.080
@@ -119,6 +123,39 @@ static func _bottle_mesh() -> ArrayMesh:
 		[_cyl(r * 0.42, r, sh_h, 12), y0 + body_h + sh_h * 0.5],
 		[_cyl(r * 0.40, r * 0.42, neck_h, 10), y0 + body_h + sh_h + neck_h * 0.5],
 		[_cyl(r * 0.46, r * 0.46, cap_h, 10), y0 + h - cap_h * 0.5],
+	]
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for p in parts:
+		st.append_from(p[0], 0, Transform3D(Basis.IDENTITY, Vector3(0, p[1], 0)))
+	return st.commit()
+
+## 喷漆罐：细长罐身 + 顶部一小截喷头。
+static func _spray_mesh() -> ArrayMesh:
+	var h := 0.19
+	var r := 0.032
+	var body_h := h * 0.86
+	var y0 := -h * 0.5
+	var parts := [
+		[_cyl(r, r, body_h, 12), y0 + body_h * 0.5],
+		[_cyl(r * 0.55, r * 0.9, h - body_h, 10), y0 + h - (h - body_h) * 0.5],
+	]
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for p in parts:
+		st.append_from(p[0], 0, Transform3D(Basis.IDENTITY, Vector3(0, p[1], 0)))
+	return st.commit()
+
+## 保温瓶：直筒瓶身 + 略宽的瓶盖。比玻璃瓶矮一点、粗一点，隔着几米也认得出。
+static func _thermos_mesh() -> ArrayMesh:
+	var h := 0.26
+	var r := 0.043
+	var body_h := h * 0.78
+	var cap_h := h - body_h
+	var y0 := -h * 0.5
+	var parts := [
+		[_cyl(r, r * 1.02, body_h, 12), y0 + body_h * 0.5],
+		[_cyl(r * 1.08, r * 0.96, cap_h, 12), y0 + h - cap_h * 0.5],
 	]
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)

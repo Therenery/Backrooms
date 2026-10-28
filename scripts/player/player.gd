@@ -1220,6 +1220,10 @@ func _use(s: Dictionary) -> void:
 				_attract_lure(float(use.get("lure", 40.0)))
 			_apply_use(use)
 			take_at(hot, 1)
+			# 喝完把容器还回去：保温瓶这类东西不该喝一次就没了
+			var back := str(d.get("returns", ""))
+			if back != "":
+				give(back, 1)
 		"food":
 			var use2: Dictionary = d.get("use", {})
 			Audio.play_at_player("player/eat")
@@ -1288,6 +1292,12 @@ func _use_tool(s: Dictionary) -> void:
 	var id: String = s["id"]
 	var d := Items.get_def(id)
 	var tool: Dictionary = d.get("use_tool", {})
+	if tool.has("paint"):
+		_pour_paint()
+		return
+	if tool.has("fill"):
+		_fill_thermos()
+		return
 	if tool.has("hand_light"):
 		# 光源失效层：打火机/荧光棒点不亮，也不消耗物品。
 		if _no_flash_here():
@@ -1390,7 +1400,11 @@ func _wallmark(kind2: String) -> void:
 		Game.msg(L.t("writer_no_wall"), Color(1, 0.8, 0.6))
 		return
 	var col := Color.WHITE
-	if kind2 == "chalk":
+	if kind2 == "spray":
+		# 喷漆的颜色由罐子自己带，不跟马克笔的固定配色走
+		var sp := current_slot()
+		col = Color(Items.get_def(str(sp.get("id", ""))).get("color", Color(0.78, 0.15, 0.11)))
+	elif kind2 == "chalk":
 		var palette := [Color(1, 1, 1), Color(1, 0.85, 0.4), Color(0.6, 0.8, 1), Color(1, 0.6, 0.7), Color(0.6, 1, 0.6)]
 		col = palette[randi() % palette.size()]
 	else:
@@ -1400,7 +1414,7 @@ func _wallmark(kind2: String) -> void:
 	if lvl:
 		lvl.add_wall_mark(hit["position"], hit["normal"], MARK_SYMS[mark_symbol_idx], col, kind2)
 	Game.msg(L.tf("wall_marked", [Props.mark_symbol_label(MARK_SYMS[mark_symbol_idx])]), Color(1, 1, 0.85))
-	if kind2 == "chalk":
+	if kind2 == "chalk" or kind2 == "spray":
 		take_at(hot, 1)
 	elif randf() < 0.18:
 		take_at(hot, 1)
@@ -1507,6 +1521,56 @@ func _apply_use(use: Dictionary) -> void:
 	if use.has("teleport_local"):
 		Game.msg(L.t("warp_tele"), Color(0.7, 0.5, 1.0))
 		get_tree().call_group("level", "teleport_player_random")
+
+## 倒漆：在脚前地面上留一片漆渍，用来标路。倒一次用掉一罐。
+func _pour_paint() -> void:
+	var space := get_world_3d().direct_space_state
+	if space == null:
+		return
+	var from := global_position + Vector3(0, 1.0, 0)
+	var q := PhysicsRayQueryParameters3D.create(from, from + Vector3(0, -2.0, 0), Geom.LAYER_WORLD, [self])
+	var hit := space.intersect_ray(q)
+	if hit.is_empty():
+		return
+	var tex: Texture2D = load("res://assets/textures/decals/Leaking001/stain.png")
+	if tex == null:
+		return
+	var mi := MeshInstance3D.new()
+	var quad := QuadMesh.new()
+	var w := randf_range(0.7, 1.1)
+	quad.size = Vector2(w, w)
+	mi.mesh = quad
+	var m := StandardMaterial3D.new()
+	m.albedo_texture = tex
+	m.albedo_color = Color(0.78, 0.16, 0.10, 0.95)
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	m.roughness = 0.55
+	mi.material_override = m
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.position = hit.position + Vector3(0, 0.012, 0)
+	mi.rotation = Vector3(-PI * 0.5, randf() * TAU, 0)
+	var parent := get_parent()
+	if parent == null:
+		return
+	parent.add_child(mi)
+	take_at(hot, 1)
+	Audio.play_at_player("player/drink")
+
+## 灌水：后室的水体基本都是杏仁水，L37 那种浅水池还带泻盐。
+## 只在有水的层、而且人确实站在水里（或池边）才能灌。
+func _fill_thermos() -> void:
+	var def := Levels.get_def(Game.level_id)
+	var wh := float(def.get("water_h", 0.0))
+	if wh <= 0.0 or global_position.y > wh + 0.6:
+		Game.msg(L.t("fill_no_water"), Color(1, 0.85, 0.6))
+		return
+	if give("thermos_almond", 1) > 0:
+		Game.msg(L.t("inv_full"), Color(1, 0.8, 0.6))
+		return
+	take_at(hot, 1)
+	Audio.play_at_player("player/drink")
+	Game.msg(L.t("fill_ok"), Color(0.8, 1.0, 0.85))
 
 func _attract_lure(r: float) -> void:
 	get_tree().call_group("level", "lure_entities", global_position, r)

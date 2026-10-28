@@ -81,7 +81,8 @@ const LEVELS := [
 		# 听起来像电子设备的滴答声，用户直接指出「怎么是数码感的滴滴声」。
 		"anim": {"freq": 60.0, "wave": 0, "gain": 0.010, "noise": 0.004},
 		"entities": [{"kind": "lightguide", "chance": 0.004}],
-		"loot": {"almond": 0.09, "ration": 0.03, "cloth": 0.04, "plastic": 0.03, "paper_pen": 0.03, "sticky_note": 0.035, "chalk": 0.03, "marker": 0.015, "notebook_item": 0.008},
+		"loot": {"almond": 0.09, "ration": 0.03, "cloth": 0.04, "plastic": 0.03, "paper_pen": 0.03, "sticky_note": 0.035, "chalk": 0.03, "marker": 0.015, "notebook_item": 0.008,
+			"thermos": 0.02, "paint_can": 0.015, "spray_red": 0.02},
 		# 开局先撒一批：Level 0 是新手层，Wiki 里杏仁水也是这里最常见的补给。
 		# 打火机是前期关键道具（点酒精/燃烧瓶），在 L0 保底出一份。
 		"initial_loot": {"almond": 8, "lighter": 1, "sticky_note": 2, "chalk": 2, "paper_pen": 2},
@@ -152,7 +153,8 @@ const LEVELS := [
 			{"kind": "jerry", "chance": 0.02}, {"kind": "dog", "chance": 0.012},
 			{"kind": "bone_thief", "chance": 0.004}, {"kind": "human", "chance": 0.02}, {"kind": "deathrat", "chance": 0.015}, {"kind": "lightguide", "chance": 0.005}],
 		"loot": {"almond": 0.09, "firesalt": 0.03, "cloth": 0.05, "plastic": 0.05, "alcohol": 0.02,
-			"gunpowder": 0.012, "electronics": 0.02, "paper_pen": 0.04, "sticky_note": 0.04, "chalk": 0.035, "marker": 0.02, "notebook_item": 0.01, "fire_ext": 0.01},
+			"gunpowder": 0.012, "electronics": 0.02, "paper_pen": 0.04, "sticky_note": 0.04, "chalk": 0.035, "marker": 0.02, "notebook_item": 0.01, "fire_ext": 0.01,
+			"thermos": 0.02, "spray_blue": 0.02},
 		"initial_loot": {"almond": 5, "firesalt": 1, "cloth": 2},
 		"bases": [
 			{"group": "meg", "name_key": "base_meg_alpha", "kind": "home", "greeting": "greeting_meg",
@@ -504,7 +506,7 @@ const LEVELS := [
 		"sanity_drain": 0.55, "tear_max": 2, "tear_dark_bias": false,
 		"anim": {"freq": 140.0, "wave": 0, "gain": 0.020, "noise": 0.03},
 		"entities": [],
-		"loot": {},
+		"loot": {"thermos": 0.05},
 		"bases": [],
 		"exits": [
 			{"to": "L11", "kind": "noclip", "surface": "wall", "w": 1, "chance": 1.0},
