@@ -10,6 +10,7 @@
 const Grid := preload("res://scripts/world/chunk/chunk_grid.gd")
 const Data := preload("res://scripts/world/chunk/chunk_data.gd")
 const Gen := preload("res://scripts/world/chunk/chunk_gen.gd")
+const Detail := preload("res://scripts/world/chunk/chunk_detail.gd")
 const Geom := preload("res://scripts/world/geom.gd")
 const ModelsDB := preload("res://scripts/world/models.gd")
 const PickupsScript := preload("res://scripts/world/pickups.gd")
@@ -4680,6 +4681,8 @@ func _add_props(holder: Node3D, data, cell: float) -> void:
 			node.position.y = float(pd.get("y", 0.0))
 		node.rotation.y = float(int(pd.get("yaw", 0))) * TAU / 16.0
 		holder.add_child(node)
+	# 细节层：地面杂物（+ 后续污渍）。放在道具之后，因为它要避开已被占用的格。
+	Detail.build(holder, data, cell)
 
 ## L0/L1 的静态陈设不再只是装饰：办公桌、饮水机、纸箱、货架、配电箱
 ## 都接上 ilabel()/interact()。映射只对这两层生效，其他分块层的 props
