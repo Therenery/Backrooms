@@ -480,6 +480,10 @@ func _input(event: InputEvent) -> void:
 	# 走 _unhandled_input 有可能是收不到的（实测就是收不到，导致完全转不了头）。
 	if dead or ui_locked:
 		return
+	# 鼠标没被捕获就别转视角：ESC 暂停、开背包时鼠标会被放出来，
+	# 那时候移动鼠标还在转头，等于视角没和鼠标解绑。
+	if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
+		return
 	if event is InputEventMouseMotion:
 		_apply_look(event.relative)
 
