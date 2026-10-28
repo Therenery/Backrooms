@@ -1112,7 +1112,12 @@ func interact_info() -> Dictionary:
 	if t and t.has_method("ilabel"):
 		var s: String = t.ilabel(self)
 		if s != "":
-			return {"text": s, "icon": Icons.prompt_icon(t, s)}
+			var info := {"text": s, "icon": Icons.prompt_icon(t, s)}
+			# 地上的东西默认右键捡：左键是"使用手里那件"，右键在没瞄到东西时才是投掷。
+			# 键帽跟着换，否则提示写着 E、实际按右键，等于骗人。
+			if t.is_in_group("pickups"):
+				info["key"] = L.t("mouse_right")
+			return info
 	return {}
 
 # ---- 物品使用 ----

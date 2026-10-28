@@ -31,19 +31,32 @@ const ST_TAKEN := 2     # 被捡走，实例永久隐藏
 
 var _recs: Array = []
 var _tick := 0.0
+## 块内序号。uid 是"块坐标 + 这个序号"编出来的，所以一块里所有种类必须共用一个计数器，
+## 否则五种杂物各自从 0 数起会撞号。
+var _next := 0
 
 ## 把一整组 MultiMesh 实例登记进来。id 是物品 id，实例姿态从 MultiMesh 里读，
 ## 这样碎屑层只管算姿态，这里只管交互。
-func attach(id: String, mm: MultiMesh) -> void:
+## taken 里已有的 uid 说明存档里早就捡走了：实例直接隐藏，不参与任何逻辑。
+func attach(id: String, mm: MultiMesh, uid_of := Callable(), taken := {}) -> void:
 	for i in range(mm.instance_count):
-		_recs.append({
+		var uid := -1
+		if uid_of.is_valid():
+			uid = int(uid_of.call(_next))
+		_next += 1
+		var rec := {
 			"id": id,
 			"mm": mm,
 			"idx": i,
 			"xf": mm.get_instance_transform(i),
+			"uid": uid,
 			"node": null,
 			"state": ST_SCATTER,
-		})
+		}
+		if uid >= 0 and taken.has(uid):
+			_hide(rec, true)
+			rec["state"] = ST_TAKEN
+		_recs.append(rec)
 
 func count() -> int:
 	return _recs.size()
@@ -83,8 +96,8 @@ func _promote(r: Dictionary) -> Node:
 	_hide(r, true)
 	# 节点原点落在地面上，高度和朝向由 xf 带过去——和批量渲染那份逐位相同。
 	var pos := Vector3(xf.origin.x, 0.0, xf.origin.z)
-	var p := PickupsScript.spawn(self, str(r["id"]), 1, pos, {}, -1, xf)
-	return p
+	# uid 一起带过去：捡起来时 Pickup 会把它写进存档，下一块不再长出来。
+	return PickupsScript.spawn(self, str(r["id"]), 1, pos, {}, int(r["uid"]), xf)
 
 func _demote(r: Dictionary, g: Vector3) -> void:
 	var n = r["node"]

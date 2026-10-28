@@ -31,6 +31,9 @@ const GARAGE_W := 3.0
 ## 块 x、块 z 与数组下标。动态掉落的 uid 从 1 递增，不会撞上这个区间。
 const CHUNK_UID_BASE := 1 << 44
 const CHUNK_UID_IDX_MASK := 0xFFF
+## 地面散落物的 uid 区间。和补给分开一个标记位，两边下标从 0 各数各的，
+## 不会撞号；捡过的散落物和捡过的补给一起写进 chunk_loot_taken。
+const CLUTTER_UID_BASE := 1 << 45
 ## 1=+X 2=-X 16=+Z 32=-Z。墙的顶面被吊顶盖住、底面被地板盖住，
 ## 六面全建等于白扔三分之一的顶点。
 const SIDE_FACES := 1 | 2 | 16 | 32
@@ -4682,7 +4685,11 @@ func _add_props(holder: Node3D, data, cell: float) -> void:
 		node.rotation.y = float(int(pd.get("yaw", 0))) * TAU / 16.0
 		holder.add_child(node)
 	# 细节层：地面杂物（+ 后续污渍）。放在道具之后，因为它要避开已被占用的格。
-	Detail.build(holder, data, cell)
+	# uid 由这里给：捡走的散落物要和补给一样记进存档，回头不再长出来。
+	var cx := int(data.cx)
+	var cz := int(data.cz)
+	Detail.build(holder, data, cell,
+		func(i: int) -> int: return _clutter_uid(cx, cz, i), _loot_state())
 
 ## L0/L1 的静态陈设不再只是装饰：办公桌、饮水机、纸箱、货架、配电箱
 ## 都接上 ilabel()/interact()。映射只对这两层生效，其他分块层的 props
@@ -5106,9 +5113,16 @@ func _fixture_state() -> Dictionary:
 ## 块坐标 + 数组下标的纯整数编码。生成器重跑时同一份补给拿到同一个 uid，
 ## 所以"已拾取"集合不需要额外记录位置或物品名。
 func _chunk_uid(cx: int, cz: int, idx: int) -> int:
+	return _pack_uid(CHUNK_UID_BASE, cx, cz, idx)
+
+## 散落物用同一套坐标编码，只换标记位。
+func _clutter_uid(cx: int, cz: int, idx: int) -> int:
+	return _pack_uid(CLUTTER_UID_BASE, cx, cz, idx)
+
+func _pack_uid(base: int, cx: int, cz: int, idx: int) -> int:
 	var x := (cx + 32768) & 0xFFFF
 	var z := (cz + 32768) & 0xFFFF
-	return CHUNK_UID_BASE | (x << 28) | (z << 12) | (idx & CHUNK_UID_IDX_MASK)
+	return base | (x << 28) | (z << 12) | (idx & CHUNK_UID_IDX_MASK)
 
 ## 拾取回调。动态掉落的 uid 是小编号，不记进分块状态表。
 func mark_loot_taken(uid: int) -> void:

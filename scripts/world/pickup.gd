@@ -1,5 +1,5 @@
 extends Area3D
-## 掉落物：世界里可捡的物品实体；走近自动吸入。
+## 掉落物：世界里可捡的物品实体。瞄着按右键拾取（默认键位），不自动吸。
 ##
 ## 重构说明：原来这是 pickups.gd 里的内部类 `Pickup`，节点全由代码 new 出来。
 ## 抽成独立脚本后，**碰撞体、静置挂点这些固定结构**（见
@@ -15,13 +15,6 @@ var item_id := ""
 var count := 1
 var meta := {}
 var visual: Node3D
-## 磁吸半径。原来是 1.7m，走过桌边整桌东西一起飞过来，太夸张；
-## 现在 0.9m 大约是一步的距离，配合"要看着它"才算靠近。
-var magnet_r := 0.9
-## 视线夹角余弦阈值。1.0 是正对着，0.75 大约是左右各 41° 的锥形。
-## 只在这个锥子里才吸，玩家背过身或低头看别处时东西不会被抽走。
-var magnet_dot := 0.75
-var armed := false
 ## 物品静置时中心离自身原点的高度，由形状决定，用于把标签/光源抬到合适位置。
 var rest_y := 0.07
 ## 外部指定的静置姿态（碎屑层升格过来的东西用）。原点是地面，姿态自带高度。
@@ -33,15 +26,13 @@ var label: Label3D = null
 var top_y := 0.07
 
 func _ready() -> void:
-	# 碰撞层用 LAYER_PICKUP：玩家的交互射线（E / 右键）能打到它，
-	# 但它不参与世界碰撞，不会挡路。原来这里是 0，射线永远打不中，
-	# 所以玩家瞄着地上的东西按什么键都没反应。
+	# 碰撞层用 LAYER_PICKUP：玩家的交互射线能打到它，但它不参与世界碰撞，不会挡路。
+	# monitoring 关掉——拾取只认"瞄着按右键"，走过路过不该顺手把东西吸进包里。
 	collision_layer = Geom.LAYER_PICKUP
-	collision_mask = Geom.LAYER_PLAYER
-	monitoring = true
+	collision_mask = 0
+	monitoring = false
+	monitorable = true
 	add_to_group("pickups")
-	if not armed:
-		_arm_later()
 
 ## 按当前 item_id / count / meta 配好外观。由 spawn() 调用，
 ## 也可以在编辑器里手动调（item_id 设好之后）。
@@ -120,25 +111,19 @@ func build() -> void:
 		add_child(cs)
 	if visual == null or not is_instance_valid(visual):
 		visual = get_node_or_null("Spin") as Node3D
-	if not body_entered.is_connected(_on_body):
-		body_entered.connect(_on_body)
 	configure()
 	# 注意：这里**不能**用 await get_tree().create_timer()。
 	# build() 可能在层级还没进场景树时被调用（setup() 阶段撒补给），
 	# 那时 get_tree() 是 null，会直接报错。
 	if is_inside_tree():
-		_arm_later()
+		_settle_later()
 
-func _arm_later() -> void:
+## 延迟落位：分块的地板和桌面是这一帧才建出来的，等半秒再往下打射线。
+func _settle_later() -> void:
 	await get_tree().create_timer(0.6).timeout
-	armed = true
-	# 等进树之后往下探一下表面，把物品放到地面/桌面上
+	if not is_inside_tree():
+		return
 	_snap_to_surface()
-	# 物品如果在 armed 之前就压在玩家身上（脚边掉落、出生点撒补给），
-	# body_entered 早已发过一次、被 armed=false 挡掉，之后不会再发。
-	# 这里主动补一次重叠检查，否则脚边的东西永远捡不起来。
-	for b in get_overlapping_bodies():
-		_on_body(b)
 
 ## 往下打一条射线，命中就把物品放到那个高度；打不到就原地不动。
 ## 射线从物品上方 1 米打到下方 3.5 米：桌面上撒的补给（固定 +0.9 落点）
@@ -160,17 +145,16 @@ func _snap_to_surface() -> void:
 var _scan_cd := 0.0
 
 func _process(delta: float) -> void:
-	# 磁吸：既要够近，也要玩家正看着它。不然走过桌边，桌上桌下的东西
-	# 会自己飞进兜里，看着像被吸尘器吸了。
-	if not armed:
-		return
-	# 玩家查找限频 5Hz：场上可同时有几十个待捡物，每帧扫 group 是纯浪费
+	# 这里只剩名字标签的显隐。拾取本身要玩家瞄着按右键，不做任何自动吸附。
+	# 玩家查找限频 5Hz：场上可同时有上百个待捡物，每帧扫 group 是纯浪费。
 	_scan_cd -= delta
 	if _scan_cd > 0.0:
 		return
 	_scan_cd = 0.2
 	var p = get_tree().get_first_node_in_group("player")
 	if p == null or p.dead:
+		if label != null and is_instance_valid(label):
+			label.visible = false
 		return
 	var dist := global_position.distance_to(p.global_position)
 	# 名字标签只在"走近并且正看着它"的时候出现。地上撒着上百件零碎，
@@ -178,18 +162,6 @@ func _process(delta: float) -> void:
 	if label != null and is_instance_valid(label):
 		var looking: bool = not p.has_method("is_looking_at") or p.is_looking_at(global_position, 0.90)
 		label.visible = dist < 3.0 and looking
-	if dist >= magnet_r:
-		return
-	if p.has_method("is_looking_at") and not p.is_looking_at(global_position, magnet_dot):
-		return
-	global_position = global_position.move_toward(p.global_position + Vector3(0, 0.6, 0), delta * 4.0)
-
-func _on_body(body) -> void:
-	if not armed:
-		return
-	if not body.is_in_group("player"):
-		return
-	_collect(body)
 
 ## 主动拾取：瞄准后按 E 或右键。和走过去自动吸走走同一条逻辑。
 func interact(p) -> void:

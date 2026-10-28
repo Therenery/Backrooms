@@ -284,6 +284,7 @@ const STRINGS := {
 	"body_tired": ["体力低", "Low stamina"],
 	"body_hungry": ["饥饿", "Hungry"],
 	"pickup_take": ["拾取 %s", "Take %s"],
+	"mouse_right": ["右键", "RMB"],
 	"obj_badge": ["后室物品", "Backrooms Object"],
 	"obj_no": ["Object %s", "Object %s"],
 	"item_use": ["使用", "Use"],
@@ -670,7 +671,7 @@ const STRINGS := {
 	"set_subtitles": ["字幕", "Subtitles"],
 	"set_subtitles_hint": ["右下角显示声音方向与事件名", "Show sound direction and event names bottom-right"],
 	"ui_lang_zh": ["中文", "Chinese"],
-	"ui_binds_default_hint": ["WASD · Shift · Space · Ctrl · E · F · G · Tab · T · Z · Q · V · P · 鼠标左键(使用) 右键(投掷)", "WASD · Shift · Space · Ctrl · E · F · G · Tab · T · Z · Q · V · P · LMB (Use) RMB (Throw)"],
+	"ui_binds_default_hint": ["WASD · Shift · Space · Ctrl · E · F · G · Tab · T · Z · Q · V · P · 鼠标左键(使用) 右键(拾取 / 投掷)", "WASD · Shift · Space · Ctrl · E · F · G · Tab · T · Z · Q · V · P · LMB (Use) RMB (Pick up / Throw)"],
 
 	# 音频字幕：只说事件本身，每条 <= 4 个汉字。
 	"amb_scream": ["惨叫", "Scream"],

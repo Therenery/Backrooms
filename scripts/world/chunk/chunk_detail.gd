@@ -41,7 +41,9 @@ static func _kinds() -> Array:
 	]
 
 ## 主入口：在分块 holder 上补细节。holder 已按块原点摆放，坐标用块内局部坐标。
-static func build(holder: Node3D, data, cell: float) -> void:
+## uid_of 由流式器给（块坐标 + 序号 -> 存档 uid），taken 是已经捡过的集合：
+## 捡走的散落物和补给一样写进存档，回头再走进这一块不会再长出来。
+static func build(holder: Node3D, data, cell: float, uid_of := Callable(), taken := {}) -> void:
 	# 室外层（L8/L9/L10/L11）走地形路径，没有室内杂物这一说
 	if data.has_terrain():
 		return
@@ -160,7 +162,7 @@ static func build(holder: Node3D, data, cell: float) -> void:
 		mmi.material_override = ItemVisual.mat_for(str(id))
 		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 		holder.add_child(mmi)
-		field.attach(str(id), mm)
+		field.attach(str(id), mm, uid_of, taken)
 		n_items += arr.size()
 
 	var n_dec := _add_stains(holder, data, cell, rng)

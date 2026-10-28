@@ -758,7 +758,7 @@ func _process(delta: float) -> void:
 	# 互动提示
 	if not paused and (chat_ui == null or not chat_ui.is_chat_open()):
 		var info: Dictionary = player.interact_info()
-		hud.set_interact_info(str(info.get("icon", "")), str(info.get("text", "")))
+		hud.set_interact_info(str(info.get("icon", "")), str(info.get("text", "")), str(info.get("key", "")))
 	else:
 		hud.set_interact_info("", "")
 	# 理智归零 → 死亡

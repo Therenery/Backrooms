@@ -877,8 +877,9 @@ func set_interact(text: String) -> void:
 	set_interact_info("" if text == "" else "exclamation", text)
 
 ## 交互提示：icon_key 可以是 ui_icons 里的 UI 键或 game_icons 键。
-## 有可交互目标时准星同步点亮成暖金色（"可以按 E"的准星高亮）。
-func set_interact_info(icon_key: String, text: String) -> void:
+## key 为空时用"interact"动作的绑定；地上的东西会传"右键"过来。
+## 有可交互目标时准星同步点亮成暖金色。
+func set_interact_info(icon_key: String, text: String, key := "") -> void:
 	if cross != null:
 		cross.modulate = Color(1.0, 0.84, 0.42, 1.0) if text != "" else Color(1, 1, 1, 1)
 	if interact_row == null:
@@ -890,7 +891,7 @@ func set_interact_info(icon_key: String, text: String) -> void:
 	if interact_lbl != null:
 		interact_lbl.text = text
 	if interact_key != null:
-		interact_key.text = Settings.bind_text("interact")
+		interact_key.text = key if key != "" else Settings.bind_text("interact")
 	if interact_icon != null:
 		var t := Icons.ui_tex(icon_key)
 		if t == null:
