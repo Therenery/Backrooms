@@ -286,6 +286,22 @@ var ITEMS := {
 		"desc_en": "A twin-bell wind-up alarm clock; the knob on the back still turns. Wind it, set it down, and it makes noise on your behalf.",
 		"use_tool": {"alarm": true},
 	},
+	# 电池闹钟：和发条闹钟干同一件事，代价不同——发条不耗东西，电池每响一次吃一节五号电池。
+	# 两条并行留着，玩家自己权衡是攒电池还是每次多摇两下。
+	"alarm_clock_battery": {
+		"name_zh": "电池闹钟", "name_en": "Battery Alarm Clock",
+		"kind": "tool", "shape": "clock", "color": Color(0.58, 0.61, 0.66), "stack": 1,
+		"desc_zh": "塑料壳的电池闹钟，后盖能推开。装一节五号电池，响一次。",
+		"desc_en": "A plastic-cased alarm clock with a sliding battery door. One AA cell buys one alarm.",
+		"use_tool": {"alarm": true, "needs_battery": true},
+	},
+	"battery_aa": {
+		"name_zh": "五号电池", "name_en": "AA Battery",
+		"kind": "material", "shape": "battery", "color": Color(0.17, 0.17, 0.19), "stack": 8,
+		"desc_zh": "一节五号干电池，外壳有点发胀。电池闹钟响一次耗一节。",
+		"desc_en": "A single AA cell, the casing slightly swollen. One cell per alarm.",
+		"use_msg_key": "battery_use",
+	},
 	# ---- 保温瓶 ----
 	# 后室里的水基本都是杏仁水，所以保温瓶是"容器"而不是"饮料"：
 	# 空的能反复灌，灌满了喝掉又变回空的。不额外记状态，两个 id 来回换就够了。

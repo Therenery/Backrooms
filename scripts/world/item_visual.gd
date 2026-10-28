@@ -75,6 +75,8 @@ static func _build_mesh(id: String) -> Mesh:
 			return _pen_mesh()
 		"clock":
 			return _clock_mesh()
+		"battery":
+			return _battery_mesh()
 		"can":
 			var c := CylinderMesh.new()
 			c.top_radius = 0.080
@@ -219,6 +221,17 @@ static func _clock_mesh() -> ArrayMesh:
 	st.append_from(base, 0, Transform3D(Basis.IDENTITY, Vector3(0, 0.008, 0)))
 	return st.commit()
 
+## 五号电池：直径 14.5mm、长 50.5mm 的圆柱，正极那头收一个小凸台。
+## 竖着放，和易拉罐一样一眼能分出来。
+static func _battery_mesh() -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var body := _cyl(0.0072, 0.0072, 0.048, 10)
+	st.append_from(body, 0, Transform3D(Basis.IDENTITY, Vector3(0, 0.0255, 0)))
+	var nub := _cyl(0.0034, 0.0034, 0.0025, 8)
+	st.append_from(nub, 0, Transform3D(Basis.IDENTITY, Vector3(0, 0.0508, 0)))
+	return st.commit()
+
 static func _junk_mesh(kind: String) -> Mesh:
 	match kind:
 		"paper":
@@ -280,6 +293,9 @@ static func _build_mat(id: String) -> StandardMaterial3D:
 			# 黄铜壳子：一点金属感，暗处还能看出是金属不是塑料
 			m.metallic = 0.42
 			m.roughness = 0.48
+		"battery":
+			m.metallic = 0.55
+			m.roughness = 0.42
 		"tool":
 			m.roughness = 0.60
 		_:

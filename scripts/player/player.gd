@@ -1304,7 +1304,7 @@ func _use_tool(s: Dictionary) -> void:
 		_fill_thermos()
 		return
 	if tool.get("alarm", false):
-		_wind_alarm()
+		_wind_alarm(s)
 		return
 	if tool.has("hand_light"):
 		# 光源失效层：打火机/荧光棒点不亮，也不消耗物品。
@@ -1598,7 +1598,14 @@ func _fill_thermos() -> void:
 
 ## 上弦闹钟：放在脚前的地上，它响它的，你走你的。
 ## 响的那十几秒整层的实体都会朝它走，所以别放在自己打算躲的地方。
-func _wind_alarm() -> void:
+func _wind_alarm(s: Dictionary) -> void:
+	var id: String = str(s.get("id", "alarm_clock"))
+	var tool: Dictionary = Items.get_def(id).get("use_tool", {})
+	# 电池闹钟每响一次吃一节五号电池；发条闹钟不耗东西。
+	var needs_cell := bool(tool.get("needs_battery", false))
+	if needs_cell and count_item("battery_aa") <= 0:
+		Game.msg(L.t("alarm_no_battery"), Color(1.0, 0.8, 0.6))
+		return
 	var space := get_world_3d().direct_space_state
 	if space == null:
 		return
@@ -1608,10 +1615,15 @@ func _wind_alarm() -> void:
 	var parent := get_parent()
 	if parent == null:
 		return
+	# 电池先确认能装进去再扣，免得摆放失败白吃一节
+	if needs_cell and not take_item("battery_aa", 1):
+		Game.msg(L.t("alarm_no_battery"), Color(1.0, 0.8, 0.6))
+		return
 	# 射线没打到地面（脚下那块区块还在流式加载、或者人正站在半空）就放在脚底。
 	# 玩家总归是站在什么东西上的，不该因为一次射线落空就不让放。
 	var spot: Vector3 = hit.get("position", global_position)
 	var c := AlarmClockScript.new()
+	c.item_id = id
 	c.position = spot + Vector3(0, 0.01, 0)
 	c.rotation.y = randf() * TAU
 	parent.add_child(c)
