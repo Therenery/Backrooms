@@ -1318,6 +1318,12 @@ func _use_tool(s: Dictionary) -> void:
 		_spray(s, tool)
 		return
 	if tool.get("write", false):
+		# 圆珠笔要耗墨水，纸和笔不用：写一张记一格
+		if tool.get("ink", false):
+			if count_item("ink") <= 0:
+				Game.msg(L.t("ink_empty"), Color(1, 0.8, 0.6))
+				return
+			take_item("ink", 1)
 		get_tree().call_group("ui", "open_writer", {"mode": "paper"})
 		return
 	if tool.get("read_note", false):

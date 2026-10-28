@@ -71,6 +71,8 @@ static func _build_mesh(id: String) -> Mesh:
 			return _spray_mesh()
 		"knife":
 			return _knife_mesh()
+		"pen":
+			return _pen_mesh()
 		"can":
 			var c := CylinderMesh.new()
 			c.top_radius = 0.080
@@ -130,6 +132,26 @@ static func _bottle_mesh() -> ArrayMesh:
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	for p in parts:
 		st.append_from(p[0], 0, Transform3D(Basis.IDENTITY, Vector3(0, p[1], 0)))
+	return st.commit()
+
+## 圆珠笔：一根 14cm 的细杆，笔尖收细一点。
+static func _pen_mesh() -> ArrayMesh:
+	var body := CylinderMesh.new()
+	body.top_radius = 0.0055
+	body.bottom_radius = 0.0055
+	body.height = 0.125
+	body.radial_segments = 8
+	body.rings = 1
+	var tip := CylinderMesh.new()
+	tip.top_radius = 0.0015
+	tip.bottom_radius = 0.0055
+	tip.height = 0.015
+	tip.radial_segments = 8
+	tip.rings = 1
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	st.append_from(body, 0, Transform3D(Basis.IDENTITY, Vector3(0, 0, 0)))
+	st.append_from(tip, 0, Transform3D(Basis.IDENTITY, Vector3(0, -0.070, 0)))
 	return st.commit()
 
 ## 小刀：刀身 + 刀柄，两段盒子拼起来，总长 0.21m。

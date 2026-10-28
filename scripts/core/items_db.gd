@@ -238,6 +238,20 @@ var ITEMS := {
 		"desc_en": "Half a can of red paint, prised open. Pour it at your feet and follow it back later.",
 		"use_tool": {"paint": true},
 	},
+	"pen": {
+		"name_zh": "圆珠笔", "name_en": "Ballpoint Pen",
+		"kind": "tool", "shape": "pen", "color": Color(0.18, 0.18, 0.22), "stack": 1,
+		"desc_zh": "最普通的那种按动圆珠笔。笔是耐用的，墨水不是——写一张耗一格。",
+		"desc_en": "The most ordinary click pen there is. The pen lasts; the ink does not — one note per charge.",
+		"use_tool": {"write": true, "ink": true},
+	},
+	"ink": {
+		"name_zh": "墨水", "name_en": "Ink",
+		"kind": "material", "shape": "can", "color": Color(0.10, 0.10, 0.14), "stack": 8,
+		"desc_zh": "一小瓶黑墨水，拧开有股化学味。给圆珠笔续命用。",
+		"desc_en": "A small bottle of black ink, faintly chemical. Keeps the pen alive.",
+		"use_msg_key": "ink_use",
+	},
 	"knife": {
 		"name_zh": "小刀", "name_en": "Pocket Knife",
 		"kind": "tool", "shape": "knife", "color": Color(0.74, 0.74, 0.77), "stack": 1,
