@@ -541,7 +541,7 @@ static func _place_corpses(lv, id: String) -> void:
 	for _i in range(n):
 		var p: Vector3 = lv._random_walk_far(8.0)
 		p.y = 0.0
-		var c: Area3D = Props.hazmat_corpse(CORPSE_LOOT, float(lv.rng.randi() % 4) * PI * 0.5)
+		var c: Area3D = Props.corpse(CORPSE_LOOT, float(lv.rng.randi() % 4) * PI * 0.5)
 		c.position = p
 		lv.add_child(c)
 

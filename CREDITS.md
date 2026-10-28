@@ -154,19 +154,3 @@ music/ambient_1..3 —— 这批音效由本工程用 ffmpeg 滤镜
 规格与验证见 `docs/AUDIO.md`。
 
 
-### user_hazmat（防护服尸体，2026-10-28 引入）
-
-| 字段 | 内容 |
-| --- | --- |
-| 素材名 | Character Hazmat |
-| 来源页面 | https://poly.pizza/m/z3TSQYx1Kn |
-| 直链 | https://static.poly.pizza/484450a4-b76c-4e76-95d2-352337bb41e8.glb |
-| 作者 | Quaternius |
-| 许可 | **CC0 1.0（Public Domain）** https://creativecommons.org/publicdomain/zero/1.0/ |
-| 是否修改 | 是：实例化时隐藏包里自带的 14 个武器网格（都不带 skin），整体缩放到 1.80m |
-| 下载日期 | 2026-10-28 |
-| 许可核实日期 | 2026-10-28（poly.pizza 页面标注 Public Domain） |
-
-**注意**：这是从 poly.pizza 单独下载的 CC0 版本，**不是** `imported/user/` 下那四个
-用户提供的 Quaternius 角色模型（那四个按约定不可再分发）。本文件按 CC0 可再分发，
-但仓库公开前仍建议再核一次 poly.pizza 页面上的许可标注。

@@ -983,42 +983,59 @@ class ContainerProp extends Prop:
 		var id: String = loot_table[randi() % loot_table.size()]
 		p.give(id, 1)
 
-## 防护服尸体：Character Hazmat（Quaternius，CC0）播 Death 动画停在末帧，
-## 人就那么趴/躺在地上。搜一次拿一件东西，搜过就不再有提示。
-## 骨架+动画只挂在一个道具上，数量少，开销可以接受。
-class HazmatCorpse extends Prop:
+## 防护服尸体：用玩家那套写实防护服模型（user_player）放倒摆在地上。
+## 这个模型没有骨架也没有动画，所以只能整体转 90 度躺下——
+## 代价是手臂还张着，像倒下时来不及收；后室里看着反而更真。
+## 搜一次拿一件东西，搜过就不再有提示。
+class Corpse extends Prop:
 	var loot_table := []
 	var once := true
 	var used := false
-	var body: Node3D = null
+	var pivot: Node3D = null
 
 	func build(rot_y := 0.0) -> void:
-		var info: Dictionary = ModelsDB.spawn_grounded("user_hazmat")
-		body = info.get("node")
-		if body == null:
+		var info: Dictionary = ModelsDB.spawn("user_player")
+		var model: Node3D = info.get("node")
+		if model == null:
 			return
-		body.rotation.y = rot_y
-		add_child(body)
-		_play_death()
-		# 交互盒：躺着的人形，高度按 0.45 米算，别做成一个站着的立方体
+		pivot = Node3D.new()
+		# 先绕 X 放倒，再绕自身长轴转向：-90 度让头顶朝 +Z
+		pivot.rotation = Vector3(-PI * 0.5, rot_y, 0.0)
+		add_child(pivot)
+		pivot.add_child(model)
+		_fit_to_floor()
+		# 交互盒：躺着的人形，别做成一个站着的立方体
 		var cs := CollisionShape3D.new()
 		var b := BoxShape3D.new()
-		b.size = Vector3(1.0, 0.5, 1.8)
+		b.size = Vector3(1.1, 0.5, 2.0)
 		cs.shape = b
 		cs.position = Vector3(0, 0.25, 0)
 		add_child(cs)
 		collision_layer = Geom.LAYER_INTERACT
 
-	## 播 Death 并停在末帧。没有动画就保持站立姿态（至少还是个人）。
-	func _play_death() -> void:
-		for c in body.find_children("*", "AnimationPlayer", true, false):
-			var ap: AnimationPlayer = c
-			for a in ap.get_animation_list():
-				if str(a).contains("Death"):
-					var nm := str(a)
-					ap.play(nm)
-					ap.seek(ap.get_animation(nm).length - 0.02, true)
-					return
+	## 模型原点在身体中心而不是脚底，放倒之后必然一半陷进地里。
+	## 这里量一次旋转后的世界包围盒，把最低点抬到 0、水平中心挪到原点。
+	func _fit_to_floor() -> void:
+		var box := AABB()
+		var first := true
+		var base := global_position
+		for mi in pivot.find_children("*", "MeshInstance3D", true, false):
+			var mm: MeshInstance3D = mi
+			if not mm.visible or mm.mesh == null:
+				continue
+			var b: AABB = mm.get_aabb()
+			b.position -= base
+			if first:
+				box = b
+				first = false
+			else:
+				box = box.merge(b)
+		if first:
+			return
+		pivot.position += Vector3(
+			-(box.position.x + box.size.x * 0.5),
+			-box.position.y,
+			-(box.position.z + box.size.z * 0.5))
 
 	func ilabel(_p) -> String:
 		if used and once:
@@ -1171,8 +1188,8 @@ static func bed() -> Area3D:
 	return b2
 
 ## 防护服尸体。loot 是能搜出来的东西，空表就只是一具尸体。
-static func hazmat_corpse(loot: Array, rot_y := 0.0) -> Area3D:
-	var c: HazmatCorpse = HazmatCorpse.new()
+static func corpse(loot: Array, rot_y := 0.0) -> Area3D:
+	var c: Corpse = Corpse.new()
 	c.loot_table = loot
 	c.build(rot_y)
 	return c
