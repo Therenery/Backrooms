@@ -203,6 +203,10 @@ func _make_backdrop() -> void:
 	backdrop = load("res://scripts/ui/menu_backdrop.gd").new()
 	backdrop.name = "CorridorBackdrop"
 	main_panel.add_child(backdrop)
+	# 必须压到最底层。这个函数是 call_deferred 调的，执行时标题/按钮/遥测栏
+	# 已经全加进 main_panel 了；直接 add_child 会变成最后一个兄弟节点，
+	# 铺满全屏的走廊背景就把整个菜单盖住——实测整屏只剩走廊，一个字都看不见。
+	main_panel.move_child(backdrop, 0)
 	# 已在界面上的话，把当前可见性同步给它（show_main_menu 建完面板后才补的）
 	backdrop.set_active(main_panel.visible)
 
