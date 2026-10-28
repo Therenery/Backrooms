@@ -32,6 +32,8 @@ const PROP_IDS := [
 	"prop_box_cardboard", "prop_trash_can_metal", "wet_floor_sign",
 	"prop_crate_wood", "prop_chair_school", "prop_water_cooler",
 	"prop_shelf_metal", "plant",
+	# 保洁/后勤：漂白水瓶和锈铁罐是 L0 走廊里最常见的“人走过留下的垃圾”。
+	"prop_bleach", "prop_can_rusted",
 ]
 const PROP_COLLIDE := {
 	"prop_shelf_metal": true,

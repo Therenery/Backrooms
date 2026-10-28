@@ -325,6 +325,24 @@ const CATALOG := {
 	"prop_hydrant": "imported/props/fire_hydrant/fire_hydrant_1k",
 	"prop_door_pp": "imported/props/pp_door",
 	"prop_airduct": "imported/props/modular_airduct_rectangular_01/modular_airduct_rectangular_01_1k",
+
+	# ---- 第三批：五金 / 保洁 / 化验 / 食物杂物（Poly Haven 1K，CC0）----
+	# 2026-10-28 实测（tools/probe_polyhaven.gd）：这批全是真实比例，
+	# 桶 0.88 米、断线钳 0.80 米、漂白水瓶 0.29 米，所以 SCALE_FIX 里不用登记。
+	# 面数是选池子时的硬约束：香蕉 46k、化验台 42k 太重，只手工摆，
+	# 进随机池的都是 4k 以下的（水泥袋 0.8k、锈罐 3.5k、钢桶 2.7k）。
+	"prop_barrel_steel": "imported/polyhaven/Barrel_02/Barrel_02_1k",
+	"prop_barrel_rusty": "imported/polyhaven/barrel_03/barrel_03_1k",
+	"prop_ammo_box": "imported/polyhaven/ammo_box/ammo_box_1k",
+	"prop_bananas": "imported/polyhaven/bananas/bananas_1k",
+	"prop_binoculars": "imported/polyhaven/binoculars/binoculars_1k",
+	"prop_bleach": "imported/polyhaven/bleach_bottle/bleach_bottle_1k",
+	"prop_bolt_cutters": "imported/polyhaven/bolt_cutters_01/bolt_cutters_01_1k",
+	"prop_blowtorch": "imported/polyhaven/brass_blowtorch/brass_blowtorch_1k",
+	"prop_can_rusted": "imported/polyhaven/can_rusted/can_rusted_1k",
+	"prop_cement_bag": "imported/polyhaven/cement_bag/cement_bag_1k",
+	"prop_chemistry_set": "imported/polyhaven/chemistry_set/chemistry_set_1k",
+	"prop_drill": "imported/polyhaven/drill_01/Drill_01_1k",
 	# ---- 第二批家具（Poly Haven，CC0）----
 	# 2026-10-25 补：餐区、阅览区、储物区。之前这些位置没有模型，只能摆方块。
 	# 实测尺寸见 tools/audit_models.gd 的输出，系数按"目标真实尺寸 / 实测"算。
