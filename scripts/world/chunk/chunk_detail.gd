@@ -10,9 +10,12 @@ extends RefCounted
 ##   · 同类小物件一律 MultiMesh，一种一类 draw call，绝不每件一个 MeshInstance3D
 ##   · 小杂物**不挂碰撞**：一块 1129 平米要撒上百件，全给 StaticBody 会让物理查询翻倍，
 ##     而且 5 厘米高的纸团会把玩家绊住。实感靠阴影和踩踏音效，不靠碰撞盒。
-##   · 贴花用 Decal 节点，投到地面/天花板上，不占几何。
+##   · 但**每一件都能捡**：玩家走近的那几件由 ClutterField 升格成正常的 Pickup 节点，
+##     和箱子上的补给走同一条拾取逻辑。地上的东西不预分成"装饰"和"掉落物"。
+##   · 污渍用贴片，不用 Decal 节点（本项目的渲染路径里 Decal 不出图）。
 
 const Grid := preload("res://scripts/world/chunk/chunk_grid.gd")
+const Field := preload("res://scripts/world/chunk/clutter_field.gd")
 
 ## 每 100 平米撒多少件。1129 平米的块 ≈ 100~170 件，对齐 detail_builder 的规格。
 const CLUTTER_PER_100M2 := 11.0
@@ -22,86 +25,20 @@ const CLUTTER_MAX := 180
 const STAIN_MAX := 10
 const GRIME_MAX := 8
 
+## 污渍材质缓存（key = "stain:<贴图 id>"）
 static var _mats := {}
 static var _decal_cache := {}
 
-## 杂物定义：网格、材质、是否贴地、出现权重
+## 撒哪些东西、各多少权重。id 就是物品 id——碎屑和补给共用一张物品表，
+## 网格和材质都从 ItemVisual 取，所以远处画出来的和捡到手里的是同一个模型。
 static func _kinds() -> Array:
 	return [
-		{"id": "paper", "w": 3.0},
-		{"id": "can", "w": 2.0},
-		{"id": "bottle", "w": 1.2},
-		{"id": "news", "w": 1.6},
-		{"id": "butt", "w": 2.4},
+		{"id": "paper_ball", "w": 3.0},
+		{"id": "can_empty", "w": 2.0},
+		{"id": "bottle_empty", "w": 1.2},
+		{"id": "news_old", "w": 1.6},
+		{"id": "cig_butt", "w": 2.4},
 	]
-
-static func _mesh_for(id: String) -> Mesh:
-	match id:
-		"paper":
-			var s := SphereMesh.new()
-			s.radius = 0.045
-			s.height = 0.09
-			s.radial_segments = 8
-			s.rings = 4
-			return s
-		"can":
-			var c := CylinderMesh.new()
-			c.top_radius = 0.033
-			c.bottom_radius = 0.033
-			c.height = 0.12
-			c.radial_segments = 10
-			c.rings = 1
-			return c
-		"bottle":
-			var b := CylinderMesh.new()
-			b.top_radius = 0.030
-			b.bottom_radius = 0.038
-			b.height = 0.24
-			b.radial_segments = 10
-			b.rings = 1
-			return b
-		"news":
-			var n := BoxMesh.new()
-			n.size = Vector3(0.30, 0.008, 0.22)
-			return n
-		"butt":
-			var t := CylinderMesh.new()
-			t.top_radius = 0.004
-			t.bottom_radius = 0.004
-			t.height = 0.075
-			t.radial_segments = 5
-			t.rings = 1
-			return t
-	return BoxMesh.new()
-
-static func _mat_for(id: String) -> StandardMaterial3D:
-	if _mats.has(id):
-		return _mats[id]
-	var m := StandardMaterial3D.new()
-	m.vertex_color_use_as_albedo = false
-	# 反照率要按"落在这层地上的垃圾"调，不能按新纸调。
-	# 第一版用了 0.88 的近白色，L1 那种几乎全黑的仓库里每一件都亮成一个白点，
-	# 像贴上去的贴纸。这里统一压到 0.5 上下，靠轮廓和阴影辨认，不靠亮度。
-	match id:
-		"paper":
-			m.albedo_color = Color(0.58, 0.56, 0.50)
-			m.roughness = 0.95
-		"can":
-			m.albedo_color = Color(0.42, 0.43, 0.45)
-			m.metallic = 0.55
-			m.roughness = 0.55
-		"bottle":
-			m.albedo_color = Color(0.12, 0.22, 0.11)
-			m.roughness = 0.28
-			m.metallic = 0.0
-		"news":
-			m.albedo_color = Color(0.48, 0.46, 0.40)
-			m.roughness = 0.96
-		"butt":
-			m.albedo_color = Color(0.55, 0.53, 0.47)
-			m.roughness = 0.92
-	_mats[id] = m
-	return m
 
 ## 主入口：在分块 holder 上补细节。holder 已按块原点摆放，坐标用块内局部坐标。
 static func build(holder: Node3D, data, cell: float) -> void:
@@ -166,7 +103,10 @@ static func build(holder: Node3D, data, cell: float) -> void:
 		var xf := Transform3D.IDENTITY
 		var yaw := rng.randf() * TAU
 		var tilt := 0.0
-		match id:
+		# 按"形状种类"分支而不是按物品 id：加一件新的杂物只要在 ItemVisual.JUNK
+		# 里登记种类，这里不用跟着改（早先按 id 分支，改 id 之后整块静默失效，
+		# 一百多件全堆在块原点）。
+		match str(ItemVisual.JUNK.get(id, "")):
 			"paper":
 				xf.origin = Vector3(lx, 0.045, lz)
 			"can":
@@ -177,10 +117,9 @@ static func build(holder: Node3D, data, cell: float) -> void:
 				else:
 					xf.origin = Vector3(lx, 0.06, lz)
 			"bottle":
-				xf.origin = Vector3(lx, 0.032, lz)
 				if rng.randf() < 0.7:
-					tilt = PI * 0.5
 					xf.origin = Vector3(lx, 0.038, lz)
+					tilt = PI * 0.5
 				else:
 					xf.origin = Vector3(lx, 0.12, lz)
 			"news":
@@ -188,6 +127,8 @@ static func build(holder: Node3D, data, cell: float) -> void:
 			"butt":
 				xf.origin = Vector3(lx, 0.005, lz)
 				tilt = PI * 0.5
+			_:
+				xf.origin = Vector3(lx, 0.05, lz)
 		var basis := Basis(Vector3.UP, yaw)
 		if tilt != 0.0:
 			basis = Basis(Vector3.RIGHT, tilt) * basis
@@ -196,26 +137,35 @@ static func build(holder: Node3D, data, cell: float) -> void:
 			xforms[id] = []
 		(xforms[id] as Array).append(xf)
 
+	# 交互层：一整块的散落物共用一个 ClutterField，负责把走近的那几件
+	# 升格成正常 Pickup。渲染仍然在上面那几个 MultiMesh 里，节点本身不画东西。
+	var field := Field.new()
+	field.name = "Clutter"
+	holder.add_child(field)
+
+	var n_items := 0
 	for id in xforms.keys():
 		var arr: Array = xforms[id]
 		if arr.is_empty():
 			continue
 		var mm := MultiMesh.new()
 		mm.transform_format = MultiMesh.TRANSFORM_3D
-		mm.mesh = _mesh_for(str(id))
+		mm.mesh = ItemVisual.mesh_for(str(id))
 		mm.instance_count = arr.size()
 		for i in range(arr.size()):
 			mm.set_instance_transform(i, arr[i])
 		var mmi := MultiMeshInstance3D.new()
 		mmi.name = "Clutter_" + str(id)
 		mmi.multimesh = mm
-		mmi.material_override = _mat_for(str(id))
+		mmi.material_override = ItemVisual.mat_for(str(id))
 		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 		holder.add_child(mmi)
+		field.attach(str(id), mm)
+		n_items += arr.size()
 
 	var n_dec := _add_stains(holder, data, cell, rng)
 	if OS.has_environment("DETAIL_DEBUG"):
-		print("[detail] chunk ", data.cx, ",", data.cz, " clutter=", xforms.size(), " decals=", n_dec)
+		print("[detail] chunk ", data.cx, ",", data.cz, " items=", n_items, " decals=", n_dec)
 
 ## 渗水/污渍贴花。
 ##

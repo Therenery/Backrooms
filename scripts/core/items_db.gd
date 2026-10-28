@@ -231,6 +231,39 @@ var ITEMS := {
 		"desc_zh": "高级折纸做的纸鹤，1~5 英寸。被动、不伤人。据说是好运的象征。",
 		"desc_en": "Paper cranes folded from high-quality origami paper, 1-5 inches across. Passive and non-hostile. Said to be a symbol of good luck.",
 	},
+	# ---- 散落物 ----
+	# 地上那些零碎和补给共用一个物品表：都能捡、都能堆叠、都能扔。
+	# 表里只写"它是什么"，不写"它有没有用"——那是玩家看着自己的背包决定的。
+	"paper_ball": {
+		"name_zh": "揉皱的纸", "name_en": "Crumpled Paper",
+		"kind": "misc", "shape": "paper", "color": Color(0.58, 0.56, 0.50), "stack": 20,
+		"desc_zh": "一团揉皱的纸，边缘泛黄，展开也看不出写过什么。",
+		"desc_en": "A crumpled sheet, yellowed at the edges. Flattened out, it says nothing.",
+	},
+	"news_old": {
+		"name_zh": "旧报纸", "name_en": "Old Newspaper",
+		"kind": "misc", "shape": "news", "color": Color(0.48, 0.46, 0.40), "stack": 20,
+		"desc_zh": "受潮发脆的报纸，日期那一栏糊成一片。",
+		"desc_en": "A damp, brittle newspaper. The date line has blurred into pulp.",
+	},
+	"can_empty": {
+		"name_zh": "空易拉罐", "name_en": "Empty Can",
+		"kind": "misc", "shape": "can", "color": Color(0.42, 0.43, 0.45), "stack": 12,
+		"desc_zh": "捏扁的空罐子，铝皮上还留着一点甜味。",
+		"desc_en": "An empty can, dented. The aluminium still smells faintly sweet.",
+	},
+	"bottle_empty": {
+		"name_zh": "空玻璃瓶", "name_en": "Empty Bottle",
+		"kind": "misc", "shape": "bottle", "color": Color(0.12, 0.22, 0.11), "stack": 12,
+		"desc_zh": "厚壁玻璃瓶，瓶口缺了一角。敲在墙上会响很久。",
+		"desc_en": "A thick-walled bottle with a chipped lip. Struck against a wall, it rings for a long time.",
+	},
+	"cig_butt": {
+		"name_zh": "烟蒂", "name_en": "Cigarette Butt",
+		"kind": "misc", "shape": "butt", "color": Color(0.55, 0.53, 0.47), "stack": 40,
+		"desc_zh": "踩扁的烟蒂，滤嘴咬得很深。这里不该有人抽烟。",
+		"desc_en": "A flattened butt, the filter chewed deep. Nobody should be smoking here.",
+	},
 	# ---- 纸笔类 ----
 	"paper_pen": {
 		"name_zh": "纸和笔", "name_en": "Pen and Paper",
