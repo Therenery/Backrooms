@@ -162,7 +162,7 @@ static func build(holder: Node3D, data, cell: float, uid_of := Callable(), taken
 		mmi.material_override = ItemVisual.mat_for(str(id))
 		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 		holder.add_child(mmi)
-		field.attach(str(id), mm, uid_of, taken)
+		field.attach(str(id), mm, uid_of, taken, arr)
 		n_items += arr.size()
 
 	var n_dec := _add_stains(holder, data, cell, rng)

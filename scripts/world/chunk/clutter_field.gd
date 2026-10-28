@@ -38,17 +38,20 @@ var _next := 0
 ## 把一整组 MultiMesh 实例登记进来。id 是物品 id，实例姿态从 MultiMesh 里读，
 ## 这样碎屑层只管算姿态，这里只管交互。
 ## taken 里已有的 uid 说明存档里早就捡走了：实例直接隐藏，不参与任何逻辑。
-func attach(id: String, mm: MultiMesh, uid_of := Callable(), taken := {}) -> void:
+## xforms 是这块地面已经算好的姿态表（和写进 MultiMesh 的是同一份）。
+## 有就直接用，没有才回头从 MultiMesh 读——读回要走 GPU，headless 下拿到的永远是单位阵。
+func attach(id: String, mm: MultiMesh, uid_of := Callable(), taken := {}, xforms := []) -> void:
 	for i in range(mm.instance_count):
 		var uid := -1
 		if uid_of.is_valid():
 			uid = int(uid_of.call(_next))
 		_next += 1
+		var xf: Transform3D = xforms[i] if i < xforms.size() else mm.get_instance_transform(i)
 		var rec := {
 			"id": id,
 			"mm": mm,
 			"idx": i,
-			"xf": mm.get_instance_transform(i),
+			"xf": xf,
 			"uid": uid,
 			"node": null,
 			"state": ST_SCATTER,
@@ -96,8 +99,11 @@ func _promote(r: Dictionary) -> Node:
 	_hide(r, true)
 	# 节点原点落在地面上，高度和朝向由 xf 带过去——和批量渲染那份逐位相同。
 	var pos := Vector3(xf.origin.x, 0.0, xf.origin.z)
+	# 姿态只能留"离地高度 + 朝向"：xf.origin 里的 x/z 是块内坐标，节点位置已经带了
+	# 一份，整份塞进去等于加两遍，升格出来的东西会飞出十几米，原地看起来就是"走近就没了"。
+	var rest := Transform3D(xf.basis, Vector3(0.0, xf.origin.y, 0.0))
 	# uid 一起带过去：捡起来时 Pickup 会把它写进存档，下一块不再长出来。
-	return PickupsScript.spawn(self, str(r["id"]), 1, pos, {}, int(r["uid"]), xf)
+	return PickupsScript.spawn(self, str(r["id"]), 1, pos, {}, int(r["uid"]), rest)
 
 func _demote(r: Dictionary, g: Vector3) -> void:
 	var n = r["node"]
