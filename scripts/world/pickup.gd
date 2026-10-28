@@ -163,20 +163,22 @@ func _process(delta: float) -> void:
 		var looking: bool = not p.has_method("is_looking_at") or p.is_looking_at(global_position, 0.90)
 		label.visible = dist < 3.0 and looking
 
-## 主动拾取：瞄准后按 E 或右键。和走过去自动吸走走同一条逻辑。
-func interact(p) -> void:
+## 主动拾取：瞄着按右键。quiet 为真时不放拾取音——横扫一次收一堆，
+## 十几声叠在一起像卡带，由调用方统一出一声。
+func interact(p, quiet := false) -> void:
 	if p == null or not p.has_method("give"):
 		return
-	_collect(p)
+	_collect(p, quiet)
 
 ## HUD 提示文案（"拾取 杏仁水"）
 func ilabel(_p = null) -> String:
 	return L.t("pickup_take") % Items.display_name(item_id)
 
-func _collect(body) -> void:
+func _collect(body, quiet := false) -> void:
 	var left: int = body.give(item_id, count, meta)
 	if left <= 0:
-		Audio.play_at_player("world/pickup_" + str(randi_range(1, 2)))
+		if not quiet:
+			Audio.play_at_player("world/pickup_" + str(randi_range(1, 2)))
 		if has_meta("loot_uid"):
 			get_tree().call_group("game", "loot_taken", int(get_meta("loot_uid")))
 		queue_free()

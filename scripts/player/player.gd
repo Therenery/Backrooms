@@ -497,7 +497,12 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if ui_locked:
 		return
-	if event is InputEventMouseButton and event.pressed:
+	if event is InputEventMouseButton:
+		# 松开右键就停扫。按住右键扫一圈，是为了不用一件一件去瞄。
+		if not event.pressed:
+			if event.button_index == MOUSE_BUTTON_RIGHT:
+				_sweeping = false
+			return
 		if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
 			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 			return
@@ -511,10 +516,13 @@ func _unhandled_input(event: InputEvent) -> void:
 			use_held(false)
 		elif event.button_index == MOUSE_BUTTON_RIGHT:
 			# 右键优先拾取瞄着的地上物品；没瞄到东西才是"投掷手持物"。
-			# 用户反馈：地上散落的东西完全没法互动，只能靠走近自动吸。
+			# 从地上东西起手的这一下之后按住不放，就接着扫脚边一圈——
+			# 地上撒着上百件零碎，一件一件瞄太累了。
 			var t = interact_target()
 			if t != null and t.is_in_group("pickups") and t.has_method("interact"):
 				t.interact(self)
+				_sweeping = true
+				_sweep_cd = SWEEP_INTERVAL
 			else:
 				use_held(true)
 	# 数字键
@@ -526,6 +534,13 @@ func _unhandled_input(event: InputEvent) -> void:
 
 func _process(delta: float) -> void:
 	punch_cd = maxf(0.0, punch_cd - delta)
+	if _sweeping:
+		_sweep_cd -= delta
+		if _sweep_cd <= 0.0:
+			_sweep_cd = SWEEP_INTERVAL
+			# 脚边扫干净了就别一直扫，等下一次按键
+			if _sweep_pickups() <= 0:
+				_sweeping = false
 	var no_flash_here := _no_flash_here()
 	# L6 等"光源失效"层：不把任何手持光源算作亮着，HUD 也不显示手电图标。
 	set_meta("flash_on", not no_flash_here and ((flash and flash.visible) or light_charge > 0.0 or phone_light))
@@ -1073,6 +1088,15 @@ func respawn(pos: Vector3) -> void:
 
 # ---- 互动 ----
 
+## 按住右键横扫：正前方锥形内、够得着又没被墙挡住的东西一起收进来。
+## 半径 2.8m 大约是一步半，夹角余弦 0.45 约等于左右各 63°。
+const SWEEP_R := 2.8
+const SWEEP_DOT := 0.45
+const SWEEP_MAX := 12
+const SWEEP_INTERVAL := 0.22
+var _sweeping := false
+var _sweep_cd := 0.0
+
 func interact_target():
 	var space := get_world_3d().direct_space_state
 	var from := cam.global_position
@@ -1104,6 +1128,38 @@ func interact_label() -> String:
 		if s != "":
 			return "[" + Settings.bind_text("interact") + "] " + s
 	return ""
+
+## 按住右键横扫：把正前方锥形里够得着的东西一起收进包里。
+## 视线被墙挡住的不捡（射线只打世界层），一次最多 12 件，免得一口气吞掉半间屋子。
+func _sweep_pickups() -> int:
+	if ui_locked or dead:
+		return 0
+	var space := get_world_3d().direct_space_state
+	if space == null:
+		return 0
+	var origin := cam.global_position
+	var fwd := -cam.global_transform.basis.z
+	var n := 0
+	for p in get_tree().get_nodes_in_group("pickups"):
+		if n >= SWEEP_MAX:
+			break
+		if not is_instance_valid(p) or not p.has_method("interact"):
+			continue
+		var to: Vector3 = p.global_position - origin
+		var d := to.length()
+		if d > SWEEP_R or d < 0.01:
+			continue
+		if to.normalized().dot(fwd) < SWEEP_DOT:
+			continue
+		var q := PhysicsRayQueryParameters3D.create(origin, p.global_position, Geom.LAYER_WORLD, [self])
+		if not space.intersect_ray(q).is_empty():
+			continue
+		p.interact(self, true)
+		n += 1
+	if n > 0:
+		# 一次扫一堆只出一声，不然连响十几下像卡带
+		Audio.play_at_player("world/pickup_" + str(randi_range(1, 2)))
+	return n
 
 ## 给 HUD 用：文案 + 该用哪个图标（图标键见 ui_icons.gd）。
 ## 键帽由 HUD 画，这里只给动作文案，避免出现"按 E"这种写死文字。
