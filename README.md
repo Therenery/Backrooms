@@ -40,6 +40,20 @@ Godot 4.7 主工程在 [game-godot/](game-godot)。浏览器原型存档在 [gam
 - [game-godot/docs/INTERACT_FIX.md](game-godot/docs/INTERACT_FIX.md) —— 交互缺陷根因记录
 - [game-godot/docs/COPY_TONE.md](game-godot/docs/COPY_TONE.md) —— 文案规范与改写对照
 
+## 许可
+
+本仓库按内容类型分别授权：
+
+| 范围 | 许可 | 说明 |
+|---|---|---|
+| 源代码（GDScript、着色器、工具脚本、`game/` 旧原型） | MIT | [LICENSE](LICENSE) |
+| 本项目原创的美术、模型、贴图、音频 | CC BY-NC-SA 4.0 | [LICENSE-ASSETS.md](LICENSE-ASSETS.md) |
+| 改编自 Backrooms Wiki 的设定与文案 | CC BY-SA 3.0 | [game-godot/NOTICE.md](game-godot/NOTICE.md)、[game-godot/ATTRIBUTION.md](game-godot/ATTRIBUTION.md) |
+| 第三方素材（Kenney、Poly Haven、字体等） | 各自原始许可 | [game-godot/CREDITS.md](game-godot/CREDITS.md) |
+
+代码可以自由使用、修改、商用，保留版权声明即可；美术与音频允许非商业的修改和再分发，
+但不得用于商业用途，衍生作品须以同样许可发布。商业授权请联系仓库所有者。
+
 ## 设计取向
 
 - 层级设定以英文 Backrooms Wiki（Wikidot）原页为准
