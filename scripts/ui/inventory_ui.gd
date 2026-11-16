@@ -107,7 +107,7 @@ func _build() -> void:
 	wrap_ref = wrap
 	wrap.set_anchors_preset(Control.PRESET_CENTER)
 	# 字号与格子放大后，2x2 内容约 601 高、3x3 约 671 高；高度由 _fit_panel 按模式给。
-	# 用锚点偏移而不是 position：position 在父节点已布局时会被当成绝对坐标。
+	# 用锚点偏移，不用 position：position 在父节点已布局时会被当成绝对坐标。
 	wrap.offset_left = -410
 	wrap.offset_top = -310
 	wrap.offset_right = 410
@@ -117,7 +117,7 @@ func _build() -> void:
 	# 底色换成更实的一层，不再靠 INK_SOFT 半透明；1px 内建描边清掉，改由 1.5px 自绘外框
 	var sb := wrap.get_theme_stylebox("panel") as StyleBoxFlat
 	if sb != null:
-		sb.bg_color = Color(0.085, 0.085, 0.092, 0.97)
+		sb.bg_color = Color(0.042, 0.050, 0.049, 0.97)
 		sb.set_border_width_all(0)
 		sb.content_margin_top = 16
 		sb.content_margin_bottom = 16
@@ -133,9 +133,11 @@ func _build() -> void:
 	root.add_theme_constant_override("separation", 6)
 	wrap.add_child(root)
 
-	title_ref = _make_label("", 24, MenuStyle.GOLD)
+	title_ref = _make_label("", 24, MenuStyle.SIGNAL)
 	title_ref.name = "Title"
+	root.add_child(MenuStyle.make_eyebrow("M.E.G. FIELD INVENTORY  ·  MANIFEST"))
 	root.add_child(title_ref)
+	root.add_child(MenuStyle.make_rule(760, MenuStyle.SIGNAL_DIM))
 
 	var cols := HBoxContainer.new()
 	cols.name = "Cols"
@@ -328,6 +330,8 @@ func _build() -> void:
 	cursor_lbl.add_theme_color_override("font_color", MenuStyle.GOLD)
 	cursor_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(cursor_lbl)
+	# 终端扫描线：压在面板上、鼠标层之下，纯装饰
+	MenuStyle.add_scanlines(panel, 0.12)
 
 func _make_label(text: String, size: int, col: Color) -> Label:
 	var l := Label.new()
@@ -1042,7 +1046,7 @@ class BodyFigure:
 	extends Control
 	const MS := preload("res://scripts/ui/menu_style.gd")
 	## 剪影填充：比面板底色暖一档的中性色，靠 GOLD_DIM 描边从暗底里分层
-	const FILL := Color(0.16, 0.15, 0.14)
+	const FILL := Color(0.11, 0.13, 0.125)
 
 	func _draw() -> void:
 		# 腿和脚先画，腿根由躯干盖住
@@ -1127,14 +1131,17 @@ class CellView:
 
 	func _draw() -> void:
 		var r := Rect2(Vector2.ZERO, size)
-		# 空槽用更暖的实底，装了东西的一格稍微再实一点
-		var bg := Color(0.11, 0.10, 0.09, 0.86) if not cell_data.is_empty() \
-			else Color(0.11, 0.10, 0.09, 0.72)
-		draw_rect(r, bg)
+		# 空槽用更冷、更透的底；装了东西的一格稍微再实一点
+		var bg := Color(0.055, 0.066, 0.064, 0.90) if not cell_data.is_empty() \
+			else Color(0.055, 0.066, 0.064, 0.70)
 		if hover:
-			draw_rect(r, MS.GOLD, false, 2.0)
+			bg = Color(0.10, 0.14, 0.13, 0.94)
+		draw_rect(r, bg)
+		# 1px 发丝边：悬停才换成信号色，不做 2px 塑料框
+		if hover:
+			draw_rect(r, MS.GOLD, false, 1.0)
 		else:
-			draw_rect(r, Color(MS.GOLD_DIM.r, MS.GOLD_DIM.g, MS.GOLD_DIM.b, 0.6), false, 2.0)
+			draw_rect(r, Color(MS.GOLD_DIM.r, MS.GOLD_DIM.g, MS.GOLD_DIM.b, 0.38), false, 1.0)
 		if cell_data.is_empty():
 			return
 		var id := str(cell_data.get("id", ""))
@@ -1146,7 +1153,10 @@ class CellView:
 		if tex != null:
 			draw_texture_rect(tex, Rect2(ic_pos, Vector2(ic_sz, ic_sz)), false, col)
 		else:
-			draw_rect(Rect2(ic_pos + Vector2(3, 3), Vector2(ic_sz - 6, ic_sz - 6)), col)
+			# 没图标的物品：半透明色块 + 1px 描边，比一整块实色干净
+			var ir := Rect2(ic_pos + Vector2(3, 3), Vector2(ic_sz - 6, ic_sz - 6))
+			draw_rect(ir, Color(col.r, col.g, col.b, 0.18))
+			draw_rect(ir, Color(col.r, col.g, col.b, 0.85), false, 1.0)
 		if _font == null or n <= 1:
 			return
 		var tx := Vector2(0, size.y - COUNT_MARGIN)

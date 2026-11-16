@@ -1,33 +1,44 @@
 extends RefCounted
-## 菜单视觉风格（参考「参考/」文件夹里三张网页设计截图）。
+## 界面视觉系统：VHS 摄像机取景器 + M.E.G. 档案终端。
 ##
-## 设计令牌（从截图里量出来的）：
-##   · 底色：近黑 #0B0B0C，叠一层 0.92 的不透明度
-##   · 主色：暖金 / 旧纸黄 #E8C56A（标题、按钮描边、选中态）
-##   · 次色：暗金 #8A7845（次级文字、分隔线）
-##   · 正文：灰白 #C9C6BC
-##   · 字体：标题用大号字 + 负字距模拟衬线观感；小标用字距拉开的大写
-##   · 按钮：**透明底 + 1px 暖金描边**（参考图里就是细描边，不是实心块）
-##   · 面板：极暗底 + 1px 暗金描边 + 圆角 2
+## 设计原则（写实、克制、可读）：
+##   · 底色：冲洗过的近黑 #090B0B，带一点冷绿灰，不用纯黑
+##   · 主信号色：冷磷光灰绿 #C2D8CC（取景器读数、按钮描边、选中态）
+##   · 次信号色：暗灰绿 #6E7F76（次级文字、分隔线、未激活图标）
+##   · 正文：旧纸白 #C9CDC6，弱化文字 #8A918C
+##   · 警示：磁带红 #CC3B31，只给 REC 点、死亡、锁定这类真正的警告
+##   · 描边一律 1px 发丝线，面板用 2px 圆角与阴影分层，杜绝塑料色块
+##   · 悬停/按下只做 1~2px 的位移与亮度变化，动作轻，不弹跳
+##
+## 字体：标题 Big Shoulders Display（静态字重），读数 JetBrains Mono，
+## 中文 Noto Sans SC（随包，避免不同机器排版漂移）。
 ##
 ## 用法：
 ##   const MenuStyle := preload("res://scripts/ui/menu_style.gd")
 ##   MenuStyle.apply_button(b)
 ##   MenuStyle.apply_panel(p)
 
-const GOLD := Color(0.910, 0.773, 0.416)          # 主色 暖金
-const GOLD_DIM := Color(0.541, 0.471, 0.271)      # 暗金
-const GOLD_FAINT := Color(0.910, 0.773, 0.416, 0.18)
-const INK := Color(0.043, 0.043, 0.047)           # 近黑
-const INK_SOFT := Color(0.075, 0.075, 0.082, 0.94)
-const BODY := Color(0.788, 0.776, 0.737)          # 灰白正文
-const MUTED := Color(0.55, 0.53, 0.49)
+## ---- 基础色 ----
+const INK := Color(0.035, 0.043, 0.043)            # 近黑底
+const INK_SOFT := Color(0.052, 0.062, 0.061, 0.90) # 半透明磨砂底板
+const BONE := Color(0.788, 0.804, 0.776)           # 旧纸白正文
+const BODY := BONE
+const MUTED := Color(0.502, 0.541, 0.522)          # 弱化文字
+const SIGNAL := Color(0.760, 0.870, 0.804)         # 冷磷光主色
+const SIGNAL_DIM := Color(0.451, 0.549, 0.502)     # 暗信号色
+const REC_RED := Color(0.800, 0.231, 0.192)        # 磁带红
+const LINE := Color(0.620, 0.690, 0.647, 0.30)     # 1px 发丝线
+const LINE_FAINT := Color(0.620, 0.690, 0.647, 0.13)
 
-const TITLE_MAIN := Color('#f2e7b8')
-const TITLE_TAIL := Color('#cdbd7e')
-const EYEBROW_GOLD := Color('#cbb37a')
-const GHOST_CYAN := Color('#7fd8ff')
-const GHOST_RUST := Color('#c8503c')
+## ---- 兼容别名：老代码里到处在用 GOLD / GOLD_DIM ----
+const GOLD := SIGNAL
+const GOLD_DIM := SIGNAL_DIM
+const GOLD_FAINT := Color(0.760, 0.870, 0.804, 0.16)
+const TITLE_MAIN := Color(0.902, 0.918, 0.890)
+const TITLE_TAIL := Color(0.596, 0.663, 0.627)
+const EYEBROW_GOLD := Color(0.612, 0.702, 0.647)
+const GHOST_CYAN := Color(0.560, 0.780, 0.850)
+const GHOST_RUST := REC_RED
 
 ## Big Shoulders Display 的可变字体默认实例是 Thin(100)，而 Godot 4.7 mono
 ## 不应用 variation_opentype 的 wght 轴——直接 load 可变字体，大标题永远是一根发丝。
@@ -39,10 +50,7 @@ const _DISPLAY_FILES := {
 }
 const _MONO_FONT_PATH := "res://assets/fonts/JetBrainsMono.ttf"
 ## 随包发布的中文黑体（Noto Sans CJK SC，OFL）。
-## 为什么不用 SystemFont：系统字体在不同机器上完全不同，
-## 玩家装了 Microsoft YaHei 是一种样子，Linux 上是 DejaVu，可能干脆没有中文。
-## 商业版不能把排版交给玩家的系统。
-## 用静态两个字重而不是可变字体：可变字体的默认实例是 Thin(100)，
+## 用静态两个字重，避开可变字体：可变字体的默认实例是 Thin(100)，
 ## 一旦 variation 没生效，整个界面都会变成细体，风险太大。
 const _CJK_REG_PATH := "res://assets/fonts/NotoSansSC-Regular.otf"
 const _CJK_BOLD_PATH := "res://assets/fonts/NotoSansSC-Bold.otf"
@@ -54,6 +62,8 @@ static var _mono_font_cache: Dictionary = {}
 static var _system_font_cache: Dictionary = {}
 static var _cjk_reg: FontFile = null
 static var _cjk_bold: FontFile = null
+static var _frost_tex: ImageTexture = null
+static var _scan_tex: ImageTexture = null
 
 static func display_font(w: int) -> Font:
 	if _display_font_cache.has(w):
@@ -113,8 +123,8 @@ static func _has_non_ascii(s: String) -> bool:
 			return true
 	return false
 
-## 一个"细描边"按钮样式（参考图里的主按钮/次按钮）
-static func _btn_box(bg: Color, border: Color, border_w := 1) -> StyleBoxFlat:
+## 1px 发丝线按钮：透明冷黑底 + 细描边；悬停时整块提亮、左侧信号条点亮。
+static func _btn_box(bg: Color, border: Color, border_w := 1, pressed := false) -> StyleBoxFlat:
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = bg
 	sb.set_corner_radius_all(2)
@@ -122,31 +132,72 @@ static func _btn_box(bg: Color, border: Color, border_w := 1) -> StyleBoxFlat:
 	sb.border_color = border
 	sb.content_margin_left = 20
 	sb.content_margin_right = 20
-	sb.content_margin_top = 9
-	sb.content_margin_bottom = 9
+	# 按下时文字下沉 1px，手感来自位移，不靠放大
+	sb.content_margin_top = 10 if pressed else 9
+	sb.content_margin_bottom = 8 if pressed else 9
+	sb.anti_aliasing = true
 	return sb
 
-## 给按钮套上整套风格：常态细描边、悬停时暖金填充、按下时更亮
+## 给按钮套上整套风格，并挂左侧信号条与悬停微动效。
 static func apply_button(b: Button, big := false) -> void:
-	b.add_theme_stylebox_override("normal", _btn_box(Color(0.02, 0.02, 0.015, 0.62), Color(GOLD_DIM.r, GOLD_DIM.g, GOLD_DIM.b, 0.85)))
-	b.add_theme_stylebox_override("hover", _btn_box(Color(GOLD.r, GOLD.g, GOLD.b, 0.14), GOLD))
-	b.add_theme_stylebox_override("pressed", _btn_box(Color(GOLD.r, GOLD.g, GOLD.b, 0.24), GOLD))
-	b.add_theme_stylebox_override("focus", _btn_box(Color(0, 0, 0, 0), GOLD_FAINT))
+	b.add_theme_stylebox_override("normal",
+		_btn_box(Color(0.055, 0.066, 0.064, 0.55), Color(LINE.r, LINE.g, LINE.b, 0.75)))
+	b.add_theme_stylebox_override("hover",
+		_btn_box(Color(SIGNAL.r, SIGNAL.g, SIGNAL.b, 0.10), Color(SIGNAL.r, SIGNAL.g, SIGNAL.b, 0.95)))
+	b.add_theme_stylebox_override("pressed",
+		_btn_box(Color(SIGNAL.r, SIGNAL.g, SIGNAL.b, 0.18), SIGNAL, 1, true))
+	b.add_theme_stylebox_override("focus",
+		_btn_box(Color(0, 0, 0, 0), Color(SIGNAL.r, SIGNAL.g, SIGNAL.b, 0.35)))
 	b.add_theme_stylebox_override("disabled",
-		_btn_box(Color(0, 0, 0, 0), Color(GOLD_DIM.r, GOLD_DIM.g, GOLD_DIM.b, 0.35)))
-	b.add_theme_color_override("font_color", GOLD)
-	b.add_theme_color_override("font_hover_color", Color(1, 0.94, 0.78))
+		_btn_box(Color(0, 0, 0, 0), Color(LINE.r, LINE.g, LINE.b, 0.35)))
+	b.add_theme_color_override("font_color", BONE)
+	b.add_theme_color_override("font_hover_color", Color(0.94, 0.98, 0.95))
 	b.add_theme_color_override("font_pressed_color", Color(1, 1, 1))
-	b.add_theme_color_override("font_disabled_color", Color(GOLD_DIM.r, GOLD_DIM.g, GOLD_DIM.b, 0.45))
+	b.add_theme_color_override("font_disabled_color", Color(MUTED.r, MUTED.g, MUTED.b, 0.55))
 	b.add_theme_font_size_override("font_size", 16 if big else 14)
 	b.add_theme_constant_override("outline_size", 0)
+	if big:
+		b.add_theme_constant_override("h_separation", 10)
+	_decorate_button(b)
 	if b.is_inside_tree():
 		_hook_audio(b)
 	else:
 		_hook_audio.call_deferred(b)
 
+## 按钮左缘的 2px 信号条：常态 22% 亮度，悬停拉到 100% 并加长。
+## 用子节点实现，因为 StyleBox 画不出“只亮一小段”的边。
+static func _decorate_button(b: Button) -> void:
+	if b.has_meta("_styled"):
+		return
+	b.set_meta("_styled", true)
+	var bar := ColorRect.new()
+	bar.name = "SignalBar"
+	bar.color = Color(SIGNAL.r, SIGNAL.g, SIGNAL.b, 0.22)
+	bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bar.set_anchors_preset(Control.PRESET_LEFT_WIDE)
+	bar.offset_left = 0
+	bar.offset_right = 2
+	bar.offset_top = 9
+	bar.offset_bottom = -9
+	b.add_child(bar)
+	b.mouse_entered.connect(func():
+		if is_instance_valid(bar):
+			var tw := bar.create_tween()
+			tw.set_parallel(true)
+			tw.tween_property(bar, "color", SIGNAL, 0.12)
+			tw.tween_property(bar, "offset_right", 3.0, 0.12)
+			tw.tween_property(bar, "offset_top", 5.0, 0.12)
+			tw.tween_property(bar, "offset_bottom", -5.0, 0.12))
+	b.mouse_exited.connect(func():
+		if is_instance_valid(bar):
+			var tw := bar.create_tween()
+			tw.set_parallel(true)
+			tw.tween_property(bar, "color", Color(SIGNAL.r, SIGNAL.g, SIGNAL.b, 0.22), 0.16)
+			tw.tween_property(bar, "offset_right", 2.0, 0.16)
+			tw.tween_property(bar, "offset_top", 9.0, 0.16)
+			tw.tween_property(bar, "offset_bottom", -9.0, 0.16))
+
 ## 按钮进树后再挂音频：创建时还不在场景树里，直接 get_node(绝对路径) 会报错。
-## 用 call_deferred 而不是 tree_entered 信号，避免重复 connect 报错；meta 保证只挂一次。
 static func _hook_audio(b: Button) -> void:
 	if not is_instance_valid(b) or b.has_meta("_audio_hooked"):
 		return
@@ -155,37 +206,275 @@ static func _hook_audio(b: Button) -> void:
 		b.set_meta("_audio_hooked", true)
 		a.call("hook_button", b)
 
-## 面板：极暗底 + 暗金细边
+## 面板：半透明磨砂冷黑底 + 1px 发丝边 + 大范围软阴影，和游戏画面分层。
 static func apply_panel(p: PanelContainer) -> void:
 	var sb := StyleBoxFlat.new()
-	sb.bg_color = INK_SOFT
+	sb.bg_color = Color(0.043, 0.052, 0.051, 0.90)
 	sb.set_corner_radius_all(2)
 	sb.set_border_width_all(1)
-	sb.border_color = Color(GOLD_DIM.r, GOLD_DIM.g, GOLD_DIM.b, 0.55)
+	sb.border_color = Color(LINE.r, LINE.g, LINE.b, 0.55)
 	sb.content_margin_left = 26
 	sb.content_margin_right = 26
 	sb.content_margin_top = 22
 	sb.content_margin_bottom = 22
+	sb.shadow_color = Color(0, 0, 0, 0.45)
+	sb.shadow_size = 16
+	sb.anti_aliasing = true
 	p.add_theme_stylebox_override("panel", sb)
+
+## 键帽：暗底 + 1px 信号色描边 + 等宽字，HUD 与设置页共用。
+static func make_keycap(text: String, px := 11) -> PanelContainer:
+	var cap := PanelContainer.new()
+	cap.name = "KeyCap"
+	cap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.055, 0.068, 0.066, 0.88)
+	sb.border_color = Color(SIGNAL.r, SIGNAL.g, SIGNAL.b, 0.62)
+	sb.set_border_width_all(1)
+	sb.set_corner_radius_all(2)
+	sb.content_margin_left = 5
+	sb.content_margin_right = 5
+	sb.content_margin_top = 1
+	sb.content_margin_bottom = 1
+	cap.add_theme_stylebox_override("panel", sb)
+	var kl := Label.new()
+	kl.name = "Key"
+	kl.text = text
+	kl.add_theme_font_size_override("font_size", px)
+	kl.add_theme_color_override("font_color", SIGNAL)
+	var mono := mono_font(500)
+	if mono != null:
+		kl.add_theme_font_override("font", mono)
+	cap.add_child(kl)
+	return cap
+
+## 输入框：冷黑底 + 1px 发丝线，聚焦时整圈换成信号色。
+static func apply_line_edit(e: LineEdit) -> void:
+	var normal := StyleBoxFlat.new()
+	normal.bg_color = Color(0.040, 0.050, 0.049, 0.92)
+	normal.set_corner_radius_all(2)
+	normal.set_border_width_all(1)
+	normal.border_color = Color(LINE.r, LINE.g, LINE.b, 0.55)
+	normal.content_margin_left = 10
+	normal.content_margin_right = 10
+	normal.content_margin_top = 6
+	normal.content_margin_bottom = 6
+	var focus := normal.duplicate() as StyleBoxFlat
+	focus.border_color = Color(SIGNAL.r, SIGNAL.g, SIGNAL.b, 0.85)
+	e.add_theme_stylebox_override("normal", normal)
+	e.add_theme_stylebox_override("focus", focus)
+	e.add_theme_stylebox_override("read_only", normal)
+	e.add_theme_color_override("font_color", BONE)
+	e.add_theme_color_override("font_placeholder_color", Color(MUTED.r, MUTED.g, MUTED.b, 0.75))
+	e.add_theme_color_override("caret_color", SIGNAL)
+	e.add_theme_color_override("selection_color", Color(SIGNAL.r, SIGNAL.g, SIGNAL.b, 0.25))
+	e.add_theme_font_size_override("font_size", 14)
+
+## 下拉框：与输入框同一套底与描边，右侧箭头换成等宽字符。
+static func apply_option(o: OptionButton) -> void:
+	var normal := StyleBoxFlat.new()
+	normal.bg_color = Color(0.040, 0.050, 0.049, 0.92)
+	normal.set_corner_radius_all(2)
+	normal.set_border_width_all(1)
+	normal.border_color = Color(LINE.r, LINE.g, LINE.b, 0.55)
+	normal.content_margin_left = 10
+	normal.content_margin_right = 8
+	normal.content_margin_top = 6
+	normal.content_margin_bottom = 6
+	var hover := normal.duplicate() as StyleBoxFlat
+	hover.bg_color = Color(SIGNAL.r, SIGNAL.g, SIGNAL.b, 0.08)
+	hover.border_color = Color(SIGNAL.r, SIGNAL.g, SIGNAL.b, 0.8)
+	var pressed := normal.duplicate() as StyleBoxFlat
+	pressed.bg_color = Color(SIGNAL.r, SIGNAL.g, SIGNAL.b, 0.14)
+	pressed.border_color = SIGNAL
+	for st in ["normal", "hover", "pressed", "focus", "disabled"]:
+		var sb: StyleBoxFlat = normal
+		if st == "hover":
+			sb = hover
+		elif st == "pressed" or st == "focus":
+			sb = pressed
+		o.add_theme_stylebox_override(st, sb)
+	o.add_theme_color_override("font_color", BONE)
+	o.add_theme_color_override("font_hover_color", Color(0.95, 0.99, 0.96))
+	o.add_theme_color_override("font_pressed_color", Color(1, 1, 1))
+	o.add_theme_font_size_override("font_size", 14)
+	var pop := o.get_popup()
+	if pop != null:
+		var psb := StyleBoxFlat.new()
+		psb.bg_color = Color(0.038, 0.047, 0.046, 0.98)
+		psb.set_corner_radius_all(2)
+		psb.set_border_width_all(1)
+		psb.border_color = Color(LINE.r, LINE.g, LINE.b, 0.55)
+		psb.content_margin_left = 6
+		psb.content_margin_right = 6
+		psb.content_margin_top = 6
+		psb.content_margin_bottom = 6
+		pop.add_theme_stylebox_override("panel", psb)
+		pop.add_theme_color_override("font_color", BONE)
+		pop.add_theme_color_override("font_hover_color", Color(0.96, 1.0, 0.97))
+		pop.add_theme_color_override("font_separator_color", MUTED)
+		pop.add_theme_font_size_override("font_size", 14)
+
+## 复选框：自绘 14x14 方框图标，勾选时填信号色。
+static func apply_check(cb: CheckBox) -> void:
+	var off := _check_icon(false)
+	var on := _check_icon(true)
+	cb.add_theme_icon_override("unchecked", off)
+	cb.add_theme_icon_override("checked", on)
+	cb.add_theme_icon_override("radio_unchecked", off)
+	cb.add_theme_icon_override("radio_checked", on)
+	cb.add_theme_color_override("font_color", BODY)
+	cb.add_theme_color_override("font_hover_color", Color(0.95, 0.99, 0.96))
+	cb.add_theme_color_override("font_pressed_color", SIGNAL)
+	cb.add_theme_font_size_override("font_size", 14)
+
+static func _check_icon(on: bool) -> ImageTexture:
+	var n := 14
+	var img := Image.create(n, n, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0, 0, 0, 0))
+	for x in range(n):
+		img.set_pixel(x, 0, Color(SIGNAL.r, SIGNAL.g, SIGNAL.b, 0.55))
+		img.set_pixel(x, n - 1, Color(SIGNAL.r, SIGNAL.g, SIGNAL.b, 0.55))
+		img.set_pixel(0, x, Color(SIGNAL.r, SIGNAL.g, SIGNAL.b, 0.55))
+		img.set_pixel(n - 1, x, Color(SIGNAL.r, SIGNAL.g, SIGNAL.b, 0.55))
+	if on:
+		for y in range(3, n - 3):
+			for x in range(3, n - 3):
+				img.set_pixel(x, y, SIGNAL)
+	return ImageTexture.create_from_image(img)
+
+## 滚动条：细轨 + 发丝滑块，不抢内容。
+static func apply_scroll(s: ScrollContainer) -> void:
+	var track := StyleBoxFlat.new()
+	track.bg_color = Color(0.05, 0.06, 0.059, 0.55)
+	track.set_corner_radius_all(2)
+	var grab := StyleBoxFlat.new()
+	grab.bg_color = Color(SIGNAL.r, SIGNAL.g, SIGNAL.b, 0.28)
+	grab.set_corner_radius_all(2)
+	var grab_hi := grab.duplicate() as StyleBoxFlat
+	grab_hi.bg_color = Color(SIGNAL.r, SIGNAL.g, SIGNAL.b, 0.55)
+	var bar := s.get_v_scroll_bar()
+	if bar != null:
+		bar.custom_minimum_size = Vector2(6, 0)
+		bar.add_theme_stylebox_override("scroll", track)
+		bar.add_theme_stylebox_override("grabber", grab)
+		bar.add_theme_stylebox_override("grabber_highlight", grab_hi)
+		bar.add_theme_stylebox_override("grabber_pressed", grab_hi)
+
+## 滑条：6px 细槽 + 2px 信号色已选段，与设置页一致。
+static func apply_slider(s: HSlider) -> void:
+	var track := StyleBoxFlat.new()
+	track.bg_color = Color(0.55, 0.62, 0.58, 0.16)
+	track.set_corner_radius_all(3)
+	track.content_margin_top = 3
+	track.content_margin_bottom = 3
+	var fill := StyleBoxFlat.new()
+	fill.bg_color = Color(SIGNAL.r, SIGNAL.g, SIGNAL.b, 0.80)
+	fill.set_corner_radius_all(3)
+	fill.content_margin_top = 3
+	fill.content_margin_bottom = 3
+	s.add_theme_stylebox_override("slider", track)
+	s.add_theme_stylebox_override("grabber_area", fill)
+	s.add_theme_stylebox_override("grabber_area_highlight", fill)
+
+## 档案标签：方角小牌，左缘一道 2px 信号条，用于 REC / LEVEL / 分类。
+static func make_tag(text: String, col := SIGNAL) -> PanelContainer:
+	var p := PanelContainer.new()
+	p.name = "Tag"
+	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(col.r, col.g, col.b, 0.10)
+	sb.border_color = Color(col.r, col.g, col.b, 0.45)
+	sb.set_border_width_all(1)
+	sb.border_width_left = 2
+	sb.set_corner_radius_all(1)
+	sb.content_margin_left = 7
+	sb.content_margin_right = 7
+	sb.content_margin_top = 2
+	sb.content_margin_bottom = 2
+	p.add_theme_stylebox_override("panel", sb)
+	var l := Label.new()
+	l.text = _spaced(text.to_upper(), " ")
+	l.add_theme_font_size_override("font_size", 10)
+	l.add_theme_color_override("font_color", col)
+	var mono := mono_font(500)
+	if mono != null:
+		l.add_theme_font_override("font", mono)
+	p.add_child(l)
+	return p
+
+## 给任意 Control 铺一层扫描线（不挡输入）。菜单与终端共用。
+static func add_scanlines(parent: Control, alpha := 0.35) -> TextureRect:
+	var tr := TextureRect.new()
+	tr.name = "Scanlines"
+	tr.texture = scanline_texture()
+	tr.stretch_mode = TextureRect.STRETCH_TILE
+	tr.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tr.modulate.a = alpha
+	parent.add_child(tr)
+	return tr
+
+## 磨砂颗粒：64x64 的细噪声，铺在面板上让暗底不再是死板的纯色。
+static func frost_texture() -> Texture2D:
+	if _frost_tex != null:
+		return _frost_tex
+	var n := 64
+	var img := Image.create(n, n, false, Image.FORMAT_RGBA8)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 20260914
+	for y in range(n):
+		for x in range(n):
+			var v := rng.randf()
+			# 大部分像素几乎透明，少量亮点形成玻璃颗粒
+			var a := 0.0
+			if v > 0.86:
+				a = 0.055 * (v - 0.86) / 0.14
+			img.set_pixel(x, y, Color(0.85, 0.92, 0.88, a))
+	_frost_tex = ImageTexture.create_from_image(img)
+	return _frost_tex
+
+## 扫描线贴图：1x4，黑线占 1 行。铺满屏幕后就是 VHS 的横向条纹。
+static func scanline_texture() -> Texture2D:
+	if _scan_tex != null:
+		return _scan_tex
+	var img := Image.create(4, 4, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0, 0, 0, 0))
+	for x in range(4):
+		img.set_pixel(x, 3, Color(0, 0, 0, 0.20))
+	_scan_tex = ImageTexture.create_from_image(img)
+	return _scan_tex
+
+## 给任意 Control 铺一层磨砂颗粒（不挡输入）。
+static func add_frost(parent: Control, alpha := 0.9) -> TextureRect:
+	var tr := TextureRect.new()
+	tr.name = "Frost"
+	tr.texture = frost_texture()
+	tr.stretch_mode = TextureRect.STRETCH_TILE
+	tr.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tr.modulate.a = alpha
+	parent.add_child(tr)
+	return tr
 
 ## 原始标题函数（保留供其他地方使用）
 static func make_title(text: String, size := 46) -> Label:
 	var l := Label.new()
 	l.text = text
 	l.add_theme_font_size_override("font_size", size)
-	l.add_theme_color_override("font_color", GOLD)
+	l.add_theme_color_override("font_color", BONE)
 	l.add_theme_constant_override("outline_size", 0)
-	# 字距收紧，模仿衬线大标题的紧凑感
 	l.add_theme_constant_override("line_spacing", 0)
 	return l
 
-## 左侧 2px 竖线，高 64px，颜色 #e8dcae 70% 渐变到透明（网页原型左侧装饰线）
+## 左侧 2px 竖线，高 64px，信号色 70% 渐变到透明（档案页左侧装订线）
 static func make_title_decor_line() -> TextureRect:
 	var tr := TextureRect.new()
 	tr.name = "TitleDecorLine"
 	tr.custom_minimum_size = Vector2(2, 64)
 	var grad := Gradient.new()
-	grad.colors = PackedColorArray([Color("#e8dcae", 0.7), Color("#e8dcae", 0.0)])
+	grad.colors = PackedColorArray([Color(SIGNAL.r, SIGNAL.g, SIGNAL.b, 0.7),
+		Color(SIGNAL.r, SIGNAL.g, SIGNAL.b, 0.0)])
 	var gtex := GradientTexture2D.new()
 	gtex.gradient = grad
 	gtex.fill_from = Vector2(0.5, 0.0)
@@ -197,9 +486,7 @@ static func make_title_decor_line() -> TextureRect:
 	tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	return tr
 
-## 大标题（展示字体、左右两段不同色调、入场动画与呼吸闪烁）。
-## 原来还叠了两层红/蓝 ADD 混合的"幻影"当色差，但两段用了不同字重，
-## 幻影是整串同字重画的，结果在 ROOMS 上直接和主体错位叠在一起，像渲染坏了。
+## 大标题（展示字体、左右两段不同色调、入场动画与 VHS 闪烁）。
 static func make_big_title(text: String, base_size: int, flicker := true) -> Control:
 	var root := Control.new()
 	root.name = "BigTitle"
@@ -309,7 +596,7 @@ static func make_big_title(text: String, base_size: int, flicker := true) -> Con
 				flicker_box.custom_minimum_size = root.custom_minimum_size
 	)
 
-	# 入场动画（x - 14px, modulate.a = 0 -> 原位, alpha 1，1.4s，TRANS_CUBIC EASE_OUT）
+	# 入场动画（x - 14px, alpha 0 -> 原位，1.4s）
 	slide_box.position = Vector2(-14, 0)
 	slide_box.modulate.a = 0.0
 
@@ -358,31 +645,38 @@ static func make_big_title(text: String, base_size: int, flicker := true) -> Con
 
 	return root
 
-## 眉标：小号、大写、字距拉开（参考图里的 "NOCLIP PROTOCOL" / "PAUSED · 暂停"）
+## 眉标：小号等宽、大写、字距拉开（终端里的字段名）
 static func make_eyebrow(text: String) -> Label:
 	var l := Label.new()
 	l.text = _spaced(text.to_upper())
 	l.add_theme_font_size_override("font_size", 11)
 	var mono := mono_font(400)
-	if mono != null and not _has_non_ascii(text):
+	if mono != null:
 		l.add_theme_font_override("font", mono)
 	l.add_theme_color_override("font_color", EYEBROW_GOLD)
+	l.add_theme_constant_override("outline_size", 0)
 	return l
 
-## 正文小块
-static func make_body(text: String, size := 13, col: Color = BODY) -> Label:
+## 正文小块。wrap=true 时按容器宽度折行，给鸣谢页那种长署名行用。
+static func make_body(text: String, size := 13, col: Color = BODY, wrap := false) -> Label:
 	var l := Label.new()
 	l.text = text
 	l.add_theme_font_size_override("font_size", size)
 	l.add_theme_color_override("font_color", col)
+	if wrap:
+		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	return l
 
-## 按键名：暖金小字（三栏按键表里的 "WASD"）
+## 按键名：信号色等宽小字（三栏按键表里的 "WASD"）
 static func make_key(text: String) -> Label:
 	var l := Label.new()
 	l.text = text
 	l.add_theme_font_size_override("font_size", 13)
-	l.add_theme_color_override("font_color", GOLD)
+	l.add_theme_color_override("font_color", SIGNAL)
+	var mono := mono_font(400)
+	if mono != null:
+		l.add_theme_font_override("font", mono)
 	l.custom_minimum_size = Vector2(64, 0)
 	return l
 
@@ -395,11 +689,8 @@ static func _spaced(s: String, gap := " ") -> String:
 		out += s[i]
 	return out
 
-## 主菜单的底：参考图一那片暖黄旧纸色，带极细的经纬网格。
-## 用一张小图平铺（ImageTexture + TextureRect stretch=tile），比画线便宜。
-## 底纹：旧纸色 + 极细网格。
-## 原来底色 0.239 偏亮，整屏铺满后像一张 Excel 表格，压过了文字。
-static func make_grid_backdrop(warm := Color(0.125, 0.114, 0.079)) -> TextureRect:
+## 主菜单的底：冷黑胶片底 + 极细经纬网格。
+static func make_grid_backdrop(warm := Color(0.043, 0.052, 0.051)) -> TextureRect:
 	var tr := TextureRect.new()
 	tr.name = "GridBackdrop"
 	tr.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -409,39 +700,36 @@ static func make_grid_backdrop(warm := Color(0.125, 0.114, 0.079)) -> TextureRec
 	return tr
 
 static func _grid_tex(warm: Color) -> ImageTexture:
-	# 16x16 的小图：底色 + 一条更亮的横线/竖线，平铺后就是细网格
-	var n := 16
+	# 32x32 的小图：底色 + 一条更亮的横线/竖线，平铺后就是细网格
+	var n := 32
 	var img := Image.create(n, n, false, Image.FORMAT_RGB8)
 	img.fill(warm)
-	var line := Color(warm.r + 0.028, warm.g + 0.026, warm.b + 0.020)
+	var line := Color(warm.r + 0.014, warm.g + 0.017, warm.b + 0.016)
 	for i in range(n):
 		img.set_pixel(i, 0, line)
 		img.set_pixel(0, i, line)
-	# 中间再来一条更淡的，让网格看起来是"四格一单位"
-	var faint := Color(warm.r + 0.013, warm.g + 0.012, warm.b + 0.010)
-	for i in range(n):
-		img.set_pixel(i, n / 2, faint)
-		img.set_pixel(n / 2, i, faint)
 	return ImageTexture.create_from_image(img)
 
-## 底部层级导航条：把已解锁的层级名平铺成一排小字（参考图一的
-## "LEVEL 0 黄色的房间  LEVEL 1 可居区 ..."）
+## 底部层级导航条：把已解锁的层级名平铺成一排小字
 static func make_level_strip(names: Array, cur := 0) -> HBoxContainer:
 	var h := HBoxContainer.new()
 	h.name = "LevelStrip"
 	h.add_theme_constant_override("separation", 26)
+	var mono := mono_font(400)
 	for i in range(names.size()):
 		var l := Label.new()
 		l.name = "Lv%d" % i
 		l.text = str(names[i])
 		l.add_theme_font_size_override("font_size", 12)
+		if mono != null:
+			l.add_theme_font_override("font", mono)
 		var on := i == cur
 		l.add_theme_color_override("font_color",
-			GOLD if on else Color(GOLD_DIM.r, GOLD_DIM.g, GOLD_DIM.b, 0.82))
+			SIGNAL if on else Color(SIGNAL_DIM.r, SIGNAL_DIM.g, SIGNAL_DIM.b, 0.82))
 		h.add_child(l)
 	return h
 
-## 遥测行：左标签 + 右侧数值（参考图一的 OS/NODE WALLS/CAMERAS/DEPTH 面板）
+## 遥测行：左标签 + 右侧数值
 static func make_stat_row(label: String, value: String) -> HBoxContainer:
 	var h := HBoxContainer.new()
 	h.add_theme_constant_override("separation", 10)
@@ -449,19 +737,23 @@ static func make_stat_row(label: String, value: String) -> HBoxContainer:
 	a.name = "Key"
 	a.text = _spaced(label.to_upper(), "")
 	a.add_theme_font_size_override("font_size", 11)
-	a.add_theme_color_override("font_color", GOLD_DIM)
+	a.add_theme_color_override("font_color", SIGNAL_DIM)
+	var mono := mono_font(400)
+	if mono != null:
+		a.add_theme_font_override("font", mono)
 	a.custom_minimum_size = Vector2(150, 0)
 	h.add_child(a)
 	var b := Label.new()
 	b.name = "Value"
 	b.text = value
 	b.add_theme_font_size_override("font_size", 14)
-	b.add_theme_color_override("font_color", Color(0.97, 0.95, 0.89))
+	b.add_theme_color_override("font_color", Color(0.88, 0.91, 0.88))
+	if mono != null:
+		b.add_theme_font_override("font", mono)
 	h.add_child(b)
 	return h
 
-## 遥测行（网页原型右下角那种）：小标签 + 等宽数值 + 2px 比例条。
-## 用两个 stretch_ratio 不同的 ColorRect 拼，宽度自适应，不用等布局算完再改尺寸。
+## 读数条：小标签 + 等宽数值 + 2px 信号条，宽度自适应。
 static func make_stat_bar(label: String, value: String, ratio: float) -> VBoxContainer:
 	var v := VBoxContainer.new()
 	v.name = "StatBar"
@@ -473,7 +765,7 @@ static func make_stat_bar(label: String, value: String, ratio: float) -> VBoxCon
 	a.name = "Key"
 	a.text = _spaced(label.to_upper())
 	a.add_theme_font_size_override("font_size", 10)
-	a.add_theme_color_override("font_color", Color(0.80, 0.74, 0.56))
+	a.add_theme_color_override("font_color", Color(0.58, 0.65, 0.61))
 	var mono := mono_font(400)
 	if mono != null:
 		a.add_theme_font_override("font", mono)
@@ -482,8 +774,8 @@ static func make_stat_bar(label: String, value: String, ratio: float) -> VBoxCon
 	var b := Label.new()
 	b.name = "Value"
 	b.text = value
-	b.add_theme_font_size_override("font_size", 13)
-	b.add_theme_color_override("font_color", Color(0.93, 0.88, 0.68))
+	b.add_theme_font_size_override("font_size", 12)
+	b.add_theme_color_override("font_color", Color(0.82, 0.89, 0.85))
 	if mono != null:
 		b.add_theme_font_override("font", mono)
 	h.add_child(b)
@@ -495,14 +787,14 @@ static func make_stat_bar(label: String, value: String, ratio: float) -> VBoxCon
 	var r := clampf(ratio, 0.05, 1.0)
 	var f := ColorRect.new()
 	f.name = "Fill"
-	f.color = Color(0.66, 0.57, 0.33)
+	f.color = Color(SIGNAL.r, SIGNAL.g, SIGNAL.b, 0.72)
 	f.custom_minimum_size = Vector2(0, 2)
 	f.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	f.size_flags_stretch_ratio = r
 	bar.add_child(f)
 	var rest := ColorRect.new()
 	rest.name = "Rest"
-	rest.color = Color(0.13, 0.11, 0.06)
+	rest.color = Color(0.16, 0.19, 0.18, 0.9)
 	rest.custom_minimum_size = Vector2(0, 2)
 	rest.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	rest.size_flags_stretch_ratio = 1.0 - r
@@ -526,7 +818,7 @@ static func make_marquee(names: Array, speed := 46.0) -> Control:
 			var l := Label.new()
 			l.text = str(names[i])
 			l.add_theme_font_size_override("font_size", 10)
-			l.add_theme_color_override("font_color", Color(0.74, 0.68, 0.50))
+			l.add_theme_color_override("font_color", Color(0.56, 0.62, 0.58))
 			if mono != null:
 				l.add_theme_font_override("font", mono)
 			l.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -540,14 +832,10 @@ static func make_marquee(names: Array, speed := 46.0) -> Control:
 static func start_marquee(holder: Control) -> void:
 	if holder == null or not is_instance_valid(holder):
 		return
-	# 先把 SceneTree 抓住：等帧的这段时间里菜单可能被 _clear() 重建，
-	# holder 一被 queue_free，再去 holder.get_tree() 就会报
-	# "Cannot call method 'get_tree' on a previously freed instance"。
 	var tree := holder.get_tree()
 	if tree == null:
 		return
-	# 重复启动（切语言 / 重开主菜单）时先把上一轮的 tween 掐掉：
-	# 两个 tween 同时改 row.position.x 会互相拉扯，跑马灯看起来一抖一抖的。
+	# 重复启动（切语言 / 重开主菜单）时先把上一轮的 tween 掐掉
 	if holder.has_meta("tween"):
 		var old: Tween = holder.get_meta("tween")
 		if old != null and old.is_valid():
@@ -559,8 +847,6 @@ static func start_marquee(holder: Control) -> void:
 	var row: HBoxContainer = holder.get_meta("row", null)
 	if row == null or not is_instance_valid(row):
 		return
-	# 垂直居中：HBoxContainer 不会自己落在 holder 中间，
-	# 按 0 摆的话字的下缘会被 clip_contents 切掉。
 	row.position.y = maxf(0.0, (holder.size.y - row.size.y) * 0.5)
 	var half: float = row.size.x * 0.5
 	if half < 20.0:
@@ -572,11 +858,45 @@ static func start_marquee(holder: Control) -> void:
 	tw.set_loops()
 	tw.tween_property(row, "position:x", -half, half / speed).set_trans(Tween.TRANS_LINEAR)
 
-## 一条极细的分隔线（参考图里遥测面板下那道短横线）
-static func make_rule(w := 180.0, col := GOLD_DIM) -> ColorRect:
+## 一条极细的分隔线
+static func make_rule(w := 180.0, col := SIGNAL_DIM) -> ColorRect:
 	var r := ColorRect.new()
 	r.name = "Rule"
-	r.color = Color(col.r, col.g, col.b, 0.75)
+	r.color = Color(col.r, col.g, col.b, 0.55)
 	r.custom_minimum_size = Vector2(w, 1)
 	r.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	r.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	return r
+
+## 档案条目：编号 + 标题 + 右侧状态，用于主菜单/设置页的分节。
+static func make_index_row(index: String, title: String, state := "") -> HBoxContainer:
+	var h := HBoxContainer.new()
+	h.name = "IndexRow"
+	h.add_theme_constant_override("separation", 10)
+	var mono := mono_font(400)
+	var n := Label.new()
+	n.name = "Index"
+	n.text = index
+	n.add_theme_font_size_override("font_size", 11)
+	n.add_theme_color_override("font_color", SIGNAL_DIM)
+	if mono != null:
+		n.add_theme_font_override("font", mono)
+	n.custom_minimum_size = Vector2(30, 0)
+	h.add_child(n)
+	var t := Label.new()
+	t.name = "Title"
+	t.text = title
+	t.add_theme_font_size_override("font_size", 13)
+	t.add_theme_color_override("font_color", BONE)
+	t.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	h.add_child(t)
+	if state != "":
+		var s := Label.new()
+		s.name = "State"
+		s.text = state
+		s.add_theme_font_size_override("font_size", 11)
+		s.add_theme_color_override("font_color", SIGNAL_DIM)
+		if mono != null:
+			s.add_theme_font_override("font", mono)
+		h.add_child(s)
+	return h

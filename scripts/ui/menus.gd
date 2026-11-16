@@ -1,8 +1,10 @@
 extends CanvasLayer
 ## 主菜单 / 暂停菜单 / 死亡界面。通过 call_group("game", ...) 通知 main。
 
-## 菜单视觉风格（参考「参考/」里的网页设计截图）
+## 菜单视觉风格（M.E.G. 档案终端 / VHS 取景器）
 const MenuStyle := preload("res://scripts/ui/menu_style.gd")
+## VHS 取景层（四角框、REC、时间码、扫描线）
+const VhsOverlay := preload("res://scripts/ui/vhs_overlay.gd")
 ## 图标总表
 const Icons := preload("res://scripts/ui/ui_icons.gd")
 
@@ -19,6 +21,7 @@ var _lan_port_edit: LineEdit = null
 var dim: ColorRect
 var backdrop: Control          # 主菜单的 3D 走廊背景（SubViewport）
 var menu_overlay: CanvasLayer
+var vhs: Control               # 全菜单共用的 VHS 取景层
 
 func _ready() -> void:
 	add_to_group("ui")
@@ -39,6 +42,7 @@ func _ready() -> void:
 	if __prof: print("[BOOT] menus build_main %.0fms" % ((Time.get_ticks_usec() - __t) / 1000.0)); __t = Time.get_ticks_usec()
 	_build_death()
 	_build_credits()
+	_make_vhs()
 	Audio.hook_buttons(self)
 	if __prof: print("[BOOT] menus build_death+credits %.0fms" % ((Time.get_ticks_usec() - __t) / 1000.0)); __t = Time.get_ticks_usec()
 	# 低理智特效开关延迟一拍再挂：main._make_ui 里 menus 比 sanity_fx
@@ -52,6 +56,90 @@ func _ready() -> void:
 	if __prof: print("[BOOT] menus overlay %.0fms" % ((Time.get_ticks_usec() - __t) / 1000.0)); __t = Time.get_ticks_usec()
 	show_main_menu()
 	if __prof: print("[BOOT] menus show_main_menu %.0fms" % ((Time.get_ticks_usec() - __t) / 1000.0))
+
+## 建一次取景层，挂在整个菜单的最上面。
+## 它是纯视觉（输入穿透），主菜单/暂停/死亡/鸣谢共用同一套四角框与时间码，
+## 切界面时只换页脚文字和 REC 状态，观感才像同一盘带子。
+func _make_vhs() -> void:
+	if vhs != null and is_instance_valid(vhs):
+		return
+	vhs = VhsOverlay.new()
+	vhs.name = "VhsOverlay"
+	root.add_child(vhs)
+	root.move_child(vhs, root.get_child_count() - 1)
+	_vhs_state("menu")
+
+func _vhs_state(mode: String) -> void:
+	if vhs == null or not is_instance_valid(vhs):
+		return
+	vhs.visible = true
+	match mode:
+		"menu":
+			vhs.call("set_recording", true)
+			vhs.call("set_meta_text", "M.E.G. FIELD CAM 01")
+			# 主菜单底部是层级跑马灯，取景层页脚让位，避免两行字压在一起
+			vhs.call("set_footer", "")
+		"pause":
+			vhs.call("set_recording", false)
+			vhs.call("set_meta_text", "M.E.G. FIELD CAM 01")
+			vhs.call("set_footer", "PLAYBACK PAUSED  ·  TAPE 01")
+		"death":
+			vhs.call("set_recording", false, "EJECT")
+			vhs.call("set_meta_text", "TAPE DAMAGED")
+			vhs.call("set_footer", "SIGNAL LOST  ·  RECOVERING")
+		"credits":
+			vhs.call("set_recording", false, "ARCHIVE")
+			# 鸣谢页右上角有独立的关闭按钮，机型行让位，避免两行字压在一起
+			vhs.call("set_meta_text", "")
+			vhs.call("set_footer", "ARCHIVE RECORDS  ·  CC BY 3.0")
+
+## 在面板中央垫一块磨砂档案底板。放在 Bg 之后、内容之前，纯背景不接鼠标。
+func _add_card(host: Control, half_w: float, half_h: float, card_name := "Card") -> void:
+	if host == null or host.get_node_or_null(card_name) != null:
+		return
+	var card := PanelContainer.new()
+	card.name = card_name
+	card.set_anchors_preset(Control.PRESET_CENTER)
+	card.offset_left = -half_w
+	card.offset_right = half_w
+	card.offset_top = -half_h
+	card.offset_bottom = half_h
+	card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	MenuStyle.apply_panel(card)
+	var sb := card.get_theme_stylebox("panel") as StyleBoxFlat
+	if sb != null:
+		sb.bg_color = Color(0.030, 0.038, 0.037, 0.78)
+		sb.border_color = Color(MenuStyle.LINE.r, MenuStyle.LINE.g, MenuStyle.LINE.b, 0.42)
+		sb.shadow_size = 24
+		sb.shadow_color = Color(0, 0, 0, 0.6)
+	host.add_child(card)
+	# 放在 Bg（索引 0）之后，内容节点之下
+	host.move_child(card, mini(1, host.get_child_count() - 1))
+	MenuStyle.add_frost(card, 0.6)
+
+## 主菜单的档案卡：左上角定位，插到内容节点之前当底板。
+func _menu_card(nm: String, x0: float, x1: float, y0: float, y1: float,
+		above: Control) -> PanelContainer:
+	var card := PanelContainer.new()
+	card.name = nm
+	card.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
+	card.offset_left = x0
+	card.offset_right = x1
+	card.offset_top = y0
+	card.offset_bottom = y1
+	card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	MenuStyle.apply_panel(card)
+	var sb := card.get_theme_stylebox("panel") as StyleBoxFlat
+	if sb != null:
+		sb.bg_color = Color(0.028, 0.036, 0.035, 0.66)
+		sb.border_color = Color(MenuStyle.LINE.r, MenuStyle.LINE.g, MenuStyle.LINE.b, 0.38)
+		sb.shadow_size = 20
+		sb.shadow_color = Color(0, 0, 0, 0.55)
+	main_panel.add_child(card)
+	if above != null and is_instance_valid(above):
+		main_panel.move_child(card, above.get_index())
+	MenuStyle.add_frost(card, 0.6)
+	return card
 
 ## 引用 scenes/ui/menus.tscn 里已有的固定节点
 func _bind_scene() -> void:
@@ -84,6 +172,20 @@ func _bind_scene() -> void:
 	_icon_btn(btns.get_node_or_null("ResumeBtn"), "checkmark")
 	_icon_btn(btns.get_node_or_null("SettingsBtn"), "gear")
 	_icon_btn(btns.get_node_or_null("QuitBtn"), "save")
+	# 场景里烘焙的是旧暖金样式，运行时统一换成冷色取景器风格。
+	for nm in ["ResumeBtn", "SettingsBtn", "LanBtn", "QuitBtn"]:
+		var b := btns.get_node_or_null(nm)
+		if b is Button:
+			MenuStyle.apply_button(b as Button, nm == "ResumeBtn")
+	# 暂停页大标题也换成主菜单那套展示字体：同一个标题在两页里字形不一样，
+	# 会显得像两个游戏拼起来的。
+	var pt := pause_panel.get_node_or_null("Box/Title") as Label
+	if pt != null:
+		var pf := MenuStyle.display_font(600)
+		if pf != null:
+			pt.add_theme_font_override("font", pf)
+			pt.add_theme_font_size_override("font_size", 46)
+	_add_card(pause_panel, 366.0, 252.0, "Card")
 	_add_pause_close()
 
 func _icon_btn(b: Node, key: String, px := 16) -> void:
@@ -168,6 +270,10 @@ func _title(text: String, size := 40) -> Label:
 	var l := Label.new()
 	l.text = text
 	l.add_theme_font_size_override("font_size", size)
+	l.add_theme_color_override("font_color", MenuStyle.BONE)
+	var f := MenuStyle.display_font(600)
+	if f != null and not MenuStyle._has_non_ascii(text):
+		l.add_theme_font_override("font", f)
 	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	return l
 
@@ -202,6 +308,8 @@ func _make_backdrop() -> void:
 		return
 	backdrop = load("res://scripts/ui/menu_backdrop.gd").new()
 	backdrop.name = "CorridorBackdrop"
+	# 走廊是暖黄墙纸，整块往冷里压一档，和菜单的冷磷光读数同一色温
+	backdrop.modulate = Color(0.74, 0.86, 0.90)
 	main_panel.add_child(backdrop)
 	# 必须压到最底层。这个函数是 call_deferred 调的，执行时标题/按钮/遥测栏
 	# 已经全加进 main_panel 了；直接 add_child 会变成最后一个兄弟节点，
@@ -215,10 +323,11 @@ func show_main_menu() -> void:
 	if menu_overlay != null and is_instance_valid(menu_overlay):
 		menu_overlay.visible = true
 	_clear(main_panel)
+	_vhs_state("menu")
 
 	# ---------- 背景：一条真的一定点透视走廊（3D，跑在 SubViewport 里）----------
 	# 鼠标一动相机就横移/俯仰：近处墙面位移大、远处几乎不动，纵深感来自透视本身；
-	# 灯是真的 OmniLight，所以"光和影跟着动"也是真的，不是叠了一层动画。
+	# 灯是真的 OmniLight，所以"光和影跟着动"也是真的，没有叠动画。
 	# 冷启动优化：延后一帧再建。菜单文字先画出来，走廊在下一帧补上——
 	# 肉眼是"先见菜单再亮背景"，可操作性提前了一帧的构建时间（~几十 ms）。
 	if backdrop == null or not is_instance_valid(backdrop):
@@ -234,8 +343,19 @@ func show_main_menu() -> void:
 	# 同理标题盒 ml + 660 = 719.6 会顶到右上版本号的 608。
 	# 所以两处宽度都按"给邻居留一条 gutter"反算，1280 以上仍是原来的 660 / 780。
 	var vw := float(get_viewport().get_visible_rect().size.x)
+	var vh := float(get_viewport().get_visible_rect().size.y)
 	var title_w := maxf(240.0, minf(660.0, vw - ml - 440.0))   # 版本号 420 宽 + 20 的缝
 	var left_w := maxf(360.0, minf(780.0, vw - ml * 2.0 - 324.0))  # 遥测栏 300 宽 + 24 的缝
+
+	# ---------- 冷色压光 ----------
+	# 走廊本身是暖黄墙纸，菜单文字压上去会发灰。先盖一层低饱和冷色，
+	# 把背景压到"监视器里的旧录像"那个色温，再让档案卡浮在上面。
+	var shade := ColorRect.new()
+	shade.name = "CoolShade"
+	shade.color = Color(0.030, 0.050, 0.055, 0.46)
+	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	main_panel.add_child(shade)
 
 	# ---------- 左上：标题 ----------
 	var title_box := VBoxContainer.new()
@@ -264,9 +384,12 @@ func show_main_menu() -> void:
 	big.name = "BigTitle"
 	title_box.add_child(big)
 	# 副标题用接近纸白的中性色：暗金压在黄墙上对比太低，几乎看不见。
-	var sub := MenuStyle.make_body(L.t("game_sub"), 15, Color(0.80, 0.77, 0.67))
+	var sub := MenuStyle.make_body(L.t("game_sub"), 15, Color(0.74, 0.80, 0.76))
 	sub.name = "SubTitle"
 	title_box.add_child(sub)
+	# 标题卡按标题实际宽度撑开：字号会随窗口缩放，卡不能写死
+	var title_card_w := maxf(big.custom_minimum_size.x, 380.0) + 54.0
+	_menu_card("TitleCard", ml - 26.0, ml + title_card_w, 22.0, 358.0, title_box)
 
 	# ---------- 左下：主操作 ----------
 	var left := VBoxContainer.new()
@@ -332,9 +455,11 @@ func show_main_menu() -> void:
 	var hint_text := "WASD %s · SHIFT %s · SPACE %s\nT %s · E %s · TAB %s" % [
 		L.t("key_move"), L.t("key_sprint"), L.t("key_jump"),
 		L.t("key_torch"), L.t("key_interact"), L.t("key_inventory")]
-	var hint := MenuStyle.make_body(hint_text, 11, Color(0.60, 0.56, 0.44))
+	var hint := MenuStyle.make_body(hint_text, 11, Color(0.54, 0.61, 0.57))
 	hint.name = "KeyHint"
 	left.add_child(hint)
+	# 操作区单独一张卡：按钮、按键说明贴在同一块底板上，和标题区分开
+	_menu_card("ActionsCard", ml - 26.0, ml + 596.0, vh - 300.0, vh - 26.0, left)
 
 	# ---------- 右下：读数（网页原型那种细条比例尺）----------
 	var tel := VBoxContainer.new()
@@ -348,7 +473,7 @@ func show_main_menu() -> void:
 	tel.add_theme_constant_override("separation", 11)
 	main_panel.add_child(tel)
 	var tel_rule := ColorRect.new()
-	tel_rule.color = Color(0.15, 0.13, 0.08)
+	tel_rule.color = Color(0.30, 0.37, 0.34, 0.55)
 	tel_rule.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
 	tel_rule.offset_left = -ml - 314.0
 	tel_rule.offset_right = -ml - 313.0
@@ -359,7 +484,7 @@ func show_main_menu() -> void:
 	tel.add_child(MenuStyle.make_stat_bar("soft walls", "6", 0.75))
 	tel.add_child(MenuStyle.make_stat_bar("lamps lit", "7/9", 0.78))
 	tel.add_child(MenuStyle.make_stat_bar("depth", "L0 — L3", 0.45))
-	var eye := MenuStyle.make_body(L.t("menu_eye_hint"), 10, Color(0.55, 0.51, 0.40))
+	var eye := MenuStyle.make_body(L.t("menu_eye_hint"), 10, Color(0.47, 0.54, 0.50))
 	eye.name = "EyeHint"
 	tel.add_child(eye)
 
@@ -373,14 +498,18 @@ func show_main_menu() -> void:
 	if not strip_names.is_empty():
 		var mq := MenuStyle.make_marquee(strip_names)
 		mq.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
-		mq.offset_top = -38.0
-		mq.offset_bottom = -6.0
+		mq.offset_left = 150.0
+		mq.offset_right = -150.0
+		mq.offset_top = -30.0
+		mq.offset_bottom = -8.0
 		main_panel.add_child(mq)
 		var mq_rule := ColorRect.new()
-		mq_rule.color = Color(0.13, 0.11, 0.07)
+		mq_rule.color = Color(0.26, 0.32, 0.29, 0.55)
 		mq_rule.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
-		mq_rule.offset_top = -35.0
-		mq_rule.offset_bottom = -34.0
+		mq_rule.offset_left = 150.0
+		mq_rule.offset_right = -150.0
+		mq_rule.offset_top = -31.0
+		mq_rule.offset_bottom = -30.0
 		main_panel.add_child(mq_rule)
 		MenuStyle.start_marquee(mq)
 
@@ -549,20 +678,22 @@ func _line(placeholder: String, val: String) -> LineEdit:
 	e.placeholder_text = placeholder
 	e.text = val
 	e.custom_minimum_size = Vector2(260, 34)
+	MenuStyle.apply_line_edit(e)
 	return e
 
-func _sec(t: String) -> Label:
-	var l := Label.new()
-	l.text = "— " + t + " —"
-	l.add_theme_font_size_override("font_size", 14)
-	return l
+## 分节：编号 + 标题 + 一条发丝线，像档案页里的字段分隔。
+func _sec(t: String) -> VBoxContainer:
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 3)
+	v.add_child(MenuStyle.make_eyebrow("§  " + t))
+	var r := MenuStyle.make_rule(0.0, MenuStyle.SIGNAL_DIM)
+	r.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	v.add_child(r)
+	return v
 
 func _small(t: String) -> Label:
-	var l := Label.new()
-	l.text = t
+	var l := MenuStyle.make_body(t, 12, MenuStyle.MUTED)
 	l.autowrap_mode = TextServer.AUTOWRAP_WORD
-	l.add_theme_font_size_override("font_size", 12)
-	l.modulate = Color(0.75, 0.75, 0.75)
 	return l
 
 # ---------------- 暂停 ----------------
@@ -578,6 +709,7 @@ func _build_pause() -> void:
 	bg.color = Color(0, 0, 0, 0.62)
 	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
 	pause_panel.add_child(bg)
+	_add_card(pause_panel, 366.0, 252.0, "Card")
 	var box := VBoxContainer.new()
 	box.name = "Box"
 	box.set_anchors_preset(Control.PRESET_CENTER)
@@ -735,6 +867,7 @@ func show_pause(v: bool) -> void:
 		if v:
 			_refresh_pause_texts()
 		pause_panel.visible = v
+		_vhs_state("pause" if v else "menu")
 		if v:
 			Audio.play_ui("open")
 			Audio.hook_buttons(pause_panel)
@@ -787,9 +920,10 @@ func _build_death() -> void:
 	root.add_child(death_panel)
 	var bg := ColorRect.new()
 	bg.name = "Bg"
-	bg.color = Color(0.05, 0, 0, 0.88)
+	bg.color = Color(0.035, 0.018, 0.018, 0.90)
 	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
 	death_panel.add_child(bg)
+	_add_card(death_panel, 232.0, 252.0, "Card")
 	var box := VBoxContainer.new()
 	box.name = "Box"
 	box.set_anchors_preset(Control.PRESET_CENTER)
@@ -801,12 +935,15 @@ func _build_death() -> void:
 
 func show_death(cause: String, stats := {}) -> void:
 	Audio.play_ui("error")
+	# 死亡必须独占画面：设置页如果还开着，会把死亡界面整个盖住
+	get_tree().call_group("ui_settings", "dismiss")
+	_vhs_state("death")
 	var box: VBoxContainer = death_panel.get_meta("box")
 	for c in box.get_children():
 		c.queue_free()
 	var t: Control = MenuStyle.make_big_title(L.t("you_died"), 72, false)
 	t.name = "Title"
-	t.modulate = Color(0.9, 0.2, 0.2)
+	t.modulate = Color(0.80, 0.23, 0.19)
 	box.add_child(t)
 	if cause != "":
 		box.add_child(_title(cause, 14))
@@ -825,7 +962,7 @@ func show_death(cause: String, stats := {}) -> void:
 		line.text = "\n".join(lines)
 		line.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		line.add_theme_font_size_override("font_size", 13)
-		line.add_theme_color_override("font_color", Color(0.78, 0.72, 0.62))
+		line.add_theme_color_override("font_color", Color(0.73, 0.78, 0.74))
 		box.add_child(line)
 	# 损失提示：死的时候就把"你掉了什么、掉在哪"讲清楚，不留悬念
 	var lost := str(stats.get("lost", ""))
@@ -834,7 +971,7 @@ func show_death(cause: String, stats := {}) -> void:
 		lost_lbl.text = L.tf("death_lost", [lost])
 		lost_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		lost_lbl.add_theme_font_size_override("font_size", 13)
-		lost_lbl.add_theme_color_override("font_color", Color(0.95, 0.62, 0.45))
+		lost_lbl.add_theme_color_override("font_color", Color(0.80, 0.23, 0.19))
 		box.add_child(lost_lbl)
 	box.add_child(_spacer(6))
 	# 重生点选择：自设过重生点（睡过床）给两个去向，否则只有"回本层入口"
@@ -866,6 +1003,7 @@ func _build_credits() -> void:
 	bg.color = Color(0.02, 0.02, 0.03, 0.94)
 	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	credits_panel.add_child(bg)
+	_add_card(credits_panel, 452.0, 330.0, "Card")
 	var scroll := ScrollContainer.new()
 	scroll.name = "Scroll"
 	scroll.set_anchors_preset(Control.PRESET_CENTER)
@@ -899,50 +1037,52 @@ func _build_credits() -> void:
 func _show_credits() -> void:
 	if credits_panel == null or not is_instance_valid(credits_panel):
 		_build_credits()
+	get_tree().call_group("ui_settings", "dismiss")
 	main_panel.visible = false
 	sub_panel.visible = false
 	pause_panel.visible = false
 	death_panel.visible = false
 	credits_panel.visible = true
+	_vhs_state("credits")
 	var box := credits_panel.get_node("Scroll/Box") as VBoxContainer
 	for c in box.get_children():
 		c.queue_free()
 	box.add_child(MenuStyle.make_eyebrow("CC BY 3.0"))
 	box.add_child(MenuStyle.make_title(L.t("credits_title"), 40))
-	box.add_child(MenuStyle.make_body(L.t("credits_note"), 12, MenuStyle.MUTED))
+	box.add_child(MenuStyle.make_body(L.t("credits_note"), 12, MenuStyle.MUTED, true))
 	box.add_child(MenuStyle.make_rule(780))
 
 	box.add_child(MenuStyle.make_eyebrow(L.t("credits_icons")))
 	box.add_child(MenuStyle.make_body(
-		"Icons by game-icons.net (Lorc, Delapouite, Skoll, Sbed, Zeromancer) — CC BY 3.0", 13))
+		"Icons by game-icons.net (Lorc, Delapouite, Skoll, Sbed, Zeromancer) — CC BY 3.0", 13, MenuStyle.BODY, true))
 	box.add_child(MenuStyle.make_body(
 		"https://game-icons.net/about.html#license", 12, MenuStyle.GOLD_DIM))
-	box.add_child(MenuStyle.make_body(L.t("credits_icons_detail"), 12, MenuStyle.MUTED))
+	box.add_child(MenuStyle.make_body(L.t("credits_icons_detail"), 12, MenuStyle.MUTED, true))
 
 	box.add_child(MenuStyle.make_rule(780))
 	box.add_child(MenuStyle.make_eyebrow(L.t("credits_models")))
 	box.add_child(MenuStyle.make_body(
-		"Animated Base Character — Quaternius — CC BY 3.0 — https://poly.pizza/m/cwYvO5UauX", 13))
+		"Animated Base Character — Quaternius — CC BY 3.0 — https://poly.pizza/m/cwYvO5UauX", 13, MenuStyle.BODY, true))
 	box.add_child(MenuStyle.make_body(
-		"Animated Zombie — Quaternius — CC BY 3.0 — https://poly.pizza/m/jkrEvQZb8J", 13))
+		"Animated Zombie — Quaternius — CC BY 3.0 — https://poly.pizza/m/jkrEvQZb8J", 13, MenuStyle.BODY, true))
 	box.add_child(MenuStyle.make_body(
-		"Wolf — Quaternius — CC BY 3.0 — https://poly.pizza/m/P1gU3Qkr9r", 13))
+		"Wolf — Quaternius — CC BY 3.0 — https://poly.pizza/m/P1gU3Qkr9r", 13, MenuStyle.BODY, true))
 	box.add_child(MenuStyle.make_body(
-		"Giant — Quaternius — CC BY 3.0 — https://poly.pizza/m/BldaiPtyJa", 13))
+		"Giant — Quaternius — CC BY 3.0 — https://poly.pizza/m/BldaiPtyJa", 13, MenuStyle.BODY, true))
 
 	box.add_child(MenuStyle.make_rule(780))
 	# 设定文本的 CC BY-SA 署名：商业发行的硬性要求（见 NOTICE.md / ATTRIBUTION.md）
 	box.add_child(MenuStyle.make_eyebrow("SETTING TEXT · The Backrooms Wiki"))
-	box.add_child(MenuStyle.make_body(L.t("credits_wiki"), 12, MenuStyle.MUTED))
+	box.add_child(MenuStyle.make_body(L.t("credits_wiki"), 12, MenuStyle.MUTED, true))
 	box.add_child(MenuStyle.make_body(
-		"https://backrooms-wiki.wikidot.com/ — CC BY-SA 3.0 — https://creativecommons.org/licenses/by-sa/3.0/", 12, MenuStyle.GOLD_DIM))
+		"https://backrooms-wiki.wikidot.com/ — CC BY-SA 3.0 — https://creativecommons.org/licenses/by-sa/3.0/", 12, MenuStyle.GOLD_DIM, true))
 
 	box.add_child(MenuStyle.make_rule(780))
 	box.add_child(MenuStyle.make_eyebrow("PRIVACY"))
-	box.add_child(MenuStyle.make_body(L.t("credits_privacy"), 12, MenuStyle.MUTED))
+	box.add_child(MenuStyle.make_body(L.t("credits_privacy"), 12, MenuStyle.MUTED, true))
 
 	box.add_child(MenuStyle.make_rule(780))
-	box.add_child(MenuStyle.make_body(L.t("credits_cc0"), 12, MenuStyle.MUTED))
+	box.add_child(MenuStyle.make_body(L.t("credits_cc0"), 12, MenuStyle.MUTED, true))
 	box.add_child(_btn(L.t("back"), _close_credits, 240, "arrow_left"))
 
 func _close_credits() -> void:
@@ -952,6 +1092,9 @@ func _close_credits() -> void:
 # ---------------- 通用开关 ----------------
 
 func hide_all() -> void:
+	# 设置页是独立的 CanvasLayer，不在这个节点树里，必须显式收掉；
+	# 否则进游戏后它还压在最上面，鼠标和键盘全被它吃掉。
+	get_tree().call_group("ui_settings", "dismiss")
 	main_panel.visible = false
 	sub_panel.visible = false
 	pause_panel.visible = false
@@ -959,6 +1102,8 @@ func hide_all() -> void:
 	if credits_panel != null and is_instance_valid(credits_panel):
 		credits_panel.visible = false
 	dim.visible = false
+	if vhs != null and is_instance_valid(vhs):
+		vhs.visible = false
 	if menu_overlay != null and is_instance_valid(menu_overlay):
 		menu_overlay.visible = false
 

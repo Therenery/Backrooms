@@ -3,6 +3,8 @@ extends CanvasLayer
 ## 经典 Mac 风 / FreeDOS 命令行 / B.u.R.S(Object 93) / 手机平板(Pocket)。
 ## 内置资料库（游戏内 Wiki 摘要 + 原文链接）、终端、记事本、文件管理器。
 
+const MenuStyle := preload("res://scripts/ui/menu_style.gd")
+
 const THEMES := {
 	"reactos": {"name": "ReactOS", "bg": Color(0.23, 0.43, 0.65), "taskbar": Color(0.75, 0.75, 0.78),
 		"win": Color(0.90, 0.90, 0.92), "win_title": Color(0.10, 0.20, 0.55), "text": Color(0.1, 0.1, 0.1)},
@@ -15,8 +17,9 @@ const THEMES := {
 	"classic": {"name": "System 7", "bg": Color(0.42, 0.42, 0.42), "taskbar": Color(0.87, 0.87, 0.87),
 		"win": Color(0.87, 0.87, 0.87), "win_title": Color(0.95, 0.95, 0.95), "text": Color(0.0, 0.0, 0.0)},
 	"freedos": {"name": "FreeDOS", "bg": Color(0.0, 0.0, 0.0), "cli": true, "text": Color(0.7, 0.7, 0.7)},
-	"backrom": {"name": "B.u.R.S", "bg": Color(0.05, 0.03, 0.0), "taskbar": Color(0.16, 0.10, 0.02),
-		"win": Color(0.10, 0.07, 0.02), "win_title": Color(0.30, 0.20, 0.05), "text": Color(0.95, 0.72, 0.25)},
+	"backrom": {"name": "B.u.R.S", "bg": Color(0.020, 0.030, 0.028), "taskbar": Color(0.048, 0.064, 0.058),
+		"win": Color(0.032, 0.044, 0.041), "win_title": Color(0.085, 0.135, 0.118), "text": Color(0.72, 0.88, 0.79),
+		"accent": Color(0.76, 0.87, 0.804)},
 	"pocket": {"name": "PocketOS", "bg": Color(0.10, 0.12, 0.16), "taskbar": Color(0.16, 0.18, 0.22),
 		"win": Color(0.14, 0.16, 0.20), "win_title": Color(0.20, 0.24, 0.32), "text": Color(0.9, 0.9, 0.92)},
 	"tablet": {"name": "SlateOS", "bg": Color(0.09, 0.11, 0.15), "taskbar": Color(0.17, 0.20, 0.27),
@@ -149,7 +152,7 @@ func _boot() -> void:
 		var l := Label.new()
 		l.text = t
 		l.add_theme_font_size_override("font_size", 13)
-		l.modulate = Color(0.7, 0.7, 0.7) if os_name != "backrom" else Color(0.95, 0.72, 0.25)
+		l.modulate = Color(0.7, 0.7, 0.7) if os_name != "backrom" else Color(0.76, 0.87, 0.80)
 		lines.add_child(l)
 	await get_tree().create_timer(0.9).timeout
 	if not visible or my_boot != _boot_id:
@@ -227,6 +230,8 @@ func _build_screen() -> void:
 		return
 
 	desktop = screen
+	var accent: Color = t.get("accent", Color(0, 0, 0, 0))
+	var has_accent := accent.a > 0.0
 	var icons := [
 		["pc_wiki", "📚", _open_wiki],
 		["pc_files", "📁", _open_files_app],
@@ -241,9 +246,27 @@ func _build_screen() -> void:
 		b.text = ic[1] + "\n" + L.t(ic[0])
 		b.custom_minimum_size = Vector2(86, 70)
 		b.position = Vector2(ix, iy)
-		var sb := StyleBoxFlat.new()
-		sb.bg_color = Color(1, 1, 1, 0.08)
-		b.add_theme_stylebox_override("normal", sb)
+		if has_accent:
+			# B.u.R.S 这类档案终端：图标是细描边的暗格，悬停时描边点亮，
+			# 不用老式桌面那种半透明白块。
+			var sb := StyleBoxFlat.new()
+			sb.bg_color = Color(accent.r, accent.g, accent.b, 0.035)
+			sb.border_color = Color(accent.r, accent.g, accent.b, 0.22)
+			sb.set_border_width_all(1)
+			sb.set_corner_radius_all(1)
+			var hov := sb.duplicate() as StyleBoxFlat
+			hov.bg_color = Color(accent.r, accent.g, accent.b, 0.10)
+			hov.border_color = Color(accent.r, accent.g, accent.b, 0.65)
+			b.add_theme_stylebox_override("normal", sb)
+			b.add_theme_stylebox_override("hover", hov)
+			b.add_theme_stylebox_override("pressed", hov)
+			b.add_theme_color_override("font_color", Color(accent.r, accent.g, accent.b, 0.80))
+			b.add_theme_color_override("font_hover_color", Color(0.94, 0.99, 0.96))
+			b.add_theme_font_size_override("font_size", 11)
+		else:
+			var sb2 := StyleBoxFlat.new()
+			sb2.bg_color = Color(1, 1, 1, 0.08)
+			b.add_theme_stylebox_override("normal", sb2)
 		b.pressed.connect(ic[2])
 		screen.add_child(b)
 		iy += 84
@@ -253,6 +276,29 @@ func _build_screen() -> void:
 
 	# 任务栏
 	_build_taskbar(screen, t, size, {})
+	# CRT 扫描线：压在整个桌面上，不挡输入。B.u.R.S 更明显一点，
+	# 它本来就是"从旧录像里接出来的终端"。
+	if has_accent:
+		MenuStyle.add_scanlines(screen, 0.20)
+		# 屏幕四周一圈 1px 取景边，和 HUD 的取景框同一套语言
+		for side in [0, 1, 2, 3]:
+			var ln := ColorRect.new()
+			ln.color = Color(accent.r, accent.g, accent.b, 0.20)
+			ln.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			match side:
+				0:
+					ln.position = Vector2(0, 0)
+					ln.size = Vector2(size.x, 1)
+				1:
+					ln.position = Vector2(0, size.y - 1)
+					ln.size = Vector2(size.x, 1)
+				2:
+					ln.position = Vector2(0, 0)
+					ln.size = Vector2(1, size.y)
+				_:
+					ln.position = Vector2(size.x - 1, 0)
+					ln.size = Vector2(1, size.y)
+			screen.add_child(ln)
 
 ## 任务栏：开始按钮 + 已开窗口按钮 + 网络 / 电量 + 关机。
 ## 桌面和平板共用，位置和右侧信息由 opts 决定。
@@ -269,6 +315,16 @@ func _build_taskbar(host: Control, t: Dictionary, size: Vector2, opts: Dictionar
 	tb.size = Vector2(size.x, bar_h)
 	tb.z_index = 10
 	host.add_child(tb)
+	var accent: Color = t.get("accent", Color(0, 0, 0, 0))
+	var has_accent := accent.a > 0.0
+	if has_accent:
+		# 任务栏上沿一道 1px 发丝线：面板从此有"层"，不再是一块色带
+		var rule := ColorRect.new()
+		rule.color = Color(accent.r, accent.g, accent.b, 0.28)
+		rule.position = Vector2(0, bar_y)
+		rule.size = Vector2(size.x, 1)
+		rule.z_index = 11
+		host.add_child(rule)
 	taskbar = HBoxContainer.new()
 	taskbar.position = Vector2(6, bar_y + 2)
 	taskbar.size = Vector2(size.x - 12, bar_h - 4)
@@ -281,12 +337,17 @@ func _build_taskbar(host: Control, t: Dictionary, size: Vector2, opts: Dictionar
 	start_btn.custom_minimum_size = Vector2(82, bar_h - 6)
 	start_btn.tooltip_text = L.t("pc_start")
 	start_btn.pressed.connect(_toggle_start_menu)
+	if has_accent:
+		_style_terminal_button(start_btn, accent)
 	taskbar.add_child(start_btn)
 
 	var os_lbl := Label.new()
 	os_lbl.text = "  " + str(t["name"])
-	os_lbl.add_theme_color_override("font_color", t["text"])
-	os_lbl.add_theme_font_size_override("font_size", 12)
+	os_lbl.add_theme_color_override("font_color", accent if has_accent else t["text"])
+	os_lbl.add_theme_font_size_override("font_size", 11 if has_accent else 12)
+	var mono := MenuStyle.mono_font(500) if has_accent else null
+	if mono != null:
+		os_lbl.add_theme_font_override("font", mono)
 	taskbar.add_child(os_lbl)
 
 	# 已开窗口按钮都塞在这里，切窗和最小化都靠它
@@ -311,7 +372,38 @@ func _build_taskbar(host: Control, t: Dictionary, size: Vector2, opts: Dictionar
 	var shut := Button.new()
 	shut.text = "⏻ " + L.t("pc_shutdown")
 	shut.pressed.connect(close_all)
+	if has_accent:
+		_style_terminal_button(shut, accent)
 	taskbar.add_child(shut)
+
+## 档案终端里的按钮：透明底 + 1px 冷色描边，悬停整块点亮。
+## 只用于 B.u.R.S 这类带 accent 的主题，其它复古桌面保持原样。
+func _style_terminal_button(b: Button, accent: Color) -> void:
+	var n := StyleBoxFlat.new()
+	n.bg_color = Color(0, 0, 0, 0)
+	n.border_color = Color(accent.r, accent.g, accent.b, 0.30)
+	n.set_border_width_all(1)
+	n.set_corner_radius_all(1)
+	n.content_margin_left = 8
+	n.content_margin_right = 8
+	n.content_margin_top = 2
+	n.content_margin_bottom = 2
+	var h := n.duplicate() as StyleBoxFlat
+	h.bg_color = Color(accent.r, accent.g, accent.b, 0.12)
+	h.border_color = Color(accent.r, accent.g, accent.b, 0.85)
+	var p := h.duplicate() as StyleBoxFlat
+	p.bg_color = Color(accent.r, accent.g, accent.b, 0.20)
+	b.add_theme_stylebox_override("normal", n)
+	b.add_theme_stylebox_override("hover", h)
+	b.add_theme_stylebox_override("pressed", p)
+	b.add_theme_stylebox_override("focus", h)
+	b.add_theme_color_override("font_color", Color(accent.r, accent.g, accent.b, 0.82))
+	b.add_theme_color_override("font_hover_color", Color(0.95, 0.99, 0.96))
+	b.add_theme_color_override("font_pressed_color", Color(1, 1, 1))
+	b.add_theme_font_size_override("font_size", 11)
+	var mono := MenuStyle.mono_font(500)
+	if mono != null:
+		b.add_theme_font_override("font", mono)
 
 ## 开始菜单：点开始按钮弹出，点菜单外任意位置关闭
 func _toggle_start_menu() -> void:
@@ -342,10 +434,12 @@ func _toggle_start_menu() -> void:
 	]
 	var row_h := 32.0
 	var menu_h := row_h * items.size() + 10.0
+	var accent: Color = t.get("accent", Color(0, 0, 0, 0))
+	var has_accent := accent.a > 0.0
 	start_menu = PanelContainer.new()
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = t["win"]
-	sb.border_color = Color(0.05, 0.05, 0.05, 0.85)
+	sb.border_color = Color(accent.r, accent.g, accent.b, 0.42) if has_accent else Color(0.05, 0.05, 0.05, 0.85)
 	sb.border_width_top = 1
 	sb.border_width_bottom = 1
 	sb.border_width_left = 1
@@ -354,6 +448,13 @@ func _toggle_start_menu() -> void:
 	sb.corner_radius_top_right = 3
 	sb.corner_radius_bottom_left = 3
 	sb.corner_radius_bottom_right = 3
+	if has_accent:
+		sb.corner_radius_top_left = 2
+		sb.corner_radius_top_right = 2
+		sb.corner_radius_bottom_left = 2
+		sb.corner_radius_bottom_right = 2
+		sb.shadow_color = Color(0, 0, 0, 0.5)
+		sb.shadow_size = 12
 	start_menu.add_theme_stylebox_override("panel", sb)
 	start_menu.position = Vector2(6, taskbar.position.y - menu_h - 4)
 	start_menu.size = Vector2(196, menu_h)
@@ -372,7 +473,12 @@ func _toggle_start_menu() -> void:
 		var flat := StyleBoxFlat.new()
 		flat.bg_color = Color(0, 0, 0, 0)
 		var hot := StyleBoxFlat.new()
-		hot.bg_color = Color(t["win_title"].r, t["win_title"].g, t["win_title"].b, 0.35)
+		if has_accent:
+			hot.bg_color = Color(accent.r, accent.g, accent.b, 0.13)
+			b.add_theme_color_override("font_color", Color(accent.r, accent.g, accent.b, 0.86))
+			b.add_theme_color_override("font_hover_color", Color(0.96, 1.0, 0.97))
+		else:
+			hot.bg_color = Color(t["win_title"].r, t["win_title"].g, t["win_title"].b, 0.35)
 		b.add_theme_stylebox_override("normal", flat)
 		b.add_theme_stylebox_override("hover", hot)
 		b.add_theme_stylebox_override("pressed", hot)
@@ -397,6 +503,9 @@ func _refresh_window_buttons() -> void:
 	for c in window_box.get_children():
 		window_box.remove_child(c)
 		c.queue_free()
+	var t: Dictionary = _theme()
+	var accent: Color = t.get("accent", Color(0, 0, 0, 0))
+	var has_accent := accent.a > 0.0
 	for w in windows:
 		if not is_instance_valid(w):
 			continue
@@ -406,14 +515,28 @@ func _refresh_window_buttons() -> void:
 		b.clip_text = true
 		b.custom_minimum_size = Vector2(96, 24)
 		b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		if w == active_win and not bool(w.get_meta("minimized", false)):
-			var on := StyleBoxFlat.new()
-			on.bg_color = Color(0.30, 0.50, 0.80, 0.65)
-			on.corner_radius_top_left = 2
-			on.corner_radius_top_right = 2
-			on.corner_radius_bottom_left = 2
-			on.corner_radius_bottom_right = 2
-			b.add_theme_stylebox_override("normal", on)
+		if has_accent:
+			# 终端任务栏：所有窗口都是细描边，只有当前窗口描边点亮
+			_style_terminal_button(b, accent)
+			b.add_theme_font_size_override("font_size", 11)
+			if w == active_win and not bool(w.get_meta("minimized", false)):
+				var on := StyleBoxFlat.new()
+				on.bg_color = Color(accent.r, accent.g, accent.b, 0.14)
+				on.border_color = Color(accent.r, accent.g, accent.b, 0.80)
+				on.set_border_width_all(1)
+				on.set_corner_radius_all(1)
+				on.content_margin_left = 8
+				on.content_margin_right = 8
+				b.add_theme_stylebox_override("normal", on)
+				b.add_theme_color_override("font_color", Color(0.95, 0.99, 0.96))
+		elif w == active_win and not bool(w.get_meta("minimized", false)):
+			var on2 := StyleBoxFlat.new()
+			on2.bg_color = Color(0.30, 0.50, 0.80, 0.65)
+			on2.corner_radius_top_left = 2
+			on2.corner_radius_top_right = 2
+			on2.corner_radius_bottom_left = 2
+			on2.corner_radius_bottom_right = 2
+			b.add_theme_stylebox_override("normal", on2)
 		if bool(w.get_meta("minimized", false)):
 			b.modulate = Color(1, 1, 1, 0.5)
 		b.pressed.connect(_on_window_button.bind(w))
@@ -756,9 +879,10 @@ func _disk_line() -> String:
 	return L.tf("pc_disk_usage_short", [_format_size(int(d.get("used", 0))), _format_size(int(d.get("quota", 0)))])
 
 func _build_cli(scr: ColorRect, t: Dictionary) -> void:
+	var accent: Color = t.get("accent", Color(0, 0, 0, 0))
 	cli_log = RichTextLabel.new()
 	cli_log.bbcode_enabled = false
-	cli_log.add_theme_color_override("default_color", t["text"])
+	cli_log.add_theme_color_override("default_color", accent if accent.a > 0.0 else t["text"])
 	cli_log.set_anchors_preset(Control.PRESET_FULL_RECT)
 	cli_log.size -= Vector2(30, 60)
 	cli_log.position = Vector2(15, 10)
@@ -770,6 +894,9 @@ func _build_cli(scr: ColorRect, t: Dictionary) -> void:
 	cli_input.position = Vector2(15, scr.size.y - 40)
 	cli_input.custom_minimum_size.y = 28
 	cli_input.text_submitted.connect(_cli_cmd)
+	if accent.a > 0.0:
+		MenuStyle.apply_line_edit(cli_input)
+		cli_input.add_theme_color_override("font_color", accent)
 	scr.add_child(cli_input)
 	cli_input.grab_focus()
 	var note := Button.new()
@@ -777,7 +904,11 @@ func _build_cli(scr: ColorRect, t: Dictionary) -> void:
 	note.position = Vector2(scr.size.x - 46, 6)
 	note.custom_minimum_size = Vector2(40, 32)
 	note.pressed.connect(close_all)
+	if accent.a > 0.0:
+		_style_terminal_button(note, accent)
 	scr.add_child(note)
+	if accent.a > 0.0:
+		MenuStyle.add_scanlines(scr, 0.22)
 
 func _cli_cmd(text: String) -> void:
 	cli_input.text = ""
@@ -802,8 +933,17 @@ func _make_window(title: String, size2: Vector2) -> PanelContainer:
 	win.custom_minimum_size = size2
 	win.size = size2
 	var sb := StyleBoxFlat.new()
+	var accent: Color = t.get("accent", Color(0, 0, 0, 0))
+	var has_accent := accent.a > 0.0
 	sb.bg_color = t["win"]
-	sb.border_color = Color(0.1, 0.1, 0.1, 0.8)
+	if has_accent:
+		# 档案终端的窗口：1px 冷色描边 + 2px 圆角，像一块浮起的终端窗格
+		sb.border_color = Color(accent.r, accent.g, accent.b, 0.38)
+		sb.set_corner_radius_all(2)
+		sb.shadow_color = Color(0, 0, 0, 0.45)
+		sb.shadow_size = 10
+	else:
+		sb.border_color = Color(0.1, 0.1, 0.1, 0.8)
 	sb.border_width_bottom = 1
 	sb.border_width_top = 1
 	sb.border_width_left = 1
@@ -825,6 +965,17 @@ func _make_window(title: String, size2: Vector2) -> PanelContainer:
 	var bt := Label.new()
 	bt.text = "  " + title
 	bt.add_theme_color_override("font_color", Color(1, 1, 1) if t["text"].get_luminance() < 0.5 else Color(0, 0, 0))
+	if has_accent:
+		# 标题改成等宽大写 + 冷信号色，像终端的窗口标题行。
+		# 中文标题不能套等宽字体（JetBrainsMono 没有汉字，会变豆腐块），
+		# 只换颜色和字号，字形交回随包中文黑体。
+		bt.add_theme_color_override("font_color", Color(accent.r, accent.g, accent.b, 0.92))
+		bt.add_theme_font_size_override("font_size", 11)
+		if not MenuStyle._has_non_ascii(title):
+			bt.text = "  " + title.to_upper()
+			var mono := MenuStyle.mono_font(500)
+			if mono != null:
+				bt.add_theme_font_override("font", mono)
 	var bx := Button.new()
 	bx.text = "✕"
 	bx.tooltip_text = L.t("pc_close")
@@ -832,6 +983,9 @@ func _make_window(title: String, size2: Vector2) -> PanelContainer:
 	bx.set_anchors_preset(Control.PRESET_CENTER_RIGHT)
 	bx.position = Vector2(size2.x - 40, 0)
 	bx.pressed.connect(func(): _close_window(win))
+	if has_accent:
+		_style_terminal_button(bx, accent)
+		bx.add_theme_font_size_override("font_size", 10)
 	# 最小化只给有任务栏的设备。手机没有任务栏，收起来就找不回来了。
 	var bm := Button.new()
 	bm.text = "—"
@@ -841,6 +995,9 @@ func _make_window(title: String, size2: Vector2) -> PanelContainer:
 	bm.position = Vector2(size2.x - 68, 0)
 	bm.visible = taskbar != null
 	bm.pressed.connect(func(): _minimize_window(win))
+	if has_accent:
+		_style_terminal_button(bm, accent)
+		bm.add_theme_font_size_override("font_size", 10)
 	barbg.gui_input.connect(func(ev):
 		if ev is InputEventMouseButton and ev.button_index == MOUSE_BUTTON_LEFT and ev.pressed:
 			_raise_window(win)

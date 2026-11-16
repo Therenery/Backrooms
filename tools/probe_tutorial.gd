@@ -77,13 +77,20 @@ func _run() -> void:
 		return
 	print("PASS: 第 1 段完成 -> 第 2 段（拾取与查看）")
 
-	# ---- 第 2 段：拾取。先把视角压低看着地面，再在玩家面前 0.6m 撒一瓶杏仁水 ----
-	var down := InputEventMouseMotion.new()
-	down.relative = Vector2(0, 420)
-	Input.parse_input_event(down)
-	await process_frame
+	# ---- 第 2 段：拾取。把一瓶杏仁水放在准星正前方偏下，再走真实的交互路径 ----
+	# 以前这里只 spawn 就等背包变化，是"走过自动捡"时代的写法；现在拾取
+	# 改成手动右键，探针必须真的调用一次交互，否则永远等不到。
 	var cam_fwd: Vector3 = pl.get_camera_forward()
-	main.level.spawn_pickup("almond", 1, pl.global_position + cam_fwd * 0.6 + Vector3(0, 0.3, 0), {})
+	var cam_pos: Vector3 = pl.get_camera_pos()
+	main.level.spawn_pickup("almond", 1, cam_pos + cam_fwd * 1.2 + Vector3(0, -0.45, 0), {})
+	await process_frame
+	await process_frame
+	var got = pl.interact_target(true)
+	if got == null:
+		_fail("准星前 1.2m 的杏仁水没被交互射线找到（近距容错失效）")
+		_finish()
+		return
+	pl.try_interact()
 	if not await _wait(8000, func(): return tut._picked or tut.stage == 2):
 		_fail("玩家未拾取到物品（背包总数未变）")
 		_finish()
@@ -123,6 +130,13 @@ func _run() -> void:
 		_finish()
 		return
 	print("PASS: 切出点接近提示已出现")
+	# 方位读数：16m 内必须出现"切出点 · 左前 8 m"这类文字
+	if not await _wait(3000, func():
+		return tut.dir_lbl != null and tut.dir_lbl.visible and tut.dir_lbl.text != ""):
+		_fail("切出点方位读数未出现")
+		_finish()
+		return
+	print("PASS: 方位读数已出现（", tut.dir_lbl.text, "）")
 	await main._load_level("L1")
 	await create_timer(0.5).timeout
 	if tut.active:

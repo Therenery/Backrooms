@@ -15,9 +15,12 @@ func _ready() -> void:
 		get_tree().quit(1)
 		return
 	await _shot("01_main")
+	# 暂停在游戏里出现，主菜单此时是隐藏的；截图也要还原这个状态
+	menus.main_panel.visible = false
 	menus.show_pause(true)
 	await _shot("02_pause")
 	menus.show_pause(false)
+	menus.main_panel.visible = true
 	menus._show_settings_from("menu")
 	await _shot("03_settings")
 	menus.hide_all()

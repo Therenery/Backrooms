@@ -109,6 +109,7 @@ func _ready() -> void:
 	cam.fov = Settings.fov
 	flash.visible = false
 	_build_body_model()
+	_build_interact_hl()
 
 	# 物品栏必须在 _ready() 里就位：HUD/UI 下一帧就会读它。
 	# 注意：这行必须留在 _ready() 内 —— 我加身体模型时曾把初始化误嵌进
@@ -524,7 +525,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			# 右键优先拾取瞄着的地上物品；没瞄到东西才是"投掷手持物"。
 			# 从地上东西起手的这一下之后按住不放，就接着扫脚边一圈——
 			# 地上撒着上百件零碎，一件一件瞄太累了。
-			var t = interact_target()
+			var t = interact_target(true)
 			if t != null and t.is_in_group("pickups") and t.has_method("interact"):
 				t.interact(self)
 				_sweeping = true
@@ -540,6 +541,17 @@ func _unhandled_input(event: InputEvent) -> void:
 
 func _process(delta: float) -> void:
 	punch_cd = maxf(0.0, punch_cd - delta)
+	# 准星线框：跟着目标呼吸；锁界面/死亡时立刻收掉，免得留在画面里
+	_hl_phase += delta
+	_hl_tick -= delta
+	if _it_hl != null and _it_hl.visible:
+		if ui_locked or dead or _it_hl_target == null or not is_instance_valid(_it_hl_target):
+			_it_hl.visible = false
+		elif _it_hl_mat != null:
+			_it_hl_mat.albedo_color.a = 0.55 + 0.22 * sin(_hl_phase * 5.0)
+			if _hl_tick <= 0.0:
+				_hl_tick = 0.1
+				_update_hl_box()
 	if _sweeping:
 		_sweep_cd -= delta
 		if _sweep_cd <= 0.0:
@@ -1124,17 +1136,31 @@ const SWEEP_INTERVAL := 0.22
 var _sweeping := false
 var _sweep_cd := 0.0
 
-func interact_target():
-	var space := get_world_3d().direct_space_state
-	var from := cam.global_position
-	var to := from + cam.global_transform.basis.z * -2.8
-	var q := PhysicsRayQueryParameters3D.create(from, to, Geom.LAYER_WORLD | Geom.LAYER_INTERACT | Geom.LAYER_ENTITY | Geom.LAYER_PICKUP, [self])
-	q.collide_with_areas = true
-	var hit := space.intersect_ray(q)
-	if hit.is_empty():
-		return null
-	var c = hit.get("collider")
-	# 可能打中的是挂在互动物上的碰撞体：向父级找
+## 交互射线的容错：单一中心射线太苛刻——准星偏开物品几厘米、或者物品本身
+## 很矮（易拉罐、地上的纸），明明压在上面也拿不到。这里做三层：
+##   1. 中心射线（最准，3m）
+##   2. 准星周围 8 条小角度辅助射线（±2.4° / ±4.8°），补物品边缘
+##   3. 近距球形兜底（正前方 1.5m、40° 锥内），专治低头看脚边的东西
+## 三层都要求命中的对象实现 ilabel()/interact()，兜底层还要过遮挡检查。
+const INTERACT_R := 3.0
+const INTERACT_CONE_DOT := 0.42
+const INTERACT_PROBE_R := 1.5
+
+## 交互目标缓存：main 每帧问一次提示文案，射线不能每帧打 9 条。
+## 70ms 内复用上一次结果，按下交互键时强制刷新。
+var _it_target: Object = null
+var _it_stamp := -1.0
+## 准星高亮：目标包围盒的线框，跟着准星走，告诉玩家"现在按有反应"
+var _it_hl: MeshInstance3D = null
+var _it_hl_mat: StandardMaterial3D = null
+var _it_hl_target: Object = null
+var _it_hl_aabb := AABB()
+var _hl_phase := 0.0
+var _hl_tick := 0.0
+var _focus_snd := 0.0
+
+## 从命中的碰撞体往上找 4 层，找到实现交互接口的节点。
+func _node_interactable(c) -> Object:
 	for _i in range(4):
 		if c == null:
 			return null
@@ -1143,8 +1169,192 @@ func interact_target():
 		c = c.get_parent()
 	return null
 
+func _ray_interact(from: Vector3, dir: Vector3, dist: float) -> Dictionary:
+	var space := get_world_3d().direct_space_state
+	if space == null:
+		return {}
+	var q := PhysicsRayQueryParameters3D.create(from, from + dir * dist,
+		Geom.LAYER_WORLD | Geom.LAYER_INTERACT | Geom.LAYER_ENTITY | Geom.LAYER_PICKUP, [self])
+	q.collide_with_areas = true
+	return space.intersect_ray(q)
+
+func _find_interact_target() -> Object:
+	if ui_locked or dead:
+		return null
+	var space := get_world_3d().direct_space_state
+	if space == null:
+		return null
+	var from := cam.global_position
+	var fwd := -cam.global_transform.basis.z
+	var right := cam.global_transform.basis.x
+	var up := cam.global_transform.basis.y
+	# 中心先打：命中就用它，行为最符合"我瞄的就是它"
+	var hit := _ray_interact(from, fwd, INTERACT_R)
+	if not hit.is_empty():
+		var c0 = _node_interactable(hit.get("collider"))
+		if c0 != null:
+			return c0
+	# 辅助射线：距离越远，同样的角度偏得越多，正好补上"远处物品看起来很小"
+	var best: Object = null
+	var best_d := 1e9
+	for deg in [2.4, 4.8]:
+		var t := tan(deg_to_rad(float(deg)))
+		for sgn in [Vector2(1, 0), Vector2(-1, 0), Vector2(0, 1), Vector2(0, -1)]:
+			var dir := (fwd + right * float(sgn.x) * t + up * float(sgn.y) * t).normalized()
+			var h := _ray_interact(from, dir, INTERACT_R)
+			if h.is_empty():
+				continue
+			var c2 = _node_interactable(h.get("collider"))
+			if c2 == null:
+				continue
+			var d: float = from.distance_to(h["position"])
+			if d < best_d:
+				best_d = d
+				best = c2
+	if best != null:
+		return best
+	# 球形兜底：只覆盖正前方一小段，避免"隔着墙按到背后的东西"
+	var shape := SphereShape3D.new()
+	shape.radius = 0.9
+	var sq := PhysicsShapeQueryParameters3D.new()
+	sq.shape = shape
+	sq.transform = Transform3D(Basis(), from + fwd * INTERACT_PROBE_R)
+	sq.collision_mask = Geom.LAYER_INTERACT | Geom.LAYER_PICKUP | Geom.LAYER_ENTITY
+	sq.collide_with_areas = true
+	for h2 in space.intersect_shape(sq, 8):
+		var c3 = _node_interactable(h2.get("collider"))
+		if c3 == null or not (c3 is Node3D):
+			continue
+		var center := _interact_center(c3)
+		var to := center - from
+		if to.length() < 0.05:
+			continue
+		if to.normalized().dot(fwd) < INTERACT_CONE_DOT:
+			continue
+		# 遮挡检查：从相机到物体中心，世界层有东西挡着就不算
+		var occ := PhysicsRayQueryParameters3D.create(from, center, Geom.LAYER_WORLD, [self])
+		if not space.intersect_ray(occ).is_empty():
+			continue
+		var dd := to.length()
+		if dd < best_d:
+			best_d = dd
+			best = c3
+	return best
+
+## 交互目标的几何中心：有网格就用网格包围盒，没有就退回节点原点上方。
+func _interact_center(c: Object) -> Vector3:
+	var n := c as Node3D
+	if n == null:
+		return Vector3.ZERO
+	var box := _target_aabb(n)
+	if box.size.length() > 0.01:
+		return box.get_center()
+	return n.global_position + Vector3(0, 0.5, 0)
+
+## 递归合并子网格的全局包围盒。物品、门、电脑都是一棵小树，几十个节点封顶。
+func _target_aabb(n: Node3D) -> AABB:
+	var out := AABB()
+	var has := false
+	var stack: Array = [n]
+	while not stack.is_empty():
+		var x = stack.pop_back()
+		if x is MeshInstance3D:
+			var mi := x as MeshInstance3D
+			if mi.mesh != null and mi.visible:
+				var b: AABB = mi.global_transform * mi.get_aabb()
+				if has:
+					out = out.merge(b)
+				else:
+					out = b
+					has = true
+		for ch in x.get_children():
+			stack.append(ch)
+	return out if has else AABB()
+
+func interact_target(force := false) -> Object:
+	var now := Time.get_ticks_msec() / 1000.0
+	# 缓存里也要包括"没瞄到东西"：否则玩家走在走廊里时，每一帧都会打
+	# 9 条辅助射线 + 一次球形查询，白白吃掉物理线程。
+	if not force and now - _it_stamp < 0.07:
+		if _it_target != null and not is_instance_valid(_it_target):
+			_it_target = null
+			_on_focus_changed(null)
+		return _it_target
+	_it_stamp = now
+	var t := _find_interact_target()
+	if t != _it_target:
+		_on_focus_changed(t)
+	_it_target = t
+	return t
+
+## 目标切换时更新线框高亮，并给一声很轻的提示音（0.3 秒冷却，扫过一排东西时不吵）。
+func _on_focus_changed(t: Object) -> void:
+	_it_hl_target = t
+	if t == null or not (t is Node3D):
+		if _it_hl != null:
+			_it_hl.visible = false
+		return
+	if _it_hl == null:
+		return
+	_update_hl_box()
+	_it_hl.visible = true
+	var now := Time.get_ticks_msec() / 1000.0
+	if now - _focus_snd > 0.3:
+		_focus_snd = now
+		Audio.play_ui("hover", 1.12)
+
+## 线框每 0.1 秒跟一次目标包围盒：物品会往下落、门会开、实体在走，
+## 只在"切换目标"时算一次会让框停在旧位置。
+func _update_hl_box() -> void:
+	if _it_hl == null or _it_hl_target == null or not is_instance_valid(_it_hl_target) \
+			or not (_it_hl_target is Node3D):
+		return
+	var box := _target_aabb(_it_hl_target as Node3D)
+	if box.size.length() < 0.02:
+		box = AABB((_it_hl_target as Node3D).global_position - Vector3(0.25, 0.25, 0.25),
+			Vector3(0.5, 0.5, 0.5))
+	_it_hl_aabb = box
+	var pad := 0.035
+	_it_hl.global_transform = Transform3D(
+		Basis().scaled(box.size + Vector3(pad, pad, pad) * 2.0), box.get_center())
+
+## 线框网格：单位立方体的 12 条边，缩放到目标包围盒。
+func _build_interact_hl() -> void:
+	if _it_hl != null and is_instance_valid(_it_hl):
+		return
+	_it_hl = MeshInstance3D.new()
+	_it_hl.name = "InteractHL"
+	_it_hl.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.albedo_color = Color(0.58, 0.96, 0.74, 0.72)
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_it_hl_mat = m
+	_it_hl.material_override = m
+	var p := [
+		Vector3(-0.5, -0.5, -0.5), Vector3(0.5, -0.5, -0.5),
+		Vector3(0.5, 0.5, -0.5), Vector3(-0.5, 0.5, -0.5),
+		Vector3(-0.5, -0.5, 0.5), Vector3(0.5, -0.5, 0.5),
+		Vector3(0.5, 0.5, 0.5), Vector3(-0.5, 0.5, 0.5),
+	]
+	var edges := [[0, 1], [1, 2], [2, 3], [3, 0], [4, 5], [5, 6], [6, 7], [7, 4],
+		[0, 4], [1, 5], [2, 6], [3, 7]]
+	var verts := PackedVector3Array()
+	for e in edges:
+		verts.append(p[e[0]])
+		verts.append(p[e[1]])
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_LINES, arrays)
+	_it_hl.mesh = mesh
+	add_child(_it_hl)
+	_it_hl.visible = false
+
 func try_interact() -> void:
-	var t = interact_target()
+	var t = interact_target(true)
 	if t and t.has_method("interact"):
 		t.interact(self)
 
@@ -1538,7 +1748,7 @@ func _punch() -> void:
 		if e.has_method("_repel"):
 			pass
 
-## 近战挥击：拿着刀斧时左键不再是"用"，而是砍。比空手快一点、重一倍。
+## 近战挥击：拿着刀斧时左键改成砍击。比空手快一点、重一倍。
 func _melee(dmg: float) -> void:
 	if punch_cd > 0.0:
 		return
@@ -1731,7 +1941,7 @@ func _update_held() -> void:
 	var mat := StandardMaterial3D.new()
 	# 手持物离相机和 HandLight 只有半米，物品色本身又很亮（杏仁水 0.94/0.88/0.68），
 	# 原色 + 场景 tonemap 会直接烧成一片白。压暗反照率、拉高粗糙度、压低高光，
-	# 让它看起来像塑料/玻璃瓶，而不是自发光体。
+	# 让它看起来像塑料/玻璃瓶，压掉自发光感。
 	var base: Color = d.get("color", Color(0.8, 0.8, 0.8))
 	var dim := 0.55
 	mat.albedo_color = Color(base.r * dim, base.g * dim, base.b * dim, 1.0)

@@ -6,8 +6,10 @@ extends CanvasLayer
 const HudStats := preload("res://scripts/ui/hud_stats.gd")
 ## 图标总表（路径/映射都集中在 ui_icons.gd）
 const Icons := preload("res://scripts/ui/ui_icons.gd")
-## 设计令牌：HUD 不再自造颜色，和背包面板共用一套暖金/近黑
+## 设计令牌：HUD 不再自造颜色，和背包面板共用一套冷色取景器
 const MenuStyle := preload("res://scripts/ui/menu_style.gd")
+## VHS 取景层（四角框 / REC / 时间码 / 扫描线）
+const VhsOverlay := preload("res://scripts/ui/vhs_overlay.gd")
 
 ## 快捷槽只有两只手：0=hand_l、1=hand_r，与 player.hot 的下标一致。
 const HAND_COUNT := 2
@@ -35,6 +37,9 @@ var weight_bar: Control
 var weight_fill: ColorRect
 var _weight_sig := ""
 var cross: Control
+## 准星外圈的四个取景角：瞄到可交互物时点亮，给"现在能按"的即时反馈
+var cross_hint: Control
+var vhs: Control
 var interact_lbl: Label
 var interact_icon: TextureRect
 var interact_key: Label
@@ -60,8 +65,8 @@ var goal_lbl: Label
 var _goal_base := ""          # 本层的基础目标文案
 var _goal_near := false       # 当前是否处于"切出点就在附近"的提示态
 var _goal_tick := 0.0
-const GOAL_NEAR_M := 8.0      # 进入这个距离就换提示
-const GOAL_FAR_M := 9.5       # 退出这个距离才恢复，留一点迟滞免得来回跳
+const GOAL_NEAR_M := 8.0      # 进入这个距离就换成"走进去"
+const GOAL_SIGNAL_M := 16.0   # 切出点定位音的可闻半径，与 noclip.gd 一致
 
 # ---- 拾取提示（屏幕下方，可叠几行，2 秒淡出）----
 var pickup_box: VBoxContainer
@@ -77,7 +82,7 @@ var _pickup_lines := 0
 ##   ax/ay 是 0..1 的屏幕比例（0.5=正中，1.0=右/下边）
 ##   ox/oy 是相对该点的像素偏移
 ##   holder_name 给外层容器起名，**场景烘焙要用**：有了名字，重进 _build 时
-##   才能复用场景里已有的 holder，而不是再包一层。
+##   才能复用场景里已有的 holder，不必再包一层。
 func _place_center(child: Control, ax: float, ay: float, ox := 0.0, oy := 0.0,
 		holder_name := "") -> void:
 	var holder: Control = null
@@ -94,7 +99,7 @@ func _place_center(child: Control, ax: float, ay: float, ox := 0.0, oy := 0.0,
 	if child.get_parent() == null:
 		holder.add_child(child)
 	# 尺寸可能在布局/字体加载后才确定，所以监听 resized 持续重新居中，
-	# 而不是只算一次（只算一次会因为当时 size=0 而算错）。
+	# 不能只算一次（只算一次会因为当时 size=0 而算错）。
 	child.resized.connect(func():
 		_recenter(child, holder, ax, ay, ox, oy))
 	holder.resized.connect(func():
@@ -117,7 +122,7 @@ func _build_crosshair(c: Control) -> void:
 		return
 	for ch in c.get_children():
 		ch.queue_free()
-	var col := Color(1, 1, 1, 0.82)
+	var col := Color(0.92, 0.97, 0.94, 0.82)
 	var arm := 7.0
 	var gap := 4.0
 	var parts := [
@@ -137,44 +142,48 @@ func _build_crosshair(c: Control) -> void:
 		r.size = p[1]
 		r.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		c.add_child(r)
+	# 交互角标：四个 5px 的 L 形短线，常态透明，瞄到东西才亮
+	cross_hint = Control.new()
+	cross_hint.name = "TargetHint"
+	cross_hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	cross_hint.modulate.a = 0.0
+	c.add_child(cross_hint)
+	var hcol := Color(MenuStyle.SIGNAL.r, MenuStyle.SIGNAL.g, MenuStyle.SIGNAL.b, 0.95)
+	var d := 13.0
+	var ln := 5.0
+	for corner in [Vector2(-1, -1), Vector2(1, -1), Vector2(-1, 1), Vector2(1, 1)]:
+		var hx := ColorRect.new()
+		hx.color = hcol
+		hx.size = Vector2(ln, 1)
+		hx.position = Vector2(d * corner.x - (ln if corner.x > 0 else 0), d * corner.y)
+		hx.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		cross_hint.add_child(hx)
+		var vy := ColorRect.new()
+		vy.color = hcol
+		vy.size = Vector2(1, ln)
+		vy.position = Vector2(d * corner.x, d * corner.y - (ln if corner.y > 0 else 0))
+		vy.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		cross_hint.add_child(vy)
 
 ## 交互提示：图标 + 键帽 + 文案。键帽显示实际绑定的按键，不用写"按 E"。
 func _make_interact_row() -> HBoxContainer:
 	var row := HBoxContainer.new()
 	row.name = "InteractRow"
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
-	row.add_theme_constant_override("separation", 6)
+	row.add_theme_constant_override("separation", 7)
 	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var ic := Icons.make_ui_icon("exclamation", 20, Color(1, 1, 1, 0.9))
+	var ic := Icons.make_ui_icon("exclamation", 20, MenuStyle.SIGNAL)
 	ic.name = "Icon"
 	ic.visible = false
 	row.add_child(ic)
-	var cap := PanelContainer.new()
-	cap.name = "KeyCap"
-	cap.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.08, 0.08, 0.09, 0.85)
-	sb.border_color = Color(0.91, 0.77, 0.42, 0.75)
-	sb.set_border_width_all(1)
-	sb.set_corner_radius_all(3)
-	sb.content_margin_left = 5
-	sb.content_margin_right = 5
-	sb.content_margin_top = 1
-	sb.content_margin_bottom = 1
-	cap.add_theme_stylebox_override("panel", sb)
-	var kl := Label.new()
-	kl.name = "Key"
-	kl.text = "E"
-	kl.add_theme_font_size_override("font_size", 11)
-	kl.add_theme_color_override("font_color", Color(0.95, 0.82, 0.48))
-	cap.add_child(kl)
+	var cap := MenuStyle.make_keycap("E", 11)
 	row.add_child(cap)
 	var txt := Label.new()
 	txt.name = "Text"
 	txt.add_theme_font_size_override("font_size", 14)
-	txt.add_theme_color_override("font_color", Color(1, 1, 1, 0.92))
-	txt.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
-	txt.add_theme_constant_override("outline_size", 4)
+	txt.add_theme_color_override("font_color", Color(0.94, 0.98, 0.95, 0.96))
+	txt.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.88))
+	txt.add_theme_constant_override("outline_size", 5)
 	txt.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row.add_child(txt)
 	return row
@@ -215,6 +224,7 @@ func _ready() -> void:
 	_build_pickup_toasts()
 	_build_breath()
 	_ensure_flash_fx()
+	_build_vhs()
 	Game.stat_changed.connect(refresh_status)
 	Game.message.connect(push_msg)
 	Game.level_entered.connect(show_level_title)
@@ -321,6 +331,18 @@ func _build_hand_bar(hb: HBoxContainer) -> void:
 		cnt.add_theme_constant_override("outline_size", 3)
 		cnt.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		inner.add_child(cnt)
+		# 左上角手别标记：L / R，让两只手的关系一眼能看出来
+		var tag := Label.new()
+		tag.name = "HandTag"
+		tag.text = "L" if i == 0 else "R"
+		tag.position = Vector2(3, 1)
+		tag.add_theme_font_size_override("font_size", 9)
+		tag.add_theme_color_override("font_color", Color(MenuStyle.SIGNAL_DIM.r, MenuStyle.SIGNAL_DIM.g, MenuStyle.SIGNAL_DIM.b, 0.9))
+		var mono := MenuStyle.mono_font(500)
+		if mono != null:
+			tag.add_theme_font_override("font", mono)
+		tag.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		inner.add_child(tag)
 		hb.add_child(cell)
 		hotbar_nodes.append({"cell": cell, "cnt": cnt, "icon": ic})
 
@@ -374,16 +396,16 @@ func _hand_style(on: bool) -> StyleBoxFlat:
 	sb.content_margin_right = 0
 	sb.content_margin_top = 0
 	sb.content_margin_bottom = 0
-	sb.bg_color = MenuStyle.INK_SOFT
-	sb.bg_color.a = 0.72 if on else 0.55
+	sb.bg_color = Color(MenuStyle.INK.r, MenuStyle.INK.g, MenuStyle.INK.b, 0.78 if on else 0.64)
 	if on:
-		sb.set_border_width_all(2)
-		sb.border_color = MenuStyle.GOLD
+		# 选中的手：1px 冷色描边 + 左缘 2px 信号条，和菜单按钮同一套语言
+		sb.set_border_width_all(1)
+		sb.border_color = Color(MenuStyle.SIGNAL.r, MenuStyle.SIGNAL.g, MenuStyle.SIGNAL.b, 0.88)
+		sb.border_width_left = 2
+		sb.bg_color = Color(0.055, 0.070, 0.067, 0.90)
 	else:
 		sb.set_border_width_all(1)
-		var dim := MenuStyle.GOLD_DIM
-		dim.a = 0.85
-		sb.border_color = dim
+		sb.border_color = Color(MenuStyle.LINE.r, MenuStyle.LINE.g, MenuStyle.LINE.b, 0.55)
 	return sb
 
 ## 右下角负重条：160x6 细线，距屏幕右下各 24px，条上不写字。
@@ -410,9 +432,24 @@ func _build_weight_bar() -> void:
 	weight_fill.size = Vector2(0, WEIGHT_H)
 	weight_fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	weight_bar.add_child(weight_fill)
-	# 右/下边各留 24px：中心点 = 距边 24 + 自身一半
+	# 条上方一行 9px 的 LOAD 读数，像监视器上的通道标签
+	var tag := Label.new()
+	tag.name = "Tag"
+	tag.text = "LOAD"
+	tag.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	tag.offset_top = -14.0
+	tag.offset_right = 60.0
+	tag.offset_bottom = 0.0
+	tag.add_theme_font_size_override("font_size", 9)
+	tag.add_theme_color_override("font_color", Color(MenuStyle.SIGNAL_DIM.r, MenuStyle.SIGNAL_DIM.g, MenuStyle.SIGNAL_DIM.b, 0.85))
+	var mono := MenuStyle.mono_font(400)
+	if mono != null:
+		tag.add_theme_font_override("font", mono)
+	tag.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	weight_bar.add_child(tag)
+	# 右下角要给取景层的电量格让位：条整体上移到距底 50px
 	_place_center(weight_bar, 1.0, 1.0,
-		-(24.0 + WEIGHT_PX * 0.5), -(24.0 + WEIGHT_H * 0.5), "WeightHolder")
+		-(24.0 + WEIGHT_PX * 0.5), -(50.0 + WEIGHT_H * 0.5), "WeightHolder")
 	# 压在黑屏过渡之下，切层黑幕时不会被这条细线透出来
 	var holder := get_node_or_null("WeightHolder")
 	if holder != null and fade != null and fade.get_parent() == self:
@@ -677,6 +714,19 @@ func set_breath(sec: float, active: bool) -> void:
 	var s := int(t) % 60
 	breath_lbl.text = L.tf("hud_breath", ["%02d:%02d" % [m, s]])
 
+## VHS 取景层：四角框、REC、时间码、电量。压在画面之上、黑屏过渡之下。
+## 黑幕和加载提示必须盖住它，否则切层时还能看见取景框。
+func _build_vhs() -> void:
+	if vhs != null and is_instance_valid(vhs):
+		return
+	vhs = VhsOverlay.new()
+	vhs.name = "VhsOverlay"
+	add_child(vhs)
+	vhs.call("set_footer", "LEVEL --")
+	vhs.call("set_meta_text", "M.E.G. FIELD CAM 01")
+	if fade != null and fade.get_parent() == self:
+		move_child(vhs, fade.get_index())
+
 ## 目标行：左上角一行小字，说明这一层该往哪走。
 ##
 ## 只做一件事——让玩家知道该干什么。所以字号小、透明度低、不带图标，
@@ -691,18 +741,19 @@ func _build_goal() -> void:
 		add_child(goal_lbl)
 	goal_lbl.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
 	goal_lbl.offset_left = 18.0
-	goal_lbl.offset_top = 14.0
+	# 让开取景层左上角的 REC + 时间码（那行占 16~34px），目标行从 40 起
+	goal_lbl.offset_top = 40.0
 	goal_lbl.offset_right = 18.0 + 620.0
-	goal_lbl.offset_bottom = 14.0 + 20.0
-	goal_lbl.add_theme_font_size_override("font_size", 13)
-	goal_lbl.add_theme_color_override("font_color", Color(0.88, 0.85, 0.76, 0.55))
-	goal_lbl.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.75))
-	goal_lbl.add_theme_constant_override("outline_size", 4)
+	goal_lbl.offset_bottom = 40.0 + 20.0
+	goal_lbl.add_theme_font_size_override("font_size", 14)
+	goal_lbl.add_theme_color_override("font_color", Color(0.97, 0.99, 0.96, 0.92))
+	goal_lbl.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.95))
+	goal_lbl.add_theme_constant_override("outline_size", 5)
 	goal_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	goal_lbl.text = ""
 	# 调试信息原来也在 (10,10)，目标行占了这块，往下让开
 	if debug_lbl != null:
-		debug_lbl.position = Vector2(10, 40)
+		debug_lbl.position = Vector2(10, 66)
 
 ## 拾取提示容器：底部正中、快捷栏上方。新的一行接在下面，最多留 4 行。
 func _build_pickup_toasts() -> void:
@@ -767,7 +818,7 @@ func set_goal_for_level(id: String) -> void:
 	_goal_near = false
 	if goal_lbl == null:
 		return
-	goal_lbl.text = _goal_base
+	goal_lbl.text = "▸ " + _goal_base
 	goal_lbl.modulate.a = 1.0
 	var tw := create_tween()
 	tw.tween_interval(5.0)
@@ -880,11 +931,14 @@ func set_interact(text: String) -> void:
 ## key 为空时用"interact"动作的绑定；地上的东西会传"右键"过来。
 ## 有可交互目标时准星同步点亮成暖金色。
 func set_interact_info(icon_key: String, text: String, key := "") -> void:
+	var has_target := text != ""
 	if cross != null:
-		cross.modulate = Color(1.0, 0.84, 0.42, 1.0) if text != "" else Color(1, 1, 1, 1)
+		cross.modulate = Color(0.82, 0.94, 0.87, 1.0) if has_target else Color(1, 1, 1, 1)
+	if cross_hint != null and is_instance_valid(cross_hint):
+		cross_hint.modulate.a = 1.0 if has_target else 0.0
 	if interact_row == null:
 		return
-	if text == "":
+	if not has_target:
 		interact_row.visible = false
 		return
 	interact_row.visible = true
@@ -931,6 +985,8 @@ func show_level_title(id: String) -> void:
 	level_def = Levels.get_def(id)
 	title_lbl.text = Levels.title_of(id)
 	sub_lbl.text = Levels.class_of(id)
+	if vhs != null and is_instance_valid(vhs):
+		vhs.call("set_footer", "LEVEL %s  ·  %s" % [str(level_def.get("num", "")), Levels.title_of(id)])
 	grain.visible = level_def.get("toon", false)
 	# 换层时把上一层的行进百分比清掉。原来它一直挂着，切层后还能看到旧数字。
 	clear_travel_hint()
@@ -974,13 +1030,21 @@ func _tick_goal_hint(delta: float) -> void:
 	var d := 1e9
 	if t != null and is_instance_valid(t):
 		d = p.global_position.distance_to(t.global_position)
-	if not _goal_near and d <= GOAL_NEAR_M:
-		_goal_near = true
-		goal_lbl.text = L.t("goal_near_tear")
+	# 16 米内显示信号强度，8 米内换成明确的"走进去"；两段都带迟滞。
+	if d <= GOAL_NEAR_M:
+		var near_text := "▸ " + L.t("goal_near_tear")
+		if goal_lbl.text != near_text:
+			goal_lbl.text = near_text
 		goal_lbl.modulate.a = 1.0
-	elif _goal_near and d > GOAL_FAR_M:
+		_goal_near = true
+	elif d <= GOAL_SIGNAL_M:
+		var pct := int(clampf((1.0 - d / GOAL_SIGNAL_M) * 100.0, 0.0, 100.0))
+		goal_lbl.text = "▸ " + L.tf("goal_signal", [pct])
+		goal_lbl.modulate.a = 0.86
+		_goal_near = true
+	elif _goal_near and d > GOAL_SIGNAL_M + 1.5:
 		_goal_near = false
-		goal_lbl.text = _goal_base
+		goal_lbl.text = "▸ " + _goal_base
 		goal_lbl.modulate.a = 0.62
 
 var _t := 0.0
@@ -989,6 +1053,9 @@ func _process(delta: float) -> void:
 	refresh_status()
 	_update_body_fx(delta)
 	_tick_goal_hint(delta)
+	# 交互角标：有目标时轻微呼吸，让"现在能按"这件事一直被看见
+	if cross_hint != null and is_instance_valid(cross_hint) and cross_hint.modulate.a > 0.01:
+		cross_hint.modulate.a = 0.62 + 0.30 * sin(_t * 6.5)
 	# 理智视觉
 	var s := Game.sanity / 100.0
 	var target := clampf((0.55 - s) * 0.9, 0.0, 0.45)

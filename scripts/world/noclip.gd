@@ -554,7 +554,7 @@ func _on_player_enter(t: Tear) -> void:
 	get_tree().call_group("game", "request_travel", t.target, "noclip")
 	_vanish_anim(t)
 
-func _physics_process(_delta: float) -> void:
+func _physics_process(delta: float) -> void:
 	if _tears.is_empty():
 		return
 	var now := Time.get_ticks_msec() / 1000.0
@@ -568,11 +568,13 @@ func _physics_process(_delta: float) -> void:
 		if age > t.life:
 			dead.append(t)
 			continue
-		# 玩家背对它时加速老化（移开视线时消失——wiki 的"出口易逝"）
+		# 玩家背对它时加速老化（移开视线时消失——wiki 的"出口易逝"）。
+		# 按秒扣，不能按帧扣：原来每帧 -0.35 秒，60fps 下背对两秒就烧掉
+		# 40 多秒寿命，切出点会毫无征兆地当场消失。
 		if p:
 			var to: Vector3 = (t.node.global_position - p.global_position)
 			if to.length() > 6.0 and camf.dot(to.normalized()) < -0.2:
-				t.life -= 0.35
+				t.life -= 0.35 * delta
 			# 玩家已经走远的切出点 1.5 秒内消散：远处旧坑占着 tear_max，
 			# 附近的切出点就一个都刷不出来。
 			if to.length() > 55.0:
