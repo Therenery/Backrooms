@@ -239,8 +239,8 @@ func _draw() -> void:
 	draw_rect(Rect2(Vector2(i, i + 14), Vector2(w - i * 2.0, 1)), thin)
 	draw_rect(Rect2(Vector2(i, h - i - 18), Vector2(w - i * 2.0, 1)), thin)
 	# 上下各压一层很薄的暗带：后室全是亮黄墙，白字直接压上去会消失。
-	# 只用 6%~18% 的黑，画面上像取景器的遮光罩，不会变成两条黑杠。
-	for k in range(3):
-		var al := 0.18 - 0.055 * float(k)
+	# 56px 内从 16% 渐隐到 3%，像取景器的遮光罩，不会变成两条黑杠。
+	for k in range(7):
+		var al := 0.16 - 0.021 * float(k)
 		draw_rect(Rect2(0, float(k) * 8.0, w, 8.0), Color(0, 0, 0, al))
 		draw_rect(Rect2(0, h - 8.0 - float(k) * 8.0, w, 8.0), Color(0, 0, 0, al))

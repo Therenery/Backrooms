@@ -1727,7 +1727,7 @@ func _punch() -> void:
 		if e.has_method("_repel"):
 			pass
 
-## 近战挥击：拿着刀斧时左键不再是"用"，而是砍。比空手快一点、重一倍。
+## 近战挥击：拿着刀斧时左键改成砍击。比空手快一点、重一倍。
 func _melee(dmg: float) -> void:
 	if punch_cd > 0.0:
 		return
@@ -1920,7 +1920,7 @@ func _update_held() -> void:
 	var mat := StandardMaterial3D.new()
 	# 手持物离相机和 HandLight 只有半米，物品色本身又很亮（杏仁水 0.94/0.88/0.68），
 	# 原色 + 场景 tonemap 会直接烧成一片白。压暗反照率、拉高粗糙度、压低高光，
-	# 让它看起来像塑料/玻璃瓶，而不是自发光体。
+	# 让它看起来像塑料/玻璃瓶，压掉自发光感。
 	var base: Color = d.get("color", Color(0.8, 0.8, 0.8))
 	var dim := 0.55
 	mat.albedo_color = Color(base.r * dim, base.g * dim, base.b * dim, 1.0)

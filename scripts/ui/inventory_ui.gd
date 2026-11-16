@@ -107,7 +107,7 @@ func _build() -> void:
 	wrap_ref = wrap
 	wrap.set_anchors_preset(Control.PRESET_CENTER)
 	# 字号与格子放大后，2x2 内容约 601 高、3x3 约 671 高；高度由 _fit_panel 按模式给。
-	# 用锚点偏移而不是 position：position 在父节点已布局时会被当成绝对坐标。
+	# 用锚点偏移，不用 position：position 在父节点已布局时会被当成绝对坐标。
 	wrap.offset_left = -410
 	wrap.offset_top = -310
 	wrap.offset_right = 410
@@ -1134,11 +1134,14 @@ class CellView:
 		# 空槽用更冷、更透的底；装了东西的一格稍微再实一点
 		var bg := Color(0.055, 0.066, 0.064, 0.90) if not cell_data.is_empty() \
 			else Color(0.055, 0.066, 0.064, 0.70)
-		draw_rect(r, bg)
 		if hover:
-			draw_rect(r, MS.GOLD, false, 2.0)
+			bg = Color(0.10, 0.14, 0.13, 0.94)
+		draw_rect(r, bg)
+		# 1px 发丝边：悬停才换成信号色，不做 2px 塑料框
+		if hover:
+			draw_rect(r, MS.GOLD, false, 1.0)
 		else:
-			draw_rect(r, Color(MS.GOLD_DIM.r, MS.GOLD_DIM.g, MS.GOLD_DIM.b, 0.6), false, 2.0)
+			draw_rect(r, Color(MS.GOLD_DIM.r, MS.GOLD_DIM.g, MS.GOLD_DIM.b, 0.38), false, 1.0)
 		if cell_data.is_empty():
 			return
 		var id := str(cell_data.get("id", ""))
@@ -1150,7 +1153,10 @@ class CellView:
 		if tex != null:
 			draw_texture_rect(tex, Rect2(ic_pos, Vector2(ic_sz, ic_sz)), false, col)
 		else:
-			draw_rect(Rect2(ic_pos + Vector2(3, 3), Vector2(ic_sz - 6, ic_sz - 6)), col)
+			# 没图标的物品：半透明色块 + 1px 描边，比一整块实色干净
+			var ir := Rect2(ic_pos + Vector2(3, 3), Vector2(ic_sz - 6, ic_sz - 6))
+			draw_rect(ir, Color(col.r, col.g, col.b, 0.18))
+			draw_rect(ir, Color(col.r, col.g, col.b, 0.85), false, 1.0)
 		if _font == null or n <= 1:
 			return
 		var tx := Vector2(0, size.y - COUNT_MARGIN)

@@ -82,7 +82,7 @@ var _pickup_lines := 0
 ##   ax/ay 是 0..1 的屏幕比例（0.5=正中，1.0=右/下边）
 ##   ox/oy 是相对该点的像素偏移
 ##   holder_name 给外层容器起名，**场景烘焙要用**：有了名字，重进 _build 时
-##   才能复用场景里已有的 holder，而不是再包一层。
+##   才能复用场景里已有的 holder，不必再包一层。
 func _place_center(child: Control, ax: float, ay: float, ox := 0.0, oy := 0.0,
 		holder_name := "") -> void:
 	var holder: Control = null
@@ -99,7 +99,7 @@ func _place_center(child: Control, ax: float, ay: float, ox := 0.0, oy := 0.0,
 	if child.get_parent() == null:
 		holder.add_child(child)
 	# 尺寸可能在布局/字体加载后才确定，所以监听 resized 持续重新居中，
-	# 而不是只算一次（只算一次会因为当时 size=0 而算错）。
+	# 不能只算一次（只算一次会因为当时 size=0 而算错）。
 	child.resized.connect(func():
 		_recenter(child, holder, ax, ay, ox, oy))
 	holder.resized.connect(func():
@@ -396,16 +396,16 @@ func _hand_style(on: bool) -> StyleBoxFlat:
 	sb.content_margin_right = 0
 	sb.content_margin_top = 0
 	sb.content_margin_bottom = 0
-	sb.bg_color = MenuStyle.INK_SOFT
-	sb.bg_color.a = 0.72 if on else 0.55
+	sb.bg_color = Color(MenuStyle.INK.r, MenuStyle.INK.g, MenuStyle.INK.b, 0.78 if on else 0.64)
 	if on:
-		sb.set_border_width_all(2)
-		sb.border_color = MenuStyle.GOLD
+		# 选中的手：1px 冷色描边 + 左缘 2px 信号条，和菜单按钮同一套语言
+		sb.set_border_width_all(1)
+		sb.border_color = Color(MenuStyle.SIGNAL.r, MenuStyle.SIGNAL.g, MenuStyle.SIGNAL.b, 0.88)
+		sb.border_width_left = 2
+		sb.bg_color = Color(0.055, 0.070, 0.067, 0.90)
 	else:
 		sb.set_border_width_all(1)
-		var dim := MenuStyle.GOLD_DIM
-		dim.a = 0.85
-		sb.border_color = dim
+		sb.border_color = Color(MenuStyle.LINE.r, MenuStyle.LINE.g, MenuStyle.LINE.b, 0.55)
 	return sb
 
 ## 右下角负重条：160x6 细线，距屏幕右下各 24px，条上不写字。

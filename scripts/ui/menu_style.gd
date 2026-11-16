@@ -50,7 +50,7 @@ const _DISPLAY_FILES := {
 }
 const _MONO_FONT_PATH := "res://assets/fonts/JetBrainsMono.ttf"
 ## 随包发布的中文黑体（Noto Sans CJK SC，OFL）。
-## 用静态两个字重而不是可变字体：可变字体的默认实例是 Thin(100)，
+## 用静态两个字重，避开可变字体：可变字体的默认实例是 Thin(100)，
 ## 一旦 variation 没生效，整个界面都会变成细体，风险太大。
 const _CJK_REG_PATH := "res://assets/fonts/NotoSansSC-Regular.otf"
 const _CJK_BOLD_PATH := "res://assets/fonts/NotoSansSC-Bold.otf"
@@ -165,7 +165,7 @@ static func apply_button(b: Button, big := false) -> void:
 		_hook_audio.call_deferred(b)
 
 ## 按钮左缘的 2px 信号条：常态 22% 亮度，悬停拉到 100% 并加长。
-## 用子节点而不是 StyleBox，因为 StyleBox 画不出“只亮一小段”的边。
+## 用子节点实现，因为 StyleBox 画不出“只亮一小段”的边。
 static func _decorate_button(b: Button) -> void:
 	if b.has_meta("_styled"):
 		return

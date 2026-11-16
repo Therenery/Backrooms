@@ -237,7 +237,7 @@ func _process(delta: float) -> void:
 				_tick_dir_hint(p, t, td)
 
 ## 方位读数每 0.25 秒刷一次，只在 16m 内显示。
-## 用"前方/左前/…"而不是一个箭头：后室的走廊没有可参照的方向标，
+## 用"前方/左前/…"这种文字方位，不用一个箭头：后室的走廊没有可参照的方向标，
 ## 文字方位配合 noclip 的定位音，足够把人带到暗块前。
 func _tick_dir_hint(p, t, dist: float) -> void:
 	if dir_lbl == null:

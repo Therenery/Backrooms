@@ -44,7 +44,7 @@ func _process(delta: float) -> bool:
 
 	if _stage == 3:
 		# **二分定位**：把层级自己的 _tick_sanity 停掉，看掉速是否还在。
-		# 停掉后如果还在掉 -> 源头不是层级，而是别的东西（实体光环 / 道具等）。
+		# 停掉后如果还在掉 -> 源头在别处（实体光环 / 道具等）。
 		var lv = root.get_node_or_null("Main/Level")
 		if lv == null:
 			var st0: Array = [root]
