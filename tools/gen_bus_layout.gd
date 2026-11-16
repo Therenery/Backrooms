@@ -19,11 +19,17 @@ const OUT := "res://default_bus_layout.tres"
 func _process(_delta: float) -> bool:
 	AudioServer.set_bus_count(6)
 	var names := ["Master", "Music", "SFX", "SFX_Muffled", "Ambience", "UI"]
-	for i in names.size():
+	AudioServer.set_bus_name(0, names[0])
+	AudioServer.set_bus_volume_db(0, 0.0)
+	for i in range(1, names.size()):
 		AudioServer.set_bus_name(i, names[i])
 		AudioServer.set_bus_send(i, "Master")
 		AudioServer.set_bus_volume_db(i, 0.0)
 	AudioServer.set_bus_send(3, "SFX")
+	# 重复运行时先摘掉旧效果，否则每跑一次就多叠一层混响/低通
+	for i in names.size():
+		for j in range(AudioServer.get_bus_effect_count(i) - 1, -1, -1):
+			AudioServer.remove_bus_effect(i, j)
 
 	var rev_sfx := AudioEffectReverb.new()
 	rev_sfx.room_size = 0.22
