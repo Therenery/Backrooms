@@ -1452,7 +1452,7 @@ func _process(delta: float) -> void:
 		_timer = randf_range(0.0, 4.0)
 		var a: Node = get_node_or_null("/root/Audio")
 		if a != null and a.has_method("play_world"):
-			a.call("play_world", "ui/whisper", (get_parent() as Node3D).global_position)
+			a.call("play_world", "world/whisper_1", (get_parent() as Node3D).global_position, -15.0)
 """
 		w_script.reload()
 		whisper_node.set_script(w_script)

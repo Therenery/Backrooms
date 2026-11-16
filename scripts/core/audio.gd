@@ -465,7 +465,7 @@ func _music_for_level(level_id: String) -> String:
 			avail.append(k)
 	if avail.is_empty():
 		return ""
-	return str(all[abs(level_id.hash()) % all.size()])
+	return str(avail[abs(level_id.hash()) % avail.size()])
 
 ## 切 BGM，3 秒交叉淡化。key 传空串就是淡出停止。
 func play_music(key: String) -> void:

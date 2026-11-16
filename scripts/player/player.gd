@@ -601,6 +601,7 @@ func _process(delta: float) -> void:
 ## heart/beat_N、breath/in_N、breath/out_N 清单补）。
 func _tick_body_audio(delta: float) -> void:
 	if dead or Game.is_creative() or Game.is_spectator():
+		Audio.set_tinnitus(0.0)
 		return
 	_heart_cd -= delta
 	if Game.hp < 35.0 and _heart_cd <= 0.0:
@@ -609,8 +610,14 @@ func _tick_body_audio(delta: float) -> void:
 		Audio.heartbeat(Game.hp)
 	_breath_cd -= delta
 	if Game.stamina < 15.0 and _breath_cd <= 0.0:
-		_breath_cd = 1.35
+		# 越累喘得越密：力竭时 1.0 秒一口，刚掉下警戒线 1.5 秒一口
+		_breath_cd = lerpf(1.0, 1.5, clampf(Game.stamina / 15.0, 0.0, 1.0))
 		Audio.breath(Game.stamina)
+	# 耳鸣：理智低于 55 起出现，越低越明显，回到 55 以上慢慢退掉
+	var tin := 0.0
+	if Game.sanity < 55.0:
+		tin = clampf((55.0 - Game.sanity) / 45.0, 0.0, 1.0)
+	Audio.set_tinnitus(tin)
 
 func _no_flash_here() -> bool:
 	return Levels.get_def(Game.level_id).get("no_flash", false)
@@ -910,7 +917,9 @@ func _tick_footstep(delta: float) -> void:
 	if _footstep_timer >= interval:
 		_footstep_timer = 0.0
 		var surf := _detect_surface()
-		Audio.footstep(surf)
+		# 跑步的步频与落地力度都不同：0 走 / 1 跑
+		var gait := clampf((speed2d - WALK_SPEED) / maxf(RUN_SPEED - WALK_SPEED, 0.1), 0.0, 1.0)
+		Audio.footstep(surf, gait)
 
 func _detect_surface() -> String:
 	# 从脚下向下打一条射线，看命中面的材质/表面种类
@@ -940,6 +949,10 @@ func _detect_surface() -> String:
 					return "grass"
 				if "snow" in cname or "ice" in cname:
 					return "snow"
+				if "grate" in cname or "metal" in cname or "steel" in cname:
+					return "metal"
+				if "water" in cname or "puddle" in cname or "pool" in cname:
+					return "water"
 				if "concrete" in cname or "tile" in cname or "stone" in cname:
 					return "concrete"
 
@@ -967,6 +980,10 @@ func _normalize_surface(raw: String) -> String:
 		return "grass"
 	if "snow" in s or "ice" in s or "frost" in s:
 		return "snow"
+	if "metal" in s or "grate" in s or "steel" in s or "iron" in s:
+		return "metal"
+	if "water" in s or "puddle" in s or "pool" in s or "wet" in s:
+		return "water"
 	return "concrete"
 
 func _default_surface_by_level(lid: String, bld: String) -> String:
@@ -977,6 +994,8 @@ func _default_surface_by_level(lid: String, bld: String) -> String:
 			return "grass"
 		"L8":
 			return "concrete"
+		"L7", "L37":
+			return "water"
 	match bld:
 		"maze", "hotel", "office", "fun":
 			return "carpet"
@@ -986,6 +1005,8 @@ func _default_surface_by_level(lid: String, bld: String) -> String:
 			return "snow"
 		"library":
 			return "wood"
+		"pipes":
+			return "metal"
 		_:
 			return "concrete"
 func _head_bob(delta: float) -> void:
