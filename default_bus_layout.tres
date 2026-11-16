@@ -1,4 +1,4 @@
-[gd_resource type="AudioBusLayout" format=3]
+[gd_resource type="AudioBusLayout" format=3 uid="uid://dfv3pna6thv"]
 
 [sub_resource type="AudioEffectReverb" id="AudioEffectReverb_j3pel"]
 predelay_msec = 12.0

@@ -2,40 +2,62 @@
 
 [ext_resource type="Script" path="res://scripts/ui/chat_console.gd" id="1_ghwgs"]
 
-[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_4a0yl"]
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_status"]
 content_margin_left = 10.0
-content_margin_top = 6.0
-content_margin_right = 10.0
-content_margin_bottom = 6.0
-bg_color = Color(0, 0, 0, 0.55)
-corner_radius_top_left = 3
-corner_radius_top_right = 3
-
-[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_taaj5"]
-content_margin_left = 8.0
-content_margin_right = 8.0
-bg_color = Color(0, 0, 0, 0.6)
-corner_radius_bottom_right = 3
-corner_radius_bottom_left = 3
-
-[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_1wksm"]
-content_margin_left = 8.0
-content_margin_right = 8.0
-bg_color = Color(0, 0, 0, 0.72)
-corner_radius_bottom_right = 3
-corner_radius_bottom_left = 3
-
-[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_pf1wu"]
-content_margin_left = 8.0
 content_margin_top = 4.0
-content_margin_right = 8.0
-content_margin_bottom = 4.0
-bg_color = Color(0.05, 0.05, 0.06, 0.92)
+content_margin_right = 10.0
+content_margin_bottom = 3.0
+bg_color = Color(0.01, 0.03, 0.016, 0.94)
+border_width_bottom = 1
+border_color = Color(0.18, 0.62, 0.18, 0.55)
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_4a0yl"]
+content_margin_left = 12.0
+content_margin_top = 8.0
+content_margin_right = 12.0
+content_margin_bottom = 8.0
+bg_color = Color(0.016, 0.043, 0.024, 0.9)
 border_width_left = 1
 border_width_top = 1
 border_width_right = 1
 border_width_bottom = 1
-border_color = Color(0.35, 0.35, 0.4, 1)
+border_color = Color(0.18, 0.62, 0.18, 0.45)
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_taaj5"]
+content_margin_left = 10.0
+content_margin_top = 5.0
+content_margin_right = 10.0
+content_margin_bottom = 5.0
+bg_color = Color(0.01, 0.03, 0.016, 0.94)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.18, 0.62, 0.18, 0.45)
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_1wksm"]
+content_margin_left = 10.0
+content_margin_top = 5.0
+content_margin_right = 10.0
+content_margin_bottom = 5.0
+bg_color = Color(0.01, 0.03, 0.016, 0.94)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.29, 0.965, 0.149, 0.85)
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_pf1wu"]
+content_margin_left = 8.0
+content_margin_top = 5.0
+content_margin_right = 8.0
+content_margin_bottom = 5.0
+bg_color = Color(0.01, 0.03, 0.016, 0.96)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.18, 0.62, 0.18, 0.55)
 
 [node name="Chat" type="CanvasLayer" unique_id=502481020]
 layer = 96
@@ -58,6 +80,18 @@ offset_bottom = 706.0
 mouse_filter = 2
 theme_override_constants/separation = 4
 
+[node name="StatusBar" type="PanelContainer" parent="Root/Box"]
+layout_mode = 2
+mouse_filter = 2
+theme_override_styles/panel = SubResource("StyleBoxFlat_status")
+
+[node name="Status" type="Label" parent="Root/Box/StatusBar"]
+layout_mode = 2
+mouse_filter = 2
+theme_override_colors/font_color = Color(0.18, 0.62, 0.18, 0.9)
+theme_override_font_sizes/font_size = 10
+text = "M.E.G. RADIO / TTY0 · LINK OK"
+
 [node name="Panel" type="PanelContainer" parent="Root/Box" unique_id=1375863548]
 layout_mode = 2
 mouse_filter = 2
@@ -69,13 +103,34 @@ layout_mode = 2
 size_flags_vertical = 3
 focus_mode = 0
 mouse_filter = 2
+theme_override_colors/default_color = Color(0.29, 0.965, 0.149, 1)
+theme_override_constants/line_separation = 3
+theme_override_font_sizes/normal_font_size = 14
 bbcode_enabled = true
 scroll_following = true
 
-[node name="Input" type="LineEdit" parent="Root/Box" unique_id=869020294]
-visible = false
-custom_minimum_size = Vector2(640, 28)
+[node name="InputRow" type="HBoxContainer" parent="Root/Box"]
 layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 6
+
+[node name="Prompt" type="Label" parent="Root/Box/InputRow"]
+layout_mode = 2
+mouse_filter = 2
+theme_override_colors/font_color = Color(0.29, 0.965, 0.149, 1)
+theme_override_font_sizes/font_size = 15
+text = ">"
+
+[node name="Input" type="LineEdit" parent="Root/Box/InputRow" unique_id=869020294]
+visible = false
+custom_minimum_size = Vector2(0, 28)
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_colors/font_color = Color(0.29, 0.965, 0.149, 1)
+theme_override_colors/font_placeholder_color = Color(0.18, 0.62, 0.18, 0.7)
+theme_override_colors/caret_color = Color(0.29, 0.965, 0.149, 1)
+theme_override_colors/selection_color = Color(0.29, 0.965, 0.149, 0.22)
+theme_override_font_sizes/font_size = 14
 theme_override_styles/normal = SubResource("StyleBoxFlat_taaj5")
 theme_override_styles/focus = SubResource("StyleBoxFlat_1wksm")
 
