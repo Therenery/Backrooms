@@ -5266,21 +5266,35 @@ func _make_materials() -> void:
 	_mats["wall"] = _pbr(wi)
 	_mats["floor"] = _pbr(fi)
 	_mats["ceil"] = _pbr(ci)
+	# 建筑五金件改成带 albedo/normal/AO 的 PBR，代替原来的纯色塑料块。
+	# 这些几何走 Geom.Builder(want_tangents=false)，和 uv1_world_triplanar 是配套用法：
+	# 三平面在世界坐标取 UV，不需要网格切线；薄条（踢脚 0.12m）用小 tile_meters
+	# 才能在一根板上采到完整纹理，2 米平铺会退化成一块纯色。
 	if str(def.get("id", "")) == "L1":
-		# 可居区是仓库：踢脚、龙骨、门扇都偏冷灰的镀锌钢，不用 L0 的
-		# 暖木色。地面与墙仍由 level.gd 的材质钩子给。
-		_mats["trim"] = Geom.plain_material("chunk_trim_l1", Color(0.27, 0.28, 0.29), 0.80)
+		# 可居区是仓库：踢脚、门扇偏冷灰的镀锌钢。
+		_mats["trim"] = Geom.pbr_texture("green_metal_rust", 0.9, Color(0.66, 0.70, 0.74),
+			{"normal_scale": 0.5, "roughness": 0.85})
 		_mats["beam"] = Geom.plain_material("chunk_beam_l1", Color(0.38, 0.40, 0.42), 0.66)
-		_mats["door"] = Geom.plain_material("chunk_door_l1", Color(0.28, 0.30, 0.32), 0.58)
+		_mats["door"] = Geom.pbr_texture("green_metal_rust", 1.4, Color(0.70, 0.74, 0.78),
+			{"normal_scale": 0.6, "roughness": 0.80})
 	else:
-		_mats["trim"] = Geom.plain_material("chunk_trim_l0", Color(0.30, 0.27, 0.22), 0.86, 0.0)
+		# L0 暖木踢脚与木门。木纹贴图自带磨损，比纯色块耐看。
+		_mats["trim"] = Geom.pbr_texture("wood", 0.9, Color(0.72, 0.60, 0.42),
+			{"normal_scale": 0.5, "roughness": 0.88})
 		_mats["beam"] = Geom.plain_material("chunk_beam_l0", Color(0.66, 0.64, 0.58), 0.92)
-		_mats["door"] = Geom.plain_material("chunk_door_l0", Color(0.34, 0.23, 0.14), 0.72)
+		_mats["door"] = Geom.pbr_texture("wood", 1.4, Color(0.60, 0.42, 0.26),
+			{"normal_scale": 0.6, "roughness": 0.82})
+	# 黑洞（拱洞深处）必须保持纯黑，不能上贴图。
 	_mats["hole"] = Geom.plain_material("chunk_hole_l0", Color(0.025, 0.022, 0.018), 0.98)
-	_mats["steel"] = Geom.plain_material("chunk_steel", Color(0.33, 0.35, 0.37), 0.55)
+	_mats["steel"] = Geom.pbr_texture("metal", 1.2, Color(0.62, 0.66, 0.70),
+		{"normal_scale": 0.6, "roughness": 0.72})
 	_mats["cardboard"] = Geom.plain_material("chunk_cardboard", Color(0.42, 0.30, 0.17), 0.95)
-	_mats["pipe"] = Geom.plain_material("chunk_pipe", Color(0.19, 0.20, 0.21), 0.48)
-	_mats["partition"] = Geom.plain_material("chunk_partition", Color(0.52, 0.45, 0.32), 0.92)
+	# 管道是 L2 的标志性景物（Wikidot: "small pipes on the ceiling"），
+	# 用锈 metal 贴图加正常凹凸，暗处也有金属高光，不再是死灰塑料管。
+	_mats["pipe"] = Geom.pbr_texture("metal", 1.1, Color(0.52, 0.55, 0.58),
+		{"normal_scale": 0.7, "roughness": 0.70})
+	_mats["partition"] = Geom.pbr_texture("plaster", 1.6, Color(0.82, 0.76, 0.60),
+		{"normal_scale": 0.55, "roughness": 0.90})
 	_mats["fixture"] = _fixture_material()
 	# 灯盘的深色铝框：白灯盘必须有边框，否则和天花板的白色糊成一片。
 	_mats["fixture_frame"] = Geom.plain_material("chunk_fixture_frame",
