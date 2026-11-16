@@ -32,9 +32,41 @@ const STYLE_COLORS := {
 var glyphs := ""
 var leaf_mat: Material = null
 var frame_mat: Material = null
+## 出口线索：门楣上一块很小的冷色字，走近才淡入；外加每 4 秒一声门轴。
+## 不加光源——一层可能有几十扇门，光源会把光照预算吃光。
+var _cue: Label3D = null
+var _cue_cd := 0.0
+var _cue_tick := 0.0
+var _player: Node3D = null
+const CUE_M := 9.0
+const CUE_NEAR_M := 4.5
 
 func _ready() -> void:
 	add_to_group("exit_doors")
+	_ensure_cue()
+	_refresh_cue_text()
+
+## 门楣标记按需创建：apply_style() 可能在节点入树之前就被调用。
+func _ensure_cue() -> void:
+	if _cue != null and is_instance_valid(_cue):
+		return
+	_cue = Props.make_label3d("", 24, Color(0.62, 0.86, 0.74, 0.9))
+	_cue.name = "ExitCue"
+	_cue.position = Vector3(0, 2.35, 0)
+	_cue.outline_size = 6
+	_cue.outline_modulate = Color(0, 0, 0, 0.85)
+	_cue.visible = false
+	add_child(_cue)
+
+func _refresh_cue_text() -> void:
+	if _cue == null:
+		return
+	if target == "":
+		_cue.text = ""
+	elif Levels.get_def(target).size() > 0:
+		_cue.text = "▸ " + Levels.title_of(target)
+	else:
+		_cue.text = "▸ " + target
 
 ## 按 style 设门板颜色与标签。实例化后调一次。
 func apply_style(rng: RandomNumberGenerator = null) -> void:
@@ -65,10 +97,47 @@ func apply_style(rng: RandomNumberGenerator = null) -> void:
 		st.name = "StaffLabel"
 		st.position = Vector3(0, 2.2 * 0.62, -0.16 * 0.5 - 0.02)
 		add_child(st)
+	# 门楣出口标记：apply_style 可能早于 _ready，先建好再刷文案
+	_ensure_cue()
+	_refresh_cue_text()
+
+## 靠近出口时的线索：门楣字淡入 + 轻门轴声。频率压到 5Hz，
+## 一扇门每秒只做一次距离判断，几十扇门也不会变成负担。
+func _process(delta: float) -> void:
+	if _cue == null or not is_instance_valid(_cue):
+		return
+	if _player == null or not is_instance_valid(_player):
+		_player = get_tree().get_first_node_in_group("player")
+		if _player == null:
+			return
+	_cue_tick -= delta
+	if _cue_tick > 0.0:
+		return
+	_cue_tick = 0.2
+	var d := global_position.distance_to(_player.global_position)
+	var has_target := _cue.text != ""
+	if has_target and d < CUE_NEAR_M:
+		_cue.visible = true
+		# 越近越清楚，但封顶 0.92，别抢 HUD 的注意力
+		_cue.modulate.a = clampf(1.0 - d / CUE_NEAR_M, 0.30, 0.92)
+	else:
+		_cue.visible = false
+	if has_target and d < CUE_M:
+		_cue_cd -= 0.2
+		if _cue_cd <= 0.0:
+			_cue_cd = randf_range(3.6, 5.5)
+			var v := lerpf(-24.0, -13.0, clampf(1.0 - d / CUE_M, 0.0, 1.0))
+			Audio.play_world("world/creak_" + str(randi_range(1, 3)),
+				global_position + Vector3(0, 1.0, 0), v, randf_range(0.9, 1.05))
 
 func ilabel(_p) -> String:
 	if locked_key != "":
-		return L.t("interact_door") + " · " + L.t("interact_door_locked")
+		# 锁着的门直接说清要哪一层的钥匙：只写"需要层级钥匙"等于让玩家
+		# 回头把整层再翻一遍，是明确卡点。
+		var kn := Levels.title_of(locked_key)
+		if kn == "":
+			kn = locked_key
+		return L.t("interact_door") + " · " + L.tf("interact_door_locked_lv", [kn])
 	var t2 := L.t("interact_door")
 	if target != "" and Levels.get_def(target).size() > 0:
 		t2 += " → " + Levels.title_of(target)

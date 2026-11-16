@@ -39,6 +39,15 @@ func _process(_delta: float) -> bool:
 		var res := load(f)
 		if res == null or not (res is GDScript):
 			failed.append(f)
+			continue
+		# load() 对"被别的脚本 preload 过、但自己编译失败"的文件会返回一个
+		# 非 null 的 GDScript 缓存对象，光判 null 会漏报（实测 vhs_overlay.gd
+		# 解析失败时这里仍然 total 98 failed 0）。can_instantiate() 才是
+		# "这份源码到底能不能编译"的可靠判据：能编译为 true，语法错为 false。
+		# 注意不能用 reload()：--script 模式下 autoload 全局名未注册，
+		# core/*.gd 会全部误报。
+		if not (res as GDScript).can_instantiate():
+			failed.append(f)
 	print("---- syntax-only check ----")
 	print("total: ", files.size(), "  failed: ", failed.size())
 	for f in failed:

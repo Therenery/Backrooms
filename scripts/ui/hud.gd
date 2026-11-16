@@ -1032,8 +1032,9 @@ func _tick_goal_hint(delta: float) -> void:
 		d = p.global_position.distance_to(t.global_position)
 	# 16 米内显示信号强度，8 米内换成明确的"走进去"；两段都带迟滞。
 	if d <= GOAL_NEAR_M:
-		if goal_lbl.text != L.t("goal_near_tear"):
-			goal_lbl.text = "▸ " + L.t("goal_near_tear")
+		var near_text := "▸ " + L.t("goal_near_tear")
+		if goal_lbl.text != near_text:
+			goal_lbl.text = near_text
 		goal_lbl.modulate.a = 1.0
 		_goal_near = true
 	elif d <= GOAL_SIGNAL_M:
