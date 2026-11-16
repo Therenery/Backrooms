@@ -5288,21 +5288,28 @@ func _make_materials() -> void:
 		# 可居区是仓库：踢脚、门扇偏冷灰的镀锌钢。
 		_mats["trim"] = Geom.pbr_texture("green_metal_rust", 0.9, Color(0.66, 0.70, 0.74),
 			{"normal_scale": 0.5, "roughness": 0.85})
-		_mats["beam"] = Geom.plain_material("chunk_beam_l1", Color(0.38, 0.40, 0.42), 0.66)
+		_mats["beam"] = Geom.pbr_texture("metal", 1.1, Color(0.42, 0.44, 0.46),
+			{"normal_scale": 0.45, "roughness": 0.62, "metallic": 0.45})
 		_mats["door"] = Geom.pbr_texture("green_metal_rust", 1.4, Color(0.70, 0.74, 0.78),
 			{"normal_scale": 0.6, "roughness": 0.80})
 	else:
 		# L0 暖木踢脚与木门。木纹贴图自带磨损，比纯色块耐看。
 		_mats["trim"] = Geom.pbr_texture("wood", 0.9, Color(0.72, 0.60, 0.42),
 			{"normal_scale": 0.5, "roughness": 0.88})
-		_mats["beam"] = Geom.plain_material("chunk_beam_l0", Color(0.66, 0.64, 0.58), 0.92)
+		# 吊顶 T 型龙骨：刷漆钢条。纯色灰条在灯下是一根没有高光的塑料棍，
+		# 换成金属贴图后，只有 6 厘米宽的边条也能看到漆面颗粒和磨损。
+		_mats["beam"] = Geom.pbr_texture("metal", 1.1, Color(0.74, 0.73, 0.70),
+			{"normal_scale": 0.35, "roughness": 0.58, "metallic": 0.20})
 		_mats["door"] = Geom.pbr_texture("wood", 1.4, Color(0.60, 0.42, 0.26),
 			{"normal_scale": 0.6, "roughness": 0.82})
 	# 黑洞（拱洞深处）必须保持纯黑，不能上贴图。
 	_mats["hole"] = Geom.plain_material("chunk_hole_l0", Color(0.025, 0.022, 0.018), 0.98)
 	_mats["steel"] = Geom.pbr_texture("metal", 1.2, Color(0.62, 0.66, 0.70),
 		{"normal_scale": 0.6, "roughness": 0.72})
-	_mats["cardboard"] = Geom.plain_material("chunk_cardboard", Color(0.42, 0.30, 0.17), 0.95)
+	# 纸箱：瓦楞纸是压出纹路的木浆纸，用 L0 纸张贴图染成牛皮纸色，
+	# 比一块 0.42/0.30/0.17 的纯色方块多出纸纤维和压痕。
+	_mats["cardboard"] = Geom.pbr_texture("l0_paper", 0.55, Color(0.62, 0.46, 0.28),
+		{"normal_scale": 0.45, "roughness": 0.96, "metallic": 0.0})
 	# 管道是 L2 的标志性景物（Wikidot: "small pipes on the ceiling"），
 	# 用锈 metal 贴图加正常凹凸，暗处也有金属高光，不再是死灰塑料管。
 	_mats["pipe"] = Geom.pbr_texture("metal", 1.1, Color(0.52, 0.55, 0.58),
@@ -5311,8 +5318,9 @@ func _make_materials() -> void:
 		{"normal_scale": 0.55, "roughness": 0.90})
 	_mats["fixture"] = _fixture_material()
 	# 灯盘的深色铝框：白灯盘必须有边框，否则和天花板的白色糊成一片。
-	_mats["fixture_frame"] = Geom.plain_material("chunk_fixture_frame",
-		Color(0.20, 0.195, 0.19), 0.42, 0.55)
+	# 铝框是 2 厘米的窄条，纯色会退化成一条死灰线；金属贴图能留下漆面颗粒。
+	_mats["fixture_frame"] = Geom.pbr_texture("metal", 0.8, Color(0.24, 0.235, 0.23),
+		{"normal_scale": 0.4, "roughness": 0.50, "metallic": 0.35})
 	_mats["stain"] = _stain_material()
 
 func _pbr(info: Dictionary) -> Material:
@@ -5339,10 +5347,18 @@ func _fixture_material() -> StandardMaterial3D:
 
 func _stain_material() -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
-	m.albedo_color = Color(0.055, 0.050, 0.045, 0.30)
+	# 地面潮斑用离线烘焙的软边污渍贴图：纯色半透明面片是个硬边方块，
+	# 在低角度看过去像一块贴在地上的灰纸。贴图自带柔边，边缘才化得开。
+	var p := "res://assets/textures/decals/Leaking001/stain.png"
+	if ResourceLoader.exists(p):
+		m.albedo_texture = load(p)
+		m.albedo_color = Color(0.090, 0.078, 0.062, 0.55)
+	else:
+		m.albedo_color = Color(0.055, 0.050, 0.045, 0.30)
 	m.roughness = 0.28
 	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 	return m
 
 func _refresh_points() -> void:
