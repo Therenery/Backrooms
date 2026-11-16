@@ -512,6 +512,41 @@ def gen_low(idx: int) -> np.ndarray:
     return stereoize(x, rng, width=0.8, rt60=1.3)
 
 
+def gen_music(idx: int) -> np.ndarray:
+    """按层垫乐：120s 无缝循环，低频叠音 + 缓慢拍频 + 房间 IR。
+
+    生成 123s，末尾 3s 由 make_loop 等功率叠回开头，成品正好 120s。
+    """
+    key = "music/ambient_%d" % idx
+    rng = rng_for(key)
+    dur = 123.0
+    t = t_axis(dur)
+    if idx == 1:
+        # 低频压迫：41.2Hz 基频与 55/82.5/110Hz 叠音，缓慢起伏
+        parts = [(41.2, 0.90, 3), (55.0, 0.55, 2), (82.5, 0.35, 1), (110.0, 0.20, 2)]
+        air = bp(brown(len(t), rng), 30, 240) * 0.35
+    elif idx == 2:
+        # 金属嗡鸣：110Hz 基频 + 失谐上泛音，机房般的持续压迫
+        parts = [(110.0, 0.75, 5), (165.0, 0.35, 3), (220.0, 0.28, 4), (277.0, 0.12, 2)]
+        air = bp(pink(len(t), rng), 300, 3000) * 0.08
+    else:
+        # 空旷回响：稀疏低音 + 长混响，留给脚步与呼吸
+        parts = [(55.0, 0.55, 2), (110.0, 0.30, 1), (165.0, 0.18, 3), (220.0, 0.10, 2)]
+        air = bp(pink(len(t), rng), 100, 1600) * 0.12
+    x = np.zeros_like(t)
+    for f, a, lfo in parts:
+        ph = rng.uniform(0, 6.283)
+        mod = 0.62 + 0.38 * np.sin(2 * np.pi * (lfo / dur) * t + ph)
+        x += a * np.sin(2 * np.pi * f * t + ph) * mod
+    # 微失谐副本：两路差 0.05Hz，120s 内正好 6 个拍频周期
+    for f, a, _ in parts[:2]:
+        x += a * 0.35 * np.sin(2 * np.pi * (f + 0.05) * t + 1.7)
+    x += air
+    x = apply_room(x, rng, rt60=2.6, wet=0.42, predelay=0.03, damp=1800, size=2.0)
+    x = x[:len(t)]
+    return stereoize(x, rng, width=0.8, rt60=1.6)
+
+
 def gen_l6_waves() -> np.ndarray:
     """L6 导路：远处海浪。24s 循环，8s 一个涌。"""
     rng = rng_for("l6/guide_waves")
@@ -1066,6 +1101,93 @@ def gen_arc(idx: int) -> np.ndarray:
     return apply_room(x, rng, rt60=0.7, wet=0.3, damp=3000)
 
 
+def gen_event_scream() -> np.ndarray:
+    """惨叫：声门脉冲从 640Hz 滑到 380Hz，叠颤音、破音噪声与走廊混响。"""
+    rng = rng_for("event/scream_1")
+    dur = 2.1
+    n = int(dur * SR)
+    t = np.arange(n) / SR
+    src = glottal(dur, rng, 640.0, 380.0, jitter=0.035, sub=0.18)
+    voice = formants(src, [(820, 3.8, 1.0), (1180, 5.0, 0.62), (2900, 7.0, 0.28)])
+    voice *= 0.82 + 0.18 * np.sin(2 * np.pi * 6.4 * t)
+    voice *= env_exp(n, 0.04, 0.75)
+    # 喊到破音时喉部会带出宽带噪声
+    rasp = bp(white(n, rng), 500, 5200) * env_exp(n, 0.02, 0.55) * 0.30
+    x = np.tanh((voice * 0.9 + rasp) * 1.7) * 0.75
+    x *= np.clip((dur - t) / 0.18, 0.0, 1.0)
+    return apply_room(x, rng, rt60=1.2, wet=0.34, predelay=0.016, damp=2600)
+
+
+def gen_event_drag() -> np.ndarray:
+    """拖行：3.1Hz 的沉重摩擦涌 + 布料刮地 + 每次拖动到底的闷响。"""
+    rng = rng_for("event/drag_1")
+    dur = 1.8
+    n = int(dur * SR)
+    t = np.arange(n) / SR
+    swell = (0.5 + 0.5 * np.sin(2 * np.pi * 3.1 * t - 1.2)) ** 2
+    scrape = bp(stick_slip(dur, rng, 70.0, 150.0, 0.55), 350, 5200)
+    cloth = bp(pink(n, rng), 900, 6000) * (0.35 + 0.65 * swell)
+    body = lp(white(n, rng), 260) * swell * 0.55
+    x = scrape * 0.55 + cloth * 0.25 + body
+    for k in range(5):
+        m = int(0.22 * SR)
+        thud = modal(m, [(58, 0.10, 0.7), (96, 0.06, 0.3)], rng)
+        thud += lp(white(m, rng), 240) * env_exp(m, 0.002, 0.05) * 0.5
+        add_at(x, thud, 0.10 + k * 0.323, 0.55)
+    return apply_room(x, rng, rt60=0.8, wet=0.26, damp=2400)
+
+
+def gen_event_thump() -> np.ndarray:
+    """重物落地：52Hz 主体 + 宽带冲击 + 两次墙面短反射。"""
+    rng = rng_for("event/thump_1")
+    dur = 0.95
+    n = int(dur * SR)
+    x = modal(n, [(52, 0.20, 1.0), (104, 0.13, 0.45), (176, 0.08, 0.22),
+                  (310, 0.05, 0.10)], rng)
+    x += lp(white(n, rng), 420) * env_exp(n, 0.0015, 0.045) * 0.65
+    x += hp(white(n, rng), 1800) * env_exp(n, 0.0008, 0.010) * 0.25
+    add_at(x, x[:int(0.35 * SR)] * 0.28, 0.17, 1.0)
+    add_at(x, x[:int(0.25 * SR)] * 0.14, 0.33, 1.0)
+    return apply_room(x, rng, rt60=0.55, wet=0.22, damp=2000)
+
+
+def gen_event_cry() -> np.ndarray:
+    """抽泣：430Hz 颤音 + 1.35Hz 抽泣包络 + 鼻音共振峰 + 吸气声。"""
+    rng = rng_for("event/cry_1")
+    dur = 2.9
+    n = int(dur * SR)
+    t = np.arange(n) / SR
+    src = glottal(dur, rng, 470.0, 410.0, jitter=0.04, sub=0.12)
+    voice = formants(src, [(430, 4.5, 1.0), (920, 6.0, 0.5), (2400, 8.0, 0.2)])
+    sob = (0.5 + 0.5 * np.sin(2 * np.pi * 1.35 * t - 1.9)) ** 2
+    voice *= 0.35 + 0.65 * sob
+    voice *= 0.80 + 0.20 * np.sin(2 * np.pi * 5.6 * t)
+    voice *= env_exp(n, 0.08, 1.3)
+    sniff = bp(white(n, rng), 700, 4800) * (0.35 + 0.65 * sob) * 0.08
+    x = voice * 0.85 + sniff
+    x *= np.clip((dur - t) / 0.25, 0.0, 1.0)
+    return apply_room(x, rng, rt60=0.7, wet=0.22, damp=3000)
+
+
+def gen_event_phone() -> np.ndarray:
+    """老式电话铃：440+480Hz 双音，0.95s 周期响两次，带铃锤瞬态。"""
+    rng = rng_for("event/phone_1")
+    dur = 2.34
+    n = int(dur * SR)
+    x = np.zeros(n)
+    for k in range(2):
+        m = int(0.72 * SR)
+        tt = np.arange(m) / SR
+        ring = (np.sin(2 * np.pi * 440 * tt) + np.sin(2 * np.pi * 480 * tt)) * 0.5
+        ring *= 0.65 + 0.35 * np.sin(2 * np.pi * 20 * tt)
+        bell = modal(m, [(880, 0.30, 0.25), (1320, 0.20, 0.15), (1760, 0.12, 0.08)], rng)
+        hit = (ring * 0.55 + bell) * env_exp(m, 0.004, 0.22)
+        add_at(x, hit, 0.12 + k * 0.95, 0.9)
+    x += bp(white(n, rng), 200, 3000) * 0.02
+    return apply_room(x, rng, rt60=0.9, wet=0.28, damp=3000)
+
+
+
 def gen_l6_scuttle() -> np.ndarray:
     rng = rng_for("l6/scuttle_1")
     n = int(1.1 * SR)
@@ -1101,6 +1223,10 @@ def build_all() -> list[tuple[str, callable]]:
         jobs.append(("amb/drone_%d" % i, (lambda i=i: (gen_drone(i), True, 1.5))))
     for i in (1, 2, 3):
         jobs.append(("amb/low_%d" % i, (lambda i=i: (gen_low(i), True, 1.5))))
+
+    for i in (1, 2, 3):
+        jobs.append(("music/ambient_%d" % i,
+                     (lambda i=i: (gen_music(i), True, 3.0))))
 
     for surf in ("carpet", "concrete", "metal", "water", "wood", "grass", "snow"):
         for i in range(6):
@@ -1177,6 +1303,11 @@ def build_all() -> list[tuple[str, callable]]:
 
     for i in range(3):
         jobs.append(("event/arc_%d" % (i + 1), (lambda i=i: (gen_arc(i), False, 0))))
+    jobs.append(("event/scream_1", lambda: (gen_event_scream(), False, 0)))
+    jobs.append(("event/drag_1", lambda: (gen_event_drag(), False, 0)))
+    jobs.append(("event/thump_1", lambda: (gen_event_thump(), False, 0)))
+    jobs.append(("event/cry_1", lambda: (gen_event_cry(), False, 0)))
+    jobs.append(("event/phone_1", lambda: (gen_event_phone(), False, 0)))
 
     jobs.append(("l6/guide_waves", lambda: (gen_l6_waves(), True, 1.5)))
     jobs.append(("l6/wall_friction", lambda: (gen_l6_friction(), True, 0.6)))
