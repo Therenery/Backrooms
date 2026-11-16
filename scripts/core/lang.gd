@@ -610,6 +610,7 @@ const STRINGS := {
 	# 靠近切出点 8 米内会临时换成 goal_near_tear。
 	"goal_default": ["找闪动暗块或门", "Find the flicker or a door"],
 	"goal_near_tear": ["走进切出点", "Walk into the tear"],
+	"goal_signal": ["信号 %d%% · 循着杂音走", "Signal %d%% · Follow the noise"],
 	"goal_L0": ["找闪动暗块", "Find the flicker"],
 	"goal_L0A": ["找舱门离开空间站", "Find the airlock out"],
 	"goal_L0B": ["穿过剥落墙找门", "Find the door past the peeling walls"],

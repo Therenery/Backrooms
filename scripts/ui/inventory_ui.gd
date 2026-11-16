@@ -117,7 +117,7 @@ func _build() -> void:
 	# 底色换成更实的一层，不再靠 INK_SOFT 半透明；1px 内建描边清掉，改由 1.5px 自绘外框
 	var sb := wrap.get_theme_stylebox("panel") as StyleBoxFlat
 	if sb != null:
-		sb.bg_color = Color(0.085, 0.085, 0.092, 0.97)
+		sb.bg_color = Color(0.042, 0.050, 0.049, 0.97)
 		sb.set_border_width_all(0)
 		sb.content_margin_top = 16
 		sb.content_margin_bottom = 16
@@ -133,9 +133,11 @@ func _build() -> void:
 	root.add_theme_constant_override("separation", 6)
 	wrap.add_child(root)
 
-	title_ref = _make_label("", 24, MenuStyle.GOLD)
+	title_ref = _make_label("", 24, MenuStyle.SIGNAL)
 	title_ref.name = "Title"
+	root.add_child(MenuStyle.make_eyebrow("M.E.G. FIELD INVENTORY  ·  MANIFEST"))
 	root.add_child(title_ref)
+	root.add_child(MenuStyle.make_rule(760, MenuStyle.SIGNAL_DIM))
 
 	var cols := HBoxContainer.new()
 	cols.name = "Cols"
@@ -328,6 +330,8 @@ func _build() -> void:
 	cursor_lbl.add_theme_color_override("font_color", MenuStyle.GOLD)
 	cursor_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(cursor_lbl)
+	# 终端扫描线：压在面板上、鼠标层之下，纯装饰
+	MenuStyle.add_scanlines(panel, 0.12)
 
 func _make_label(text: String, size: int, col: Color) -> Label:
 	var l := Label.new()
@@ -1042,7 +1046,7 @@ class BodyFigure:
 	extends Control
 	const MS := preload("res://scripts/ui/menu_style.gd")
 	## 剪影填充：比面板底色暖一档的中性色，靠 GOLD_DIM 描边从暗底里分层
-	const FILL := Color(0.16, 0.15, 0.14)
+	const FILL := Color(0.11, 0.13, 0.125)
 
 	func _draw() -> void:
 		# 腿和脚先画，腿根由躯干盖住
@@ -1127,9 +1131,9 @@ class CellView:
 
 	func _draw() -> void:
 		var r := Rect2(Vector2.ZERO, size)
-		# 空槽用更暖的实底，装了东西的一格稍微再实一点
-		var bg := Color(0.11, 0.10, 0.09, 0.86) if not cell_data.is_empty() \
-			else Color(0.11, 0.10, 0.09, 0.72)
+		# 空槽用更冷、更透的底；装了东西的一格稍微再实一点
+		var bg := Color(0.055, 0.066, 0.064, 0.90) if not cell_data.is_empty() \
+			else Color(0.055, 0.066, 0.064, 0.70)
 		draw_rect(r, bg)
 		if hover:
 			draw_rect(r, MS.GOLD, false, 2.0)

@@ -30,6 +30,25 @@ func _ready() -> void:
 func _bind_scene() -> void:
 	panel = $Panel
 	box_ref = $Panel/Scroll/Box
+	# 磨砂档案底板：设置内容直接压在菜单画面上会花，垫一层冷黑玻璃
+	var card := PanelContainer.new()
+	card.name = "Card"
+	card.position = Vector2(280, 44)
+	card.size = Vector2(720, 632)
+	card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	MenuStyle.apply_panel(card)
+	var sb := card.get_theme_stylebox("panel") as StyleBoxFlat
+	if sb != null:
+		sb.bg_color = Color(0.030, 0.038, 0.037, 0.86)
+		sb.border_color = Color(MenuStyle.LINE.r, MenuStyle.LINE.g, MenuStyle.LINE.b, 0.40)
+		sb.shadow_size = 22
+		sb.shadow_color = Color(0, 0, 0, 0.55)
+	panel.add_child(card)
+	panel.move_child(card, 1)
+	MenuStyle.add_frost(card, 0.6)
+	MenuStyle.apply_scroll($Panel/Scroll)
+	# 扫描线压在最上面，像终端屏幕；不挡输入
+	MenuStyle.add_scanlines(panel, 0.16)
 
 func _build() -> void:
 	panel = Control.new()
@@ -131,7 +150,13 @@ func _slider_row(label: String, vmin: float, vmax: float, val: float, cb: Callab
 func _rebuild(box: VBoxContainer) -> void:
 	for c in box.get_children():
 		c.queue_free()
-	box.add_child(_sec(L.t("menu_settings")))
+	# 页眉：终端编号 + 大标题 + 发丝线
+	box.add_child(MenuStyle.make_eyebrow("M.E.G. FIELD TERMINAL  ·  CONFIG"))
+	var head := MenuStyle.make_title(L.t("menu_settings"), 32)
+	head.name = "Head"
+	box.add_child(head)
+	box.add_child(MenuStyle.make_rule(600))
+	box.add_child(_sec(L.t("set_general")))
 
 	# 语言
 	var lang_row := HBoxContainer.new()
@@ -140,6 +165,7 @@ func _rebuild(box: VBoxContainer) -> void:
 	ll.custom_minimum_size = Vector2(200, 0)
 	lang_row.add_child(ll)
 	var lang := OptionButton.new()
+	MenuStyle.apply_option(lang)
 	lang.add_item(L.t("ui_lang_zh"))
 	lang.add_item("English")
 	lang.selected = 0 if Settings.language == "zh" else 1
@@ -181,6 +207,7 @@ func _rebuild(box: VBoxContainer) -> void:
 		Audio.set_bus_db("UI", linear_to_db(maxf(x, 0.0001)))))
 	# 阴影
 	var sh := CheckBox.new()
+	MenuStyle.apply_check(sh)
 	sh.text = L.t("set_shadows")
 	sh.button_pressed = Settings.shadows
 	sh.toggled.connect(func(on):
@@ -189,6 +216,7 @@ func _rebuild(box: VBoxContainer) -> void:
 	box.add_child(sh)
 	# 后处理（颗粒 + 暗角）。默认开，关掉只是画面更干净，帧率几乎不变。
 	var pf := CheckBox.new()
+	MenuStyle.apply_check(pf)
 	pf.text = L.t("set_post_fx")
 	pf.button_pressed = Settings.post_fx
 	pf.toggled.connect(func(on):
@@ -200,6 +228,7 @@ func _rebuild(box: VBoxContainer) -> void:
 	# 持久化在 user://fx.cfg，由 sanity_fx 节点自己管——settings.gd 的
 	# save_cfg 是整文件重写，这里不往 settings.cfg 里塞自建 key。
 	var sf := CheckBox.new()
+	MenuStyle.apply_check(sf)
 	sf.text = L.t("set_sanity_fx")
 	sf.button_pressed = _sanity_fx_enabled()
 	sf.toggled.connect(func(on):
@@ -216,6 +245,7 @@ func _rebuild(box: VBoxContainer) -> void:
 	box.add_child(sf)
 	# 新手引导：关掉以后不再弹三段式引导
 	var tu := CheckBox.new()
+	MenuStyle.apply_check(tu)
 	tu.text = L.t("set_tutorial")
 	tu.button_pressed = Settings.tutorial
 	tu.toggled.connect(func(on):
@@ -224,6 +254,7 @@ func _rebuild(box: VBoxContainer) -> void:
 	box.add_child(tu)
 	# 字幕（无障碍）：默认关；关闭时 SubtitleFeed 不建任何节点
 	var sub := CheckBox.new()
+	MenuStyle.apply_check(sub)
 	sub.text = L.t("set_subtitles")
 	sub.button_pressed = Settings.subtitles
 	sub.tooltip_text = L.t("set_subtitles_hint")
@@ -242,6 +273,8 @@ func _rebuild(box: VBoxContainer) -> void:
 		var l2 := Label.new()
 		l2.text = L.t("act_" + a)
 		l2.custom_minimum_size = Vector2(280, 0)
+		l2.add_theme_font_size_override("font_size", 13)
+		l2.add_theme_color_override("font_color", MenuStyle.BODY)
 		row.add_child(l2)
 		var b := Button.new()
 		b.text = Settings.bind_text(a)
@@ -317,3 +350,10 @@ func close_settings() -> void:
 	Settings.save_cfg()
 	if from_where == "pause":
 		get_tree().call_group("game", "resume")
+
+## 强制收起，不触发"回游戏"也不存档。
+## 给 menus.hide_all() / 死亡 / 鸣谢用：这几处要把所有面板一起关掉，
+## 如果这里还留着一层设置，死亡界面就会被整块盖住，按键全落在设置页上。
+func dismiss() -> void:
+	visible = false
+	capture_action = ""
