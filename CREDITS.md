@@ -66,9 +66,7 @@
 | 沥青 | `worn_asphalt` | [Poly Haven](https://polyhaven.com/a/worn_asphalt) | CC0 1.0 |
 | 木饰面 | `dark_wooden_planks` | [Poly Haven](https://polyhaven.com/a/dark_wooden_planks) | CC0 1.0 |
 | 办公墙 | `painted_plaster_wall` | [Poly Haven](https://polyhaven.com/a/painted_plaster_wall) | CC0 1.0 |
-| L0 壁纸 | `Wallpaper002C`（霉斑木屑纸壁纸） | [ambientCG](https://ambientcg.com/a/Wallpaper002C) | CC0 1.0 |
-| L0 地毯 | `Carpet011`（浅黄圈绒毯） | [ambientCG](https://ambientcg.com/a/Carpet011) | CC0 1.0 |
-| L0 吊顶 | `OfficeCeiling003`（办公室矿棉板） | [ambientCG](https://ambientcg.com/a/OfficeCeiling003) | CC0 1.0 |
+| L0 壁纸 / 地毯 / 吊顶 | 程序化生成 `l0_wallpaper` / `l0_carpet` / `l0_ceiling`（`tools/gen_l0_textures.py`，固定种子） | 本工程 | 自有 |
 | 木地板 / 木门 / 木踢脚 | `wood_floor`（取自 Poly Haven `wooden_table` 模型的贴图，重命名后复用） | [Poly Haven](https://polyhaven.com/models) | CC0 1.0 |
 
 下载方式：`tools/fetch_textures.gd`。
