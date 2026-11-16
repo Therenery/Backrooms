@@ -45,8 +45,10 @@ func _process(_delta: float) -> bool:
 		if k < ids.size():
 			var id: String = str(ids[k])
 			pl.give(id, 3)
+			# 新背包按扁平下标访问：把待测物品放进快捷栏第一格再选中。
+			pl.set_flat_item(0, {"id": id, "n": 3, "meta": {}})
 			pl.hot = 0
-			pl.inv[27] = {"id": id, "n": 3, "meta": {}}
+			pl.inv_updated()
 			pl.use_held(false)
 			pl.use_held(true)
 			pl.drop_held()
@@ -64,7 +66,8 @@ func _process(_delta: float) -> bool:
 			pl.hurt(5.0, "smoke")
 			pl.flash.visible = true
 			pl.hot = 0
-			pl.inv[27] = {"id": "flashlight", "n": 1, "meta": {}}
+			pl.set_flat_item(0, {"id": "flashlight", "n": 1, "meta": {}})
+			pl.inv_updated()
 			pl.use_held(false)
 		if k > ids.size() + 2:
 			stage = 2

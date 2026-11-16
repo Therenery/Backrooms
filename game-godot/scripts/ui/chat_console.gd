@@ -1,5 +1,9 @@
 extends CanvasLayer
-## 聊天框 + 命令终端（MC 风格）。
+## 聊天框 + 命令终端（绿色显像管 CRT 风格）。
+##
+## 外观：墨绿黑玻璃底、磷光绿细边框与读数、横向扫描线、四角暗角，
+## 顶部一条 M.E.G. 电台状态栏，输入行带 > 提示符。
+## 系统提示走暗绿/琥珀，玩家消息走亮磷光绿。
 ##
 ## 按键：T 打开（键位可在设置里改）。打开后：
 ##   Enter    发送
@@ -19,7 +23,26 @@ extends CanvasLayer
 ##   /tp @s L4 ~ ~5 ~         → 相对坐标
 ##   /tp @a L5                → 所有人传到 L5
 
+const MenuStyle := preload("res://scripts/ui/menu_style.gd")
+
 const MAX_LOG := 400
+
+## ---- CRT 显像管配色 ----
+## 玻璃底 #040B06（90% 不透明），主文字/细边框 #4AF626 / #2E9E2E，
+## 系统提示暗绿或琥珀，玩家消息用亮磷光绿。
+const GLASS := Color(0.016, 0.043, 0.024, 0.90)
+const GLASS_SOFT := Color(0.010, 0.030, 0.016, 0.94)
+const PHOSPHOR := Color(0.290, 0.965, 0.149)       # #4AF626
+const PHOSPHOR_DIM := Color(0.180, 0.620, 0.180)   # #2E9E2E
+
+const SYS_COL := "#2E9E2E"
+const SYS_SOFT := "#43B843"
+const OK_COL := "#6BFF4A"
+const ERR_COL := "#E0703A"
+const WARN_COL := "#D9A03A"
+const PLAYER_COL := "#4AF626"
+
+const STATUS_TEXT := "M.E.G. RADIO / TTY0 · LINK OK"
 
 ## 命令定义：名字 -> {usage, desc, args(补全类型)}
 var CMDS: Dictionary:
@@ -47,12 +70,6 @@ var CMDS: Dictionary:
 			"lang": {"usage": "/lang <zh|en>", "args": "lang"},
 		}
 
-const SEL_COL := "#8fd0ff"
-const SYS_COL := "#cccccc"
-const OK_COL := "#a0d0a0"
-const ERR_COL := "#e08a8a"
-const WARN_COL := "#e0c080"
-
 const ROWS := 9          # 提示最多显示几行
 const PANEL_W := 640.0
 const LINE_H := 24.0
@@ -61,6 +78,9 @@ const LOG_LINES := 12    # 打开时日志显示多少行
 var box: VBoxContainer
 var panel: PanelContainer
 var log: RichTextLabel
+var status: Label
+var input_row: HBoxContainer
+var prompt: Label
 var input: LineEdit
 var sug_panel: PanelContainer
 var sug_box: VBoxContainer
@@ -70,6 +90,9 @@ var history: Array = []
 var hist_idx := -1
 var _sug_items: Array = []
 var _sug_sel := 0
+var _crt_font: Font = null
+
+static var _vig_tex: Texture2D = null
 
 func _ready() -> void:
 	add_to_group("ui")
@@ -98,11 +121,15 @@ func _bind_scene() -> void:
 	box = $Root/Box
 	panel = $Root/Box/Panel
 	log = $Root/Box/Panel/Log
-	input = $Root/Box/Input
+	status = $Root/Box/StatusBar/Status
+	input_row = $Root/Box/InputRow
+	prompt = $Root/Box/InputRow/Prompt
+	input = $Root/Box/InputRow/Input
 	sug_panel = $Root/SugPanel
 	sug_box = $Root/SugPanel/SugBox
 	input.text_submitted.connect(_on_submit)
 	input.text_changed.connect(_on_text_changed)
+	_apply_crt()
 	_layout()
 	get_viewport().size_changed.connect(_layout)
 
@@ -121,18 +148,38 @@ func _build() -> void:
 	box.add_theme_constant_override("separation", 4)
 	root.add_child(box)
 
-	# 日志：半透明深底，靠左下
+	# 顶部终端状态栏
+	var sb := PanelContainer.new()
+	sb.name = "StatusBar"
+	sb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var stb := StyleBoxFlat.new()
+	stb.bg_color = GLASS_SOFT
+	stb.border_color = Color(PHOSPHOR_DIM.r, PHOSPHOR_DIM.g, PHOSPHOR_DIM.b, 0.55)
+	stb.border_width_bottom = 1
+	stb.content_margin_left = 10
+	stb.content_margin_right = 10
+	stb.content_margin_top = 4
+	stb.content_margin_bottom = 3
+	sb.add_theme_stylebox_override("panel", stb)
+	box.add_child(sb)
+	status = Label.new()
+	status.name = "Status"
+	status.text = STATUS_TEXT
+	status.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	sb.add_child(status)
+
+	# 日志：墨绿黑显像管玻璃，靠左下
 	panel = PanelContainer.new()
 	panel.name = "Panel"
 	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var psb := StyleBoxFlat.new()
-	psb.bg_color = Color(0, 0, 0, 0.55)
-	psb.content_margin_left = 10
-	psb.content_margin_right = 10
-	psb.content_margin_top = 6
-	psb.content_margin_bottom = 6
-	psb.corner_radius_top_left = 3
-	psb.corner_radius_top_right = 3
+	psb.bg_color = GLASS
+	psb.border_color = Color(PHOSPHOR_DIM.r, PHOSPHOR_DIM.g, PHOSPHOR_DIM.b, 0.45)
+	psb.set_border_width_all(1)
+	psb.content_margin_left = 12
+	psb.content_margin_right = 12
+	psb.content_margin_top = 8
+	psb.content_margin_bottom = 8
 	panel.add_theme_stylebox_override("panel", psb)
 	box.add_child(panel)
 
@@ -147,16 +194,31 @@ func _build() -> void:
 	log.focus_mode = Control.FOCUS_NONE
 	panel.add_child(log)
 
-	# 输入行
+	# 输入行：> 提示符 + 等宽输入框
+	input_row = HBoxContainer.new()
+	input_row.name = "InputRow"
+	input_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	input_row.add_theme_constant_override("separation", 6)
+	box.add_child(input_row)
+
+	prompt = Label.new()
+	prompt.name = "Prompt"
+	prompt.text = ">"
+	prompt.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	input_row.add_child(prompt)
+
 	input = LineEdit.new()
 	input.name = "Input"
 	input.placeholder_text = L.t("chat_hint_mc")
-	input.custom_minimum_size = Vector2(PANEL_W, 28)
+	input.custom_minimum_size = Vector2(0, 28)
+	input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	input.mouse_filter = Control.MOUSE_FILTER_STOP
 	input.visible = false
-	input.add_theme_stylebox_override("normal", _input_style(Color(0, 0, 0, 0.6)))
-	input.add_theme_stylebox_override("focus", _input_style(Color(0, 0, 0, 0.72)))
-	box.add_child(input)
+	input.add_theme_stylebox_override("normal", _input_style(GLASS_SOFT,
+		Color(PHOSPHOR_DIM.r, PHOSPHOR_DIM.g, PHOSPHOR_DIM.b, 0.45)))
+	input.add_theme_stylebox_override("focus", _input_style(GLASS_SOFT,
+		Color(PHOSPHOR.r, PHOSPHOR.g, PHOSPHOR.b, 0.85)))
+	input_row.add_child(input)
 	input.text_submitted.connect(_on_submit)
 	input.text_changed.connect(_on_text_changed)
 
@@ -165,16 +227,13 @@ func _build() -> void:
 	sug_panel.name = "SugPanel"
 	sug_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var ssb := StyleBoxFlat.new()
-	ssb.bg_color = Color(0.05, 0.05, 0.06, 0.92)
-	ssb.border_color = Color(0.35, 0.35, 0.4)
-	ssb.border_width_left = 1
-	ssb.border_width_right = 1
-	ssb.border_width_top = 1
-	ssb.border_width_bottom = 1
+	ssb.bg_color = Color(0.010, 0.030, 0.016, 0.96)
+	ssb.border_color = Color(PHOSPHOR_DIM.r, PHOSPHOR_DIM.g, PHOSPHOR_DIM.b, 0.55)
+	ssb.set_border_width_all(1)
 	ssb.content_margin_left = 8
 	ssb.content_margin_right = 8
-	ssb.content_margin_top = 4
-	ssb.content_margin_bottom = 4
+	ssb.content_margin_top = 5
+	ssb.content_margin_bottom = 5
 	sug_panel.add_theme_stylebox_override("panel", ssb)
 	sug_panel.visible = false
 	# 提示面板单独挂在一个容器上，显示时摆到输入框**上方**，
@@ -185,17 +244,111 @@ func _build() -> void:
 	sug_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	sug_panel.add_child(sug_box)
 
+	_apply_crt()
 	_layout()
 	get_viewport().size_changed.connect(_layout)
 
-func _input_style(bg: Color) -> StyleBoxFlat:
+func _input_style(bg: Color, border: Color) -> StyleBoxFlat:
 	var s := StyleBoxFlat.new()
 	s.bg_color = bg
-	s.content_margin_left = 8
-	s.content_margin_right = 8
-	s.corner_radius_bottom_left = 3
-	s.corner_radius_bottom_right = 3
+	s.border_color = border
+	s.set_border_width_all(1)
+	s.content_margin_left = 10
+	s.content_margin_right = 10
+	s.content_margin_top = 5
+	s.content_margin_bottom = 5
 	return s
+
+## 终端等宽字体：JetBrains Mono 打底，CJK 走 Noto 回退。
+## 聊天正文有中文，只用等宽字体不挂回退会缺字。
+func _terminal_font() -> Font:
+	if _crt_font != null:
+		return _crt_font
+	var mono := MenuStyle.mono_font(400)
+	if mono == null:
+		return null
+	var fv := FontVariation.new()
+	fv.base_font = mono
+	var cjk := MenuStyle.system_font(400)
+	if cjk != null:
+		var fb: Array[Font] = [cjk]
+		fv.fallbacks = fb
+	_crt_font = fv
+	return _crt_font
+
+## 扫描线与内发光暗角：复用 menu_style 的扫描线贴图，
+## 暗角用径向渐变把四角压暗，让玻璃底有显像管的曲面感。
+func _apply_crt() -> void:
+	var f := _terminal_font()
+	if f != null:
+		log.add_theme_font_override("normal_font", f)
+		log.add_theme_font_override("bold_font", f)
+		log.add_theme_font_override("italics_font", f)
+		log.add_theme_font_override("bold_italics_font", f)
+		log.add_theme_font_override("mono_font", f)
+		input.add_theme_font_override("font", f)
+		status.add_theme_font_override("font", f)
+		prompt.add_theme_font_override("font", f)
+	log.add_theme_font_size_override("normal_font_size", 14)
+	log.add_theme_constant_override("line_separation", 3)
+	log.add_theme_color_override("default_color", PHOSPHOR)
+	input.add_theme_font_size_override("font_size", 14)
+	input.add_theme_color_override("font_color", PHOSPHOR)
+	input.add_theme_color_override("font_placeholder_color",
+		Color(PHOSPHOR_DIM.r, PHOSPHOR_DIM.g, PHOSPHOR_DIM.b, 0.70))
+	input.add_theme_color_override("caret_color", PHOSPHOR)
+	input.add_theme_color_override("selection_color",
+		Color(PHOSPHOR.r, PHOSPHOR.g, PHOSPHOR.b, 0.22))
+	status.add_theme_font_size_override("font_size", 10)
+	status.add_theme_color_override("font_color",
+		Color(PHOSPHOR_DIM.r, PHOSPHOR_DIM.g, PHOSPHOR_DIM.b, 0.90))
+	prompt.add_theme_font_size_override("font_size", 15)
+	prompt.add_theme_color_override("font_color", PHOSPHOR)
+	# 日志滚动条：细轨 + 磷光绿滑块，别让默认灰块破坏显像管质感
+	var vb := log.get_v_scroll_bar()
+	if vb != null:
+		var track := StyleBoxFlat.new()
+		track.bg_color = Color(0.010, 0.030, 0.016, 0.55)
+		var grab := StyleBoxFlat.new()
+		grab.bg_color = Color(PHOSPHOR_DIM.r, PHOSPHOR_DIM.g, PHOSPHOR_DIM.b, 0.45)
+		var grab_hi := grab.duplicate() as StyleBoxFlat
+		grab_hi.bg_color = Color(PHOSPHOR.r, PHOSPHOR.g, PHOSPHOR.b, 0.75)
+		vb.custom_minimum_size = Vector2(5, 0)
+		vb.add_theme_stylebox_override("scroll", track)
+		vb.add_theme_stylebox_override("grabber", grab)
+		vb.add_theme_stylebox_override("grabber_highlight", grab_hi)
+		vb.add_theme_stylebox_override("grabber_pressed", grab_hi)
+	if not panel.has_node("Scanlines"):
+		MenuStyle.add_scanlines(panel, 0.55)
+	if not panel.has_node("Vignette"):
+		var vig := TextureRect.new()
+		vig.name = "Vignette"
+		vig.texture = _vignette_texture()
+		vig.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		vig.stretch_mode = TextureRect.STRETCH_SCALE
+		vig.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		vig.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		panel.add_child(vig)
+
+static func _vignette_texture() -> Texture2D:
+	if _vig_tex != null:
+		return _vig_tex
+	var g := Gradient.new()
+	g.offsets = PackedFloat32Array([0.0, 0.62, 1.0])
+	g.colors = PackedColorArray([
+		Color(0, 0, 0, 0),
+		Color(0.010, 0.050, 0.024, 0.08),
+		Color(0.0, 0.015, 0.006, 0.55),
+	])
+	var t := GradientTexture2D.new()
+	t.gradient = g
+	t.fill = GradientTexture2D.FILL_RADIAL
+	t.fill_from = Vector2(0.5, 0.5)
+	t.fill_to = Vector2(1.0, 0.5)
+	t.width = 256
+	t.height = 256
+	_vig_tex = t
+	return _vig_tex
 
 func _layout() -> void:
 	var vp := get_viewport().get_visible_rect().size
@@ -223,6 +376,7 @@ func open() -> void:
 	# 关闭态整块根容器是隐藏的（见 close()），打开时要先放出来
 	box.visible = true
 	input.placeholder_text = L.t("chat_hint_mc")
+	input_row.visible = true
 	input.visible = true
 	log.custom_minimum_size.y = LOG_LINES * LINE_H
 	_relayout()
@@ -234,6 +388,7 @@ func open() -> void:
 
 func close() -> void:
 	open_state = false
+	input_row.visible = false
 	input.visible = false
 	input.text = ""
 	sug_panel.visible = false
@@ -262,8 +417,12 @@ func close_all() -> void:
 # ---------------------------------------------------------------- 消息
 
 func _on_chat(from_name: String, text: String) -> void:
+	player_line(from_name, text)
+
+## 玩家消息：名字压暗一档，正文用亮磷光绿，和系统提示分开。
+func player_line(from_name: String, text: String) -> void:
 	# 玩家名同样是用户输入，不转义的话 [b] 之类会吃掉后面的消息
-	add_line("[color=" + SEL_COL + "]<" + _esc(from_name) + ">[/color] " + _esc(text))
+	add_line("[color=" + SYS_COL + "]<" + _esc(from_name) + ">[/color] [color=" + PLAYER_COL + "]" + _esc(text) + "[/color]")
 
 static func _esc(t: String) -> String:
 	return t.replace("[", "[lb]")
@@ -302,10 +461,10 @@ func _on_submit(text: String) -> void:
 	if text.begins_with("/"):
 		exec_command(text.substr(1))
 	elif Net.connected:
-		sys("<" + Net.my_name + "> " + text, SEL_COL)
+		player_line(Net.my_name, text)
 		Net.rpc("_chat", text)
 	else:
-		sys("<" + Net.my_name + "> " + text, SEL_COL)
+		player_line(Net.my_name, text)
 	close()
 
 func _on_text_changed(_t: String) -> void:
@@ -384,15 +543,20 @@ func _refresh_suggestions() -> void:
 		var mark := "▸ " if i == _sug_sel else "  "
 		lbl.text = mark + str(it["text"])
 		lbl.add_theme_font_size_override("font_size", 12)
+		if _crt_font != null:
+			lbl.add_theme_font_override("font", _crt_font)
 		lbl.add_theme_color_override("font_color",
-			Color(1, 0.95, 0.7) if i == _sug_sel else Color(0.82, 0.82, 0.86))
+			PHOSPHOR if i == _sug_sel else Color(PHOSPHOR_DIM.r, PHOSPHOR_DIM.g, PHOSPHOR_DIM.b, 0.85))
 		lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		sug_box.add_child(lbl)
 	if items.size() > shown:
 		var more := Label.new()
 		more.text = L.t("chat_more_items") % items.size()
 		more.add_theme_font_size_override("font_size", 11)
-		more.add_theme_color_override("font_color", Color(0.6, 0.6, 0.62))
+		if _crt_font != null:
+			more.add_theme_font_override("font", _crt_font)
+		more.add_theme_color_override("font_color",
+			Color(PHOSPHOR_DIM.r, PHOSPHOR_DIM.g, PHOSPHOR_DIM.b, 0.70))
 		sug_box.add_child(more)
 	sug_panel.visible = true
 	_relayout()
@@ -615,7 +779,7 @@ func exec_command(cmd: String) -> void:
 				var names := CMDS.keys()
 				names.sort()
 				for k in names:
-					sys("  " + str(CMDS[k]["usage"]), "#c8c8c8")
+					sys("  " + str(CMDS[k]["usage"]), SYS_SOFT)
 				sys(L.t("cmd_help_tip"), WARN_COL)
 			else:
 				var q := str(args[0]).trim_prefix("/").to_lower()
@@ -658,8 +822,9 @@ func exec_command(cmd: String) -> void:
 				return
 			var p = _me()
 			if p:
-				for i in range(p.inv.size()):
-					p.inv[i] = {}
+				# 只清格子里的物品，穿在身上的容器保留。
+				for i in range(p.inv_total_capacity()):
+					p.set_flat_item(i, {})
 				p.inv_updated()
 			ok(L.t("cmd_clear_ok"))
 		"kill":
@@ -710,7 +875,7 @@ func exec_command(cmd: String) -> void:
 			var lines: Array = []
 			for id in Levels.all_ids():
 				lines.append(str(id) + " " + Levels.title_of(str(id)))
-			sys("  " + " · ".join(lines), "#c8c8c8")
+			sys("  " + " · ".join(lines), SYS_SOFT)
 		"list":
 			var names: Array = [Net.my_name]
 			for n in Net.peer_names():

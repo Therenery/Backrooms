@@ -191,8 +191,20 @@ func _run() -> void:
 		for it in exp.get("inv", []):
 			if typeof(it) == TYPE_DICTIONARY and str(it.get("id", "")) != "":
 				want[str(it["id"])] = want.get(str(it["id"]), 0) + int(it.get("n", 1))
+		# 新存档的背包是槽位字典，旧档的 inventory 是扁平数组：都摊平再计数。
 		var got := {}
-		for it2 in data.get("inventory", []):
+		var flat: Array = []
+		var saved = data.get("inv", null)
+		if typeof(saved) == TYPE_DICTIONARY:
+			for slot in saved.keys():
+				var entry = saved[slot]
+				if typeof(entry) == TYPE_DICTIONARY:
+					var items = entry.get("items", [])
+					if typeof(items) == TYPE_ARRAY:
+						flat.append_array(items)
+		else:
+			flat = data.get("inventory", [])
+		for it2 in flat:
 			if typeof(it2) == TYPE_DICTIONARY and str(it2.get("id", "")) != "":
 				got[str(it2["id"])] = got.get(str(it2["id"]), 0) + int(it2.get("n", 1))
 		for k in want.keys():
@@ -228,7 +240,7 @@ func _run() -> void:
 				_fail("续档坐标偏差 %.3f (落点=%s)" % [dv2, gpos])
 			else:
 				print("  PASS: 续档坐标 (偏差 %.4f)" % dv2)
-		if main.get("player") != null and int(main.player.inv.size()) == 0:
+		if main.get("player") != null and int(main.player.inv_used()) == 0:
 			_fail("续档后背包为空")
 		_finish()
 		return

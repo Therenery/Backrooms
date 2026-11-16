@@ -168,7 +168,7 @@ const PAGES := {
 			{"to": "L6", "via": "向下的楼梯直通入口房"},
 			{"to": "L8", "via": "传闻 Level 8 地面的水坑也能进来"},
 		],
-		"body_zh": ["淹没的黑暗大厅，水深及胸；或许有更深处。恐惧不是实体，而是水面之下看不到的东西。",
+		"body_zh": ["淹没的黑暗大厅，水深及胸；或许有更深处。真正的恐惧在水面之下——那些看不到的东西。",
 			"出口：深处一个海底洞穴通往 Level 8；水下石台上有一扇木门，通往 Level 9。"],
 		"body_en": ["Drowned dark halls, chest-deep water — maybe deeper. The fear is what's below the surface.",
 			"Exits: an undersea cave to Level 8; a wooden door on a submerged shelf leads to Level 9."]},
@@ -353,8 +353,8 @@ const PAGES := {
 		"difficulty": "?",
 		"exits": [],
 		"entrances": [],
-		"body_zh": ["严格来说它不是可以走进去的层级，而是一扇门。", "门会在你内急时出现在 2 到 5 米外；你冲过去，它总在你够到之前关上。", "门后有声音：多数是轻笑，偶尔是「等一下！」「马上就好！」。没有任何记录显示它再次打开过。", "影响范围约 500 米，在这个范围内无法排泄。", "上当的人会得「浴室之耻」：一张撕不掉的厕纸粘在脚上，一周后才消失。", "它几乎在所有层级都被目击过，室外也会出现；没有墙就贴在大石头或悬崖上，什么都没有时，门就自己立在空气里。"],
-		"body_en": ["Strictly speaking it is not a level you can walk into. It is a door.", "The door manifests two to five metres away from anyone with a severe urge to relieve themselves. You run for it; it always closes just before you reach it.", "Voices come from behind it: mostly chuckles, sometimes 'just a minute!' or 'almost done!'. There is no record of it ever opening again.", "The radius of effect is about five hundred metres — inside it, relieving yourself is physically impossible.", "Those who fall for it get the Bath Room's Shame: a strip of indestructible toilet paper stuck to their foot for a week.", "It has been sighted on almost every level, outdoors included. With no wall it clings to boulders or cliffs; with nothing at all, the door simply stands in the air."]},
+		"body_zh": ["严格来说，它就是一扇门，算不上可以走进去的层级。", "门会在你内急时出现在 2 到 5 米外；你冲过去，它总在你够到之前关上。", "门后有声音：多数是轻笑，偶尔是「等一下！」「马上就好！」。没有任何记录显示它再次打开过。", "影响范围约 500 米，在这个范围内无法排泄。", "上当的人会得「浴室之耻」：一张撕不掉的厕纸粘在脚上，一周后才消失。", "它几乎在所有层级都被目击过，室外也会出现；没有墙就贴在大石头或悬崖上，什么都没有时，门就自己立在空气里。"],
+		"body_en": ["Strictly speaking, it is just a door. There is no level here to walk into.", "The door manifests two to five metres away from anyone with a severe urge to relieve themselves. You run for it; it always closes just before you reach it.", "Voices come from behind it: mostly chuckles, sometimes 'just a minute!' or 'almost done!'. There is no record of it ever opening again.", "The radius of effect is about five hundred metres — inside it, relieving yourself is physically impossible.", "Those who fall for it get the Bath Room's Shame: a strip of indestructible toilet paper stuck to their foot for a week.", "It has been sighted on almost every level, outdoors included. With no wall it clings to boulders or cliffs; with nothing at all, the door simply stands in the air."]},
 	"level-283": {"cat": "level", "title": "Level 283 — 游乐场 | PlayLand",
 		"difficulty": "3",
 		"exits": [
@@ -837,12 +837,12 @@ const PAGES := {
 			"传闻出现在新近接入的郊区层级。蜘蛛状的生物，大小接近一栋房子，周身裹着浓密的烟幕，从远处看不见它。",
 			"它出现之前，周围的温度会先降下来。这是唯一可靠的预警。",
 			"关于体型的报告差别极大——有人说是单一实体，有人说是整整一个物种。M.E.G. 至今没能验证任何一种说法。",
-			"它更像是一段传闻，而不是一份档案。相信它的人越来越多了。"],
+			"档案里几乎找不到实据，流传的都是传闻。相信它的人越来越多了。"],
 		"body_en": [
 			"Rumoured to inhabit the newly accessed suburban level. A spider-like creature roughly the size of a house, wrapped in a thick smokescreen that hides it from a distance.",
 			"Before it appears, the temperature around you drops. That is the only reliable warning.",
 			"Reports of its size vary wildly — a single entity, or an entire species. The M.E.G. has never been able to verify either claim.",
-			"It reads more like a rumour than a file. More people believe in it every year."]},
+			"Hard evidence stays thin; the rumour keeps growing. More people believe in it every year."]},
 }
 
 func get_page(id: String) -> Dictionary:

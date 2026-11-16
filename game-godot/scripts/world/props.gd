@@ -115,7 +115,8 @@ class ExitDoor extends Prop:
 		if style == "glyph":
 			glyphs = Props.glyph_text(rng, 3)
 		var w := 1.3; var h := 2.2; var d := 0.16
-		var fm := frame_mat if frame_mat else Geom.plain_material("doorframe", Color(0.30, 0.30, 0.32), 0.8)
+		var fm := frame_mat if frame_mat else Geom.pbr_texture("concrete_slab_wall_02", 1.0,
+			Color(0.44, 0.42, 0.39), {"normal_scale": 0.40, "roughness": 0.70, "metallic": 0.0})
 		var lm := leaf_mat
 		if lm == null:
 			var c := Color(0.45, 0.47, 0.5)
@@ -134,7 +135,19 @@ class ExitDoor extends Prop:
 				"poolslide": c = Color(0.4, 0.7, 0.9)
 				"library": c = Color(0.5, 0.38, 0.22)
 				"wish": c = Color(0.9, 0.75, 0.95)
-			lm = Geom.plain_material("doorleaf:" + style, c, 0.85)
+			# 门扇是玩家视线正前方的整块面：纯色材质在近距离就是一块塑料板。
+			# 木门走木纹，金属/铁门走镀锌钢，其余刷漆门走米白墙漆的细颗粒。
+			if style == "glass":
+				lm = Geom.plain_material("doorleaf:" + style, c, 0.85)
+			elif style in ["wood", "house", "library", "cave"]:
+				lm = Geom.pbr_texture("wood", 1.2, c,
+					{"normal_scale": 0.55, "roughness": 0.84, "metallic": 0.0})
+			elif style in ["metal", "iron", "gate", "staff", "glyph", "train"]:
+				lm = Geom.pbr_texture("metal", 1.1, c,
+					{"normal_scale": 0.5, "roughness": 0.60, "metallic": 0.45})
+			else:
+				lm = Geom.pbr_texture("beige_wall_001", 1.0, c,
+					{"normal_scale": 0.35, "roughness": 0.80, "metallic": 0.0})
 		if style == "stall":
 			var st2 := Props.make_label3d("WC", 26, Color(0.9, 0.9, 0.9))
 			st2.position = Vector3(0, 2.45, 0.12)
@@ -183,7 +196,7 @@ class ExitDoor extends Prop:
 				au("Audio").play_ui("error")
 				au("Game").msg(lang_node().t("interact_door_locked"), Color(1, 0.7, 0.5))
 				return
-			if str(p.inv[idx].get("meta", {}).get("level", "")) != locked_key:
+			if str(p.flat_item(idx).get("meta", {}).get("level", "")) != locked_key:
 				au("Audio").play_ui("error")
 				au("Game").msg(lang_node().t("interact_door_wrongkey"), Color(1, 0.7, 0.5))
 				return
@@ -983,6 +996,76 @@ class ContainerProp extends Prop:
 		var id: String = loot_table[randi() % loot_table.size()]
 		p.give(id, 1)
 
+## 防护服尸体：用玩家那套写实防护服模型（user_player）放倒摆在地上。
+## 这个模型没有骨架也没有动画，所以只能整体转 90 度躺下——
+## 代价是手臂还张着，像倒下时来不及收；后室里看着反而更真。
+## 搜一次拿一件东西，搜过就不再有提示。
+class Corpse extends Prop:
+	var loot_table := []
+	var once := true
+	var used := false
+	var pivot: Node3D = null
+
+	func build(rot_y := 0.0) -> void:
+		var info: Dictionary = ModelsDB.spawn("user_player")
+		var model: Node3D = info.get("node")
+		if model == null:
+			return
+		pivot = Node3D.new()
+		# 先绕 X 放倒，再绕自身长轴转向：-90 度让头顶朝 +Z
+		pivot.rotation = Vector3(-PI * 0.5, rot_y, 0.0)
+		add_child(pivot)
+		pivot.add_child(model)
+		_fit_to_floor()
+		# 交互盒：躺着的人形，别做成一个站着的立方体
+		var cs := CollisionShape3D.new()
+		var b := BoxShape3D.new()
+		b.size = Vector3(1.1, 0.5, 2.0)
+		cs.shape = b
+		cs.position = Vector3(0, 0.25, 0)
+		add_child(cs)
+		collision_layer = Geom.LAYER_INTERACT
+
+	## 模型原点在身体中心而不是脚底，放倒之后必然一半陷进地里。
+	## 这里量一次旋转后的世界包围盒，把最低点抬到 0、水平中心挪到原点。
+	func _fit_to_floor() -> void:
+		var box := AABB()
+		var first := true
+		var base := global_position
+		for mi in pivot.find_children("*", "MeshInstance3D", true, false):
+			var mm: MeshInstance3D = mi
+			if not mm.visible or mm.mesh == null:
+				continue
+			var b: AABB = mm.get_aabb()
+			b.position -= base
+			if first:
+				box = b
+				first = false
+			else:
+				box = box.merge(b)
+		if first:
+			return
+		pivot.position += Vector3(
+			-(box.position.x + box.size.x * 0.5),
+			-box.position.y,
+			-(box.position.z + box.size.z * 0.5))
+
+	func ilabel(_p) -> String:
+		if used and once:
+			return ""
+		var l_node := lang_node()
+		return l_node.t("interact_corpse") if l_node != null else "interact_corpse"
+
+	func interact(p) -> void:
+		if used and once:
+			return
+		used = true
+		if loot_table.is_empty():
+			return
+		var id: String = loot_table[randi() % loot_table.size()]
+		p.give(id, 1)
+		Audio.play_at_player("world/page")
+
 ## 告示牌
 class Sign extends Prop:
 	var text_zh := ""
@@ -1116,6 +1199,13 @@ static func bed() -> Area3D:
 	var b2 := Bed.new()
 	b2.build()
 	return b2
+
+## 防护服尸体。loot 是能搜出来的东西，空表就只是一具尸体。
+static func corpse(loot: Array, rot_y := 0.0) -> Area3D:
+	var c: Corpse = Corpse.new()
+	c.loot_table = loot
+	c.build(rot_y)
+	return c
 
 static func window_entity() -> Area3D:
 	var w := WindowEntity.new()
@@ -1279,8 +1369,10 @@ static func sticky_note_prop(text: String) -> Node3D:
 static func _furn_mat(tone: String) -> Material:
 	match tone:
 		"wood": return Geom.make_material("furn_wood", Color(0.45, 0.32, 0.2), "wood", 7)
-		"metal": return Geom.plain_material("furn_metal", Color(0.5, 0.52, 0.55), 0.6)
-		"plastic": return Geom.plain_material("furn_plastic", Color(0.65, 0.6, 0.55), 0.8)
+		"metal": return Geom.pbr_texture("brushed_concrete_04", 0.9, Color(0.60, 0.62, 0.64),
+			{"normal_scale": 0.45, "roughness": 0.58, "metallic": 0.0})
+		"plastic": return Geom.pbr_texture("beige_wall_001", 0.8, Color(0.70, 0.66, 0.60),
+			{"normal_scale": 0.30, "roughness": 0.72, "metallic": 0.0})
 		_: return Geom.make_material("furn_wood", Color(0.45, 0.32, 0.2), "wood", 7)
 
 static func _furn_box(body: StaticBody3D, size: Vector3, off: Vector3, mat: Material) -> void:
@@ -1708,7 +1800,8 @@ static func escalator_step(w: float, steps: int) -> Node3D:
 	var n := Node3D.new()
 	for i in range(steps):
 		var m := Props.box_mesh(Vector3(w, 0.18, 0.4),
-			Geom.plain_material("escstep", Color(0.35, 0.36, 0.38), 0.55),
+			Geom.pbr_texture("brushed_concrete_04", 0.9, Color(0.48, 0.50, 0.52),
+				{"normal_scale": 0.4, "roughness": 0.52, "metallic": 0.0}),
 			Vector3(0, 0.09 + i * 0.17, -i * 0.38))
 		n.add_child(m)
 	return n

@@ -58,7 +58,7 @@ const SCALE_FIX := {
 	# 2026-10-26 重新实测：这批文件后来重新导出过，旧系数（按 214 米的车、
 	# 2.17 米的显示器算）全部失效，摆进关卡里只有几毫米到半米高。
 	# 系数 = 目标尺寸 / 实测尺寸，实测值来自 tools/audit_models.gd。
-	"user_player": 0.905,        # 实测 1.99m -> 1.80m（1.80 / 1.99 ≈ 0.9045）
+	"user_player": 1.0,          # 实测 1.99m -> 1.79m（原来按 0.905 缩完只有 1.62m，太矮）
 	"user_crt": 17.454,          # 0.0218x0.0249x0.0200 -> 0.38x0.43x0.35（桌面 CRT，宽 38cm）
 	"user_car": 9.742,           # 0.214x0.167x0.462 -> 2.09x1.63x4.50（车长 4.5 米）
 	"user_office": 0.42,         # 15.43x6.13x11.70 -> 6.48x2.58x4.92（整栋两层办公楼，缩到室内能摆）
@@ -106,11 +106,47 @@ const SCALE_FIX := {
 	"prop_crate_plastic": 1.136,  # 0.298x0.264x0.408 -> 0.34x0.30x0.46（标准周转箱 30 厘米高）
 	# 野餐桌不缩：实测 2.241x0.746x3.022，3 米长的八人桌，桌高 0.75 正好。
 	"prop_picnic_table": 1.0,
+	# 第三批（2026-10-28）：这两个原始尺寸偏小，按真实器物放大。
+	# 电钻 0.183x0.185x0.052 只有 18 厘米，比手掌大不了多少；1.5 倍后 0.27 米，
+	# 是标准手电钻的机身长度。弹药箱 0.258 长，1.4 倍后 0.36 米，接近 M2A1 铁箱。
+	"prop_drill": 1.5,
+	"prop_ammo_box": 1.4,
 }
 
 ## 取模型的缩放系数
 static func get_scale(name: String) -> float:
 	return float(SCALE_FIX.get(name, 1.0))
+
+## 朝向修正表（单位：度）。
+##
+## 有些道具在原始文件里是"立着导出"的，贴地摆放就成了反物理的站姿——
+## 断线钳实测 0.151x0.803x0.036，长轴在 Y 上，直接摆进维修间会像一根铁棍插在地上。
+## 绕 X 轴 -90° 之后长轴落到 Z 上，厚度 0.036 变成高度，才是钳子平放的样子。
+##
+## 这里改的是模型自身的旋转，get_aabb() 会跟着重算，所以碰撞盒和贴地偏移都是对的。
+const ROT_FIX := {
+	"prop_bolt_cutters": Vector3(-90.0, 0.0, 0.0),
+}
+
+static func get_rot(name: String) -> Vector3:
+	return ROT_FIX.get(name, Vector3.ZERO)
+
+## 把轴对齐盒按给定基旋转后重新求轴对齐盒（90° 整数倍时就是换轴，通用写法更省心）
+static func _rot_aabb(box: AABB, basis: Basis) -> AABB:
+	var center := box.get_center()
+	var half := box.size * 0.5
+	var res := AABB()
+	var first := true
+	for sx in [-1.0, 1.0]:
+		for sy in [-1.0, 1.0]:
+			for sz in [-1.0, 1.0]:
+				var p: Vector3 = center + basis * Vector3(half.x * sx, half.y * sy, half.z * sz)
+				if first:
+					res = AABB(p, Vector3.ZERO)
+					first = false
+				else:
+					res = res.expand(p)
+	return res
 
 ## 逻辑名 -> 模块内相对路径（相对 ROOT，不带 .gltf 后缀）
 const CATALOG := {
@@ -325,6 +361,24 @@ const CATALOG := {
 	"prop_hydrant": "imported/props/fire_hydrant/fire_hydrant_1k",
 	"prop_door_pp": "imported/props/pp_door",
 	"prop_airduct": "imported/props/modular_airduct_rectangular_01/modular_airduct_rectangular_01_1k",
+
+	# ---- 第三批：五金 / 保洁 / 化验 / 食物杂物（Poly Haven 1K，CC0）----
+	# 2026-10-28 实测（tools/probe_polyhaven.gd）：这批全是真实比例，
+	# 桶 0.88 米、断线钳 0.80 米、漂白水瓶 0.29 米，所以 SCALE_FIX 里不用登记。
+	# 面数是选池子时的硬约束：香蕉 46k、化验台 42k 太重，只手工摆，
+	# 进随机池的都是 4k 以下的（水泥袋 0.8k、锈罐 3.5k、钢桶 2.7k）。
+	"prop_barrel_steel": "imported/polyhaven/Barrel_02/Barrel_02_1k",
+	"prop_barrel_rusty": "imported/polyhaven/barrel_03/barrel_03_1k",
+	"prop_ammo_box": "imported/polyhaven/ammo_box/ammo_box_1k",   # 0.26m -> 1.4x = 0.36m 弹药箱
+	"prop_bananas": "imported/polyhaven/bananas/bananas_1k",
+	"prop_binoculars": "imported/polyhaven/binoculars/binoculars_1k",
+	"prop_bleach": "imported/polyhaven/bleach_bottle/bleach_bottle_1k",
+	"prop_bolt_cutters": "imported/polyhaven/bolt_cutters_01/bolt_cutters_01_1k",
+	"prop_blowtorch": "imported/polyhaven/brass_blowtorch/brass_blowtorch_1k",
+	"prop_can_rusted": "imported/polyhaven/can_rusted/can_rusted_1k",
+	"prop_cement_bag": "imported/polyhaven/cement_bag/cement_bag_1k",
+	"prop_chemistry_set": "imported/polyhaven/chemistry_set/chemistry_set_1k",
+	"prop_drill": "imported/polyhaven/drill_01/Drill_01_1k",      # 0.18m -> 1.5x = 0.27m 手电钻
 	# ---- 第二批家具（Poly Haven，CC0）----
 	# 2026-10-25 补：餐区、阅览区、储物区。之前这些位置没有模型，只能摆方块。
 	# 实测尺寸见 tools/audit_models.gd 的输出，系数按"目标真实尺寸 / 实测"算。
@@ -486,6 +540,9 @@ static func get_aabb(name: String) -> AABB:
 	var box := _calc_aabb(n)
 	n.free()
 	box = AABB(box.position * get_scale(name), box.size * get_scale(name))
+	var rot := get_rot(name)
+	if rot != Vector3.ZERO:
+		box = _rot_aabb(box, Basis.from_euler(rot * (PI / 180.0)))
 	_aabbs[name] = box
 	return box
 
@@ -504,6 +561,9 @@ static func _calc_aabb(root: Node) -> AABB:
 			xf = xf * (cur as Node3D).transform
 		if cur is VisualInstance3D:
 			var vi := cur as VisualInstance3D
+			# 被藏掉的网格（武器之类）不参与尺寸计算
+			if not vi.visible:
+				continue
 			var box := vi.get_aabb()
 			for p in [box.position, box.position + box.size,
 					box.position + Vector3(box.size.x, 0, 0), box.position + Vector3(0, box.size.y, 0),
@@ -534,6 +594,7 @@ static func spawn(name: String) -> Dictionary:
 		return {"node": null, "size": Vector3.ZERO, "height": 0.0, "scale": 1.0}
 	var sc := get_scale(name)
 	n.scale = Vector3(sc, sc, sc)
+	n.rotation_degrees = get_rot(name)
 	# 有些模型自带一个根偏移，这里沿用它内部的变换
 	n.position = Vector3.ZERO
 	var box := get_aabb(name)

@@ -1,8 +1,12 @@
 extends CanvasLayer
 ## 电脑与手持设备系统：ReactOS 风 / Win95 风 / Haiku 风 / Kolibri 风 /
-## 经典 Mac 风 / FreeDOS 命令行 / B.u.R.S(Object 93) / 手机平板(Pocket)。
+## 经典 Mac 风 / FreeDOS 命令行 / B.u.R.S（经典 Windows 桌面）/ 手机平板（老安卓风）。
 ## 内置资料库（游戏内 Wiki 摘要 + 原文链接）、终端、记事本、文件管理器。
 
+const MenuStyle := preload("res://scripts/ui/menu_style.gd")
+
+## chrome：winxp = 经典 Windows 窗口框架（渐变标题栏 + 三个标题按钮 + 银白窗体）；
+## android = 老安卓 / 老 iOS 的移动桌面。wallpaper：xp = 程序化蓝天草坡壁纸。
 const THEMES := {
 	"reactos": {"name": "ReactOS", "bg": Color(0.23, 0.43, 0.65), "taskbar": Color(0.75, 0.75, 0.78),
 		"win": Color(0.90, 0.90, 0.92), "win_title": Color(0.10, 0.20, 0.55), "text": Color(0.1, 0.1, 0.1)},
@@ -15,12 +19,15 @@ const THEMES := {
 	"classic": {"name": "System 7", "bg": Color(0.42, 0.42, 0.42), "taskbar": Color(0.87, 0.87, 0.87),
 		"win": Color(0.87, 0.87, 0.87), "win_title": Color(0.95, 0.95, 0.95), "text": Color(0.0, 0.0, 0.0)},
 	"freedos": {"name": "FreeDOS", "bg": Color(0.0, 0.0, 0.0), "cli": true, "text": Color(0.7, 0.7, 0.7)},
-	"backrom": {"name": "B.u.R.S", "bg": Color(0.05, 0.03, 0.0), "taskbar": Color(0.16, 0.10, 0.02),
-		"win": Color(0.10, 0.07, 0.02), "win_title": Color(0.30, 0.20, 0.05), "text": Color(0.95, 0.72, 0.25)},
-	"pocket": {"name": "PocketOS", "bg": Color(0.10, 0.12, 0.16), "taskbar": Color(0.16, 0.18, 0.22),
-		"win": Color(0.14, 0.16, 0.20), "win_title": Color(0.20, 0.24, 0.32), "text": Color(0.9, 0.9, 0.92)},
-	"tablet": {"name": "SlateOS", "bg": Color(0.09, 0.11, 0.15), "taskbar": Color(0.17, 0.20, 0.27),
-		"win": Color(0.90, 0.91, 0.94), "win_title": Color(0.14, 0.30, 0.52), "text": Color(0.08, 0.08, 0.1)},
+	"backrom": {"name": "B.u.R.S", "bg": Color(0.13, 0.38, 0.76), "taskbar": Color(0.16, 0.36, 0.82),
+		"win": Color(0.925, 0.914, 0.847), "win_title": Color(0.055, 0.31, 0.88), "text": Color(0.06, 0.06, 0.07),
+		"chrome": "winxp", "wallpaper": "xp"},
+	"pocket": {"name": "PocketOS", "bg": Color(0.07, 0.10, 0.15), "taskbar": Color(0.03, 0.03, 0.04),
+		"win": Color(0.97, 0.97, 0.98), "win_title": Color(0.12, 0.34, 0.62), "text": Color(0.08, 0.08, 0.10),
+		"chrome": "android"},
+	"tablet": {"name": "SlateOS", "bg": Color(0.08, 0.11, 0.16), "taskbar": Color(0.03, 0.03, 0.04),
+		"win": Color(0.97, 0.97, 0.98), "win_title": Color(0.12, 0.34, 0.62), "text": Color(0.08, 0.08, 0.10),
+		"chrome": "android"},
 }
 
 var os_name := "reactos"
@@ -42,6 +49,8 @@ var is_cli := false
 var battery_lbl: Label
 var net_lbl: Label
 var handheld_carrier: Label
+var clock_lbl: Label
+var handheld_clock: Label
 ## 开机序号。连点两次设备、或者开机动画没放完就关掉再开，
 ## 旧的那次协程醒来后看到序号变了就退出，不会叠出两套桌面。
 var _boot_id := 0
@@ -97,6 +106,11 @@ func close_all() -> void:
 	start_blocker = null
 	start_host = null
 	desktop = null
+	clock_lbl = null
+	net_lbl = null
+	battery_lbl = null
+	handheld_carrier = null
+	handheld_clock = null
 	_lock_player(false)
 	get_tree().call_group("hud", "cross_visible", true)
 
@@ -134,6 +148,11 @@ func _boot() -> void:
 	start_blocker = null
 	start_host = null
 	desktop = null
+	clock_lbl = null
+	net_lbl = null
+	battery_lbl = null
+	handheld_carrier = null
+	handheld_clock = null
 	boot_overlay = ColorRect.new()
 	(boot_overlay as ColorRect).color = Color(0, 0, 0)
 	boot_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -149,7 +168,7 @@ func _boot() -> void:
 		var l := Label.new()
 		l.text = t
 		l.add_theme_font_size_override("font_size", 13)
-		l.modulate = Color(0.7, 0.7, 0.7) if os_name != "backrom" else Color(0.95, 0.72, 0.25)
+		l.modulate = Color(0.72, 0.72, 0.72)
 		lines.add_child(l)
 	await get_tree().create_timer(0.9).timeout
 	if not visible or my_boot != _boot_id:
@@ -173,9 +192,10 @@ func THEME_BOOT(seq: Array) -> void:
 		"freedos":
 			seq.append_array(["FreeDOS kernel build 2043", "C:\\>"])
 		"backrom":
-			seq.append_array(["B.u.R.S v2.13 — M.E.G. field issue", "OBJECT 93 // PORTABLE", "LOAD WIKIDB… OK"])
+			seq.append_array(["B.u.R.S 2003 Professional — M.E.G. field issue",
+				"Copyright (C) M.E.G. Field Systems", "OBJECT 93 // PORTABLE", "Starting desktop…"])
 		"pocket":
-			seq.append_array(["PocketOS 13", L.t("ui_pc_no_service")])
+			seq.append_array(["PocketOS 4.1", L.t("ui_pc_no_service")])
 		"tablet":
 			seq.append_array(["SlateOS 3.2", L.t("ui_pc_tablet_boot")])
 		_:
@@ -210,11 +230,19 @@ func _build_screen() -> void:
 		_build_handheld(t, rect)
 		return
 
-	# ---- 桌面系统 ----
-	var scr := ColorRect.new()
-	scr.color = t["bg"]
-	_fill_screen(scr, rect)
-	layer_root.add_child(scr)
+	# ---- 桌面系统：经典 Windows 壁纸 + 桌面图标 + 任务栏 ----
+	var scr: Control
+	if str(t.get("wallpaper", "")) == "xp":
+		var wp := XpWallpaper.new()
+		_fill_screen(wp, rect)
+		layer_root.add_child(wp)
+		scr = wp
+	else:
+		var cr := ColorRect.new()
+		cr.color = t["bg"]
+		_fill_screen(cr, rect)
+		layer_root.add_child(cr)
+		scr = cr
 	var screen := Control.new()
 	_fill_screen(screen, Rect2(Vector2.ZERO, size))
 	scr.add_child(screen)
@@ -227,6 +255,11 @@ func _build_screen() -> void:
 		return
 
 	desktop = screen
+	_build_desktop_icons(screen, size)
+	_build_taskbar(screen, t, size, {})
+
+## 桌面图标：字形在上、白字带深描边在下，选中时垫一块半透明蓝。
+func _build_desktop_icons(host: Control, size: Vector2) -> void:
 	var icons := [
 		["pc_wiki", "📚", _open_wiki],
 		["pc_files", "📁", _open_files_app],
@@ -234,59 +267,78 @@ func _build_screen() -> void:
 		["pc_notepad", "📝", func(): _open_notepad()],
 		["pc_about", "ℹ", _open_about],
 	]
-	var ix := 30
-	var iy := 30
+	var ix := 16
+	var iy := 12
 	for ic in icons:
-		var b := Button.new()
-		b.text = ic[1] + "\n" + L.t(ic[0])
-		b.custom_minimum_size = Vector2(86, 70)
+		var b := IconButton.new()
+		b.name = "DeskIcon"
+		b.show_tile = false
+		b.glyph = str(ic[1])
+		b.label_text = L.t(str(ic[0]))
+		b.glyph_px = 30
+		b.label_px = 11
+		b.label_color = Color(1, 1, 1, 0.96)
+		b.custom_minimum_size = Vector2(80, 74)
 		b.position = Vector2(ix, iy)
-		var sb := StyleBoxFlat.new()
-		sb.bg_color = Color(1, 1, 1, 0.08)
-		b.add_theme_stylebox_override("normal", sb)
+		b.size = Vector2(80, 74)
 		b.pressed.connect(ic[2])
-		screen.add_child(b)
+		host.add_child(b)
 		iy += 84
-		if iy > size.y - 120:
-			iy = 30
-			ix += 100
+		if iy > size.y - 140:
+			iy = 12
+			ix += 88
 
-	# 任务栏
-	_build_taskbar(screen, t, size, {})
-
-## 任务栏：开始按钮 + 已开窗口按钮 + 网络 / 电量 + 关机。
+## 任务栏：开始按钮 + 已开窗口按钮 + 托盘（网络 / 电量 / 时钟）+ 关机。
 ## 桌面和平板共用，位置和右侧信息由 opts 决定。
 func _build_taskbar(host: Control, t: Dictionary, size: Vector2, opts: Dictionary) -> void:
 	var bar_h := float(opts.get("h", 34.0))
 	var bar_y := float(opts.get("y", size.y - bar_h))
 	var show_net := bool(opts.get("net", true))
 	var show_batt := bool(opts.get("battery", false))
+	var classic := _is_classic(t)
 	start_host = host
 
-	var tb := ColorRect.new()
-	tb.color = t["taskbar"]
+	var tb := GradientRect.new()
+	if classic:
+		tb.top_col = Color(0.20, 0.47, 0.90)
+		tb.bottom_col = Color(0.09, 0.27, 0.70)
+	else:
+		tb.top_col = t["taskbar"]
+		tb.bottom_col = t["taskbar"]
 	tb.position = Vector2(0, bar_y)
 	tb.size = Vector2(size.x, bar_h)
 	tb.z_index = 10
 	host.add_child(tb)
+
+	# 上沿 1px：经典任务栏的高光边
+	var rule := ColorRect.new()
+	rule.color = Color(1, 1, 1, 0.50) if classic else Color(0, 0, 0, 0.30)
+	rule.position = Vector2(0, bar_y)
+	rule.size = Vector2(size.x, 1)
+	rule.z_index = 11
+	host.add_child(rule)
+
 	taskbar = HBoxContainer.new()
-	taskbar.position = Vector2(6, bar_y + 2)
-	taskbar.size = Vector2(size.x - 12, bar_h - 4)
+	taskbar.position = Vector2(3, bar_y + 3)
+	taskbar.size = Vector2(size.x - 6, bar_h - 6)
 	taskbar.z_index = 11
 	taskbar.add_theme_constant_override("separation", 4)
 	host.add_child(taskbar)
 
 	start_btn = Button.new()
-	start_btn.text = "▣ " + L.t("pc_start")
-	start_btn.custom_minimum_size = Vector2(82, bar_h - 6)
+	start_btn.text = "⊞  " + L.t("pc_start")
+	start_btn.custom_minimum_size = Vector2(98, bar_h - 8)
 	start_btn.tooltip_text = L.t("pc_start")
 	start_btn.pressed.connect(_toggle_start_menu)
+	_style_start_button(start_btn, t)
 	taskbar.add_child(start_btn)
 
 	var os_lbl := Label.new()
 	os_lbl.text = "  " + str(t["name"])
-	os_lbl.add_theme_color_override("font_color", t["text"])
-	os_lbl.add_theme_font_size_override("font_size", 12)
+	os_lbl.add_theme_color_override("font_color", Color(1, 1, 1, 0.88) if classic else t["text"])
+	os_lbl.add_theme_font_size_override("font_size", 11)
+	if classic:
+		os_lbl.add_theme_font_override("font", MenuStyle.system_font(600))
 	taskbar.add_child(os_lbl)
 
 	# 已开窗口按钮都塞在这里，切窗和最小化都靠它
@@ -297,23 +349,215 @@ func _build_taskbar(host: Control, t: Dictionary, size: Vector2, opts: Dictionar
 
 	if show_net:
 		net_lbl = Label.new()
-		net_lbl.add_theme_font_size_override("font_size", 12)
+		net_lbl.add_theme_font_size_override("font_size", 11)
 		taskbar.add_child(net_lbl)
 		_update_net_status()
 
 	if show_batt:
 		battery_lbl = Label.new()
-		battery_lbl.add_theme_color_override("font_color", t["text"])
-		battery_lbl.add_theme_font_size_override("font_size", 12)
+		battery_lbl.add_theme_color_override("font_color", Color(1, 1, 1, 0.9) if classic else t["text"])
+		battery_lbl.add_theme_font_size_override("font_size", 11)
 		taskbar.add_child(battery_lbl)
 		_update_battery()
 
+	if classic:
+		clock_lbl = Label.new()
+		clock_lbl.add_theme_font_size_override("font_size", 11)
+		clock_lbl.add_theme_color_override("font_color", Color(1, 1, 1, 0.92))
+		clock_lbl.custom_minimum_size = Vector2(46, 0)
+		clock_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		taskbar.add_child(clock_lbl)
+		_update_clock()
+
 	var shut := Button.new()
-	shut.text = "⏻ " + L.t("pc_shutdown")
+	shut.text = "⏻"
+	shut.tooltip_text = L.t("pc_shutdown")
+	shut.custom_minimum_size = Vector2(30, bar_h - 8)
 	shut.pressed.connect(close_all)
+	_style_task_button(shut, t)
 	taskbar.add_child(shut)
 
-## 开始菜单：点开始按钮弹出，点菜单外任意位置关闭
+## 经典 Windows 的开始按钮：绿色底 + 白色粗体。
+func _style_start_button(b: Button, t: Dictionary) -> void:
+	if not _is_classic(t):
+		return
+	var n := StyleBoxFlat.new()
+	n.bg_color = Color(0.24, 0.55, 0.16)
+	n.border_color = Color(0.13, 0.34, 0.08)
+	n.set_border_width_all(1)
+	n.set_corner_radius_all(4)
+	n.content_margin_left = 10
+	n.content_margin_right = 10
+	var h := n.duplicate() as StyleBoxFlat
+	h.bg_color = Color(0.33, 0.67, 0.22)
+	var p := n.duplicate() as StyleBoxFlat
+	p.bg_color = Color(0.18, 0.43, 0.11)
+	b.add_theme_stylebox_override("normal", n)
+	b.add_theme_stylebox_override("hover", h)
+	b.add_theme_stylebox_override("pressed", p)
+	b.add_theme_stylebox_override("focus", n)
+	b.add_theme_color_override("font_color", Color(1, 1, 1))
+	b.add_theme_color_override("font_hover_color", Color(1, 1, 1))
+	b.add_theme_color_override("font_pressed_color", Color(0.92, 0.96, 0.90))
+	b.add_theme_font_size_override("font_size", 12)
+	b.add_theme_font_override("font", MenuStyle.system_font(600))
+
+## 经典任务栏按钮：银蓝底 + 1px 亮边，按下时压暗。
+func _style_task_button(b: Button, t: Dictionary) -> void:
+	if not _is_classic(t):
+		return
+	var n := StyleBoxFlat.new()
+	n.bg_color = Color(0.78, 0.84, 0.94)
+	n.border_color = Color(0.98, 0.99, 1.0, 0.95)
+	n.set_border_width_all(1)
+	n.set_corner_radius_all(2)
+	var h := n.duplicate() as StyleBoxFlat
+	h.bg_color = Color(0.88, 0.92, 0.99)
+	var p := n.duplicate() as StyleBoxFlat
+	p.bg_color = Color(0.62, 0.70, 0.85)
+	b.add_theme_stylebox_override("normal", n)
+	b.add_theme_stylebox_override("hover", h)
+	b.add_theme_stylebox_override("pressed", p)
+	b.add_theme_color_override("font_color", Color(0.05, 0.09, 0.18))
+	b.add_theme_color_override("font_hover_color", Color(0, 0, 0))
+	b.add_theme_color_override("font_pressed_color", Color(0.05, 0.09, 0.18))
+	b.add_theme_font_size_override("font_size", 11)
+
+func _is_classic(t: Dictionary) -> bool:
+	return str(t.get("chrome", "")) == "winxp"
+
+func _flat_box(col: Color, radius := 0) -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = col
+	sb.set_corner_radius_all(radius)
+	return sb
+
+func _clock_text() -> String:
+	var tm := Time.get_time_dict_from_system()
+	return "%02d:%02d" % [int(tm.get("hour", 0)), int(tm.get("minute", 0))]
+
+func _update_clock() -> void:
+	if clock_lbl != null and is_instance_valid(clock_lbl):
+		clock_lbl.text = _clock_text()
+	if handheld_clock != null and is_instance_valid(handheld_clock):
+		handheld_clock.text = _clock_text()
+
+## 窗口正文的经典控件皮肤：银灰按钮、白底输入框、白底下拉、绿色进度条。
+func _classic_theme(t: Dictionary) -> Theme:
+	var th := Theme.new()
+	var silver := Color(0.86, 0.85, 0.80)
+	var edge := Color(0.42, 0.42, 0.40)
+	var ink := Color(0.06, 0.06, 0.07)
+
+	var btn := StyleBoxFlat.new()
+	btn.bg_color = silver
+	btn.border_color = edge
+	btn.set_border_width_all(1)
+	btn.set_corner_radius_all(2)
+	btn.content_margin_left = 10
+	btn.content_margin_right = 10
+	btn.content_margin_top = 3
+	btn.content_margin_bottom = 3
+	var btn_h := btn.duplicate() as StyleBoxFlat
+	btn_h.bg_color = Color(0.94, 0.93, 0.88)
+	btn_h.border_color = Color(0.19, 0.42, 0.77)
+	var btn_p := btn.duplicate() as StyleBoxFlat
+	btn_p.bg_color = Color(0.74, 0.73, 0.69)
+	th.set_stylebox("normal", "Button", btn)
+	th.set_stylebox("hover", "Button", btn_h)
+	th.set_stylebox("pressed", "Button", btn_p)
+	th.set_stylebox("focus", "Button", btn_h)
+	th.set_stylebox("disabled", "Button", btn)
+	th.set_color("font_color", "Button", ink)
+	th.set_color("font_hover_color", "Button", Color(0, 0, 0))
+	th.set_color("font_pressed_color", "Button", Color(0, 0, 0))
+	th.set_color("font_disabled_color", "Button", Color(0.5, 0.5, 0.5))
+	th.set_font_size("font_size", "Button", 13)
+
+	var white := StyleBoxFlat.new()
+	white.bg_color = Color(1, 1, 1)
+	white.border_color = Color(0.45, 0.60, 0.74)
+	white.set_border_width_all(1)
+	white.content_margin_left = 6
+	white.content_margin_right = 6
+	white.content_margin_top = 3
+	white.content_margin_bottom = 3
+	var focus := white.duplicate() as StyleBoxFlat
+	focus.border_color = Color(0.19, 0.42, 0.77)
+	for tn in ["LineEdit", "TextEdit"]:
+		th.set_stylebox("normal", tn, white)
+		th.set_stylebox("focus", tn, focus)
+		th.set_stylebox("read_only", tn, white)
+		th.set_color("font_color", tn, ink)
+		th.set_color("font_placeholder_color", tn, Color(0.45, 0.45, 0.45))
+		th.set_color("caret_color", tn, Color(0, 0, 0))
+		th.set_color("selection_color", tn, Color(0.19, 0.42, 0.77, 0.30))
+		th.set_font_size("font_size", tn, 13)
+
+	for tn in ["OptionButton"]:
+		th.set_stylebox("normal", tn, btn)
+		th.set_stylebox("hover", tn, btn_h)
+		th.set_stylebox("pressed", tn, btn_p)
+		th.set_stylebox("focus", tn, btn_h)
+		th.set_stylebox("disabled", tn, btn)
+		th.set_color("font_color", tn, ink)
+		th.set_color("font_hover_color", tn, Color(0, 0, 0))
+		th.set_font_size("font_size", tn, 13)
+
+	var menu := StyleBoxFlat.new()
+	menu.bg_color = Color(1, 1, 1)
+	menu.border_color = edge
+	menu.set_border_width_all(1)
+	th.set_stylebox("panel", "PopupMenu", menu)
+	th.set_stylebox("hover", "PopupMenu", _flat_box(Color(0.19, 0.42, 0.77)))
+	th.set_color("font_color", "PopupMenu", ink)
+	th.set_color("font_hover_color", "PopupMenu", Color(1, 1, 1))
+	th.set_font_size("font_size", "PopupMenu", 13)
+
+	var trough := StyleBoxFlat.new()
+	trough.bg_color = Color(1, 1, 1)
+	trough.border_color = edge
+	trough.set_border_width_all(1)
+	var fill := StyleBoxFlat.new()
+	fill.bg_color = Color(0.20, 0.62, 0.25)
+	th.set_stylebox("background", "ProgressBar", trough)
+	th.set_stylebox("fill", "ProgressBar", fill)
+
+	var track := StyleBoxFlat.new()
+	track.bg_color = Color(0.90, 0.90, 0.87)
+	track.border_color = Color(0.55, 0.55, 0.52)
+	track.set_border_width_all(1)
+	var grab := StyleBoxFlat.new()
+	grab.bg_color = Color(0.78, 0.77, 0.73)
+	grab.border_color = Color(0.45, 0.45, 0.42)
+	grab.set_border_width_all(1)
+	for tn in ["VScrollBar", "HScrollBar"]:
+		th.set_stylebox("scroll", tn, track)
+		th.set_stylebox("grabber", tn, grab)
+		th.set_stylebox("grabber_highlight", tn, grab)
+		th.set_stylebox("grabber_pressed", tn, grab)
+
+	th.set_color("font_color", "Label", ink)
+	th.set_color("font_color", "CheckBox", ink)
+	th.set_color("font_color", "RichTextLabel", ink)
+	th.set_font_size("font_size", "Label", 13)
+	th.set_font_size("normal_font_size", "RichTextLabel", 13)
+	return th
+
+## 列表行：平底、悬停浅蓝，比一排凸起按钮更像资源管理器。
+func _style_list_button(b: Button, t: Dictionary) -> void:
+	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	b.add_theme_stylebox_override("normal", StyleBoxEmpty.new())
+	b.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+	var h := _flat_box(Color(0.19, 0.42, 0.77, 0.16))
+	b.add_theme_stylebox_override("hover", h)
+	b.add_theme_stylebox_override("pressed", h)
+	b.add_theme_color_override("font_color", t["text"])
+	b.add_theme_color_override("font_hover_color", Color(0.04, 0.10, 0.24))
+	b.add_theme_font_size_override("font_size", 12)
+
+## 开始菜单：点开始按钮弹出，点菜单外任意位置关闭。
+## 经典 Windows 下是白底 + 蓝色标题条 + 关机页脚。
 func _toggle_start_menu() -> void:
 	if start_menu != null and is_instance_valid(start_menu):
 		_close_start_menu()
@@ -321,6 +565,7 @@ func _toggle_start_menu() -> void:
 	if start_host == null or not is_instance_valid(start_host) or taskbar == null:
 		return
 	var t: Dictionary = _theme()
+	var classic := _is_classic(t)
 
 	# 透明挡板铺满屏幕，先吃掉外部点击，再关菜单
 	start_blocker = ColorRect.new()
@@ -338,41 +583,73 @@ func _toggle_start_menu() -> void:
 		["📚", "pc_wiki", _open_wiki],
 		["📝", "pc_notepad", func(): _open_notepad()],
 		["⚙", "pc_settings", _open_settings],
-		["⏻", "pc_shutdown", close_all],
 	]
-	var row_h := 32.0
-	var menu_h := row_h * items.size() + 10.0
+	var row_h := 30.0
+	var head_h := 46.0 if classic else 0.0
+	var foot_h := 30.0 if classic else 0.0
+	var menu_w := 224.0
+	var menu_h := head_h + row_h * items.size() + foot_h + 6.0
 	start_menu = PanelContainer.new()
 	var sb := StyleBoxFlat.new()
-	sb.bg_color = t["win"]
-	sb.border_color = Color(0.05, 0.05, 0.05, 0.85)
-	sb.border_width_top = 1
-	sb.border_width_bottom = 1
-	sb.border_width_left = 1
-	sb.border_width_right = 1
-	sb.corner_radius_top_left = 3
-	sb.corner_radius_top_right = 3
-	sb.corner_radius_bottom_left = 3
-	sb.corner_radius_bottom_right = 3
+	if classic:
+		sb.bg_color = Color(0.99, 0.99, 1.0)
+		sb.border_color = Color(0.05, 0.22, 0.62)
+		sb.set_border_width_all(2)
+		sb.set_corner_radius_all(4)
+		sb.shadow_color = Color(0, 0, 0, 0.38)
+		sb.shadow_size = 10
+	else:
+		sb.bg_color = t["win"]
+		sb.border_color = Color(0.05, 0.05, 0.05, 0.85)
+		sb.set_border_width_all(1)
+		sb.set_corner_radius_all(3)
 	start_menu.add_theme_stylebox_override("panel", sb)
-	start_menu.position = Vector2(6, taskbar.position.y - menu_h - 4)
-	start_menu.size = Vector2(196, menu_h)
+	start_menu.position = Vector2(3, taskbar.position.y - menu_h - 3)
+	start_menu.size = Vector2(menu_w, menu_h)
 	start_menu.z_index = 61
 	start_host.add_child(start_menu)
 
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 1)
 	start_menu.add_child(box)
+
+	if classic:
+		var head := GradientRect.new()
+		head.top_col = Color(0.06, 0.24, 0.66)
+		head.bottom_col = Color(0.20, 0.50, 0.92)
+		head.custom_minimum_size = Vector2(0, head_h)
+		head.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		box.add_child(head)
+		var name_lbl := Label.new()
+		name_lbl.text = "  " + str(t["name"])
+		name_lbl.add_theme_color_override("font_color", Color(1, 1, 1))
+		name_lbl.add_theme_font_override("font", MenuStyle.system_font(600))
+		name_lbl.add_theme_font_size_override("font_size", 15)
+		name_lbl.position = Vector2(6, 4)
+		head.add_child(name_lbl)
+		var sub := Label.new()
+		sub.text = "  M.E.G. field issue"
+		sub.add_theme_color_override("font_color", Color(1, 1, 1, 0.72))
+		sub.add_theme_font_size_override("font_size", 10)
+		sub.position = Vector2(6, 26)
+		head.add_child(sub)
+
 	for it in items:
 		var b := Button.new()
 		b.text = str(it[0]) + "   " + L.t(str(it[1]))
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		b.custom_minimum_size = Vector2(184, row_h - 2)
+		b.custom_minimum_size = Vector2(menu_w - 10, row_h - 2)
 		b.add_theme_color_override("font_color", t["text"])
+		b.add_theme_font_size_override("font_size", 13)
 		var flat := StyleBoxFlat.new()
 		flat.bg_color = Color(0, 0, 0, 0)
 		var hot := StyleBoxFlat.new()
-		hot.bg_color = Color(t["win_title"].r, t["win_title"].g, t["win_title"].b, 0.35)
+		if classic:
+			hot.bg_color = Color(0.19, 0.42, 0.77)
+			b.add_theme_color_override("font_hover_color", Color(1, 1, 1))
+			b.add_theme_color_override("font_pressed_color", Color(1, 1, 1))
+		else:
+			hot.bg_color = Color(t["win_title"].r, t["win_title"].g, t["win_title"].b, 0.35)
 		b.add_theme_stylebox_override("normal", flat)
 		b.add_theme_stylebox_override("hover", hot)
 		b.add_theme_stylebox_override("pressed", hot)
@@ -381,6 +658,26 @@ func _toggle_start_menu() -> void:
 			_close_start_menu()
 			action.call())
 		box.add_child(b)
+
+	if classic:
+		var foot := Button.new()
+		foot.text = "⏻   " + L.t("pc_shutdown") + "  "
+		foot.alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		foot.custom_minimum_size = Vector2(menu_w - 10, foot_h - 2)
+		foot.add_theme_color_override("font_color", t["text"])
+		foot.add_theme_color_override("font_hover_color", Color(1, 1, 1))
+		foot.add_theme_font_size_override("font_size", 12)
+		var f_flat := StyleBoxFlat.new()
+		f_flat.bg_color = Color(0.88, 0.91, 0.96)
+		var f_hot := StyleBoxFlat.new()
+		f_hot.bg_color = Color(0.19, 0.42, 0.77)
+		foot.add_theme_stylebox_override("normal", f_flat)
+		foot.add_theme_stylebox_override("hover", f_hot)
+		foot.add_theme_stylebox_override("pressed", f_hot)
+		foot.pressed.connect(func():
+			_close_start_menu()
+			close_all())
+		box.add_child(foot)
 
 func _close_start_menu() -> void:
 	if start_menu != null and is_instance_valid(start_menu):
@@ -397,6 +694,8 @@ func _refresh_window_buttons() -> void:
 	for c in window_box.get_children():
 		window_box.remove_child(c)
 		c.queue_free()
+	var t: Dictionary = _theme()
+	var classic := _is_classic(t)
 	for w in windows:
 		if not is_instance_valid(w):
 			continue
@@ -404,16 +703,27 @@ func _refresh_window_buttons() -> void:
 		b.text = str(w.get_meta("title", "?"))
 		b.tooltip_text = b.text
 		b.clip_text = true
-		b.custom_minimum_size = Vector2(96, 24)
+		b.custom_minimum_size = Vector2(120, 24)
 		b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		if w == active_win and not bool(w.get_meta("minimized", false)):
-			var on := StyleBoxFlat.new()
-			on.bg_color = Color(0.30, 0.50, 0.80, 0.65)
-			on.corner_radius_top_left = 2
-			on.corner_radius_top_right = 2
-			on.corner_radius_bottom_left = 2
-			on.corner_radius_bottom_right = 2
-			b.add_theme_stylebox_override("normal", on)
+		if classic:
+			_style_task_button(b, t)
+			if w == active_win and not bool(w.get_meta("minimized", false)):
+				# 当前窗口：按钮压暗成"已按下"，白字
+				var on := StyleBoxFlat.new()
+				on.bg_color = Color(0.30, 0.48, 0.78)
+				on.border_color = Color(0.10, 0.20, 0.42)
+				on.set_border_width_all(1)
+				on.set_corner_radius_all(2)
+				b.add_theme_stylebox_override("normal", on)
+				b.add_theme_color_override("font_color", Color(1, 1, 1))
+		elif w == active_win and not bool(w.get_meta("minimized", false)):
+			var on2 := StyleBoxFlat.new()
+			on2.bg_color = Color(0.30, 0.50, 0.80, 0.65)
+			on2.corner_radius_top_left = 2
+			on2.corner_radius_top_right = 2
+			on2.corner_radius_bottom_left = 2
+			on2.corner_radius_bottom_right = 2
+			b.add_theme_stylebox_override("normal", on2)
 		if bool(w.get_meta("minimized", false)):
 			b.modulate = Color(1, 1, 1, 0.5)
 		b.pressed.connect(_on_window_button.bind(w))
@@ -467,7 +777,7 @@ func _close_window(w) -> void:
 	w.queue_free()
 	_refresh_window_buttons()
 
-## 平板：SlateOS。横屏，左侧应用栏，底部任务栏，应用开成可拖动窗口
+## 平板：老安卓风横屏桌面——顶部状态栏、圆角图标网格、底部导航栏。
 func _build_tablet(t: Dictionary, rect: Rect2) -> void:
 	var size := rect.size
 	var bezel := 16.0
@@ -477,14 +787,8 @@ func _build_tablet(t: Dictionary, rect: Rect2) -> void:
 	var sbs := StyleBoxFlat.new()
 	sbs.bg_color = Color(0.04, 0.04, 0.05)
 	sbs.border_color = Color(0.24, 0.25, 0.28)
-	sbs.border_width_top = 2
-	sbs.border_width_bottom = 2
-	sbs.border_width_left = 2
-	sbs.border_width_right = 2
-	sbs.corner_radius_top_left = 20
-	sbs.corner_radius_top_right = 20
-	sbs.corner_radius_bottom_left = 20
-	sbs.corner_radius_bottom_right = 20
+	sbs.set_border_width_all(2)
+	sbs.set_corner_radius_all(20)
 	shell.add_theme_stylebox_override("panel", sbs)
 	layer_root.add_child(shell)
 
@@ -493,10 +797,7 @@ func _build_tablet(t: Dictionary, rect: Rect2) -> void:
 	scr.size = size
 	var scrsb := StyleBoxFlat.new()
 	scrsb.bg_color = t["bg"]
-	scrsb.corner_radius_top_left = 10
-	scrsb.corner_radius_top_right = 10
-	scrsb.corner_radius_bottom_left = 10
-	scrsb.corner_radius_bottom_right = 10
+	scrsb.set_corner_radius_all(10)
 	scr.add_theme_stylebox_override("panel", scrsb)
 	layer_root.add_child(scr)
 
@@ -504,107 +805,146 @@ func _build_tablet(t: Dictionary, rect: Rect2) -> void:
 	root.set_anchors_preset(Control.PRESET_FULL_RECT)
 	scr.add_child(root)
 
-	# 顶部状态栏
-	var top_h := 28.0
+	# 壁纸：深蓝渐变
+	var wall := GradientRect.new()
+	wall.top_col = Color(0.11, 0.19, 0.31)
+	wall.bottom_col = Color(0.03, 0.05, 0.09)
+	_fill_screen(wall, Rect2(Vector2.ZERO, size))
+	root.add_child(wall)
+
+	# 应用区：图标与窗口都放在这一层，状态栏和导航栏压在上面
+	var top_h := 26.0
+	var nav_h := 40.0
+	desktop = Control.new()
+	desktop.position = Vector2(0, top_h)
+	desktop.size = Vector2(size.x, size.y - top_h - nav_h)
+	desktop.clip_contents = true
+	desktop.set_meta("screen", true)
+	root.add_child(desktop)
+
+	# 顶部状态栏：黑底白字
 	var status := ColorRect.new()
-	status.color = t["taskbar"].darkened(0.35)
+	status.color = Color(0.02, 0.02, 0.03, 0.96)
 	status.position = Vector2.ZERO
 	status.size = Vector2(size.x, top_h)
+	status.z_index = 20
 	root.add_child(status)
 	var title := Label.new()
 	title.text = "  " + str(t["name"]) + "  ·  " + L.t("device_tablet")
-	title.add_theme_color_override("font_color", t["text"])
-	title.add_theme_font_size_override("font_size", 12)
+	title.add_theme_color_override("font_color", Color(1, 1, 1, 0.9))
+	title.add_theme_font_size_override("font_size", 11)
 	title.position = Vector2(4, 5)
 	status.add_child(title)
 
 	net_lbl = Label.new()
-	net_lbl.add_theme_font_size_override("font_size", 11)
-	net_lbl.position = Vector2(size.x - 230, 6)
+	net_lbl.add_theme_font_size_override("font_size", 10)
+	net_lbl.position = Vector2(size.x - 262, 6)
 	status.add_child(net_lbl)
 	battery_lbl = Label.new()
-	battery_lbl.add_theme_font_size_override("font_size", 11)
-	battery_lbl.add_theme_color_override("font_color", t["text"])
-	battery_lbl.position = Vector2(size.x - 92, 6)
+	battery_lbl.add_theme_font_size_override("font_size", 10)
+	battery_lbl.add_theme_color_override("font_color", Color(1, 1, 1, 0.9))
+	battery_lbl.position = Vector2(size.x - 112, 6)
 	status.add_child(battery_lbl)
+	clock_lbl = Label.new()
+	clock_lbl.add_theme_font_size_override("font_size", 10)
+	clock_lbl.add_theme_color_override("font_color", Color(1, 1, 1, 0.9))
+	clock_lbl.position = Vector2(size.x - 46, 6)
+	status.add_child(clock_lbl)
 	_update_net_status()
 	_update_battery()
+	_update_clock()
 
-	# 左侧应用栏
-	var dock_w := 64.0
-	var dock := ColorRect.new()
-	dock.color = Color(0, 0, 0, 0.30)
-	dock.position = Vector2(0, top_h)
-	dock.size = Vector2(dock_w, size.y - top_h - 34.0)
-	root.add_child(dock)
+	# 圆角图标网格：5 列居中
 	var apps := [
-		["📚", "pc_wiki", _open_wiki],
-		["📁", "pc_files", _open_files_app],
-		["⌨", "pc_terminal", _open_terminal_app],
-		["📝", "pc_notepad", func(): _open_notepad()],
-		["⚙", "pc_settings", _open_settings],
+		["app_wiki", "📚", Color(0.80, 0.40, 0.18), _open_wiki],
+		["app_files", "📁", Color(0.24, 0.50, 0.86), _open_files_app],
+		["app_terminal", ">_", Color(0.10, 0.10, 0.12), _open_terminal_app],
+		["app_notepad", "📝", Color(0.94, 0.76, 0.18), func(): _open_notepad()],
+		["app_settings", "⚙", Color(0.36, 0.38, 0.44), _open_settings],
+		["app_about", "ℹ", Color(0.30, 0.62, 0.42), _open_about],
 	]
+	var cell := 104.0
+	var cols := 5
+	var rows := int(ceil(float(apps.size()) / float(cols)))
+	var left := (size.x - cell * cols) * 0.5
+	var top := maxf(18.0, (desktop.size.y - cell * rows) * 0.5 - 24.0)
 	for i in range(apps.size()):
 		var a: Array = apps[i]
+		var b := IconButton.new()
+		b.show_tile = true
+		b.tile_color = a[2]
+		b.glyph = str(a[1])
+		b.label_text = L.t(str(a[0]))
+		b.glyph_px = 28
+		b.label_px = 11
+		b.tile_size = 58.0
+		b.position = Vector2(left + (i % cols) * cell, top + (i / cols) * cell)
+		b.size = Vector2(cell, 96)
+		b.pressed.connect(a[3])
+		desktop.add_child(b)
+
+	_build_nav_bar(root, size, nav_h, true)
+
+## 移动设备的底部导航栏：返回 / 主页 / 任务，右侧可挂时钟。
+func _build_nav_bar(root: Control, size: Vector2, nav_h: float, with_clock: bool) -> void:
+	var nav := ColorRect.new()
+	nav.color = Color(0.02, 0.02, 0.03, 0.97)
+	nav.position = Vector2(0, size.y - nav_h)
+	nav.size = Vector2(size.x, nav_h)
+	nav.z_index = 20
+	root.add_child(nav)
+	var line := ColorRect.new()
+	line.color = Color(1, 1, 1, 0.12)
+	line.position = Vector2(0, size.y - nav_h)
+	line.size = Vector2(size.x, 1)
+	line.z_index = 21
+	root.add_child(line)
+
+	var glyphs := ["◀", "●", "▢"]
+	var bw := 64.0
+	var gap := 8.0
+	var x0 := (size.x - (bw * 3.0 + gap * 2.0)) * 0.5
+	for i in range(3):
 		var b := Button.new()
-		b.text = str(a[0])
-		b.tooltip_text = L.t(str(a[1]))
-		b.position = Vector2(7, top_h + 10 + i * 58)
-		b.size = Vector2(50, 48)
-		b.add_theme_font_size_override("font_size", 20)
-		var bs := StyleBoxFlat.new()
-		bs.bg_color = Color(1, 1, 1, 0.10)
-		bs.corner_radius_top_left = 10
-		bs.corner_radius_top_right = 10
-		bs.corner_radius_bottom_left = 10
-		bs.corner_radius_bottom_right = 10
-		b.add_theme_stylebox_override("normal", bs)
-		var bh := StyleBoxFlat.new()
-		bh.bg_color = Color(1, 1, 1, 0.22)
-		bh.corner_radius_top_left = 10
-		bh.corner_radius_top_right = 10
-		bh.corner_radius_bottom_left = 10
-		bh.corner_radius_bottom_right = 10
-		b.add_theme_stylebox_override("hover", bh)
-		b.add_theme_stylebox_override("pressed", bh)
-		b.pressed.connect(a[2])
+		b.text = glyphs[i]
+		b.flat = true
+		b.focus_mode = Control.FOCUS_NONE
+		b.add_theme_font_size_override("font_size", 14)
+		b.add_theme_color_override("font_color", Color(1, 1, 1, 0.86))
+		b.add_theme_color_override("font_hover_color", Color(1, 1, 1))
+		b.add_theme_color_override("font_pressed_color", Color(1, 1, 1))
+		var empty := StyleBoxEmpty.new()
+		for st in ["normal", "hover", "pressed", "focus", "disabled"]:
+			b.add_theme_stylebox_override(st, empty)
+		# 导航条本身 z=20，按键必须压在它上面，否则会被整条黑色底吞掉
+		b.z_index = 21
+		b.position = Vector2(x0 + i * (bw + gap), size.y - nav_h + 6)
+		b.size = Vector2(bw, nav_h - 12)
+		b.pressed.connect(close_all)
 		root.add_child(b)
+	if with_clock:
+		var clk := Label.new()
+		var tm := Time.get_time_dict_from_system()
+		clk.text = "%02d:%02d" % [int(tm.get("hour", 0)), int(tm.get("minute", 0))]
+		clk.add_theme_font_size_override("font_size", 11)
+		clk.add_theme_color_override("font_color", Color(1, 1, 1, 0.82))
+		clk.position = Vector2(size.x - 56, size.y - nav_h + 12)
+		clk.z_index = 21
+		root.add_child(clk)
 
-	# 窗口区域
-	desktop = Control.new()
-	desktop.position = Vector2(dock_w, top_h)
-	desktop.size = Vector2(size.x - dock_w, size.y - top_h - 34.0)
-	desktop.clip_contents = true
-	desktop.set_meta("screen", true)
-	root.add_child(desktop)
-	var hint := Label.new()
-	hint.text = L.t("pc_tablet_hint")
-	hint.add_theme_color_override("font_color", Color(1, 1, 1, 0.35))
-	hint.add_theme_font_size_override("font_size", 13)
-	hint.position = Vector2(18, 14)
-	desktop.add_child(hint)
-
-	_build_taskbar(root, t, size, {"y": size.y - 34.0, "h": 34.0, "net": false})
-
-## 手机：竖屏 PocketOS 网格
+## 手机：老安卓 / 老 iOS 竖屏桌面——顶部状态栏、大时钟、圆角图标网格、底部导航栏。
 func _build_handheld(t: Dictionary, rect: Rect2) -> void:
 	var size := rect.size
 	# 外壳
 	var shell := PanelContainer.new()
-	var bezel := 10.0 if device == "phone" else 14.0
+	var bezel := 10.0
 	shell.position = rect.position - Vector2(bezel, bezel * 2.2)
 	shell.size = size + Vector2(bezel * 2, bezel * 4.2)
 	var sbs := StyleBoxFlat.new()
 	sbs.bg_color = Color(0.05, 0.05, 0.06)
 	sbs.border_color = Color(0.22, 0.22, 0.25)
-	sbs.border_width_bottom = 2
-	sbs.border_width_top = 2
-	sbs.border_width_left = 2
-	sbs.border_width_right = 2
-	sbs.corner_radius_top_left = 22
-	sbs.corner_radius_top_right = 22
-	sbs.corner_radius_bottom_left = 22
-	sbs.corner_radius_bottom_right = 22
+	sbs.set_border_width_all(2)
+	sbs.set_corner_radius_all(22)
 	shell.add_theme_stylebox_override("panel", sbs)
 	layer_root.add_child(shell)
 
@@ -614,10 +954,7 @@ func _build_handheld(t: Dictionary, rect: Rect2) -> void:
 	scr.size = size
 	var scrsb := StyleBoxFlat.new()
 	scrsb.bg_color = t["bg"]
-	scrsb.corner_radius_top_left = 12
-	scrsb.corner_radius_top_right = 12
-	scrsb.corner_radius_bottom_left = 12
-	scrsb.corner_radius_bottom_right = 12
+	scrsb.set_corner_radius_all(12)
 	scr.add_theme_stylebox_override("panel", scrsb)
 	layer_root.add_child(scr)
 
@@ -625,92 +962,111 @@ func _build_handheld(t: Dictionary, rect: Rect2) -> void:
 	root.set_anchors_preset(Control.PRESET_FULL_RECT)
 	scr.add_child(root)
 
-	# 状态栏
-	var sb_h := 26.0
+	# 壁纸：深蓝渐变
+	var wall := GradientRect.new()
+	wall.top_col = Color(0.13, 0.23, 0.40)
+	wall.bottom_col = Color(0.03, 0.05, 0.10)
+	_fill_screen(wall, Rect2(Vector2.ZERO, size))
+	root.add_child(wall)
+
+	var sb_h := 24.0
+	var nav_h := 42.0
+
+	# 应用区
+	var apps_host := Control.new()
+	apps_host.position = Vector2(0, sb_h)
+	apps_host.size = Vector2(size.x, size.y - sb_h - nav_h)
+	apps_host.clip_contents = true
+	apps_host.set_meta("screen", true)
+	root.add_child(apps_host)
+	desktop = apps_host
+
+	# 大时钟：老安卓桌面最醒目的那块
+	var clock_big := Label.new()
+	clock_big.add_theme_font_override("font", MenuStyle.system_font(600))
+	clock_big.add_theme_font_size_override("font_size", 34)
+	clock_big.add_theme_color_override("font_color", Color(1, 1, 1, 0.94))
+	clock_big.position = Vector2(20, 12)
+	clock_big.text = _clock_text()
+	apps_host.add_child(clock_big)
+	handheld_clock = clock_big
+	var date_lbl := Label.new()
+	date_lbl.text = str(t["name"]) + "  ·  " + L.t("device_phone")
+	date_lbl.add_theme_font_size_override("font_size", 11)
+	date_lbl.add_theme_color_override("font_color", Color(1, 1, 1, 0.55))
+	date_lbl.position = Vector2(22, 58)
+	apps_host.add_child(date_lbl)
+
+	# 圆角图标网格：4 列
+	var apps := [
+		["app_wiki", "📖", Color(0.80, 0.40, 0.18), _open_wiki],
+		["app_files", "📁", Color(0.24, 0.50, 0.86), _open_files_app],
+		["app_terminal", ">_", Color(0.10, 0.10, 0.12), _open_terminal_app],
+		["app_notepad", "📝", Color(0.94, 0.76, 0.18), func(): _open_notepad()],
+		["app_flashlight", "🔦", Color(0.36, 0.38, 0.44), _toggle_phone_light],
+		["app_about", "ℹ", Color(0.30, 0.62, 0.42), _open_about],
+	]
+	var cell := 92.0
+	var cols := 4
+	var left := (size.x - cell * cols) * 0.5
+	var top := 96.0
+	for i in range(apps.size()):
+		var a: Array = apps[i]
+		var b := IconButton.new()
+		b.show_tile = true
+		b.tile_color = a[2]
+		b.glyph = str(a[1])
+		b.label_text = L.t(str(a[0]))
+		b.glyph_px = 26
+		b.label_px = 10
+		b.tile_size = 54.0
+		b.position = Vector2(left + (i % cols) * cell, top + (i / cols) * 100.0)
+		b.size = Vector2(cell, 94)
+		b.pressed.connect(a[3])
+		apps_host.add_child(b)
+
+	# 页点
+	for i in range(2):
+		var dot := PanelContainer.new()
+		var dsb := StyleBoxFlat.new()
+		dsb.bg_color = Color(1, 1, 1, 0.85 if i == 0 else 0.30)
+		dsb.set_corner_radius_all(3)
+		dot.add_theme_stylebox_override("panel", dsb)
+		dot.position = Vector2(size.x * 0.5 - 12 + i * 14, top + 212.0)
+		dot.size = Vector2(6, 6)
+		dot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		apps_host.add_child(dot)
+
+	# 顶部状态栏：黑底白字
 	var status := ColorRect.new()
-	status.color = Color(t["taskbar"].r, t["taskbar"].g, t["taskbar"].b, 0.9)
+	status.color = Color(0.02, 0.02, 0.03, 0.96)
 	status.position = Vector2.ZERO
 	status.size = Vector2(size.x, sb_h)
+	status.z_index = 20
 	root.add_child(status)
-
 	var carrier := Label.new()
-	carrier.add_theme_font_size_override("font_size", 11)
-	carrier.add_theme_color_override("font_color", t["text"])
-	carrier.position = Vector2(4, 5)
+	carrier.add_theme_font_size_override("font_size", 10)
+	carrier.add_theme_color_override("font_color", Color(1, 1, 1, 0.9))
+	carrier.position = Vector2(8, 4)
 	status.add_child(carrier)
 	handheld_carrier = carrier
 	_update_net_status()
 
 	battery_lbl = Label.new()
-	battery_lbl.add_theme_font_size_override("font_size", 11)
-	battery_lbl.add_theme_color_override("font_color", t["text"])
-	battery_lbl.position = Vector2(size.x - 64, 5)
+	battery_lbl.add_theme_font_size_override("font_size", 10)
+	battery_lbl.add_theme_color_override("font_color", Color(1, 1, 1, 0.9))
+	battery_lbl.position = Vector2(size.x - 104, 4)
 	status.add_child(battery_lbl)
 	_update_battery()
 
-	# 应用区
-	var apps := Control.new()
-	apps.position = Vector2(0, sb_h)
-	apps.size = Vector2(size.x, size.y - sb_h - 30.0)
-	root.add_child(apps)
-	desktop = apps
-	apps.set_meta("screen", true)
+	clock_lbl = Label.new()
+	clock_lbl.add_theme_font_size_override("font_size", 10)
+	clock_lbl.add_theme_color_override("font_color", Color(1, 1, 1, 0.9))
+	clock_lbl.position = Vector2(size.x - 44, 4)
+	status.add_child(clock_lbl)
+	_update_clock()
 
-	# 应用网格
-	var cell := Vector2(84, 84)
-	var cols := maxi(2, int(apps.size.x / (cell.x + 8.0)))
-	var icons := [
-		["app_wiki", "📖", _open_wiki],
-		["app_files", "📁", _open_files_app],
-		["app_terminal", ">_", _open_terminal_app],
-		["app_notepad", "📝", func(): _open_notepad()],
-		["app_flashlight", "🔦", _toggle_phone_light],
-		["app_about", "ℹ", _open_about],
-	]
-	for i in range(icons.size()):
-		var ic: Array = icons[i]
-		var col := i % cols
-		var row := i / cols
-		var b := Button.new()
-		b.text = ic[1] + "\n" + L.t(str(ic[0]))
-		b.position = Vector2(10 + col * (cell.x + 8), 10 + row * (cell.y + 8))
-		b.size = cell
-		var bs := StyleBoxFlat.new()
-		bs.bg_color = Color(1, 1, 1, 0.10)
-		bs.corner_radius_top_left = 14
-		bs.corner_radius_top_right = 14
-		bs.corner_radius_bottom_left = 14
-		bs.corner_radius_bottom_right = 14
-		b.add_theme_stylebox_override("normal", bs)
-		var bh := StyleBoxFlat.new()
-		bh.bg_color = Color(1, 1, 1, 0.20)
-		bh.corner_radius_top_left = 14
-		bh.corner_radius_top_right = 14
-		bh.corner_radius_bottom_left = 14
-		bh.corner_radius_bottom_right = 14
-		b.add_theme_stylebox_override("hover", bh)
-		b.add_theme_stylebox_override("pressed", bh)
-		b.pressed.connect(ic[2])
-		apps.add_child(b)
-
-	# 底部导航条
-	var nav := ColorRect.new()
-	nav.color = Color(0, 0, 0, 0.35)
-	nav.position = Vector2(0, size.y - 30.0)
-	nav.size = Vector2(size.x, 30.0)
-	root.add_child(nav)
-	var back := Button.new()
-	back.text = "◀  " + L.t("pc_shutdown")
-	back.position = Vector2(6, size.y - 28.0)
-	back.size = Vector2(120, 26)
-	back.pressed.connect(close_all)
-	root.add_child(back)
-	var home := Button.new()
-	home.text = "●"
-	home.position = Vector2(size.x * 0.5 - 18, size.y - 27.0)
-	home.size = Vector2(36, 24)
-	home.pressed.connect(close_all)
-	root.add_child(home)
+	_build_nav_bar(root, size, nav_h, false)
 
 func _update_battery() -> void:
 	if battery_lbl == null:
@@ -739,7 +1095,8 @@ func _update_net_status() -> void:
 	if handheld_carrier and is_instance_valid(handheld_carrier):
 		var t: Dictionary = _theme()
 		handheld_carrier.text = "  " + str(t["name"]) + "   ·   " + net_str
-		handheld_carrier.add_theme_color_override("font_color", t["text"])
+		handheld_carrier.add_theme_color_override("font_color",
+			Color(1, 1, 1, 0.9) if str(t.get("chrome", "")) == "android" else t["text"])
 
 func _format_size(sz: int) -> String:
 	if sz < 1024:
@@ -755,7 +1112,7 @@ func _disk_line() -> String:
 		return ""
 	return L.tf("pc_disk_usage_short", [_format_size(int(d.get("used", 0))), _format_size(int(d.get("quota", 0)))])
 
-func _build_cli(scr: ColorRect, t: Dictionary) -> void:
+func _build_cli(scr: Control, t: Dictionary) -> void:
 	cli_log = RichTextLabel.new()
 	cli_log.bbcode_enabled = false
 	cli_log.add_theme_color_override("default_color", t["text"])
@@ -770,6 +1127,8 @@ func _build_cli(scr: ColorRect, t: Dictionary) -> void:
 	cli_input.position = Vector2(15, scr.size.y - 40)
 	cli_input.custom_minimum_size.y = 28
 	cli_input.text_submitted.connect(_cli_cmd)
+	MenuStyle.apply_line_edit(cli_input)
+	cli_input.add_theme_color_override("font_color", t["text"])
 	scr.add_child(cli_input)
 	cli_input.grab_focus()
 	var note := Button.new()
@@ -778,6 +1137,7 @@ func _build_cli(scr: ColorRect, t: Dictionary) -> void:
 	note.custom_minimum_size = Vector2(40, 32)
 	note.pressed.connect(close_all)
 	scr.add_child(note)
+	MenuStyle.add_scanlines(scr, 0.22)
 
 func _cli_cmd(text: String) -> void:
 	cli_input.text = ""
@@ -790,6 +1150,7 @@ func _cli_cmd(text: String) -> void:
 
 func _make_window(title: String, size2: Vector2) -> PanelContainer:
 	var t: Dictionary = _theme()
+	var classic := _is_classic(t)
 	_close_start_menu()
 	if desktop:
 		size2.x = minf(size2.x, desktop.size.x - 12.0)
@@ -798,53 +1159,74 @@ func _make_window(title: String, size2: Vector2) -> PanelContainer:
 	var win := PanelContainer.new()
 	win.set_meta("title", title)
 	win.set_meta("minimized", false)
+	win.set_meta("maxed", false)
 	win.position = (desktop.size / 2 - size2 / 2) if desktop else Vector2(80, 60)
 	win.custom_minimum_size = size2
 	win.size = size2
 	var sb := StyleBoxFlat.new()
-	sb.bg_color = t["win"]
-	sb.border_color = Color(0.1, 0.1, 0.1, 0.8)
-	sb.border_width_bottom = 1
-	sb.border_width_top = 1
-	sb.border_width_left = 1
-	sb.border_width_right = 1
-	sb.content_margin_left = 4
-	sb.content_margin_right = 4
-	sb.content_margin_top = 2
-	sb.content_margin_bottom = 4
+	if classic:
+		# 经典 Windows：深蓝外框包住标题栏与银白窗体
+		sb.bg_color = Color(0.10, 0.28, 0.62)
+		sb.border_color = Color(0.03, 0.13, 0.38)
+		sb.set_border_width_all(1)
+		sb.set_corner_radius_all(4)
+		sb.shadow_color = Color(0, 0, 0, 0.32)
+		sb.shadow_size = 8
+		sb.content_margin_left = 3
+		sb.content_margin_right = 3
+		sb.content_margin_top = 3
+		sb.content_margin_bottom = 3
+	else:
+		sb.bg_color = t["win"]
+		sb.border_color = Color(0.1, 0.1, 0.1, 0.8)
+		sb.set_border_width_all(1)
+		sb.content_margin_left = 4
+		sb.content_margin_right = 4
+		sb.content_margin_top = 2
+		sb.content_margin_bottom = 4
 	win.add_theme_stylebox_override("panel", sb)
 	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 2)
+	v.add_theme_constant_override("separation", 0)
 	win.add_child(v)
-	var bar := HBoxContainer.new()
-	bar.custom_minimum_size.y = 24
+
+	var bar := TitleBar.new()
+	bar.custom_minimum_size = Vector2(0, 26)
+	bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	bar.title = title
+	bar.font = MenuStyle.system_font(600)
+	bar.font_px = 12
+	if classic:
+		bar.top_col = Color(0.03, 0.19, 0.66)
+		bar.bottom_col = Color(0.20, 0.52, 0.95)
+	else:
+		bar.top_col = t["win_title"]
+		bar.bottom_col = t["win_title"]
 	v.add_child(bar)
-	var barbg := ColorRect.new()
-	barbg.color = t["win_title"]
-	barbg.custom_minimum_size.y = 22
-	var bt := Label.new()
-	bt.text = "  " + title
-	bt.add_theme_color_override("font_color", Color(1, 1, 1) if t["text"].get_luminance() < 0.5 else Color(0, 0, 0))
-	var bx := Button.new()
-	bx.text = "✕"
-	bx.tooltip_text = L.t("pc_close")
-	bx.custom_minimum_size = Vector2(26, 20)
-	bx.set_anchors_preset(Control.PRESET_CENTER_RIGHT)
-	bx.position = Vector2(size2.x - 40, 0)
-	bx.pressed.connect(func(): _close_window(win))
+
+	# 三个标题按钮：最小化 / 最大化 / 关闭
+	var bm := _title_button("—", L.t("pc_minimize"), classic)
+	var bmax := _title_button("□", L.t("pc_maximize"), classic)
+	var bx := _title_button("✕", L.t("pc_close"), classic)
+	if classic:
+		bx.add_theme_color_override("font_color", Color(0.66, 0.08, 0.05))
+		bx.add_theme_color_override("font_hover_color", Color(0.82, 0.10, 0.06))
 	# 最小化只给有任务栏的设备。手机没有任务栏，收起来就找不回来了。
-	var bm := Button.new()
-	bm.text = "—"
-	bm.tooltip_text = L.t("pc_minimize")
-	bm.custom_minimum_size = Vector2(26, 20)
-	bm.set_anchors_preset(Control.PRESET_CENTER_RIGHT)
-	bm.position = Vector2(size2.x - 68, 0)
 	bm.visible = taskbar != null
+	bar.add_child(bm)
+	bar.add_child(bmax)
+	bar.add_child(bx)
+	_place_title_buttons(bm, bmax, bx)
+
 	bm.pressed.connect(func(): _minimize_window(win))
-	barbg.gui_input.connect(func(ev):
+	bmax.pressed.connect(func(): _toggle_maximize(win))
+	bx.pressed.connect(func(): _close_window(win))
+
+	bar.gui_input.connect(func(ev):
 		if ev is InputEventMouseButton and ev.button_index == MOUSE_BUTTON_LEFT and ev.pressed:
 			_raise_window(win)
 		elif ev is InputEventMouseMotion and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
+			if bool(win.get_meta("maxed", false)):
+				return
 			# 拖动时留 80px 在屏幕内，标题栏不会被拖到看不见的地方
 			var area: Vector2 = desktop.size if desktop != null else size2
 			var lo_x := 80.0 - win.size.x
@@ -855,13 +1237,21 @@ func _make_window(title: String, size2: Vector2) -> PanelContainer:
 			np.x = clampf(np.x, lo_x, hi_x)
 			np.y = clampf(np.y, 0.0, maxf(0.0, area.y - 28.0))
 			win.position = np)
-	barbg.add_child(bt)
-	barbg.add_child(bm)
-	barbg.add_child(bx)
-	bar.add_child(barbg)
-	barbg.custom_minimum_size.x = size2.x - 8
+
 	var body := PanelContainer.new()
-	body.custom_minimum_size = size2 - Vector2(10, 34)
+	body.custom_minimum_size = size2 - Vector2(10, 36)
+	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	var bsb := StyleBoxFlat.new()
+	bsb.bg_color = t["win"]
+	bsb.border_color = Color(0.40, 0.40, 0.38)
+	bsb.set_border_width_all(1)
+	bsb.content_margin_left = 0
+	bsb.content_margin_right = 0
+	bsb.content_margin_top = 0
+	bsb.content_margin_bottom = 0
+	body.add_theme_stylebox_override("panel", bsb)
+	if classic:
+		body.theme = _classic_theme(t)
 	v.add_child(body)
 	(desktop if desktop else layer_root).add_child(win)
 	windows.append(win)
@@ -870,8 +1260,8 @@ func _make_window(title: String, size2: Vector2) -> PanelContainer:
 	var inner := VBoxContainer.new()
 	inner.add_theme_constant_override("separation", 6)
 	var pad := MarginContainer.new()
-	pad.add_theme_constant_override("margin_left", 8)
-	pad.add_theme_constant_override("margin_right", 8)
+	pad.add_theme_constant_override("margin_left", 10)
+	pad.add_theme_constant_override("margin_right", 10)
 	pad.add_theme_constant_override("margin_top", 8)
 	pad.add_theme_constant_override("margin_bottom", 8)
 	pad.add_child(inner)
@@ -879,6 +1269,64 @@ func _make_window(title: String, size2: Vector2) -> PanelContainer:
 	body.set_meta("inner", inner)
 	Audio.hook_buttons(win)
 	return body
+
+## 标题按钮贴右上角：最大化后标题栏变宽，锚点会带着按钮一起走。
+func _place_title_buttons(bm: Button, bmax: Button, bx: Button) -> void:
+	for pair in [[bx, 3], [bmax, 25], [bm, 47]]:
+		var b: Button = pair[0]
+		var off: int = pair[1]
+		b.anchor_left = 1.0
+		b.anchor_right = 1.0
+		b.anchor_top = 0.0
+		b.anchor_bottom = 0.0
+		b.offset_left = -off - 19
+		b.offset_right = -off
+		b.offset_top = 3
+		b.offset_bottom = 23
+
+func _title_button(glyph: String, tip: String, classic: bool) -> Button:
+	var b := Button.new()
+	b.text = glyph
+	b.tooltip_text = tip
+	b.focus_mode = Control.FOCUS_NONE
+	b.add_theme_font_size_override("font_size", 11)
+	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	if classic:
+		var n := StyleBoxFlat.new()
+		n.bg_color = Color(0.87, 0.86, 0.81)
+		n.border_color = Color(1, 1, 1, 0.95)
+		n.set_border_width_all(1)
+		n.set_corner_radius_all(2)
+		var h := n.duplicate() as StyleBoxFlat
+		h.bg_color = Color(0.97, 0.96, 0.92)
+		var p := n.duplicate() as StyleBoxFlat
+		p.bg_color = Color(0.70, 0.69, 0.65)
+		b.add_theme_stylebox_override("normal", n)
+		b.add_theme_stylebox_override("hover", h)
+		b.add_theme_stylebox_override("pressed", p)
+		b.add_theme_color_override("font_color", Color(0.08, 0.08, 0.08))
+		b.add_theme_color_override("font_hover_color", Color(0, 0, 0))
+	return b
+
+## 最大化 / 还原：记下原位置与最小尺寸，再铺满应用区。
+func _toggle_maximize(w) -> void:
+	if not is_instance_valid(w):
+		return
+	if bool(w.get_meta("maxed", false)):
+		w.position = w.get_meta("restore_pos", Vector2.ZERO)
+		w.custom_minimum_size = w.get_meta("restore_min", Vector2.ZERO)
+		w.size = w.get_meta("restore_size", w.size)
+		w.set_meta("maxed", false)
+	else:
+		w.set_meta("restore_pos", w.position)
+		w.set_meta("restore_size", w.size)
+		w.set_meta("restore_min", w.custom_minimum_size)
+		var area: Vector2 = desktop.size if desktop != null else w.size
+		w.position = Vector2.ZERO
+		w.custom_minimum_size = Vector2.ZERO
+		w.size = area
+		w.set_meta("maxed", true)
+	_raise_window(w)
 
 func _win_inner(body: PanelContainer) -> VBoxContainer:
 	return body.get_meta("inner")
@@ -1001,7 +1449,7 @@ func _open_wiki() -> void:
 			var has_c: bool = is_page_downloaded.call(id)
 			var marker := "● " if has_c else "○ "
 			b.text = marker + ComputerAPI.title_of(id).split("—")[0].split("|")[0].strip_edges()
-			b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+			_style_list_button(b, t)
 			var id2: String = str(id)
 			b.pressed.connect(func(): show_page.call(id2))
 			listbox.add_child(b)
@@ -1188,10 +1636,10 @@ func _open_files_app() -> void:
 		for qd in quick_dirs:
 			var qb := Button.new()
 			qb.text = "📁 " + qd
-			qb.alignment = HORIZONTAL_ALIGNMENT_LEFT
+			_style_list_button(qb, t)
 			if qd == cur_path[0]:
 				var active_sb := StyleBoxFlat.new()
-				active_sb.bg_color = Color(1, 1, 1, 0.2)
+				active_sb.bg_color = Color(0.19, 0.42, 0.77, 0.22)
 				qb.add_theme_stylebox_override("normal", active_sb)
 			var target_d: String = qd
 			qb.pressed.connect(func():
@@ -1223,7 +1671,7 @@ func _open_files_app() -> void:
 			var icon := "📁 " if is_d else "📄 "
 			var sz_str := "<DIR>" if is_d else _format_size(sz)
 			row_btn.text = icon + fname + "   (" + sz_str + ")"
-			row_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+			_style_list_button(row_btn, t)
 			row_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 
 			var this_name := fname
@@ -1360,16 +1808,34 @@ func _open_terminal_app() -> void:
 	var t: Dictionary = _theme()
 	var body := _make_window(L.t("pc_terminal"), Vector2(560, 380))
 	var inner := _win_inner(body)
+	# 终端本身是黑底控制台，和桌面外壳的经典 Windows 皮肤分开
 	var log2 := RichTextLabel.new()
 	log2.custom_minimum_size = Vector2(520, 280)
 	log2.scroll_following = true
-	log2.add_theme_color_override("default_color", Color(0.2, 0.9, 0.3) if t["text"].get_luminance() < 0.3 else t["text"])
+	log2.add_theme_color_override("default_color", Color(0.82, 0.84, 0.86))
 	log2.add_theme_font_size_override("normal_font_size", 12)
+	var con := StyleBoxFlat.new()
+	con.bg_color = Color(0.04, 0.04, 0.05)
+	con.border_color = Color(0.32, 0.32, 0.35)
+	con.set_border_width_all(1)
+	con.content_margin_left = 6
+	con.content_margin_right = 6
+	con.content_margin_top = 4
+	con.content_margin_bottom = 4
+	log2.add_theme_stylebox_override("normal", con)
 	log2.add_text("B-NET terminal — " + L.t("ui_pc_bnet_help") + "\n> ")
 	inner.add_child(log2)
 	var line := LineEdit.new()
 	line.custom_minimum_size.y = 28
 	inner.add_child(line)
+	var leb := StyleBoxFlat.new()
+	leb.bg_color = Color(0.06, 0.06, 0.07)
+	leb.border_color = Color(0.32, 0.32, 0.35)
+	leb.set_border_width_all(1)
+	line.add_theme_stylebox_override("normal", leb)
+	line.add_theme_stylebox_override("focus", leb)
+	line.add_theme_color_override("font_color", Color(0.85, 0.87, 0.88))
+	line.add_theme_color_override("caret_color", Color(0.85, 0.87, 0.88))
 	line.text_submitted.connect(func(txt):
 		line.text = ""
 		# 命令层只认 cli_log 这一块输出，临时指过去，跑完换回来。
@@ -1394,7 +1860,9 @@ func _open_notepad(file_path: String = "") -> void:
 	edit.custom_minimum_size = Vector2(460, 270)
 	edit.add_theme_color_override("font_color", t["text"])
 	var bg := StyleBoxFlat.new()
-	bg.bg_color = t["win"].darkened(0.12)
+	bg.bg_color = Color(1, 1, 1)
+	bg.border_color = Color(0.45, 0.45, 0.45)
+	bg.set_border_width_all(1)
 	edit.add_theme_stylebox_override("normal", bg)
 
 	var target_path := file_path
@@ -1489,3 +1957,171 @@ func _process(_delta: float) -> void:
 		if battery_lbl:
 			_update_battery()
 		_update_net_status()
+		_update_clock()
+
+# ---------------------------------------------------------------- 自绘控件
+
+## 竖向渐变底：任务栏、标题栏、移动设备壁纸共用。
+class GradientRect:
+	extends Control
+	var top_col := Color(0, 0, 0)
+	var bottom_col := Color(0, 0, 0)
+
+	func _ready() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		resized.connect(queue_redraw)
+
+	func _draw() -> void:
+		var h := int(maxf(2.0, ceil(size.y)))
+		for i in range(h):
+			var t := float(i) / float(h - 1)
+			draw_rect(Rect2(0, float(i), size.x, 1.0), top_col.lerp(bottom_col, t))
+
+## Windows XP 风格壁纸：蓝天渐变、几团云、三层草坡，纯程序化。
+class XpWallpaper:
+	extends Control
+
+	func _ready() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		resized.connect(queue_redraw)
+
+	func _draw() -> void:
+		var w := size.x
+		var h := size.y
+		var horizon := h * 0.56
+		var steps := int(maxf(2.0, ceil(horizon)))
+		for i in range(steps):
+			var t := float(i) / float(steps - 1)
+			var col := Color(0.09, 0.32, 0.72).lerp(Color(0.60, 0.81, 0.97), t)
+			draw_rect(Rect2(0, horizon * float(i) / float(steps), w, horizon / float(steps) + 1.0), col)
+		_cloud(Vector2(w * 0.20, h * 0.16), 46.0, 0.85)
+		_cloud(Vector2(w * 0.62, h * 0.10), 62.0, 0.75)
+		_cloud(Vector2(w * 0.86, h * 0.22), 38.0, 0.65)
+		_cloud(Vector2(w * 0.40, h * 0.30), 30.0, 0.45)
+		_hill(horizon + 34.0, 54.0, 0.0, Color(0.24, 0.45, 0.13))
+		_hill(horizon + 66.0, 96.0, 1.4, Color(0.30, 0.56, 0.15))
+		_hill(horizon + 130.0, 74.0, 2.6, Color(0.18, 0.36, 0.09))
+
+	func _cloud(c: Vector2, s: float, a: float) -> void:
+		_ellipse(c, s * 1.55, s * 0.52, Color(1, 1, 1, a * 0.16))
+		_ellipse(c + Vector2(-s * 0.35, s * 0.05), s * 0.72, s * 0.42, Color(1, 1, 1, a * 0.30))
+		_ellipse(c + Vector2(s * 0.42, s * 0.10), s * 0.62, s * 0.36, Color(1, 1, 1, a * 0.26))
+		_ellipse(c + Vector2(0, -s * 0.14), s * 0.78, s * 0.44, Color(1, 1, 1, a * 0.34))
+
+	func _hill(base_y: float, amp: float, phase: float, col: Color) -> void:
+		var pts := PackedVector2Array()
+		var ridge := PackedVector2Array()
+		pts.append(Vector2(0, size.y))
+		var n := 48
+		for i in range(n + 1):
+			var k := float(i) / float(n)
+			var y := base_y - amp * sin(PI * k + phase)
+			pts.append(Vector2(size.x * k, y))
+			ridge.append(Vector2(size.x * k, y))
+		pts.append(Vector2(size.x, size.y))
+		draw_colored_polygon(pts, col)
+		# 坡脊上一道很淡的亮边，草坡才有转折
+		draw_polyline(ridge, Color(1, 1, 1, 0.10), 2.0, true)
+
+	func _ellipse(c: Vector2, rx: float, ry: float, col: Color) -> void:
+		var pts := PackedVector2Array()
+		for i in range(36):
+			var a := TAU * float(i) / 36.0
+			pts.append(c + Vector2(cos(a) * rx, sin(a) * ry))
+		draw_colored_polygon(pts, col)
+
+## 窗口标题栏：渐变蓝底 + 白色粗体标题 + 1px 高光。
+class TitleBar:
+	extends Control
+	var top_col := Color(0.05, 0.20, 0.60)
+	var bottom_col := Color(0.20, 0.50, 0.92)
+	var title := ""
+	var font: Font = null
+	var font_px := 12
+
+	func _ready() -> void:
+		resized.connect(queue_redraw)
+
+	func _draw() -> void:
+		var h := int(maxf(2.0, ceil(size.y)))
+		for i in range(h):
+			var t := float(i) / float(h - 1)
+			draw_rect(Rect2(0, float(i), size.x, 1.0), top_col.lerp(bottom_col, t))
+		draw_rect(Rect2(0, 0, size.x, 1), Color(1, 1, 1, 0.35))
+		if font == null or title == "":
+			return
+		var base := Vector2(9, size.y - 7)
+		draw_string_outline(font, base, title, HORIZONTAL_ALIGNMENT_LEFT, size.x - 78.0, font_px, 3, Color(0, 0, 0, 0.45))
+		draw_string(font, base, title, HORIZONTAL_ALIGNMENT_LEFT, size.x - 78.0, font_px, Color(1, 1, 1))
+
+## 桌面 / 启动器图标：桌面只画字形与白字，手持设备画圆角彩色磁贴。
+class IconButton:
+	extends Button
+	var glyph := ""
+	var label_text := ""
+	var glyph_px := 28
+	var label_px := 11
+	var show_tile := false
+	var tile_color := Color(0.25, 0.5, 0.85)
+	var tile_size := 56.0
+	var label_color := Color(1, 1, 1)
+	var _font: Font = null
+	var _label_font: Font = null
+
+	func _ready() -> void:
+		flat = true
+		focus_mode = Control.FOCUS_NONE
+		mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		var empty := StyleBoxEmpty.new()
+		for st in ["normal", "hover", "pressed", "focus", "disabled"]:
+			add_theme_stylebox_override(st, empty)
+		_font = ThemeDB.fallback_font
+		_label_font = MenuStyle.system_font(400)
+		mouse_entered.connect(queue_redraw)
+		mouse_exited.connect(queue_redraw)
+
+	func _draw() -> void:
+		var hot := is_hovered()
+		var press := is_pressed()
+		if show_tile:
+			var s := tile_size
+			var r := Rect2((size.x - s) * 0.5, 2.0, s, s)
+			var sb := StyleBoxFlat.new()
+			sb.bg_color = tile_color.lightened(0.10) if hot else tile_color
+			sb.set_corner_radius_all(13)
+			sb.shadow_color = Color(0, 0, 0, 0.30)
+			sb.shadow_size = 4
+			draw_style_box(sb, r)
+			# 上半块高光，做出老 iOS 图标的玻璃感
+			var gloss := StyleBoxFlat.new()
+			gloss.bg_color = Color(1, 1, 1, 0.16)
+			gloss.corner_radius_top_left = 13
+			gloss.corner_radius_top_right = 13
+			draw_style_box(gloss, Rect2(r.position + Vector2(1, 1), Vector2(r.size.x - 2, r.size.y * 0.46)))
+			if _font != null:
+				var gs := _font.get_string_size(glyph, HORIZONTAL_ALIGNMENT_LEFT, -1, glyph_px)
+				draw_string(_font, Vector2(r.position.x + (s - gs.x) * 0.5, r.position.y + s * 0.5 + glyph_px * 0.36),
+					glyph, HORIZONTAL_ALIGNMENT_LEFT, -1, glyph_px, Color(1, 1, 1, 0.96))
+			if _label_font != null and label_text != "":
+				var ls := _label_font.get_string_size(label_text, HORIZONTAL_ALIGNMENT_LEFT, -1, label_px)
+				var lx := (size.x - ls.x) * 0.5
+				var ly := r.position.y + s + label_px + 3.0
+				draw_string_outline(_label_font, Vector2(lx, ly), label_text,
+					HORIZONTAL_ALIGNMENT_LEFT, -1, label_px, 3, Color(0, 0, 0, 0.55))
+				draw_string(_label_font, Vector2(lx, ly), label_text,
+					HORIZONTAL_ALIGNMENT_LEFT, -1, label_px, label_color)
+		else:
+			if hot or press:
+				draw_rect(Rect2(2, 0, size.x - 4, size.y - 4), Color(0.15, 0.36, 0.78, 0.34))
+			if _font != null:
+				var gs := _font.get_string_size(glyph, HORIZONTAL_ALIGNMENT_LEFT, -1, glyph_px)
+				draw_string(_font, Vector2((size.x - gs.x) * 0.5, glyph_px + 2.0),
+					glyph, HORIZONTAL_ALIGNMENT_LEFT, -1, glyph_px, Color(1, 1, 1, 0.96))
+			if _label_font != null and label_text != "":
+				var ls := _label_font.get_string_size(label_text, HORIZONTAL_ALIGNMENT_LEFT, -1, label_px)
+				var lx := (size.x - ls.x) * 0.5
+				var ly := glyph_px + label_px + 18.0
+				draw_string_outline(_label_font, Vector2(lx, ly), label_text,
+					HORIZONTAL_ALIGNMENT_LEFT, -1, label_px, 3, Color(0, 0, 0, 0.65))
+				draw_string(_label_font, Vector2(lx, ly), label_text,
+					HORIZONTAL_ALIGNMENT_LEFT, -1, label_px, label_color)

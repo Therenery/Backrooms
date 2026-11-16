@@ -130,7 +130,7 @@ func _maybe_hint_recipes(just_got: String) -> void:
 	if player == null:
 		return
 	var counts := {}
-	for s in player.inv:
+	for s in player.get_inventory():
 		if not s.is_empty() and str(s.get("id", "")) != "":
 			var sid: String = s["id"]
 			counts[sid] = int(counts.get(sid, 0)) + int(s.get("n", 0))
@@ -306,8 +306,8 @@ func continue_save(wname: String) -> void:
 	for lid in Game.explored.keys():
 		run_levels[lid] = true
 	# 恢复物品与位置：位置挂起，等 _load_level 尾部再摆（否则被出生点覆盖）
-	var inv = data.get("inventory", [])
-	player.set_inventory(inv)
+	# 新档是槽位字典，旧档是扁平数组，set_inventory 两种都能吃。
+	player.set_inventory(Saves.saved_inventory(data))
 	var pos = data.get("pos")
 	if pos != null and pos.size() == 3:
 		pending_restore_pos = Vector3(pos[0], pos[1], pos[2])
@@ -522,7 +522,7 @@ func request_travel(target: String, method := "noclip") -> void:
 			# 走进切出点要有身体反馈：一声 glitch + 一下极短白闪，
 			# 跟着黑屏。之前这里什么都没有，玩家经常不知道自己是怎么切层的。
 			Audio.play_at_player("glitch/glitch_" + str(randi_range(1, 4)), -8.0)
-			get_tree().call_group("hud", "flash", Color(0.95, 1.0, 0.95, 0.9), 0.1)
+			get_tree().call_group("hud", "flash", Color(0.95, 1.0, 0.95, 0.9), 0.08)
 		get_tree().call_group("hud", "fade_out", cb, 0.18 if method == "noclip" else 0.25)
 
 func _on_level_entered(_id: String) -> void:
@@ -563,15 +563,16 @@ func _on_died(cause: String) -> void:
 func _pick_drop_item() -> Dictionary:
 	if player == null:
 		return {}
+	var flat: Array = player.get_inventory()
 	var occupied: Array[int] = []
-	for i in range(player.inv.size()):
-		if not player.inv[i].is_empty():
+	for i in range(flat.size()):
+		if not flat[i].is_empty():
 			occupied.append(i)
 	if occupied.is_empty():
 		return {}
 	var idx: int = occupied[randi() % occupied.size()]
-	return {"idx": idx, "id": str(player.inv[idx].get("id", "")),
-		"n": int(player.inv[idx].get("n", 1)), "meta": player.inv[idx].get("meta", {})}
+	return {"idx": idx, "id": str(flat[idx].get("id", "")),
+		"n": int(flat[idx].get("n", 1)), "meta": flat[idx].get("meta", {})}
 
 ## 秒数 -> "12:34"。
 func _fmt_run_time(sec: float) -> String:
@@ -614,8 +615,8 @@ func _drop_preselected(pos: Vector3) -> void:
 	var idx: int = int(pending_drop.get("idx", -1))
 	var out: Dictionary = {}
 	# 死亡期间背包不会变，槽位对不上就按物品 id 兜底扣一份
-	if idx >= 0 and idx < player.inv.size() \
-			and str(player.inv[idx].get("id", "")) == str(pending_drop.get("id", "")):
+	if idx >= 0 and idx < player.inv_total_capacity() \
+			and str(player.flat_item(idx).get("id", "")) == str(pending_drop.get("id", "")):
 		out = player.take_at(idx, int(pending_drop.get("n", 1)))
 	if out.is_empty():
 		if player.take_item(str(pending_drop["id"]), 1):
@@ -757,7 +758,7 @@ func _process(delta: float) -> void:
 	# 互动提示
 	if not paused and (chat_ui == null or not chat_ui.is_chat_open()):
 		var info: Dictionary = player.interact_info()
-		hud.set_interact_info(str(info.get("icon", "")), str(info.get("text", "")))
+		hud.set_interact_info(str(info.get("icon", "")), str(info.get("text", "")), str(info.get("key", "")))
 	else:
 		hud.set_interact_info("", "")
 	# 理智归零 → 死亡

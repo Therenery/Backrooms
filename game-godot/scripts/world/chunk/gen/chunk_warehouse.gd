@@ -61,6 +61,9 @@ const INTERACTIVE_PROP := {
 }
 const STORAGE_PROPS := [
 	"l1_shelf", "l1_shelf", "prop_crate_wood", "prop_box_cardboard", "prop_barrel",
+	# 2026-10-28：钢桶与水泥袋。仓库的货位本来就该混着这两种，
+	# 只有木箱的话整排看起来像同一批货。
+	"prop_barrel_steel", "prop_cement_bag",
 ]
 const QUARTER_PROPS := [
 	"l1_bed", "l1_locker", "l1_table", "prop_chair_school", "l1_notice",
@@ -68,6 +71,8 @@ const QUARTER_PROPS := [
 ]
 const SERVICE_PROPS := [
 	"power_box", "prop_barrel", "prop_toolbox_metal", "prop_crate_wood", "prop_box_cardboard",
+	# 设备间：保洁与维修工具，比堆木箱更像有人维护过。
+	"prop_bleach", "prop_bolt_cutters", "prop_blowtorch",
 ]
 const HALL_PROPS := [
 	"l1_notice", "prop_crate_wood", "prop_box_cardboard", "prop_pallet",
@@ -102,6 +107,9 @@ static func warmup_ids(_def: Dictionary) -> Array:
 		"prop_whiteboard", "prop_table_wood", "prop_water_cooler",
 		"prop_chair_school", "prop_pallet", "prop_hand_truck",
 		"prop_traffic_cone", "prop_tyre_old",
+		# 新加的这批也要预热，否则第一次走到时解析 glTF 会掉帧。
+		"prop_barrel_steel", "prop_cement_bag", "prop_bleach",
+		"prop_bolt_cutters", "prop_blowtorch",
 	]
 
 static func _remove_wall(d, a: Vector2i, b: Vector2i) -> void:

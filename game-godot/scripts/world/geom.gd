@@ -1257,14 +1257,22 @@ static var _pbr_tex_cache := {}
 ## 贴图来自 assets/textures/<id>_{diff,nor_gl,arm}_1k.jpg
 ## 必须全局缓存复用同一个 id + tile_meters + tint，禁止每面墙 new 一个材质。
 ## 贴图按类别分目录存放，这里按顺序找。根目录优先，兼容早期只铺在根下的那批。
+## paper/ 与几个 *_damaged 目录是后期补的：早期漏登记，纸张、剥落墙皮这些
+## 明明有贴图却一直退回程序化噪声。
 const TEX_DIRS := ["", "wood_floor/", "tiles/", "concrete_floor/", "concrete_wall/",
-	"plaster/", "brick/", "carpet/", "fabric/", "metal/", "ceiling/", "dirty/", "wallpaper/"]
+	"plaster/", "brick/", "carpet/", "fabric/", "metal/", "ceiling/", "dirty/", "wallpaper/",
+	"paper/", "paint_peeling/", "plaster_damaged/", "concrete_floor_damaged/",
+	"carpet_dirty/", "tiles_dirty/"]
 
+## 贴图文件名有两种分辨率：早期统一 1k，后期补的破损材质是 2k。
+## 通道名也不完全一致：ambientCG 原包是 arm（AO/Rough/Metal），
+## 旧的一批单独给了 rough。这里把四种通道都按同样顺序找一遍。
 static func _tex_path(tex_id: String, kind: String) -> String:
 	for d in TEX_DIRS:
-		var p := "res://assets/textures/%s%s_%s_1k.jpg" % [d, tex_id, kind]
-		if ResourceLoader.exists(p):
-			return p
+		for res in ["1k", "2k"]:
+			var p := "res://assets/textures/%s%s_%s_%s.jpg" % [d, tex_id, kind, res]
+			if ResourceLoader.exists(p):
+				return p
 	return ""
 
 static func pbr_texture(id: String, tile_meters := 2.0, tint := Color.WHITE, extra := {}) -> StandardMaterial3D:
@@ -1293,6 +1301,7 @@ static func pbr_texture(id: String, tile_meters := 2.0, tint := Color.WHITE, ext
 	var diff_path := _tex_path(tex_id, "diff")
 	var nor_path := _tex_path(tex_id, "nor_gl")
 	var arm_path := _tex_path(tex_id, "arm")
+	var rough_path := _tex_path(tex_id, "rough")
 
 	if not ResourceLoader.exists(diff_path):
 		# 加载失败时回退到程序化材质，保证返回类型与正常运行
@@ -1325,6 +1334,11 @@ static func pbr_texture(id: String, tile_meters := 2.0, tint := Color.WHITE, ext
 		m.ao_enabled = true
 		m.roughness = float(extra.get("roughness", 1.0))
 		m.metallic = float(extra.get("metallic", 1.0 if tex_id == "green_metal_rust" else 0.0))
+	elif ResourceLoader.exists(rough_path):
+		# 只有灰度粗糙度图的旧包：绿色通道就是粗糙度，直接当 roughness_texture 用。
+		m.roughness_texture = load(rough_path)
+		m.roughness = float(extra.get("roughness", 1.0))
+		m.metallic = float(extra.get("metallic", 0.0))
 
 	# UV 缩放：tile_meters=2.0 即每 2 米平铺一次
 	m.uv1_scale = Vector3(1.0 / tile_meters, 1.0 / tile_meters, 1.0 / tile_meters)
@@ -1521,7 +1535,10 @@ class Builder:
 	var want_uv := true
 
 	func quad(a: Vector3, b: Vector3, c: Vector3, d: Vector3, n: Vector3) -> void:
-		# abcd 逆时针（从法线侧看）。
+		# abcd 顺时针（从法线侧看）——Godot 以 CW 为正面，这样
+		# 渲染（CULL_BACK）与物理（单面凹形网格的可见/可碰撞侧）都在法线一侧。
+		# 实测（tools/diag_winding.gd 红绿板对照）：CCW 传入时从法线侧看不到、
+		# 射线与 Body 也从法线侧穿过；box() 各面都按 CW 传入所以一直正常。
 		# 这里刻意不用 `for v in [a,b,c,a,c,d]`：每个面都 new 一个临时数组，
 		# 一块 33m 的分块要建上千个面，光分配就够呛。改成固定 6 次展开，
 		# 顶点顺序、法线、UV 与原实现完全一致。

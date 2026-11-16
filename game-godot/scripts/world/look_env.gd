@@ -21,8 +21,11 @@ const LOOK := {
 	# LOOK5：环境光倍率 0.95 → 0.58。0.95 是一层没有方向的白底光，
 	# 把灯下的光池和灯之间的暗部一起抬平，整层看起来没有照明来源。
 	# 压下去之后曝光补到 1.06，天花板的亮斑和地上的光池才浮得出来。
+	# LOOK6：1.02 → 0.92。1.02 时走近墙面会直接过曝成一块纯黄，
+	# 新做的墙纸霉斑、水痕和踢脚线全被吃掉；0.92 保留亮黄基调，
+	# 同时让近墙的纸纹和污渍留在动态范围里。
 	# 体积雾 0.011 → 0.030：二十米外透射只剩 0.55，走廊尽头自然化进黄雾里。
-	"L0": {"exp": 1.02, "contrast": 1.03, "sat": 1.00, "tint": Color(1.00, 1.01, 0.97),
+	"L0": {"exp": 0.92, "contrast": 1.03, "sat": 1.00, "tint": Color(1.00, 1.01, 0.97),
 		"fog_tint": Color(0.98, 0.92, 0.76), "ssao": 1.40, "vol": 0.022,
 		"vol_len": 64.0, "vol_aniso": 0.25, "vol_amb": 0.15,
 		"depth_fog": true, "depth_fog_d": 0.006,
@@ -336,6 +339,10 @@ static func make_env(lv: Node3D) -> void:
 		"grain": float(look.get("grain", 0.018)),
 		"vig": float(look.get("vig", 0.14)),
 	}
+	# 画质档位：低/中/高/极高。放在 L6 封印之前，L6 的 _seal_l6_dark 会
+	# 把这里的每一改动再覆盖回纯黑，保证无光层不受档位影响。
+	_apply_quality(env, lv, lid)
+
 	# L6：把所有还能往画面上加一点亮度的通道全部封死。
 	# Wiki 说光在层内没有功能；环境光/背景/曝光/雾/辉光/颗粒/暗角任何一项留着，
 	# 截图就不再是纯黑，也不符合"无光"的设定。
@@ -343,8 +350,9 @@ static func make_env(lv: Node3D) -> void:
 		_seal_l6_dark(env, lv)
 
 	# 环境参数打一行，headless 和正常启动都能看到（也方便对截图）。
-	print("[env] %s tonemap=ACES exp=%.2f ssao=%.2f ssil=%s ssr=%s fog=%s vol=%.4f glow=%.2f/%.2f tint=%s amb=%.2f/%s" % [
-		lid, env.tonemap_exposure, env.ssao_intensity, str(env.ssil_enabled), str(env.ssr_enabled),
+	var tmap_name := "ACES" if env.tonemap_mode == Environment.TONE_MAPPER_ACES else ("AgX" if env.tonemap_mode == Environment.TONE_MAPPER_AGX else str(env.tonemap_mode))
+	print("[env] %s tonemap=%s exp=%.2f ssao=%.2f ssil=%s ssr=%s fog=%s vol=%.4f glow=%.2f/%.2f tint=%s amb=%.2f/%s" % [
+		lid, tmap_name, env.tonemap_exposure, env.ssao_intensity, str(env.ssil_enabled), str(env.ssr_enabled),
 		("volumetric" if env.volumetric_fog_enabled else "depth"),
 		(env.volumetric_fog_density if env.volumetric_fog_enabled else env.fog_density),
 		env.glow_intensity, env.glow_hdr_threshold, grade_tint.to_html(false),
@@ -352,6 +360,51 @@ static func make_env(lv: Node3D) -> void:
 
 	if outdoor:
 		_make_sun(lv, visual_builder, def)
+
+## 按画质档位二次调整环境。默认档（2=高）完全不动，保持改造前画面；
+## 低档砍掉最贵的 SSR/SSIL/体积雾/Glow，中档留 SSAO+Glow，极高档上 AgX 色调映射。
+## 只在这里改 Environment 与 lv.grade（截图/实机进层时算一次），
+## 引擎级参数由 Settings.apply_render_quality() 负责。档位改动在下次进层生效。
+static func _apply_quality(env: Environment, lv: Node3D, lid: String) -> void:
+	# L6 由 _seal_l6_dark 全量覆盖，这里提前返回，避免任何档位往黑场里加东西。
+	if lid == "L6":
+		return
+	var q := clampi(Settings.quality, 0, 3)
+	match q:
+		0:  # 低：只留基础 SSAO 轮廓，SSR/SSIL/体积雾/Glow 全关，颗粒与色差关闭
+			env.ssr_enabled = false
+			env.ssil_enabled = false
+			env.ssao_intensity = minf(env.ssao_intensity, 0.9)
+			if env.volumetric_fog_enabled:
+				# 体积雾换便宜的深度雾，密度加倍补回可见度
+				env.volumetric_fog_enabled = false
+				env.fog_enabled = true
+				env.fog_light_color = env.volumetric_fog_albedo
+				env.fog_density = env.volumetric_fog_density * 1.8
+			elif not env.fog_enabled:
+				# 无雾层给一层极淡深度雾，保住距离感（几乎不影响帧率）
+				env.fog_enabled = true
+				env.fog_density = 0.0015
+				env.fog_light_color = env.ambient_light_color
+			env.glow_enabled = false
+			if lv.grade is Dictionary:
+				lv.grade["grain"] = 0.0
+				lv.grade["ca"] = 0.0
+		1:  # 中：SSAO + 体积雾 + 弱 Glow，关 SSR/SSIL，颗粒减半
+			env.ssr_enabled = false
+			env.ssil_enabled = false
+			env.glow_intensity *= 0.75
+			if lv.grade is Dictionary:
+				lv.grade["grain"] = float(lv.grade.get("grain", 0.018)) * 0.6
+				lv.grade["ca"] = 0.35
+		2, 3:  # 高 / 极高：保留层表全部效果；极高再上 AgX 与色差
+			if lv.grade is Dictionary:
+				lv.grade["ca"] = 0.6 if q == 2 else 1.0
+			if q == 3:
+				# AgX 比 ACES 高光滚降更自然，适合写实；white 1.6 保住亮部层次。
+				env.tonemap_mode = Environment.TONE_MAPPER_AGX
+				env.tonemap_white = 1.6
+				env.ssao_intensity *= 1.12
 
 ## L6 专用：把所有能往画面上加亮度的通道清零。
 ##

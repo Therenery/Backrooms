@@ -465,6 +465,8 @@ static func _build_l0b(def: Dictionary, seed: int, cx: int, cz: int) -> Data:
 		"prop_box_cardboard", "prop_crate_wood", "prop_pallet", "prop_ladder",
 		"prop_toolbox_metal", "prop_trash_can_metal", "wet_floor_sign",
 		"prop_chair_school", "prop_cabinet", "prop_suitcase",
+		# 维修间的散件：锈桶、水泥袋、断线钳、电钻。都是 4k 面以下的轻模型。
+		"prop_barrel_rusty", "prop_cement_bag", "prop_bolt_cutters", "prop_drill",
 	]
 	var prop_n := _rangei(st, 2, 5)
 	for _i in range(prop_n):

@@ -16,6 +16,8 @@ extends CharacterBody3D
 const ModelsDB := preload("res://scripts/world/models.gd")
 ## 图标总表（交互提示用哪个图标）
 const Icons := preload("res://scripts/ui/ui_icons.gd")
+## 上弦闹钟：放下之后自己响，响的时候把整层实体往那边引
+const AlarmClockScript := preload("res://scripts/props/alarm_clock.gd")
 
 const WALK_SPEED := 3.4
 const RUN_SPEED := 5.6
@@ -29,11 +31,30 @@ const SWIM_UP := 2.3
 const SWIM_DOWN := 2.3
 ## Wiki 原文：空气允许屏息约 30 分钟。这里按秒计。
 const BREATH_MAX := 1800.0
-const INV_MAIN := 27
+## 快捷栏格数（HUD 底部 9 格）。扁平物品数组的前 INV_HOT 格就是快捷栏。
 const INV_HOT := 9
-const INV_PACK := 9          # 背上双肩包后解锁的扩展格
 
-var inv: Array = []          # 每项 {id, n, meta}
+## 穿戴槽位固定顺序；get_inventory() 按这个顺序拼扁平数组。
+const SLOT_ORDER := [
+	"hand_l", "hand_r",
+	"pocket_0", "pocket_1", "pocket_2", "pocket_3",
+	"satchel_l", "satchel_r",
+	"waist",
+	"back", "chest",
+	"towed",
+]
+## 不装容器也自带 1 格的槽位。
+const FIXED_SLOTS := ["hand_l", "hand_r", "pocket_0", "pocket_1", "pocket_2", "pocket_3"]
+## 容器物品的 slot 字段 -> 可以装它的穿戴槽位。
+const CONTAINER_TARGETS := {
+	"satchel": ["satchel_l", "satchel_r"],
+	"waist": ["waist"],
+	"back": ["back", "chest"],
+	"towed": ["towed"],
+}
+
+## 物品栏：槽位名 -> {container: 容器物品 id 或 "", items: [{id,n,meta}, ...]}
+var inv: Dictionary = {}
 var hot := 0
 var flying := false
 var dead := false
@@ -88,13 +109,13 @@ func _ready() -> void:
 	cam.fov = Settings.fov
 	flash.visible = false
 	_build_body_model()
+	_build_interact_hl()
 
-	# 背包格子必须在 _ready() 里就位。
-	# 注意：这四行必须留在 _ready() 内 —— 我加身体模型时曾把它们误嵌进
-	# _build_body_model() 的函数体，结果 inv 一直是空数组，
-	# give()/inv[27] 全部越界（smoke_play 立刻报 Out of bounds）。
-	for i in range(inv_capacity()):
-		inv.append({})
+	# 物品栏必须在 _ready() 里就位：HUD/UI 下一帧就会读它。
+	# 注意：这行必须留在 _ready() 内 —— 我加身体模型时曾把初始化误嵌进
+	# _build_body_model() 的函数体，结果 inv 一直是空的，
+	# give()/current_slot() 全部拿不到东西（smoke_play 立刻报错）。
+	_clear_inventory()
 	if Game.is_creative():
 		flying = true
 
@@ -167,15 +188,117 @@ func _build_nodes() -> void:
 	hl.light_color = Color(1.0, 0.8, 0.55)
 	hd.add_child(hl)
 
-func slot_idx(i: int) -> int:
-	return i
+## 初始化空物品栏：固定槽位各 1 格，容器槽位等着穿戴。
+func _clear_inventory() -> void:
+	inv.clear()
+	for slot in SLOT_ORDER:
+		inv[slot] = {"container": "", "items": []}
+		if slot in FIXED_SLOTS:
+			inv[slot]["items"].append({})
 
-## 实际可用格子数：基础 36 格，背上双肩包再加 9 格。
+## 槽位里的格子数组。返回的是真实引用，改它等于改背包。
+func slot_items(slot: String) -> Array:
+	var s: Dictionary = inv.get(slot, {})
+	if s.is_empty():
+		return []
+	return s.get("items", [])
+
+## 槽位当前格数：固定槽位 1 格；容器槽位空着是 0，装了容器按容器容量。
+func slot_capacity(slot: String) -> int:
+	var s: Dictionary = inv.get(slot, {})
+	var cid := str(s.get("container", ""))
+	if cid != "":
+		return int(Items.get_def(cid).get("capacity", 0))
+	return 1 if slot in FIXED_SLOTS else 0
+
+## 往槽位里装容器（双肩包/挎包/腰包/拉杆箱）。槽位类型不匹配或已占用则失败。
+func equip_container(slot: String, id: String) -> bool:
+	var ok := _equip_container_raw(slot, id)
+	if ok:
+		inv_updated()
+	return ok
+
+## 不触发界面刷新的内部版本，读档过程中批量调用。
+func _equip_container_raw(slot: String, id: String) -> bool:
+	var d := Items.get_def(id)
+	if str(d.get("kind", "")) != "container":
+		return false
+	var targets: Array = CONTAINER_TARGETS.get(str(d.get("slot", "")), [])
+	if not targets.has(slot):
+		return false
+	if str(inv.get(slot, {}).get("container", "")) != "":
+		return false
+	var cap := int(d.get("capacity", 0))
+	if cap <= 0:
+		return false
+	var items: Array = []
+	for i in range(cap):
+		items.append({})
+	inv[slot] = {"container": id, "items": items}
+	return true
+
+## 卸下容器：返回 {container, items}，槽位恢复为空；没装容器返回 {}。
+func unequip_container(slot: String) -> Dictionary:
+	var s: Dictionary = inv.get(slot, {})
+	var cid := str(s.get("container", ""))
+	if cid == "":
+		return {}
+	var out := {"container": cid, "items": (s.get("items", []) as Array).duplicate(true)}
+	inv[slot] = {"container": "", "items": []}
+	inv_updated()
+	return out
+
+## 扁平下标 -> {slot, local}。get_inventory()/HUD/旧 UI 都按扁平下标访问。
+func _flat_addr(i: int) -> Dictionary:
+	var off := 0
+	for slot in SLOT_ORDER:
+		var n := slot_capacity(slot)
+		if i < off + n:
+			return {"slot": slot, "local": i - off}
+		off += n
+	return {}
+
+## 扁平下标对应的真实格子。返回空字典表示越界，但字典引用仍指向原格。
+func flat_item(i: int) -> Dictionary:
+	var a := _flat_addr(i)
+	if a.is_empty():
+		return {}
+	var items: Array = slot_items(str(a["slot"]))
+	var local: int = int(a["local"])
+	if local < 0 or local >= items.size():
+		return {}
+	return items[local]
+
+## 写回扁平下标对应的格子（不刷新界面，调用方负责 inv_updated）。
+func set_flat_item(i: int, item: Dictionary) -> void:
+	var a := _flat_addr(i)
+	if a.is_empty():
+		return
+	var items: Array = slot_items(str(a["slot"]))
+	items[int(a["local"])] = item
+
+## 全部槽位总格数：基础 6，满配 32，拉杆箱再 +12。
+func inv_total_capacity() -> int:
+	var n := 0
+	for slot in SLOT_ORDER:
+		n += slot_capacity(slot)
+	return n
+
+## 已占用的格子数（HUD 显示用）。
+func inv_used() -> int:
+	var n := 0
+	for slot in SLOT_ORDER:
+		for s in slot_items(slot):
+			if not s.is_empty():
+				n += 1
+	return n
+
+## 旧接口：现在返回扁平总格数。
 func inv_capacity() -> int:
-	return INV_MAIN + INV_HOT + (INV_PACK if Game.pack_worn else 0)
+	return inv_total_capacity()
 
 func current_slot() -> Dictionary:
-	return inv[INV_MAIN + hot]
+	return flat_item(hot)
 
 func give(id: String, n := 1, meta := {}) -> int:
 	var left := _give_impl(id, n, meta)
@@ -189,41 +312,29 @@ func give(id: String, n := 1, meta := {}) -> int:
 func _give_impl(id: String, n := 1, meta := {}) -> int:
 	# 返回放不进去的数量
 	var stack := Items.stack_of(id)
-	# 1) 先和已有的同类堆叠（全背包范围）
-	for i in range(inv.size()):
-		if inv[i].get("id", "") == id and inv[i]["n"] < stack:
-			var take: int = min(n, stack - inv[i]["n"])
-			inv[i]["n"] += take
-			n -= take
-			if n <= 0:
-				inv_updated()
-				return 0
-	# 2) 找空格放新的。**优先快捷栏**（27..35）：
-	#    新到手的东西应该能马上用，而不是先塞进主背包深处，
-	#    那样按 1-9 拿不到，玩家会以为"没捡到"。
-	for i in range(INV_MAIN, INV_MAIN + INV_HOT):
-		if inv[i].is_empty():
-			var take: int = min(n, stack)
-			inv[i] = {"id": id, "n": take, "meta": meta.duplicate()}
-			n -= take
-			if n <= 0:
-				inv_updated()
-				return 0
-	# 3) 快捷栏满了再放主背包
-	for i in range(INV_MAIN):
-		if inv[i].is_empty():
-			var take: int = min(n, stack)
-			inv[i] = {"id": id, "n": take, "meta": meta.duplicate()}
-			n -= take
-			if n <= 0:
-				inv_updated()
-				return 0
-	# 4) 主背包也满了才用双肩包扩展格
-	for i in range(INV_MAIN + INV_HOT, inv.size()):
-		if inv[i].is_empty():
-			var take: int = min(n, stack)
-			inv[i] = {"id": id, "n": take, "meta": meta.duplicate()}
-			n -= take
+	# 1) 先和已有同类堆叠（所有槽位，包括容器里的）
+	for slot in SLOT_ORDER:
+		var items := slot_items(slot)
+		for i in range(items.size()):
+			var s: Dictionary = items[i]
+			if s.get("id", "") == id and int(s["n"]) < stack:
+				var take: int = mini(n, stack - int(s["n"]))
+				s["n"] = int(s["n"]) + take
+				n -= take
+				if n <= 0:
+					inv_updated()
+					return 0
+	# 2) 找空格。扁平顺序开头就是快捷栏（手、口袋、左挎包），
+	#    新到手的东西优先落在能被 1-9 直接选中的格子里。
+	var total := inv_total_capacity()
+	for i in range(total):
+		var a := _flat_addr(i)
+		var items2: Array = slot_items(str(a["slot"]))
+		var local: int = int(a["local"])
+		if items2[local].is_empty():
+			var take2: int = mini(n, stack)
+			items2[local] = {"id": id, "n": take2, "meta": meta.duplicate()}
+			n -= take2
 			if n <= 0:
 				inv_updated()
 				return 0
@@ -231,26 +342,25 @@ func _give_impl(id: String, n := 1, meta := {}) -> int:
 	return n
 
 func has_item(id: String) -> int:
-	var n := 0
-	for s in inv:
-		if s.get("id", "") == id:
-			n += s["n"]
-	return n
+	return count_item(id)
 
+## 找第一个匹配 meta 的格子，返回扁平下标；找不到 -1。
 func find_item_meta(id: String, key: String, val) -> int:
-	for i in range(inv.size()):
-		if inv[i].get("id", "") == id and str(inv[i].get("meta", {}).get(key, "")) == str(val):
+	var total := inv_total_capacity()
+	for i in range(total):
+		var s := flat_item(i)
+		if s.get("id", "") == id and str(s.get("meta", {}).get(key, "")) == str(val):
 			return i
 	return -1
 
 func take_at(i: int, n := 1) -> Dictionary:
-	if i < 0 or i >= inv.size() or inv[i].is_empty():
+	var s: Dictionary = flat_item(i)
+	if s.is_empty():
 		return {}
-	var s: Dictionary = inv[i]
-	s["n"] -= n
+	s["n"] = int(s["n"]) - n
 	var out := {"id": s["id"], "n": n, "meta": s.get("meta", {})}
-	if s["n"] <= 0:
-		inv[i] = {}
+	if int(s["n"]) <= 0:
+		set_flat_item(i, {})
 	inv_updated()
 	return out
 
@@ -258,45 +368,122 @@ func take_item(id: String, n := 1) -> bool:
 	if count_item(id) < n:
 		return false
 	var left := n
-	for i in range(inv.size()):
+	for slot in SLOT_ORDER:
+		var items := slot_items(slot)
+		for i in range(items.size()):
+			if left <= 0:
+				break
+			var s: Dictionary = items[i]
+			if s.get("id", "") == id:
+				var t: int = mini(int(s["n"]), left)
+				s["n"] = int(s["n"]) - t
+				left -= t
+				if int(s["n"]) <= 0:
+					items[i] = {}
 		if left <= 0:
 			break
-		if inv[i].get("id", "") == id:
-			var t: int = min(inv[i]["n"], left)
-			inv[i]["n"] -= t
-			left -= t
-			if inv[i]["n"] <= 0:
-				inv[i] = {}
 	inv_updated()
 	return true
 
 func count_item(id: String) -> int:
 	var n := 0
-	for s in inv:
-		if s.get("id", "") == id:
-			n += s.get("n", 0)
+	for slot in SLOT_ORDER:
+		for s in slot_items(slot):
+			if s.get("id", "") == id:
+				n += int(s.get("n", 0))
 	return n
 
 func inv_updated() -> void:
 	get_tree().call_group("ui", "refresh_inventory")
 	_update_held()
 
+## 扁平数组：按 SLOT_ORDER 把所有槽位的 items 依次拼起来。
+## 旧 UI / 存档探针继续用这个接口；要改单个格子用 set_flat_item()。
 func get_inventory() -> Array:
+	var out: Array = []
+	for slot in SLOT_ORDER:
+		for s in slot_items(slot):
+			out.append((s as Dictionary).duplicate(true))
+	return out
+
+## 存档用：完整槽位字典的深拷贝。
+func get_inv_state() -> Dictionary:
 	return inv.duplicate(true)
 
-func set_inventory(a: Array) -> void:
-	inv.clear()
-	for s in a:
-		inv.append(s if typeof(s) == TYPE_DICTIONARY else {})
-	while inv.size() < inv_capacity():
-		inv.append({})
+## 读档：新档传槽位字典，旧档传扁平数组，两种都接。
+func set_inventory(v) -> void:
+	if typeof(v) == TYPE_DICTIONARY:
+		_load_state_inv(v)
+	elif typeof(v) == TYPE_ARRAY:
+		_load_legacy_inv(v)
+	else:
+		_clear_inventory()
 	inv_updated()
+
+func _load_state_inv(d: Dictionary) -> void:
+	_clear_inventory()
+	for slot in SLOT_ORDER:
+		var raw = d.get(slot, null)
+		if typeof(raw) != TYPE_DICTIONARY:
+			continue
+		var cid := str(raw.get("container", ""))
+		if cid != "" and not _equip_container_raw(slot, cid):
+			continue
+		var raw_items = raw.get("items", [])
+		if typeof(raw_items) != TYPE_ARRAY:
+			continue
+		var items := slot_items(slot)
+		for i in range(mini(items.size(), (raw_items as Array).size())):
+			var it = raw_items[i]
+			items[i] = it.duplicate(true) if typeof(it) == TYPE_DICTIONARY else {}
+
+## 旧档（36/45 格扁平数组）：前 6 格按顺序进双手和口袋，其余依次装进
+## back/chest 双肩包、左右挎包、腰包、拉杆箱，合计 6 + 8 + 8 + 3 + 3 + 4 + 12 = 44 格；
+## 45 格满档仍剩的追加到拉杆箱末尾，只提示不丢弃。
+func _load_legacy_inv(a: Array) -> void:
+	_clear_inventory()
+	var base := ["hand_l", "hand_r", "pocket_0", "pocket_1", "pocket_2", "pocket_3"]
+	for i in range(mini(base.size(), a.size())):
+		var it = a[i]
+		if typeof(it) == TYPE_DICTIONARY and str(it.get("id", "")) != "":
+			slot_items(str(base[i]))[0] = it.duplicate(true)
+	var rest: Array = []
+	for i in range(base.size(), a.size()):
+		var it2 = a[i]
+		if typeof(it2) == TYPE_DICTIONARY and str(it2.get("id", "")) != "":
+			rest.append(it2.duplicate(true))
+	var plan := [
+		["back", "backpack"], ["chest", "backpack"],
+		["satchel_l", "satchel"], ["satchel_r", "satchel"],
+		["waist", "waist_bag"], ["towed", "suitcase"],
+	]
+	for p in plan:
+		if rest.is_empty():
+			break
+		if _equip_container_raw(str(p[0]), str(p[1])):
+			_fill_slot_stacks(str(p[0]), rest)
+	if not rest.is_empty():
+		# 全部容器装满后仍有剩（只可能出现在 45 格满档）：追加到拉杆箱末尾，
+		# 超出容量也保留，让存档和界面的遍历照常带上它们。
+		slot_items("towed").append_array(rest)
+		push_warning("旧存档物品超出全部容器容量，%d 组已追加到拉杆箱末尾" % rest.size())
+
+func _fill_slot_stacks(slot: String, stacks: Array) -> void:
+	var items := slot_items(slot)
+	for i in range(items.size()):
+		if stacks.is_empty():
+			return
+		items[i] = stacks.pop_front()
 
 func _input(event: InputEvent) -> void:
 	# 视角旋转放在 _input，不放 _unhandled_input：
 	# 鼠标被捕获时，移动事件会在 GUI 之前就被 _input 吃掉，
 	# 走 _unhandled_input 有可能是收不到的（实测就是收不到，导致完全转不了头）。
 	if dead or ui_locked:
+		return
+	# 鼠标没被捕获就别转视角：ESC 暂停、开背包时鼠标会被放出来，
+	# 那时候移动鼠标还在转头，等于视角没和鼠标解绑。
+	if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
 		return
 	if event is InputEventMouseMotion:
 		_apply_look(event.relative)
@@ -317,7 +504,12 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if ui_locked:
 		return
-	if event is InputEventMouseButton and event.pressed:
+	if event is InputEventMouseButton:
+		# 松开右键就停扫。按住右键扫一圈，是为了不用一件一件去瞄。
+		if not event.pressed:
+			if event.button_index == MOUSE_BUTTON_RIGHT:
+				_sweeping = false
+			return
 		if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
 			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 			return
@@ -331,10 +523,13 @@ func _unhandled_input(event: InputEvent) -> void:
 			use_held(false)
 		elif event.button_index == MOUSE_BUTTON_RIGHT:
 			# 右键优先拾取瞄着的地上物品；没瞄到东西才是"投掷手持物"。
-			# 用户反馈：地上散落的东西完全没法互动，只能靠走近自动吸。
-			var t = interact_target()
+			# 从地上东西起手的这一下之后按住不放，就接着扫脚边一圈——
+			# 地上撒着上百件零碎，一件一件瞄太累了。
+			var t = interact_target(true)
 			if t != null and t.is_in_group("pickups") and t.has_method("interact"):
 				t.interact(self)
+				_sweeping = true
+				_sweep_cd = SWEEP_INTERVAL
 			else:
 				use_held(true)
 	# 数字键
@@ -346,6 +541,24 @@ func _unhandled_input(event: InputEvent) -> void:
 
 func _process(delta: float) -> void:
 	punch_cd = maxf(0.0, punch_cd - delta)
+	# 准星线框：跟着目标呼吸；锁界面/死亡时立刻收掉，免得留在画面里
+	_hl_phase += delta
+	_hl_tick -= delta
+	if _it_hl != null and _it_hl.visible:
+		if ui_locked or dead or _it_hl_target == null or not is_instance_valid(_it_hl_target):
+			_it_hl.visible = false
+		elif _it_hl_mat != null:
+			_it_hl_mat.albedo_color.a = 0.55 + 0.22 * sin(_hl_phase * 5.0)
+			if _hl_tick <= 0.0:
+				_hl_tick = 0.1
+				_update_hl_box()
+	if _sweeping:
+		_sweep_cd -= delta
+		if _sweep_cd <= 0.0:
+			_sweep_cd = SWEEP_INTERVAL
+			# 脚边扫干净了就别一直扫，等下一次按键
+			if _sweep_pickups() <= 0:
+				_sweeping = false
 	var no_flash_here := _no_flash_here()
 	# L6 等"光源失效"层：不把任何手持光源算作亮着，HUD 也不显示手电图标。
 	set_meta("flash_on", not no_flash_here and ((flash and flash.visible) or light_charge > 0.0 or phone_light))
@@ -400,6 +613,7 @@ func _process(delta: float) -> void:
 ## heart/beat_N、breath/in_N、breath/out_N 清单补）。
 func _tick_body_audio(delta: float) -> void:
 	if dead or Game.is_creative() or Game.is_spectator():
+		Audio.set_tinnitus(0.0)
 		return
 	_heart_cd -= delta
 	if Game.hp < 35.0 and _heart_cd <= 0.0:
@@ -408,8 +622,14 @@ func _tick_body_audio(delta: float) -> void:
 		Audio.heartbeat(Game.hp)
 	_breath_cd -= delta
 	if Game.stamina < 15.0 and _breath_cd <= 0.0:
-		_breath_cd = 1.35
+		# 越累喘得越密：力竭时 1.0 秒一口，刚掉下警戒线 1.5 秒一口
+		_breath_cd = lerpf(1.0, 1.5, clampf(Game.stamina / 15.0, 0.0, 1.0))
 		Audio.breath(Game.stamina)
+	# 耳鸣：理智低于 55 起出现，越低越明显，回到 55 以上慢慢退掉
+	var tin := 0.0
+	if Game.sanity < 55.0:
+		tin = clampf((55.0 - Game.sanity) / 45.0, 0.0, 1.0)
+	Audio.set_tinnitus(tin)
 
 func _no_flash_here() -> bool:
 	return Levels.get_def(Game.level_id).get("no_flash", false)
@@ -485,12 +705,26 @@ func _input_dir() -> Vector3:
 		d += transform.basis.x
 	return d
 
+## 载重减速：背和胸同时有包 ×0.85；拖着拉杆箱 ×0.75，并且不能跑。
+func carry_speed_mult() -> float:
+	var m := 1.0
+	var back: Dictionary = inv.get("back", {})
+	var chest: Dictionary = inv.get("chest", {})
+	if str(back.get("container", "")) != "" and str(chest.get("container", "")) != "":
+		m *= 0.85
+	if str(inv.get("towed", {}).get("container", "")) != "":
+		m *= 0.75
+	return m
+
+func can_sprint() -> bool:
+	return str(inv.get("towed", {}).get("container", "")) == ""
+
 func _walk_move(delta: float) -> void:
 	swimming = false
 	var dir := _input_dir()
-	var want_run := Input.is_action_pressed("sprint") and Game.stamina > 1.0
+	var want_run := Input.is_action_pressed("sprint") and Game.stamina > 1.0 and can_sprint()
 	crouched = Input.is_action_pressed("crouch")
-	var speed := CROUCH_SPEED if crouched else (RUN_SPEED if want_run else WALK_SPEED)
+	var speed := (CROUCH_SPEED if crouched else (RUN_SPEED if want_run else WALK_SPEED)) * carry_speed_mult()
 	# 水中减速
 	if get_meta("in_water", false):
 		speed *= 0.45
@@ -567,7 +801,8 @@ func _swim_move(delta: float) -> void:
 	swimming = true
 	crouched = false
 	var dir := _input_dir()
-	var want_run := Input.is_action_pressed("sprint") and Game.stamina > 1.0 and not ui_locked
+	var want_run := Input.is_action_pressed("sprint") and Game.stamina > 1.0 \
+		and not ui_locked and can_sprint()
 	var speed := SWIM_RUN if want_run else SWIM_SPEED
 	if dir.length() > 0.01 and not ui_locked:
 		dir = dir.normalized()
@@ -679,7 +914,8 @@ func _tick_footstep(delta: float) -> void:
 		return
 	
 	# 按移动速度决定步频：走约 0.55 秒一步，跑约 0.36 秒一步，站住不走
-	var want_run: bool = Input.is_action_pressed("sprint") and Game.stamina > 1.0 and not crouched
+	var want_run: bool = Input.is_action_pressed("sprint") and Game.stamina > 1.0 \
+		and not crouched and can_sprint()
 	var interval := 0.55
 	if crouched:
 		interval = 0.75
@@ -693,7 +929,9 @@ func _tick_footstep(delta: float) -> void:
 	if _footstep_timer >= interval:
 		_footstep_timer = 0.0
 		var surf := _detect_surface()
-		Audio.footstep(surf)
+		# 跑步的步频与落地力度都不同：0 走 / 1 跑
+		var gait := clampf((speed2d - WALK_SPEED) / maxf(RUN_SPEED - WALK_SPEED, 0.1), 0.0, 1.0)
+		Audio.footstep(surf, gait)
 
 func _detect_surface() -> String:
 	# 从脚下向下打一条射线，看命中面的材质/表面种类
@@ -723,6 +961,10 @@ func _detect_surface() -> String:
 					return "grass"
 				if "snow" in cname or "ice" in cname:
 					return "snow"
+				if "grate" in cname or "metal" in cname or "steel" in cname:
+					return "metal"
+				if "water" in cname or "puddle" in cname or "pool" in cname:
+					return "water"
 				if "concrete" in cname or "tile" in cname or "stone" in cname:
 					return "concrete"
 
@@ -750,6 +992,10 @@ func _normalize_surface(raw: String) -> String:
 		return "grass"
 	if "snow" in s or "ice" in s or "frost" in s:
 		return "snow"
+	if "metal" in s or "grate" in s or "steel" in s or "iron" in s:
+		return "metal"
+	if "water" in s or "puddle" in s or "pool" in s or "wet" in s:
+		return "water"
 	return "concrete"
 
 func _default_surface_by_level(lid: String, bld: String) -> String:
@@ -760,6 +1006,8 @@ func _default_surface_by_level(lid: String, bld: String) -> String:
 			return "grass"
 		"L8":
 			return "concrete"
+		"L7", "L37":
+			return "water"
 	match bld:
 		"maze", "hotel", "office", "fun":
 			return "carpet"
@@ -769,6 +1017,8 @@ func _default_surface_by_level(lid: String, bld: String) -> String:
 			return "snow"
 		"library":
 			return "wood"
+		"pipes":
+			return "metal"
 		_:
 			return "concrete"
 func _head_bob(delta: float) -> void:
@@ -804,7 +1054,7 @@ func _tick_camera_feel(delta: float) -> void:
 	cam.rotation = Vector3(ny * sway_amp, nx * sway_amp, nx * sway_amp * 0.5)
 	# 2) 奔跑 FOV：平滑推到 82 左右。基础 FOV 已经 ≥82 就不再推（玩家自己调高了）。
 	var want_run: bool = Input.is_action_pressed("sprint") and Game.stamina > 1.0 \
-		and speed2d > WALK_SPEED + 0.5 and not crouched and is_on_floor()
+		and speed2d > WALK_SPEED + 0.5 and not crouched and is_on_floor() and can_sprint()
 	var target_fov := Settings.fov + clampf(82.0 - Settings.fov, 0.0, 8.0) * (1.0 if want_run else 0.0)
 	if _fov_cur <= 0.0:
 		_fov_cur = Settings.fov
@@ -877,17 +1127,40 @@ func respawn(pos: Vector3) -> void:
 
 # ---- 互动 ----
 
-func interact_target():
-	var space := get_world_3d().direct_space_state
-	var from := cam.global_position
-	var to := from + cam.global_transform.basis.z * -2.8
-	var q := PhysicsRayQueryParameters3D.create(from, to, Geom.LAYER_WORLD | Geom.LAYER_INTERACT | Geom.LAYER_ENTITY | Geom.LAYER_PICKUP, [self])
-	q.collide_with_areas = true
-	var hit := space.intersect_ray(q)
-	if hit.is_empty():
-		return null
-	var c = hit.get("collider")
-	# 可能打中的是挂在互动物上的碰撞体：向父级找
+## 按住右键横扫：正前方锥形内、够得着又没被墙挡住的东西一起收进来。
+## 半径 2.8m 大约是一步半，夹角余弦 0.45 约等于左右各 63°。
+const SWEEP_R := 2.8
+const SWEEP_DOT := 0.45
+const SWEEP_MAX := 12
+const SWEEP_INTERVAL := 0.22
+var _sweeping := false
+var _sweep_cd := 0.0
+
+## 交互射线的容错：单一中心射线太苛刻——准星偏开物品几厘米、或者物品本身
+## 很矮（易拉罐、地上的纸），明明压在上面也拿不到。这里做三层：
+##   1. 中心射线（最准，3m）
+##   2. 准星周围 8 条小角度辅助射线（±2.4° / ±4.8°），补物品边缘
+##   3. 近距球形兜底（正前方 1.5m、40° 锥内），专治低头看脚边的东西
+## 三层都要求命中的对象实现 ilabel()/interact()，兜底层还要过遮挡检查。
+const INTERACT_R := 3.0
+const INTERACT_CONE_DOT := 0.42
+const INTERACT_PROBE_R := 1.5
+
+## 交互目标缓存：main 每帧问一次提示文案，射线不能每帧打 9 条。
+## 70ms 内复用上一次结果，按下交互键时强制刷新。
+var _it_target: Object = null
+var _it_stamp := -1.0
+## 准星高亮：目标包围盒的线框，跟着准星走，告诉玩家"现在按有反应"
+var _it_hl: MeshInstance3D = null
+var _it_hl_mat: StandardMaterial3D = null
+var _it_hl_target: Object = null
+var _it_hl_aabb := AABB()
+var _hl_phase := 0.0
+var _hl_tick := 0.0
+var _focus_snd := 0.0
+
+## 从命中的碰撞体往上找 4 层，找到实现交互接口的节点。
+func _node_interactable(c) -> Object:
 	for _i in range(4):
 		if c == null:
 			return null
@@ -896,8 +1169,192 @@ func interact_target():
 		c = c.get_parent()
 	return null
 
+func _ray_interact(from: Vector3, dir: Vector3, dist: float) -> Dictionary:
+	var space := get_world_3d().direct_space_state
+	if space == null:
+		return {}
+	var q := PhysicsRayQueryParameters3D.create(from, from + dir * dist,
+		Geom.LAYER_WORLD | Geom.LAYER_INTERACT | Geom.LAYER_ENTITY | Geom.LAYER_PICKUP, [self])
+	q.collide_with_areas = true
+	return space.intersect_ray(q)
+
+func _find_interact_target() -> Object:
+	if ui_locked or dead:
+		return null
+	var space := get_world_3d().direct_space_state
+	if space == null:
+		return null
+	var from := cam.global_position
+	var fwd := -cam.global_transform.basis.z
+	var right := cam.global_transform.basis.x
+	var up := cam.global_transform.basis.y
+	# 中心先打：命中就用它，行为最符合"我瞄的就是它"
+	var hit := _ray_interact(from, fwd, INTERACT_R)
+	if not hit.is_empty():
+		var c0 = _node_interactable(hit.get("collider"))
+		if c0 != null:
+			return c0
+	# 辅助射线：距离越远，同样的角度偏得越多，正好补上"远处物品看起来很小"
+	var best: Object = null
+	var best_d := 1e9
+	for deg in [2.4, 4.8]:
+		var t := tan(deg_to_rad(float(deg)))
+		for sgn in [Vector2(1, 0), Vector2(-1, 0), Vector2(0, 1), Vector2(0, -1)]:
+			var dir := (fwd + right * float(sgn.x) * t + up * float(sgn.y) * t).normalized()
+			var h := _ray_interact(from, dir, INTERACT_R)
+			if h.is_empty():
+				continue
+			var c2 = _node_interactable(h.get("collider"))
+			if c2 == null:
+				continue
+			var d: float = from.distance_to(h["position"])
+			if d < best_d:
+				best_d = d
+				best = c2
+	if best != null:
+		return best
+	# 球形兜底：只覆盖正前方一小段，避免"隔着墙按到背后的东西"
+	var shape := SphereShape3D.new()
+	shape.radius = 0.9
+	var sq := PhysicsShapeQueryParameters3D.new()
+	sq.shape = shape
+	sq.transform = Transform3D(Basis(), from + fwd * INTERACT_PROBE_R)
+	sq.collision_mask = Geom.LAYER_INTERACT | Geom.LAYER_PICKUP | Geom.LAYER_ENTITY
+	sq.collide_with_areas = true
+	for h2 in space.intersect_shape(sq, 8):
+		var c3 = _node_interactable(h2.get("collider"))
+		if c3 == null or not (c3 is Node3D):
+			continue
+		var center := _interact_center(c3)
+		var to := center - from
+		if to.length() < 0.05:
+			continue
+		if to.normalized().dot(fwd) < INTERACT_CONE_DOT:
+			continue
+		# 遮挡检查：从相机到物体中心，世界层有东西挡着就不算
+		var occ := PhysicsRayQueryParameters3D.create(from, center, Geom.LAYER_WORLD, [self])
+		if not space.intersect_ray(occ).is_empty():
+			continue
+		var dd := to.length()
+		if dd < best_d:
+			best_d = dd
+			best = c3
+	return best
+
+## 交互目标的几何中心：有网格就用网格包围盒，没有就退回节点原点上方。
+func _interact_center(c: Object) -> Vector3:
+	var n := c as Node3D
+	if n == null:
+		return Vector3.ZERO
+	var box := _target_aabb(n)
+	if box.size.length() > 0.01:
+		return box.get_center()
+	return n.global_position + Vector3(0, 0.5, 0)
+
+## 递归合并子网格的全局包围盒。物品、门、电脑都是一棵小树，几十个节点封顶。
+func _target_aabb(n: Node3D) -> AABB:
+	var out := AABB()
+	var has := false
+	var stack: Array = [n]
+	while not stack.is_empty():
+		var x = stack.pop_back()
+		if x is MeshInstance3D:
+			var mi := x as MeshInstance3D
+			if mi.mesh != null and mi.visible:
+				var b: AABB = mi.global_transform * mi.get_aabb()
+				if has:
+					out = out.merge(b)
+				else:
+					out = b
+					has = true
+		for ch in x.get_children():
+			stack.append(ch)
+	return out if has else AABB()
+
+func interact_target(force := false) -> Object:
+	var now := Time.get_ticks_msec() / 1000.0
+	# 缓存里也要包括"没瞄到东西"：否则玩家走在走廊里时，每一帧都会打
+	# 9 条辅助射线 + 一次球形查询，白白吃掉物理线程。
+	if not force and now - _it_stamp < 0.07:
+		if _it_target != null and not is_instance_valid(_it_target):
+			_it_target = null
+			_on_focus_changed(null)
+		return _it_target
+	_it_stamp = now
+	var t := _find_interact_target()
+	if t != _it_target:
+		_on_focus_changed(t)
+	_it_target = t
+	return t
+
+## 目标切换时更新线框高亮，并给一声很轻的提示音（0.3 秒冷却，扫过一排东西时不吵）。
+func _on_focus_changed(t: Object) -> void:
+	_it_hl_target = t
+	if t == null or not (t is Node3D):
+		if _it_hl != null:
+			_it_hl.visible = false
+		return
+	if _it_hl == null:
+		return
+	_update_hl_box()
+	_it_hl.visible = true
+	var now := Time.get_ticks_msec() / 1000.0
+	if now - _focus_snd > 0.3:
+		_focus_snd = now
+		Audio.play_ui("hover", 1.12)
+
+## 线框每 0.1 秒跟一次目标包围盒：物品会往下落、门会开、实体在走，
+## 只在"切换目标"时算一次会让框停在旧位置。
+func _update_hl_box() -> void:
+	if _it_hl == null or _it_hl_target == null or not is_instance_valid(_it_hl_target) \
+			or not (_it_hl_target is Node3D):
+		return
+	var box := _target_aabb(_it_hl_target as Node3D)
+	if box.size.length() < 0.02:
+		box = AABB((_it_hl_target as Node3D).global_position - Vector3(0.25, 0.25, 0.25),
+			Vector3(0.5, 0.5, 0.5))
+	_it_hl_aabb = box
+	var pad := 0.035
+	_it_hl.global_transform = Transform3D(
+		Basis().scaled(box.size + Vector3(pad, pad, pad) * 2.0), box.get_center())
+
+## 线框网格：单位立方体的 12 条边，缩放到目标包围盒。
+func _build_interact_hl() -> void:
+	if _it_hl != null and is_instance_valid(_it_hl):
+		return
+	_it_hl = MeshInstance3D.new()
+	_it_hl.name = "InteractHL"
+	_it_hl.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.albedo_color = Color(0.58, 0.96, 0.74, 0.72)
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_it_hl_mat = m
+	_it_hl.material_override = m
+	var p := [
+		Vector3(-0.5, -0.5, -0.5), Vector3(0.5, -0.5, -0.5),
+		Vector3(0.5, 0.5, -0.5), Vector3(-0.5, 0.5, -0.5),
+		Vector3(-0.5, -0.5, 0.5), Vector3(0.5, -0.5, 0.5),
+		Vector3(0.5, 0.5, 0.5), Vector3(-0.5, 0.5, 0.5),
+	]
+	var edges := [[0, 1], [1, 2], [2, 3], [3, 0], [4, 5], [5, 6], [6, 7], [7, 4],
+		[0, 4], [1, 5], [2, 6], [3, 7]]
+	var verts := PackedVector3Array()
+	for e in edges:
+		verts.append(p[e[0]])
+		verts.append(p[e[1]])
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_LINES, arrays)
+	_it_hl.mesh = mesh
+	add_child(_it_hl)
+	_it_hl.visible = false
+
 func try_interact() -> void:
-	var t = interact_target()
+	var t = interact_target(true)
 	if t and t.has_method("interact"):
 		t.interact(self)
 
@@ -909,6 +1366,38 @@ func interact_label() -> String:
 			return "[" + Settings.bind_text("interact") + "] " + s
 	return ""
 
+## 按住右键横扫：把正前方锥形里够得着的东西一起收进包里。
+## 视线被墙挡住的不捡（射线只打世界层），一次最多 12 件，免得一口气吞掉半间屋子。
+func _sweep_pickups() -> int:
+	if ui_locked or dead:
+		return 0
+	var space := get_world_3d().direct_space_state
+	if space == null:
+		return 0
+	var origin := cam.global_position
+	var fwd := -cam.global_transform.basis.z
+	var n := 0
+	for p in get_tree().get_nodes_in_group("pickups"):
+		if n >= SWEEP_MAX:
+			break
+		if not is_instance_valid(p) or not p.has_method("interact"):
+			continue
+		var to: Vector3 = p.global_position - origin
+		var d := to.length()
+		if d > SWEEP_R or d < 0.01:
+			continue
+		if to.normalized().dot(fwd) < SWEEP_DOT:
+			continue
+		var q := PhysicsRayQueryParameters3D.create(origin, p.global_position, Geom.LAYER_WORLD, [self])
+		if not space.intersect_ray(q).is_empty():
+			continue
+		p.interact(self, true)
+		n += 1
+	if n > 0:
+		# 一次扫一堆只出一声，不然连响十几下像卡带
+		Audio.play_at_player("world/pickup_" + str(randi_range(1, 2)))
+	return n
+
 ## 给 HUD 用：文案 + 该用哪个图标（图标键见 ui_icons.gd）。
 ## 键帽由 HUD 画，这里只给动作文案，避免出现"按 E"这种写死文字。
 func interact_info() -> Dictionary:
@@ -916,7 +1405,12 @@ func interact_info() -> Dictionary:
 	if t and t.has_method("ilabel"):
 		var s: String = t.ilabel(self)
 		if s != "":
-			return {"text": s, "icon": Icons.prompt_icon(t, s)}
+			var info := {"text": s, "icon": Icons.prompt_icon(t, s)}
+			# 地上的东西默认右键捡：左键是"使用手里那件"，右键在没瞄到东西时才是投掷。
+			# 键帽跟着换，否则提示写着 E、实际按右键，等于骗人。
+			if t.is_in_group("pickups"):
+				info["key"] = L.t("mouse_right")
+			return info
 	return {}
 
 # ---- 物品使用 ----
@@ -962,7 +1456,11 @@ func _use(s: Dictionary) -> void:
 			if id == "cashew":
 				_attract_lure(float(use.get("lure", 40.0)))
 			_apply_use(use)
-			take_at(INV_MAIN + hot, 1)
+			take_at(hot, 1)
+			# 喝完把容器还回去：保温瓶这类东西不该喝一次就没了
+			var back := str(d.get("returns", ""))
+			if back != "":
+				give(back, 1)
 		"food":
 			var use2: Dictionary = d.get("use", {})
 			Audio.play_at_player("player/eat")
@@ -976,7 +1474,7 @@ func _use(s: Dictionary) -> void:
 			if fkey != "":
 				Game.msg(L.t(fkey), Color(0.9, 1.0, 0.85))
 			_apply_use(use2)
-			take_at(INV_MAIN + hot, 1)
+			take_at(hot, 1)
 		"tool":
 			_use_tool(s)
 		"device":
@@ -984,11 +1482,11 @@ func _use(s: Dictionary) -> void:
 				_inspect_item(s)
 			else:
 				get_tree().call_group("ui", "open_device", str(d.get("device_os", "pocket")), id)
+		"container":
+			_wear_container(s)
 		"misc":
 			if str(d.get("placeable", "")) == "crafting_table":
 				_place_table(s)
-			elif id == "backpack":
-				_wear_backpack()
 			elif str(d.get("use_msg_key", "")) != "":
 				_inspect_item(s)
 		"material":
@@ -1007,39 +1505,65 @@ func _inspect_item(s: Dictionary) -> void:
 	if sfx != "":
 		Audio.play_at_player(sfx)
 
-## 双肩包：背上后永久多 9 格，物品本身消耗掉。
-func _wear_backpack() -> void:
-	if Game.pack_worn:
+## 容器类物品（双肩包/挎包/腰包/拉杆箱）：找合适且空着的穿戴槽装上，物品消耗掉。
+func _wear_container(s: Dictionary) -> void:
+	var id: String = s["id"]
+	var target := _free_container_slot(id)
+	if target == "":
 		Game.msg(L.t("pack_already"), Color(0.9, 0.85, 0.6))
 		return
-	Game.pack_worn = true
-	for i in range(INV_PACK):
-		inv.append({})
-	take_at(INV_MAIN + hot, 1)
+	take_at(hot, 1)
+	equip_container(target, id)
 	Audio.play_at_player("world/pickup_1")
-	Game.msg(L.t("pack_worn"), Color(0.8, 1.0, 0.85))
+	var cap := int(Items.get_def(id).get("capacity", 0))
+	Game.msg(L.tf("container_equipped", [Items.display_name(id), cap]), Color(0.8, 1.0, 0.85))
+
+func _free_container_slot(id: String) -> String:
+	var targets: Array = CONTAINER_TARGETS.get(str(Items.get_def(id).get("slot", "")), [])
+	for slot in targets:
+		if str(inv.get(slot, {}).get("container", "")) == "":
+			return str(slot)
+	return ""
 
 func _use_tool(s: Dictionary) -> void:
 	var id: String = s["id"]
 	var d := Items.get_def(id)
 	var tool: Dictionary = d.get("use_tool", {})
+	if tool.has("melee"):
+		_melee(float(tool["melee"]))
+		return
+	if tool.has("paint"):
+		_pour_paint()
+		return
+	if tool.has("fill"):
+		_fill_thermos()
+		return
+	if tool.get("alarm", false):
+		_wind_alarm(s)
+		return
 	if tool.has("hand_light"):
 		# 光源失效层：打火机/荧光棒点不亮，也不消耗物品。
 		if _no_flash_here():
 			return
 		light_charge = float(tool.get("hand_light", 6.0)) * 10.0
 		if tool.get("temp", false):
-			take_at(INV_MAIN + hot, 1)
+			take_at(hot, 1)
 		return
 	if tool.has("repel_kind"):
 		_repel_in_front(str(tool.get("repel_kind")), float(tool.get("range", 4.0)))
 		if randf() < 0.34:
-			take_at(INV_MAIN + hot, 1)
+			take_at(hot, 1)
 		return
 	if tool.has("spray"):
 		_spray(s, tool)
 		return
 	if tool.get("write", false):
+		# 圆珠笔要耗墨水，纸和笔不用：写一张记一格
+		if tool.get("ink", false):
+			if count_item("ink") <= 0:
+				Game.msg(L.t("ink_empty"), Color(1, 0.8, 0.6))
+				return
+			take_item("ink", 1)
 		get_tree().call_group("ui", "open_writer", {"mode": "paper"})
 		return
 	if tool.get("read_note", false):
@@ -1125,7 +1649,11 @@ func _wallmark(kind2: String) -> void:
 		Game.msg(L.t("writer_no_wall"), Color(1, 0.8, 0.6))
 		return
 	var col := Color.WHITE
-	if kind2 == "chalk":
+	if kind2 == "spray":
+		# 喷漆的颜色由罐子自己带，不跟马克笔的固定配色走
+		var sp := current_slot()
+		col = Color(Items.get_def(str(sp.get("id", ""))).get("color", Color(0.78, 0.15, 0.11)))
+	elif kind2 == "chalk":
 		var palette := [Color(1, 1, 1), Color(1, 0.85, 0.4), Color(0.6, 0.8, 1), Color(1, 0.6, 0.7), Color(0.6, 1, 0.6)]
 		col = palette[randi() % palette.size()]
 	else:
@@ -1135,10 +1663,10 @@ func _wallmark(kind2: String) -> void:
 	if lvl:
 		lvl.add_wall_mark(hit["position"], hit["normal"], MARK_SYMS[mark_symbol_idx], col, kind2)
 	Game.msg(L.tf("wall_marked", [Props.mark_symbol_label(MARK_SYMS[mark_symbol_idx])]), Color(1, 1, 0.85))
-	if kind2 == "chalk":
-		take_at(INV_MAIN + hot, 1)
+	if kind2 == "chalk" or kind2 == "spray":
+		take_at(hot, 1)
 	elif randf() < 0.18:
-		take_at(INV_MAIN + hot, 1)
+		take_at(hot, 1)
 		Game.msg(L.t("marker_dry"), Color(1, 0.8, 0.6))
 
 func _extinguish(s: Dictionary) -> void:
@@ -1220,6 +1748,16 @@ func _punch() -> void:
 		if e.has_method("_repel"):
 			pass
 
+## 近战挥击：拿着刀斧时左键改成砍击。比空手快一点、重一倍。
+func _melee(dmg: float) -> void:
+	if punch_cd > 0.0:
+		return
+	punch_cd = 0.30
+	Audio.play_at_player("player/punch_1", -3.0)
+	var e = _entity_in_front(2.0, 0.5)
+	if e:
+		e.hurt(dmg + (1.5 if Game.buff_time > 0.0 else 0.0), self)
+
 func _throw(s: Dictionary) -> void:
 	var id: String = s["id"]
 	var d := Items.get_def(id)
@@ -1229,7 +1767,7 @@ func _throw(s: Dictionary) -> void:
 	if th.get("needs_lighter", false) and count_item("lighter") <= 0:
 		Game.msg(L.t("lighter_need"), Color(1, 0.7, 0.5))
 		return
-	take_at(INV_MAIN + hot, 1)
+	take_at(hot, 1)
 	Audio.play_at_player("player/throw")
 	# 投掷物：简单抛物线 -> 命中点在准星方向 6m 处
 	get_tree().call_group("level", "throw_projectile", self, id, th, cam.global_position, -cam.global_transform.basis.z)
@@ -1242,6 +1780,91 @@ func _apply_use(use: Dictionary) -> void:
 	if use.has("teleport_local"):
 		Game.msg(L.t("warp_tele"), Color(0.7, 0.5, 1.0))
 		get_tree().call_group("level", "teleport_player_random")
+
+## 倒漆：在脚前地面上留一片漆渍，用来标路。倒一次用掉一罐。
+func _pour_paint() -> void:
+	var space := get_world_3d().direct_space_state
+	if space == null:
+		return
+	var from := global_position + Vector3(0, 1.0, 0)
+	var q := PhysicsRayQueryParameters3D.create(from, from + Vector3(0, -2.0, 0), Geom.LAYER_WORLD, [self])
+	var hit := space.intersect_ray(q)
+	if hit.is_empty():
+		return
+	var tex: Texture2D = load("res://assets/textures/decals/Leaking001/stain.png")
+	if tex == null:
+		return
+	var mi := MeshInstance3D.new()
+	var quad := QuadMesh.new()
+	var w := randf_range(0.7, 1.1)
+	quad.size = Vector2(w, w)
+	mi.mesh = quad
+	var m := StandardMaterial3D.new()
+	m.albedo_texture = tex
+	m.albedo_color = Color(0.78, 0.16, 0.10, 0.95)
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	m.roughness = 0.55
+	mi.material_override = m
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.position = hit.position + Vector3(0, 0.012, 0)
+	mi.rotation = Vector3(-PI * 0.5, randf() * TAU, 0)
+	var parent := get_parent()
+	if parent == null:
+		return
+	parent.add_child(mi)
+	take_at(hot, 1)
+	Audio.play_at_player("player/drink")
+
+## 灌水：后室的水体基本都是杏仁水，L37 那种浅水池还带泻盐。
+## 只在有水的层、而且人确实站在水里（或池边）才能灌。
+func _fill_thermos() -> void:
+	var def := Levels.get_def(Game.level_id)
+	var wh := float(def.get("water_h", 0.0))
+	if wh <= 0.0 or global_position.y > wh + 0.6:
+		Game.msg(L.t("fill_no_water"), Color(1, 0.85, 0.6))
+		return
+	if give("thermos_almond", 1) > 0:
+		Game.msg(L.t("inv_full"), Color(1, 0.8, 0.6))
+		return
+	take_at(hot, 1)
+	Audio.play_at_player("player/drink")
+	Game.msg(L.t("fill_ok"), Color(0.8, 1.0, 0.85))
+
+## 上弦闹钟：放在脚前的地上，它响它的，你走你的。
+## 响的那十几秒整层的实体都会朝它走，所以别放在自己打算躲的地方。
+func _wind_alarm(s: Dictionary) -> void:
+	var id: String = str(s.get("id", "alarm_clock"))
+	var tool: Dictionary = Items.get_def(id).get("use_tool", {})
+	# 电池闹钟每响一次吃一节五号电池；发条闹钟不耗东西。
+	var needs_cell := bool(tool.get("needs_battery", false))
+	if needs_cell and count_item("battery_aa") <= 0:
+		Game.msg(L.t("alarm_no_battery"), Color(1.0, 0.8, 0.6))
+		return
+	var space := get_world_3d().direct_space_state
+	if space == null:
+		return
+	var from := global_position + Vector3(0, 1.0, 0)
+	var q := PhysicsRayQueryParameters3D.create(from, from + Vector3(0, -2.0, 0), Geom.LAYER_WORLD, [self])
+	var hit := space.intersect_ray(q)
+	var parent := get_parent()
+	if parent == null:
+		return
+	# 电池先确认能装进去再扣，免得摆放失败白吃一节
+	if needs_cell and not take_item("battery_aa", 1):
+		Game.msg(L.t("alarm_no_battery"), Color(1.0, 0.8, 0.6))
+		return
+	# 射线没打到地面（脚下那块区块还在流式加载、或者人正站在半空）就放在脚底。
+	# 玩家总归是站在什么东西上的，不该因为一次射线落空就不让放。
+	var spot: Vector3 = hit.get("position", global_position)
+	var c := AlarmClockScript.new()
+	c.item_id = id
+	c.position = spot + Vector3(0, 0.01, 0)
+	c.rotation.y = randf() * TAU
+	parent.add_child(c)
+	take_at(hot, 1)
+	Audio.play_at_player("world/drop")
+	Game.msg(L.t("alarm_wound"), Color(1.0, 0.85, 0.55))
 
 func _attract_lure(r: float) -> void:
 	get_tree().call_group("level", "lure_entities", global_position, r)
@@ -1262,7 +1885,7 @@ func _place_table(s: Dictionary) -> void:
 	var t := Props.crafting_table()
 	t.position = hit.get("position", to) + Vector3(0, 0.02, 0)
 	lvl.add_child(t)
-	take_at(INV_MAIN + hot, 1)
+	take_at(hot, 1)
 	Audio.play_at_player("world/craft")
 	Game.msg(L.t("place_table"), Color(0.85, 1.0, 0.85))
 
@@ -1271,7 +1894,7 @@ func drop_held() -> void:
 	if s.is_empty():
 		return
 	Audio.play_at_player("world/drop")
-	var out := take_at(INV_MAIN + hot, 1)
+	var out := take_at(hot, 1)
 	var meta: Dictionary = out.get("meta", {})
 	# 发光物品扔在地上还是亮着的（引开笑魇的经典操作）
 	var dd: Dictionary = Items.get_def(out["id"])
@@ -1318,7 +1941,7 @@ func _update_held() -> void:
 	var mat := StandardMaterial3D.new()
 	# 手持物离相机和 HandLight 只有半米，物品色本身又很亮（杏仁水 0.94/0.88/0.68），
 	# 原色 + 场景 tonemap 会直接烧成一片白。压暗反照率、拉高粗糙度、压低高光，
-	# 让它看起来像塑料/玻璃瓶，而不是自发光体。
+	# 让它看起来像塑料/玻璃瓶，压掉自发光感。
 	var base: Color = d.get("color", Color(0.8, 0.8, 0.8))
 	var dim := 0.55
 	mat.albedo_color = Color(base.r * dim, base.g * dim, base.b * dim, 1.0)

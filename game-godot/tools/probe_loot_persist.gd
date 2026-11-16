@@ -9,6 +9,10 @@ extends SceneTree
 ## 与 chunk_streamer.CHUNK_UID_BASE 一致。这里不 preload 那个脚本：
 ## --script 加载期编译依赖脚本时还看不到 autoload 全局名，会连累 pickup.gd。
 const UID_BASE := 1 << 44
+## 地上散落物用另一段 uid（chunk_streamer.CLUTTER_UID_BASE）。
+## 它们不算"块里的补给"：升格成节点要看玩家离得多近，卸载重建的那一刻
+## 还没轮到升格，数量天然对不上。散落物的持久化由 probe_clutter.gd 单独验。
+const CLUTTER_UID_BASE := 1 << 45
 
 var _lv: Node3D = null
 var _cm = null
@@ -39,7 +43,7 @@ func _walk_loot(node: Node, out: Dictionary) -> void:
 	for c in node.get_children():
 		if c.has_meta("loot_uid"):
 			var uid := int(c.get_meta("loot_uid"))
-			if uid >= UID_BASE:
+			if uid >= UID_BASE and uid < CLUTTER_UID_BASE:
 				out[uid] = c
 		_walk_loot(c, out)
 

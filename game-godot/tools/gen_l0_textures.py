@@ -134,14 +134,74 @@ def make_wallpaper(size: int) -> None:
     diff[:, 1, :] *= 0.95
     diff[:, 2, :] *= 1.03
 
-    # 高度场：碎屑 + 纤维 + 拼缝凹槽
+    # 6) 渗漏水痕：从上方挂下来的竖向湿痕，边缘柔和、越往下越淡。
+    #    只沿 x 周期化，平铺时左右接缝处不会断成两截。
+    ys = np.arange(size)[:, None]
+    fade = np.clip(1.0 - ys / float(size), 0.0, 1.0) ** 1.6
+    streak = np.zeros((size, size))
+    for _ in range(5):
+        cx = int(rng.integers(0, size))
+        w = rng.uniform(size * 0.018, size * 0.055)
+        d = np.minimum((xs - cx) % size, (cx - xs) % size).astype(np.float64)
+        prof = np.exp(-(d * d) / (2.0 * w * w))
+        # 水痕本身也不均匀：叠一层低频，避免变成一根干净的渐变条
+        wob = 0.75 + (fbm(size, 16, 2, rng) - 0.5) * 0.5
+        streak += prof[None, :] * fade * rng.uniform(0.35, 0.9) * wob
+    streak = np.clip(streak, 0.0, 1.0)
+
+    # 7) 霉斑：成簇的深绿褐斑点，偏爱纸卷拼缝与贴图下缘（潮气先从那两处起）
+    mold = np.zeros((size, size))
+    for _ in range(8):
+        cx = int(rng.integers(0, size))
+        cy = int(rng.integers(0, size))
+        r = rng.uniform(size * 0.008, size * 0.028)
+        stamp(mold, cx, cy, r, rng.uniform(0.25, 0.80), soft=1.15)
+    # 细颗粒：霉斑不是一块平滑的圆，边缘要碎
+    grain = fbm(size, 160, 2, rng) - 0.5
+    mold = np.clip(mold * (0.80 + grain * 1.1), 0.0, 1.0)
+    # 拼缝附近加重（x=0 处环绕）
+    seam_d = np.minimum(xs, size - xs).astype(np.float64) / float(size)
+    seam_w = np.exp(-(seam_d * seam_d) / (2.0 * 0.05 * 0.05))
+    mold = np.clip(mold * (0.45 + 0.75 * seam_w[None, :]), 0.0, 1.0)
+
+    # 8) 墙面磨损：齐腰高的横向擦痕带 + 几道浅色刮痕
+    wear_y = np.exp(-((ys - size * 0.72) ** 2) / (2.0 * (size * 0.055) ** 2))
+    wear = wear_y * (0.05 + (fbm(size, 48, 2, rng) - 0.5) * 0.06)
+    scuff = np.zeros((size, size))
+    for _ in range(18):
+        cy = int(rng.integers(int(size * 0.55), int(size * 0.85)))
+        cx = int(rng.integers(0, size))
+        ln = int(rng.uniform(size * 0.03, size * 0.10))
+        stamp(scuff, cx, cy, rng.uniform(1.0, 2.4), rng.uniform(0.05, 0.12), soft=0.5)
+        for k in range(ln):
+            x = (cx + k) % size
+            stamp(scuff, x, cy + int(rng.normal(0, 0.6)), 0.9,
+                  rng.uniform(0.02, 0.06), soft=0.4)
+    scuff = np.clip(scuff, 0.0, 1.0)
+
+    # --- 合成：先水痕压暗去饱和，再叠霉斑（偏绿褐），最后擦痕提亮 ---
+    diff *= (1.0 - streak[..., None] * 0.17)
+    diff[..., 2] *= (1.0 - streak * 0.06)
+    diff[..., 0] *= (1.0 - mold * 0.30)
+    diff[..., 1] *= (1.0 - mold * 0.20)
+    diff[..., 2] *= (1.0 - mold * 0.44)
+    diff += (mold * 0.010)[..., None]          # 霉斑带一点黄褐的脏色
+    diff *= (1.0 - wear[..., None])
+    diff += (scuff * 0.10)[..., None]
+
+    # 高度场：碎屑 + 纤维 + 拼缝凹槽；霉斑与起翘处再压一点
     h = chips * 1.4 + fiber * 3.0 + mottle * 0.35
+    h -= streak * 0.35
+    h -= mold * 0.55
+    h -= scuff * 0.30
     h[:, 0] -= 0.55
     h = h - h.min()
     h = h / max(h.max(), 1e-6)
 
     rough = 0.88 + (fbm(size, 32, 2, rng) - 0.5) * 0.05
-    save_set("wallpaper", "l0_wallpaper", diff, h, rough, 2.2)
+    # 水痕是湿的，粗糙度往下掉一档；霉斑表面更哑
+    rough = rough * (1.0 - streak * 0.30) + mold * 0.04
+    save_set("wallpaper", "l0_wallpaper", diff, h, np.clip(rough, 0.0, 1.0), 2.2)
 
 
 # ---------------------------------------------------------------- 地毯
@@ -178,21 +238,49 @@ def make_carpet(size: int) -> None:
     damp = np.clip(damp * 0.85 + (fbm(size, 8, 2, rng) - 0.5) * 0.12, 0.0, 1.0)
     rim = np.clip(damp - np.roll(np.roll(damp, 3, axis=0), 3, axis=1), 0, 1)
 
+    # 5) 踩踏走道：两条被踩实的暗带，上面再叠高频绒面噪声，避免变成均匀灰条
+    xx = np.arange(size)[None, :].astype(np.float64)
+    yy = np.arange(size)[:, None].astype(np.float64)
+    # lane 必须先是完整的 size×size 数组：xx 只有 (1,size)、yy 只有 (size,1)，
+    # 直接拿 xx 的广播结果做 += 会得到 (1,size)，和 yy 那一项广播失败。
+    lane = np.zeros((size, size), dtype=np.float64)
+    lane += np.exp(-((xx - size * 0.46) ** 2) / (2.0 * (size * 0.10) ** 2))
+    lane += np.exp(-((yy - size * 0.58) ** 2) / (2.0 * (size * 0.085) ** 2)) * 0.8
+    lane *= 0.55 + (fbm(size, 24, 2, rng) - 0.5) * 0.9
+    lane = np.clip(lane, 0.0, 1.0)
+
+    # 6) 霉斑：潮气积在走道和墙脚，霉点只长在水渍边缘与走道里
+    mold = np.zeros((size, size))
+    for _ in range(8):
+        cx = int(rng.integers(0, size))
+        cy = int(rng.integers(0, size))
+        r = rng.uniform(size * 0.010, size * 0.040)
+        stamp(mold, cx, cy, r, rng.uniform(0.25, 0.80), soft=1.25)
+    mold = np.clip(mold * (0.75 + (fbm(size, 160, 2, rng) - 0.5) * 1.2), 0.0, 1.0)
+    mold *= np.clip(damp * 0.85 + lane * 0.35 + 0.15, 0.0, 1.0)
+    mold = np.clip(mold, 0.0, 1.0)
+
     lum = 1.0 + pile * 0.55 + fdir * 0.22 + wear * 0.10
+    lum *= (1.0 - lane * 0.10)
     diff = base[None, None, :] * lum[:, :, None]
     # 水渍：暗、偏冷、边缘更深
     diff *= (1.0 - damp[..., None] * 0.34)
     diff[..., 2] *= (1.0 - damp * 0.10)
     diff *= (1.0 - rim[..., None] * 0.22)
+    # 霉斑：偏墨绿，红通道压得最狠
+    diff[..., 0] *= (1.0 - mold * 0.36)
+    diff[..., 1] *= (1.0 - mold * 0.24)
+    diff[..., 2] *= (1.0 - mold * 0.46)
 
     h = pile * 0.9 + fdir * 0.6
     h = h - h.min()
     h = h / max(h.max(), 1e-6)
-    h = h * (1.0 - damp * 0.55)
+    h = h * (1.0 - damp * 0.55 - lane * 0.18 - mold * 0.10)
 
-    # 湿地毯：水渍处粗糙度掉到 0.55，干处 0.95
-    rough = 0.95 - damp * 0.40
-    save_set("carpet", "l0_carpet", diff, h, rough, 3.6)
+    # 湿地毯：水渍处粗糙度掉到 0.55，干处 0.95；霉斑表面是哑的
+    rough = 0.95 - damp * 0.40 + mold * 0.05
+    save_set("carpet", "l0_carpet", diff, np.clip(h, 0.0, 1.0),
+             np.clip(rough, 0.0, 1.0), 3.6)
 
 
 # ---------------------------------------------------------------- 纸张
@@ -225,14 +313,59 @@ def make_ceiling(size: int) -> None:
     wav = (fbm(size, 12, 3, rng) - 0.5) * 0.05
     lum = tvar * (1.0 + holes + wav)
 
+    # 渗水渍：矿棉板被楼上漏水泡过的黄褐洇痕，边缘有一圈干涸的水线。
+    # 只做 3 块，且随机分布；2.4 米一铺后不会每块板都带渍。
+    xs = np.arange(size)
+    water = np.zeros((size, size))
+    for _ in range(3):
+        cx = int(rng.integers(0, size))
+        cy = int(rng.integers(0, size))
+        r = rng.uniform(size * 0.10, size * 0.24)
+        stamp(water, cx, cy, r, rng.uniform(0.55, 0.95), soft=1.5)
+    water = np.clip(water, 0.0, 1.0)
+    water = np.clip(water * 0.90 + (fbm(size, 6, 2, rng) - 0.5) * 0.10, 0.0, 1.0)
+    rim = np.clip(water - np.roll(np.roll(water, 2, axis=0), 2, axis=1), 0.0, 1.0)
+
+    # 霉斑：只长在水渍边缘和板缝里。矿棉板受潮后霉点沿缝成串，不是均匀噪点。
+    mold = np.zeros((size, size))
+    for _ in range(9):
+        cx = int(rng.integers(0, size))
+        cy = int(rng.integers(0, size))
+        r = rng.uniform(size * 0.006, size * 0.024)
+        stamp(mold, cx, cy, r, rng.uniform(0.25, 0.80), soft=1.1)
+    mold = np.clip(mold * (0.75 + (fbm(size, 150, 2, rng) - 0.5) * 1.2), 0.0, 1.0)
+    seam_d = np.minimum(xs % tile_px, tile_px - (xs % tile_px)).astype(np.float64) / float(tile_px)
+    seam_w = np.exp(-(seam_d * seam_d) / (2.0 * 0.06 * 0.06))
+    mold *= np.clip(water * 0.7 + seam_w[None, :] * 0.25 + 0.06, 0.0, 1.0)
+    mold = np.clip(mold, 0.0, 1.0)
+
+    # 磨损：检修时手摸、工具碰出的灰黑擦痕，集中在几块板上。
+    wear = np.zeros((size, size))
+    for _ in range(10):
+        cx = int(rng.integers(0, size))
+        cy = int(rng.integers(0, size))
+        stamp(wear, cx, cy, rng.uniform(size * 0.008, size * 0.030),
+              rng.uniform(0.03, 0.09), soft=0.7)
+    wear = np.clip(wear, 0.0, 1.0)
+
     diff = base[None, None, :] * lum[:, :, None]
+    # 水渍压暗、去蓝；水线边缘再深一档
+    diff *= (1.0 - water[..., None] * 0.12)
+    diff[..., 2] *= (1.0 - water * 0.15)
+    diff *= (1.0 - rim[..., None] * 0.08)
+    # 霉斑偏绿褐
+    diff[..., 0] *= (1.0 - mold * 0.22)
+    diff[..., 1] *= (1.0 - mold * 0.14)
+    diff[..., 2] *= (1.0 - mold * 0.32)
+    diff += (mold * 0.008)[..., None]
+    diff *= (1.0 - wear[..., None])
     # 4×4 板缝：T 型龙骨在贴图里是一条 2px 的浅灰槽
     for i in range(n_tile):
         o = i * tile_px
         diff[o:o + 2, :, :] *= 0.86
         diff[:, o:o + 2, :] *= 0.86
 
-    h = holes * 1.6 + wav * 2.0
+    h = holes * 1.6 + wav * 2.0 - water * 0.35 - mold * 0.45 - wear * 0.20
     h = h - h.min()
     h = h / max(h.max(), 1e-6)
     for i in range(n_tile):
@@ -241,7 +374,8 @@ def make_ceiling(size: int) -> None:
         h[:, o:o + 3] = 0.0
 
     rough = 0.94 + (fbm(size, 20, 2, rng) - 0.5) * 0.04
-    save_set("ceiling", "l0_ceiling", diff, h, rough, 1.4)
+    rough = rough * (1.0 - water * 0.28) + mold * 0.03
+    save_set("ceiling", "l0_ceiling", diff, h, np.clip(rough, 0.0, 1.0), 1.4)
 
 
 # ---------------------------------------------------------------- 纸张

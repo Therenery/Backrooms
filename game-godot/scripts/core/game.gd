@@ -35,7 +35,6 @@ var is_multi := false
 var world_mode := "survival"   # 世界的模式（客户端加入时同步这个，不是本机 game_mode）
 var dedicated := false         # 专用服务器模式：本地没有真正的玩家
 var starting_items_given := false   # 初始装备只发一次（重生/读档不重复发）
-var pack_worn := false              # 双肩包已背上：物品栏多 9 格，随存档保存
 var _empty_pool_warned := false     # 随机层池为空只警告一次，避免每帧刷屏
 
 func diff_scale_dmg() -> float:
@@ -87,7 +86,6 @@ func new_world(seed: int, diff: String, mode: String, wname := "") -> void:
 	spawn_level = ""
 	in_game = true
 	starting_items_given = false    # 新世界重新发一次初始装备
-	pack_worn = false
 	if get_node_or_null("/root/VFS"):
 		VFS.reset_to_initial()
 

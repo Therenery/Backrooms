@@ -108,15 +108,16 @@ static func execute(tree: SceneTree, w_root: Window, is_scene_mode := false) -> 
 			var demo_inv: Array = []
 			for _i in range(36):
 				demo_inv.append({})
-			demo_inv[27] = {"id": "flashlight", "n": 1}
-			demo_inv[28] = {"id": "almond", "n": 3}
-			demo_inv[29] = {"id": "bandage", "n": 2}
-			demo_inv[30] = {"id": "fire_axe", "n": 1}
-			demo_inv[31] = {"id": "level_key", "n": 1}
-			demo_inv[32] = {"id": "radio", "n": 1}
-			demo_inv[33] = {"id": "cloth", "n": 12}
-			demo_inv[34] = {"id": "battery", "n": 4}
-			demo_inv[35] = {"id": "water_bottle", "n": 2}
+			# HUD 快捷栏现在读扁平数组的前 9 格
+			demo_inv[0] = {"id": "flashlight", "n": 1}
+			demo_inv[1] = {"id": "almond", "n": 3}
+			demo_inv[2] = {"id": "bandage", "n": 2}
+			demo_inv[3] = {"id": "fire_axe", "n": 1}
+			demo_inv[4] = {"id": "level_key", "n": 1}
+			demo_inv[5] = {"id": "radio", "n": 1}
+			demo_inv[6] = {"id": "cloth", "n": 12}
+			demo_inv[7] = {"id": "battery", "n": 4}
+			demo_inv[8] = {"id": "water_bottle", "n": 2}
 			if demo_hud.has_method("refresh_hotbar"):
 				demo_hud.refresh_hotbar({"inv": demo_inv, "hot": 0})
 			if demo_hud.has_method("set_interact_info"):

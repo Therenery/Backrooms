@@ -38,3 +38,5 @@ func apply_grade(g: Dictionary) -> void:
 	mat.set_shader_parameter("contrast", float(g.get("contrast", 1.04)))
 	mat.set_shader_parameter("grain", float(g.get("grain", 0.018)))
 	mat.set_shader_parameter("vignette", float(g.get("vig", 0.14)))
+	# 色差：高/极高档由 look_env 注入 >0，低档 0（关）。默认 0.6。
+	mat.set_shader_parameter("ca", float(g.get("ca", 0.6)))

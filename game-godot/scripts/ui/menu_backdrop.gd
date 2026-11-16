@@ -2,7 +2,7 @@ extends Control
 ## 主菜单背景：一条**真的一定点透视走廊**，跑在 SubViewport 里。
 ##
 ## 为什么不用一张贴图平移：网页原型靠 CSS 透视 + 指针视差做出了"纵深"，
-## 但真正让它有纵深的不是视差本身，而是**透视收敛**和**灯的远近**。
+## 真正让画面有纵深的是**透视收敛**和**灯的远近**，视差只负责一点轻微的错位感。
 ## 这里直接建 3D：相机横移/俯仰一点点，近处的墙就大幅位移、远处的墙几乎不动，
 ## 灯光和阴影也跟着真实变化。
 ##
@@ -44,7 +44,7 @@ func _ready() -> void:
 	_tex_rect.texture = vp.get_texture()
 	_tex_rect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_tex_rect.stretch_mode = TextureRect.STRETCH_SCALE
-	# 背景必须"退到后面去"：它是衬底，不是主角。
+	# 背景必须"退到后面去"：它是衬底，主角留给前景。
 	# 不压暗的话墙纸本身很亮，菜单上的金色文字会全部糊在浅色背景里。
 	_tex_rect.modulate = Color(0.56, 0.53, 0.42)
 	_tex_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -205,7 +205,7 @@ func _build() -> void:
 	var env := Environment.new()
 	env.background_mode = Environment.BG_COLOR
 	# 走廊尽头是敞开的（没有挡板），背景色会直接出现在消失点上。
-	# 原来这里几乎是纯黑，所以"远处"看起来像一个黑洞，而不是被雾吃掉的走廊。
+	# 原来这里几乎是纯黑，所以"远处"看起来像一个黑洞，缺少被雾吃掉的走廊感。
 	env.background_color = Color(0.55, 0.50, 0.34)
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_color = Color(0.80, 0.74, 0.52)
@@ -309,7 +309,7 @@ func _build() -> void:
 func _plane(size: Vector2, pos: Vector3, rot_deg: Vector3, mat: Material) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
 	var pm := PlaneMesh.new()
-	# 关键：PlaneMesh 默认躺在 XZ 平面（FACE_Y），size 的 y 是**进深**而不是高度。
+	# 关键：PlaneMesh 默认躺在 XZ 平面（FACE_Y），size 的 y 表示**进深**，高度走 x。
 	# 不显式指定 FACE_Z 的话，下面所有绕轴旋转都会把地板转成竖墙——
 	# 第一版"走廊"其实是一堆立起来的板子，消失点那里那根黑柱子就是其中一块的侧边。
 	pm.orientation = PlaneMesh.FACE_Z

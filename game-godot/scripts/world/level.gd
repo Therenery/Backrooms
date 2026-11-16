@@ -768,7 +768,7 @@ func _ceil_material_info() -> Dictionary:
 	if builder in ["city", "suburb", "field"]:
 		return {"id": "concrete_slab_wall_02", "tile_meters": 2.0, "tint": col}
 	if id == "L0":
-		# LOOK3：办公室矿棉吸音板（ambientCG OfficeCeiling003，CC0）。
+		# 程序化矿棉吸音板（tools/gen_l0_textures.py，固定种子，带霉斑/水渍/磨损）。
 		# 贴图本色接近纯白，tint 给一点点黄让它待在荧光灯的光色里；
 		# 板缝由 CeilingTGrid 浅灰白细龙骨来画（0.6×0.6m 一格）。
 		return {"id": "l0_ceiling", "tile_meters": 2.4, "tint": Color(1.00, 0.98, 0.90)}

@@ -3,7 +3,7 @@ extends Node
 ## display_name() 会把编号前缀到名字上作为唯一标记；现实物品 num 为空。
 
 # kind: drink 饮品 / food 食物 / throw 投掷 / tool 工具 / device 设备
-#       material 材料 / key 钥匙 / misc 杂物
+#       material 材料 / key 钥匙 / misc 杂物 / container 容器（可穿戴）
 # shape: bottle / box / can / tool / key / device / coin —— 决定掉落物外观
 
 var ITEMS := {
@@ -231,6 +231,128 @@ var ITEMS := {
 		"desc_zh": "高级折纸做的纸鹤，1~5 英寸。被动、不伤人。据说是好运的象征。",
 		"desc_en": "Paper cranes folded from high-quality origami paper, 1-5 inches across. Passive and non-hostile. Said to be a symbol of good luck.",
 	},
+	"paint_can": {
+		"name_zh": "油漆罐", "name_en": "Paint Can",
+		"kind": "tool", "shape": "can", "color": Color(0.80, 0.22, 0.14), "stack": 1,
+		"desc_zh": "半罐红漆，盖子被撬开过。倒在脚前的地上留一片，回头能顺着找回来。",
+		"desc_en": "Half a can of red paint, prised open. Pour it at your feet and follow it back later.",
+		"use_tool": {"paint": true},
+	},
+	"pen": {
+		"name_zh": "圆珠笔", "name_en": "Ballpoint Pen",
+		"kind": "tool", "shape": "pen", "color": Color(0.18, 0.18, 0.22), "stack": 1,
+		"desc_zh": "最普通的那种按动圆珠笔。笔是耐用的，墨水不是——写一张耗一格。",
+		"desc_en": "The most ordinary click pen there is. The pen lasts; the ink does not — one note per charge.",
+		"use_tool": {"write": true, "ink": true},
+	},
+	"ink": {
+		"name_zh": "墨水", "name_en": "Ink",
+		"kind": "material", "shape": "can", "color": Color(0.10, 0.10, 0.14), "stack": 8,
+		"desc_zh": "一小瓶黑墨水，拧开有股化学味。给圆珠笔续命用。",
+		"desc_en": "A small bottle of black ink, faintly chemical. Keeps the pen alive.",
+		"use_msg_key": "ink_use",
+	},
+	"knife": {
+		"name_zh": "小刀", "name_en": "Pocket Knife",
+		"kind": "tool", "shape": "knife", "color": Color(0.74, 0.74, 0.77), "stack": 1,
+		"desc_zh": "折刀，刃口卷了但还能用。比空手快，也比空手重。",
+		"desc_en": "A folding knife, edge rolled but serviceable. Faster and heavier than a bare fist.",
+		"use_tool": {"melee": 9.0},
+	},
+	# ---- 喷漆罐 ----
+	# 和粉笔/马克笔共用同一套墙面标记：按 R 换符号，喷出去的颜色由罐子定。
+	# 一罐喷一次，用完就空。
+	"spray_red": {
+		"name_zh": "红漆喷罐", "name_en": "Red Spray Can",
+		"kind": "tool", "shape": "spray", "color": Color(0.78, 0.15, 0.11), "stack": 6,
+		"desc_zh": "红色喷漆。按 R 换符号，对着墙喷一个箭头或叉，回来时顺着找。",
+		"desc_en": "Red spray paint. Press R to change the symbol, spray an arrow or a cross on a wall, follow it back.",
+		"use_tool": {"wallmarks": "spray"},
+	},
+	"spray_blue": {
+		"name_zh": "蓝漆喷罐", "name_en": "Blue Spray Can",
+		"kind": "tool", "shape": "spray", "color": Color(0.16, 0.32, 0.86), "stack": 6,
+		"desc_zh": "蓝色喷漆，漆面比红的更哑一点。",
+		"desc_en": "Blue spray paint, a shade flatter than the red.",
+		"use_tool": {"wallmarks": "spray"},
+	},
+	# ---- 闹钟 ----
+	# 上弦后放在地上会响十几秒。响的时候整层的实体都往这边走——
+	# 它的用处是替你出声，不是告诉你几点。响完自己停，还能捡回来再上一次弦。
+	"alarm_clock": {
+		"name_zh": "发条闹钟", "name_en": "Wind-Up Alarm Clock",
+		"kind": "tool", "shape": "clock", "color": Color(0.74, 0.68, 0.56), "stack": 1,
+		"desc_zh": "双铃发条闹钟，后盖的旋钮还能拧。上弦放在地上，它会替你响一阵子。",
+		"desc_en": "A twin-bell wind-up alarm clock; the knob on the back still turns. Wind it, set it down, and it makes noise on your behalf.",
+		"use_tool": {"alarm": true},
+	},
+	# 电池闹钟：和发条闹钟干同一件事，代价不同——发条不耗东西，电池每响一次吃一节五号电池。
+	# 两条并行留着，玩家自己权衡是攒电池还是每次多摇两下。
+	"alarm_clock_battery": {
+		"name_zh": "电池闹钟", "name_en": "Battery Alarm Clock",
+		"kind": "tool", "shape": "clock", "color": Color(0.58, 0.61, 0.66), "stack": 1,
+		"desc_zh": "塑料壳的电池闹钟，后盖能推开。装一节五号电池，响一次。",
+		"desc_en": "A plastic-cased alarm clock with a sliding battery door. One AA cell buys one alarm.",
+		"use_tool": {"alarm": true, "needs_battery": true},
+	},
+	"battery_aa": {
+		"name_zh": "五号电池", "name_en": "AA Battery",
+		"kind": "material", "shape": "battery", "color": Color(0.17, 0.17, 0.19), "stack": 8,
+		"desc_zh": "一节五号干电池，外壳有点发胀。电池闹钟响一次耗一节。",
+		"desc_en": "A single AA cell, the casing slightly swollen. One cell per alarm.",
+		"use_msg_key": "battery_use",
+	},
+	# ---- 保温瓶 ----
+	# 后室里的水基本都是杏仁水，所以保温瓶是"容器"而不是"饮料"：
+	# 空的能反复灌，灌满了喝掉又变回空的。不额外记状态，两个 id 来回换就够了。
+	"thermos": {
+		"name_zh": "空保温瓶", "name_en": "Empty Thermos",
+		"kind": "tool", "shape": "thermos", "color": Color(0.62, 0.63, 0.60), "stack": 4,
+		"desc_zh": "厚壁不锈钢保温瓶，瓶盖能拧下来当杯子。后室的水基本都是杏仁水，灌满就能带走。",
+		"desc_en": "A thick-walled steel thermos; the cap doubles as a cup. Most water down here is Almond Water — fill it and carry it.",
+		"use_tool": {"fill": true},
+	},
+	"thermos_almond": {
+		"name_zh": "保温瓶（杏仁水）", "name_en": "Thermos (Almond Water)",
+		"kind": "drink", "shape": "thermos", "color": Color(0.94, 0.88, 0.68), "stack": 4,
+		"desc_zh": "灌满的保温瓶。喝完瓶子还在，找水再灌。",
+		"desc_en": "Filled to the neck. Drinking leaves the bottle behind — fill it again.",
+		"use": {"sanity": 22, "hp": 3, "hunger": 3},
+		"returns": "thermos",
+	},
+	# ---- 散落物 ----
+	# 地上那些零碎和补给共用一个物品表：都能捡、都能堆叠、都能扔。
+	# 表里只写"它是什么"，不写"它有没有用"——那是玩家看着自己的背包决定的。
+	"paper_ball": {
+		"name_zh": "揉皱的纸", "name_en": "Crumpled Paper",
+		"kind": "misc", "shape": "paper", "color": Color(0.58, 0.56, 0.50), "stack": 20,
+		"desc_zh": "一团揉皱的纸，边缘泛黄，展开也看不出写过什么。",
+		"desc_en": "A crumpled sheet, yellowed at the edges. Flattened out, it says nothing.",
+	},
+	"news_old": {
+		"name_zh": "旧报纸", "name_en": "Old Newspaper",
+		"kind": "misc", "shape": "news", "color": Color(0.48, 0.46, 0.40), "stack": 20,
+		"desc_zh": "受潮发脆的报纸，日期那一栏糊成一片。",
+		"desc_en": "A damp, brittle newspaper. The date line has blurred into pulp.",
+	},
+	"can_empty": {
+		"name_zh": "空易拉罐", "name_en": "Empty Can",
+		"kind": "misc", "shape": "can", "color": Color(0.42, 0.43, 0.45), "stack": 12,
+		"desc_zh": "捏扁的空罐子，铝皮上还留着一点甜味。",
+		"desc_en": "An empty can, dented. The aluminium still smells faintly sweet.",
+	},
+	"bottle_empty": {
+		"name_zh": "空玻璃瓶", "name_en": "Empty Bottle",
+		"kind": "misc", "shape": "bottle", "color": Color(0.12, 0.22, 0.11), "stack": 12,
+		"desc_zh": "厚壁玻璃瓶，瓶口缺了一角。敲在墙上会响很久。",
+		"desc_en": "A thick-walled bottle with a chipped lip. Struck against a wall, it rings for a long time.",
+	},
+	"cig_butt": {
+		"name_zh": "烟蒂", "name_en": "Cigarette Butt",
+		"kind": "misc", "shape": "butt", "color": Color(0.55, 0.53, 0.47), "stack": 40,
+		"desc_zh": "踩扁的烟蒂，滤嘴咬得很深。这里不该有人抽烟。",
+		"desc_en": "A flattened butt, the filter chewed deep. Nobody should be smoking here.",
+	},
 	# ---- 纸笔类 ----
 	"paper_pen": {
 		"name_zh": "纸和笔", "name_en": "Pen and Paper",
@@ -316,13 +438,56 @@ var ITEMS := {
 		"desc_en": "Clean bottled water. Quenches thirst, does nothing for your head.",
 		"use": {"hunger": 6, "hp": 3},
 	},
+	"huoxiang": {
+		"name_zh": "藿香正气水", "name_en": "Huoxiang Zhengqi Water",
+		"kind": "drink", "shape": "bottle", "color": Color(0.42, 0.28, 0.12), "stack": 8,
+		"desc_zh": "小玻璃瓶装的中成药，又苦又冲。中暑、胸闷、头昏时灌一支，暑气能压下去。",
+		"desc_en": "A small amber vial of Chinese herbal medicine, bitter and pungent. Down one for heatstroke, chest tightness or dizziness.",
+		"use": {"hp": 3, "sanity": 12, "hunger": 2, "cure": "heat"},
+	},
+	"gasoline": {
+		"name_zh": "汽油", "name_en": "Gasoline",
+		"kind": "material", "shape": "can", "color": Color(0.78, 0.55, 0.16), "stack": 8,
+		"desc_zh": "铁皮桶里的汽油，给载具加油用。",
+		"desc_en": "Gasoline in a jerry can. Fuel for vehicles.",
+		"fuel": true,
+	},
+	"fruit": {
+		"name_zh": "水果", "name_en": "Fruit",
+		"kind": "food", "shape": "box", "color": Color(0.85, 0.45, 0.25), "stack": 12,
+		"desc_zh": "随手摘来的果子，洗不洗都那样。咬下去汁水很足。",
+		"desc_en": "Fruit picked wherever you found it. Juicy enough, washed or not.",
+		"use": {"hunger": 22, "sanity": 3},
+	},
+	"satchel": {
+		"name_zh": "挎包", "name_en": "Satchel",
+		"kind": "container", "shape": "box", "color": Color(0.45, 0.35, 0.24), "stack": 1,
+		"slot": "satchel", "capacity": 3,
+		"desc_zh": "斜挎在身侧的小包，能塞下三样小东西。左右各背一个。",
+		"desc_en": "A small shoulder bag for three odds and ends. Wear one on each side.",
+	},
+	"waist_bag": {
+		"name_zh": "腰包", "name_en": "Waist Bag",
+		"kind": "container", "shape": "box", "color": Color(0.30, 0.32, 0.28), "stack": 1,
+		"slot": "waist", "capacity": 4,
+		"desc_zh": "系在腰上的方包，四格，拿取比背包顺手。",
+		"desc_en": "A square bag strapped at the waist. Four slots, handier than a backpack.",
+	},
+	"suitcase": {
+		"name_zh": "拉杆箱", "name_en": "Suitcase",
+		"kind": "container", "shape": "box", "color": Color(0.25, 0.28, 0.34), "stack": 1,
+		"slot": "towed", "capacity": 12,
+		"desc_zh": "带轮子的硬壳拉杆箱，能装不少东西，但拖着它就跑不起来了。",
+		"desc_en": "A hard-shell suitcase on wheels. Hauls a lot, but you can't run while dragging it.",
+	},
 
 	# ---- 前厅随身物品：玩家是刚从现实切进来的普通人，身上带着什么纯看运气 ----
 	"backpack": {
 		"name_zh": "双肩包", "name_en": "Backpack",
-		"kind": "misc", "shape": "box", "color": Color(0.22, 0.26, 0.32), "stack": 1,
-		"desc_zh": "从前厅背过来的双肩包，拉链有点卡。里面的东西是你自己装的。",
-		"desc_en": "The backpack you carried in from the Frontrooms. The zipper sticks. Whatever is inside, you packed it yourself.",
+		"kind": "container", "shape": "box", "color": Color(0.22, 0.26, 0.32), "stack": 1,
+		"slot": "back", "capacity": 8,
+		"desc_zh": "从前厅背过来的双肩包，拉链有点卡。能装八格；背上一个，胸前再挂一个会明显拖慢脚步。",
+		"desc_en": "The backpack you carried in from the Frontrooms. The zipper sticks. Holds eight slots; wear a second one across your chest and the weight will slow you down.",
 	},
 	"wallet": {
 		"name_zh": "钱包", "name_en": "Wallet",

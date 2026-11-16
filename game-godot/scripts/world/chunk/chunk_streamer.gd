@@ -10,6 +10,8 @@
 const Grid := preload("res://scripts/world/chunk/chunk_grid.gd")
 const Data := preload("res://scripts/world/chunk/chunk_data.gd")
 const Gen := preload("res://scripts/world/chunk/chunk_gen.gd")
+const Detail := preload("res://scripts/world/chunk/chunk_detail.gd")
+const Fitout := preload("res://scripts/world/chunk/chunk_fitout.gd")
 const Geom := preload("res://scripts/world/geom.gd")
 const ModelsDB := preload("res://scripts/world/models.gd")
 const PickupsScript := preload("res://scripts/world/pickups.gd")
@@ -30,6 +32,9 @@ const GARAGE_W := 3.0
 ## 块 x、块 z 与数组下标。动态掉落的 uid 从 1 递增，不会撞上这个区间。
 const CHUNK_UID_BASE := 1 << 44
 const CHUNK_UID_IDX_MASK := 0xFFF
+## 地面散落物的 uid 区间。和补给分开一个标记位，两边下标从 0 各数各的，
+## 不会撞号；捡过的散落物和捡过的补给一起写进 chunk_loot_taken。
+const CLUTTER_UID_BASE := 1 << 45
 ## 1=+X 2=-X 16=+Z 32=-Z。墙的顶面被吊顶盖住、底面被地板盖住，
 ## 六面全建等于白扔三分之一的顶点。
 const SIDE_FACES := 1 | 2 | 16 | 32
@@ -84,6 +89,8 @@ var _ground_skirt: MeshInstance3D = null
 var _skirt_y := -1.6
 ## L9 的低空雾团，跟着玩家平移。
 var _mist: CPUParticles3D = null
+## 室内空气灰尘。只在标了 dust 的层生成；跟着玩家走，不参与分块卸载。
+var _dust: GPUParticles3D = null
 ## L10 的作物网格与雨。作物是每块一个 MultiMesh，网格只建一次。
 var _crop_mesh: ArrayMesh = null
 var _field_rain_t := 0.0
@@ -128,6 +135,8 @@ func setup(lv: Node3D, def_in: Dictionary, seed_in: int) -> void:
 	_refresh_points()
 	_refresh_light_visibility()
 	_make_outdoor_extras(kit)
+	if kit == "" and bool(def.get("dust", false)):
+		_make_dust()
 	_warmup()
 	print("[chunk] initial 3x3 built: chunks=%d nodes=%d" % [active.size(), node_count()])
 
@@ -263,6 +272,10 @@ func tick(_delta: float) -> void:
 		_ground_skirt.global_position = Vector3(p.global_position.x, _skirt_y, p.global_position.z)
 	if _mist != null:
 		_mist.global_position = Vector3(p.global_position.x, p.global_position.y + 1.2, p.global_position.z)
+	if _dust != null:
+		# 灰尘盒跟着玩家走。local_coords=false，粒子在世界空间里飘，
+		# 玩家转身时不会看到整盒灰尘跟着镜头平移。
+		_dust.global_position = Vector3(p.global_position.x, p.global_position.y + 1.4, p.global_position.z)
 
 	if not _pending.is_empty():
 		var next: Vector2i = _pending.pop_front()
@@ -464,14 +477,37 @@ func _populate(holder: Node3D, data) -> Dictionary:
 	_build_wall_rows(wb, tb, holder, data, cell, H)
 	_build_wall_cols(wb, tb, holder, data, cell, H)
 	_build_structures(wb, tb, holder, data, cell, H)
+	_build_soffits(holder, data, cell, H)
+	if bool(def.get("detail_fitout", false)):
+		Fitout.build(holder, data, cell, H, _mats)
 	_mark("walls")
 
 	# 吊顶 T 型龙骨。灯盘壳体也并进 beam builder，省 draw call。
-	for i in range(Grid.CHUNK_CELLS + 1):
-		var x := float(i) * cell
-		bb.box(Vector3(x - 0.030, H - 0.035, 0), Vector3(x + 0.030, H - 0.005, S))
-		var z := float(i) * cell
-		bb.box(Vector3(0, H - 0.035, z - 0.030), Vector3(S, H - 0.005, z + 0.030))
+	# 按格取吊顶高度：下沉吊顶的格低 0.42 米，龙骨跟着压下来。
+	# 同高度的连续格合并成一根长条，平地吊顶时仍然只有十几根，
+	# 不会因为逐格建龙骨把顶点数翻十倍。
+	for lz in range(Grid.CHUNK_CELLS):
+		var lx := 0
+		while lx < Grid.CHUNK_CELLS:
+			var cy := float(data.ceil_y_at(lx, lz))
+			var lx2 := lx
+			while lx2 + 1 < Grid.CHUNK_CELLS \
+					and absf(float(data.ceil_y_at(lx2 + 1, lz)) - cy) < 0.001:
+				lx2 += 1
+			bb.box(Vector3(float(lx) * cell - 0.030, cy - 0.035, float(lz) * cell - 0.030),
+				Vector3(float(lx2 + 1) * cell + 0.030, cy - 0.005, float(lz) * cell + 0.030))
+			lx = lx2 + 1
+	for lx in range(Grid.CHUNK_CELLS):
+		var lz := 0
+		while lz < Grid.CHUNK_CELLS:
+			var cy2 := float(data.ceil_y_at(lx, lz))
+			var lz2 := lz
+			while lz2 + 1 < Grid.CHUNK_CELLS \
+					and absf(float(data.ceil_y_at(lx, lz2 + 1)) - cy2) < 0.001:
+				lz2 += 1
+			bb.box(Vector3(float(lx) * cell - 0.030, cy2 - 0.035, float(lz) * cell),
+				Vector3(float(lx) * cell + 0.030, cy2 - 0.005, float(lz2 + 1) * cell))
+			lz = lz2 + 1
 
 	# LOOK5 灯盘：壳体（并入龙骨 mesh）+ 深色边框 + 独立漫射罩（自发光）。
 	# 旧版漫射罩顶面与壳体底面完全共面（都从 lp.y+0.010 起），深度测试打架，
@@ -488,7 +524,9 @@ func _populate(holder: Node3D, data) -> Dictionary:
 	for ld in data.lights:
 		var lc: Vector2i = ld["cell"]
 		var lp := Grid.local_cell_center(lc, def)
-		lp.y = H
+		# 灯盘跟着这一格的吊顶走：下沉吊顶下面的灯盘要一起压下来，
+		# 否则灯盘会埋进下沉板里，只剩一块看不见的亮斑。
+		lp.y = float(data.ceil_y_at(lc.x, lc.y))
 		# 壳体：1.32×0.68，贴顶
 		bb.box(lp + Vector3(-0.66, -0.055, -0.34), lp + Vector3(0.66, 0.015, 0.34))
 		# 深色铝边框：1.28×0.64，压在壳体下沿
@@ -539,9 +577,20 @@ func _populate(holder: Node3D, data) -> Dictionary:
 		# L1 的顶灯是冷白荧光灯管；其它分块层继续沿用原来的暖色默认值。
 		if str(def.get("id", "")) == "L1":
 			warm = def.get("light_col", warm)
+		# 避免全场均匀平光：同一层里的荧光管也有老化差。按世界格点哈希给每盏灯
+		# ±18% 亮度起伏，约 12% 的灯管明显偏暗（老化/半坏的管，Wikidot 里
+		# L0/L1/L2 的灯本就明暗不齐、偶有失效）。用全局格点坐标参与哈希，
+		# 块边界两侧的灯拿到确定值，同种子同结果，联机一致。
+		var gx: int = int(data.cx) * Grid.CHUNK_CELLS + lc2.x
+		var gz: int = int(data.cz) * Grid.CHUNK_CELLS + lc2.y
+		var jitter := Grid.hash01(seed, gx, gz, 0x3E1A7B) * 2.0 - 1.0
+		var age := Grid.hash01(seed, gx, gz, 0x5C0F32)
+		var wear := 1.0 + 0.18 * jitter
+		if age < 0.12:
+			wear *= 0.55
 		var l := OmniLight3D.new()
 		l.light_color = warm if int(ld.get("color", 0)) == 0 else Color(1.0, 0.25, 0.18)
-		l.light_energy = float(ld.get("energy", 1.6))
+		l.light_energy = float(ld.get("energy", 1.6)) * wear
 		l.omni_range = float(ld.get("range", 10.5))
 		# LOOK5：衰减指数从 0.60 提到 1.15。0.60 的光几乎不随距离衰减，
 		# 一片区域被几盏灯摊成一块均匀的亮板，地上没有光池；
@@ -560,13 +609,17 @@ func _populate(holder: Node3D, data) -> Dictionary:
 			# 旧版是一整块平面，正好把两根管和中间的暗缝全糊掉，
 			# 从下面看就是一块不会发光的白板——用户说的"像块白塑料"。
 			var fm := _fixture_material()
+			# 灯罩自发光跟着灯的亮度走：老化偏暗的灯管，灯罩本身也要暗一档，
+			# 否则地面光池暗了、头顶灯盘还一样刺眼，看着不像是同一盏灯。
+			fm.emission_energy_multiplier *= wear
 			var fl_b := Geom.Builder.new()
 			fl_b.mat = fm
 			fl_b.want_tangents = false
 			for tz in [-0.155, 0.155]:
 				fl_b.box(Vector3(-0.56, -0.002, tz - 0.105), Vector3(0.56, 0.0, tz + 0.105))
 			var fmi2 := fl_b.build(fm)
-			fmi2.position = Vector3(lp2.x, H - 0.102, lp2.z)
+			fmi2.position = Vector3(lp2.x,
+				float(data.ceil_y_at(lc2.x, lc2.y)) - 0.102, lp2.z)
 			fmi2.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			holder.add_child(fmi2)
 			flickers.append({"l": l, "base": l.light_energy,
@@ -1024,13 +1077,14 @@ func _field_road(f: Dictionary, data, mats: Dictionary, fb: Dictionary) -> void:
 			var x := edge + inward * off
 			var h0 := _terrain_h(data, x, a)
 			var h1 := _terrain_h(data, x, c)
-			b.quad(Vector3(x - w * 0.5, h0 + 0.10, a), Vector3(x - w * 0.5, h1 + 0.10, c),
-				Vector3(x + w * 0.5, h1 + 0.10, c), Vector3(x + w * 0.5, h0 + 0.10, a),
+			b.quad(Vector3(x + w * 0.5, h0 + 0.10, a), Vector3(x + w * 0.5, h1 + 0.10, c),
+				Vector3(x - w * 0.5, h1 + 0.10, c), Vector3(x - w * 0.5, h0 + 0.10, a),
 				Vector3.UP)
 		else:
 			var z := edge + inward * off
 			var h0 := _terrain_h(data, a, z)
 			var h1 := _terrain_h(data, c, z)
+			# axis 1 原绕向已是从上方看 CW，保持不变；axis 0 旧写法是 CCW。
 			b.quad(Vector3(a, h0 + 0.10, z - w * 0.5), Vector3(c, h1 + 0.10, z - w * 0.5),
 				Vector3(c, h1 + 0.10, z + w * 0.5), Vector3(a, h0 + 0.10, z + w * 0.5),
 				Vector3.UP)
@@ -2460,14 +2514,16 @@ func _sub_house(f: Dictionary, mats: Dictionary, fb: Dictionary) -> void:
 	var ez1 := z1 + ov
 	var nl := Vector3(-rh, (xc - ex0), 0.0).normalized()
 	var nr := Vector3(rh, (ex1 - xc), 0.0).normalized()
-	roof.quad(Vector3(ex0, H, ez0), Vector3(ex0, H, ez1),
-		Vector3(xc, H + rh, ez1), Vector3(xc, H + rh, ez0), nl)
+	# 屋面顶点倒序（正面朝外上，从街面可见）；旧绕向从外侧被剔除，
+	# 房子看起来像被掀了顶。谷仓屋面用 CULL_DISABLED 规避，这里直接修绕向。
 	roof.quad(Vector3(xc, H + rh, ez0), Vector3(xc, H + rh, ez1),
-		Vector3(ex1, H, ez1), Vector3(ex1, H, ez0), nr)
-	roof.triangle(Vector3(ex0, H, ez0), Vector3(xc, H + rh, ez0),
-		Vector3(ex1, H, ez0), Vector3(0.0, 0.0, -1.0))
-	roof.triangle(Vector3(ex0, H, ez1), Vector3(ex1, H, ez1),
-		Vector3(xc, H + rh, ez1), Vector3(0.0, 0.0, 1.0))
+		Vector3(ex0, H, ez1), Vector3(ex0, H, ez0), nl)
+	roof.quad(Vector3(ex1, H, ez0), Vector3(ex1, H, ez1),
+		Vector3(xc, H + rh, ez1), Vector3(xc, H + rh, ez0), nr)
+	roof.triangle(Vector3(ex1, H, ez0), Vector3(xc, H + rh, ez0),
+		Vector3(ex0, H, ez0), Vector3(0.0, 0.0, -1.0))
+	roof.triangle(Vector3(xc, H + rh, ez1), Vector3(ex1, H, ez1),
+		Vector3(ex0, H, ez1), Vector3(0.0, 0.0, 1.0))
 	if style == 3:
 		wood.box(Vector3(x0 + w * 0.72, H + rh * 0.55, z0 + d * 0.35),
 			Vector3(x0 + w * 0.72 + 0.55, H + rh + 0.65, z0 + d * 0.35 + 0.55), 63)
@@ -2655,12 +2711,16 @@ func _out_terrain_builders(data, mats: Dictionary, builders: Dictionary,
 			var n01 := normals[j1 * n + i]
 			var n11 := normals[j1 * n + i1]
 
+			# 绕向：地板写成从上方看 CW（geometric 朝下），可见与可碰撞
+			# 面朝上；洞顶反之（从下方看 CW），玩家在洞内抬头可碰撞。
+			# 旧写法按 quad 注释的"从法线侧看逆时针"传入，实测整层地板
+			# 从上方被剔除且 Body/Ray 全部穿过（diag_spawn_ground 复现）。
 			if ceiling:
-				b.tri_n(p00, p10, p01, n00, n10, n01)
-				b.tri_n(p10, p11, p01, n10, n11, n01)
-			else:
 				b.tri_n(p00, p01, p10, n00, n01, n10)
 				b.tri_n(p10, p01, p11, n10, n01, n11)
+			else:
+				b.tri_n(p00, p10, p01, n00, n10, n01)
+				b.tri_n(p10, p11, p01, n10, n11, n01)
 	return
 
 ## 洞穴地板碰撞：按 19×19 全分辨率重建，只写三角形顶点。
@@ -2682,8 +2742,9 @@ func _out_floor_collision(data) -> PackedVector3Array:
 			var p10 := Vector3(x1, h[j * n + i1], z0)
 			var p01 := Vector3(x0, h[j1 * n + i], z1)
 			var p11 := Vector3(x1, h[j1 * n + i1], z1)
-			faces.append(p00); faces.append(p01); faces.append(p10)
-			faces.append(p10); faces.append(p01); faces.append(p11)
+			# 从上方看 CW（geometric 朝下），玩家与射线从上方可碰撞。
+			faces.append(p00); faces.append(p10); faces.append(p01)
+			faces.append(p10); faces.append(p11); faces.append(p01)
 	return faces
 
 func _out_avg_surface(data, i: int, j: int) -> int:
@@ -3672,7 +3733,9 @@ func _add_rock(b: Geom.Builder, center: Vector3, radius: float, sv: int) -> void
 			c = d
 			d = tmp
 			n = -n
-		b.triangle(a, c, d, n)
+		# n 已翻成朝外：着色法线用 n（朝外），顶点写 (a,d,c) 让
+		# geometric 朝内——正面（可见/可碰撞）落在岩体外侧。
+		b.triangle(a, d, c, n)
 
 func _add_octa(b: Geom.Builder, center: Vector3, radius: float, sv: int) -> void:
 	_add_rock(b, center, radius, sv)
@@ -3698,7 +3761,8 @@ func _add_cone(b: Geom.Builder, base: Vector3, tip: Vector3, radius: float, side
 			a = c
 			c = tmp
 			n = -n
-		b.triangle(a, c, tip, n)
+		# 同 _add_rock：着色法线朝外，顶点倒序让正面落在外侧。
+		b.triangle(a, tip, c, n)
 
 func _add_disk(b: Geom.Builder, center: Vector3, radius: float, sides: int) -> void:
 	var ring: Array = []
@@ -3723,10 +3787,11 @@ func _add_tent(b: Geom.Builder, pos: Vector3, yaw: float) -> void:
 	var rr := pos + up + az
 	var left_n := basis * Vector3(-0.72, 0.69, 0.0)
 	var right_n := basis * Vector3(0.72, 0.69, 0.0)
-	b.quad(bl, fl, rr, rl, left_n)
-	b.quad(fr, br, rl, rr, right_n)
-	b.triangle(bl, rl, br, -basis.z)
-	b.triangle(fl, fr, rr, basis.z)
+	# 顶点倒序：正面（可见侧）落在帐篷外侧，着色法线仍朝外上。
+	b.quad(rl, rr, fl, bl, left_n)
+	b.quad(rr, rl, br, fr, right_n)
+	b.triangle(br, rl, bl, -basis.z)
+	b.triangle(fl, rr, fr, basis.z)
 
 # =====================================================================================
 # 室外材质 / 灯光 / 天气 / 远山
@@ -4120,6 +4185,48 @@ func _make_suburb_mist() -> void:
 	add_child(p)
 	_mist = p
 
+## 室内空气灰尘。体积雾只给出"空气有厚度"，近处灯下的灰尘还要有颗粒。
+## 用 GPUParticles3D：粒子盒跟着玩家，local_coords=false 让粒子留在世界空间，
+## 移动时不会像贴纸一样跟着镜头走。材质走 per-pixel 光照而不是 unshaded，
+## 所以只有被灯照到的那几颗会亮，暗角里看不见，正好是"灯下的灰尘"。
+func _make_dust() -> void:
+	if _dust != null:
+		return
+	var p := GPUParticles3D.new()
+	p.name = "DustMotes"
+	p.amount = 220
+	p.lifetime = 10.0
+	p.preprocess = 5.0
+	p.emitting = true
+	p.local_coords = false
+	p.visibility_aabb = AABB(Vector3(-22.0, -4.0, -22.0), Vector3(44.0, 10.0, 44.0))
+	var pm := ParticleProcessMaterial.new()
+	pm.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
+	pm.emission_box_extents = Vector3(13.0, 1.8, 13.0)
+	pm.direction = Vector3(0.25, -0.06, 0.12)
+	pm.spread = 55.0
+	pm.gravity = Vector3(0.0, -0.008, 0.0)
+	pm.initial_velocity_min = 0.015
+	pm.initial_velocity_max = 0.060
+	pm.scale_min = 0.5
+	pm.scale_max = 1.5
+	p.process_material = pm
+	var qm := QuadMesh.new()
+	qm.size = Vector2(0.014, 0.014)
+	var sm := StandardMaterial3D.new()
+	sm.albedo_color = Color(0.92, 0.88, 0.76, 0.38)
+	sm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	sm.shading_mode = BaseMaterial3D.SHADING_MODE_PER_PIXEL
+	sm.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+	sm.cull_mode = BaseMaterial3D.CULL_DISABLED
+	sm.roughness = 1.0
+	sm.vertex_color_use_as_albedo = true
+	qm.material = sm
+	p.draw_pass_1 = qm
+	p.position = Vector3(_spawn.x, _spawn.y + 1.4, _spawn.z)
+	add_child(p)
+	_dust = p
+
 func _make_ground_skirt(col := Color(0.10, 0.035, 0.055), y := -1.6) -> void:
 	if _ground_skirt != null:
 		return
@@ -4426,6 +4533,31 @@ func _build_structures(wb: Geom.Builder, tb: Geom.Builder,
 			hb.want_tangents = false
 			hb.box(Vector3(hx - 0.72, H - 0.030, hz - 0.55), Vector3(hx + 0.72, H - 0.008, hz + 0.55))
 			_add_builder(holder, hb)
+		elif kind == "ceil_missing":
+			# 吊顶板缺失：一块 0.6 米见方的黑腔，边上挂两片塌下来的碎板。
+			# 高度取这一格的吊顶高度，下沉吊顶里的缺板也跟着压下来。
+			var mgx := int(st.get("x", 0))
+			var mgz := int(st.get("z", 0))
+			var mx := (float(mgx) + 0.5) * cell
+			var mz := (float(mgz) + 0.5) * cell
+			var mcy := float(data.ceil_y_at(mgx, mgz))
+			var mb := Geom.Builder.new()
+			mb.mat = _mats["hole"]
+			mb.want_tangents = false
+			mb.box(Vector3(mx - 0.33, mcy - 0.012, mz - 0.33),
+				Vector3(mx + 0.33, mcy + 0.050, mz + 0.33))
+			_add_builder(holder, mb)
+			for k in range(2):
+				var frag := MeshInstance3D.new()
+				var fbm := BoxMesh.new()
+				fbm.size = Vector3(0.30 + 0.10 * float(k), 0.016, 0.24)
+				frag.mesh = fbm
+				frag.material_override = _mats["ceil"]
+				frag.position = Vector3(mx + 0.10 - 0.20 * float(k),
+					mcy - 0.075, mz + 0.06 * float(k))
+				frag.rotation = Vector3(0.22 - 0.12 * float(k), 0.6 * float(k), 0.16)
+				frag.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+				holder.add_child(frag)
 		elif kind == "rack":
 			_build_rack(steel, card, st, cell, blockers)
 		elif kind == "partition":
@@ -4448,6 +4580,37 @@ func _build_structures(wb: Geom.Builder, tb: Geom.Builder,
 			cs.shape = sh
 			cs.position = b["center"]
 			body.add_child(cs)
+
+## 下沉吊顶。生成器只记一个矩形（x/z/宽/高），这里补出板面和四周封边。
+## 板顶到原吊顶之间的黑腔必须封住，否则从房间侧面能直接看到吊顶上方的空腔。
+func _build_soffits(holder: Node3D, data, cell: float, H: float) -> void:
+	var sb := Geom.Builder.new()
+	sb.mat = _mats["ceil"]
+	sb.want_tangents = false
+	var drop := float(Data.SOFFIT_DROP)
+	for st in data.structures:
+		if str(st.get("type", "")) != "soffit":
+			continue
+		var x0 := float(int(st.get("x", 0))) * cell
+		var z0 := float(int(st.get("z", 0))) * cell
+		var x1 := x0 + float(int(st.get("axis", 0))) * cell
+		var z1 := z0 + float(int(st.get("value", 0))) * cell
+		if x1 - x0 < 0.1 or z1 - z0 < 0.1:
+			continue
+		var cy := H - drop
+		# 下沉板本体（5 厘米厚，底面朝下）
+		sb.box(Vector3(x0, cy, z0), Vector3(x1, cy + 0.05, z1))
+		# 四周封边
+		var t := 0.06
+		sb.box(Vector3(x0, cy + 0.05, z0), Vector3(x0 + t, H, z1))
+		sb.box(Vector3(x1 - t, cy + 0.05, z0), Vector3(x1, H, z1))
+		sb.box(Vector3(x0 + t, cy + 0.05, z0), Vector3(x1 - t, H, z0 + t))
+		sb.box(Vector3(x0 + t, cy + 0.05, z1 - t), Vector3(x1 - t, H, z1))
+	if sb.is_empty():
+		return
+	var mi := _add_builder(holder, sb)
+	if mi != null:
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 
 ## 仓储货架。每格一组：4 根立柱 + 3 层板 + 顶梁；value=1 时板上再放
 ## 2~4 个纸箱。碰撞只用一个整组盒子，玩家不会卡进层板缝里。
@@ -4668,6 +4831,12 @@ func _add_props(holder: Node3D, data, cell: float) -> void:
 			node.position.y = float(pd.get("y", 0.0))
 		node.rotation.y = float(int(pd.get("yaw", 0))) * TAU / 16.0
 		holder.add_child(node)
+	# 细节层：地面杂物（+ 后续污渍）。放在道具之后，因为它要避开已被占用的格。
+	# uid 由这里给：捡走的散落物要和补给一样记进存档，回头不再长出来。
+	var cx := int(data.cx)
+	var cz := int(data.cz)
+	Detail.build(holder, data, cell,
+		func(i: int) -> int: return _clutter_uid(cx, cz, i), _loot_state())
 
 ## L0/L1 的静态陈设不再只是装饰：办公桌、饮水机、纸箱、货架、配电箱
 ## 都接上 ilabel()/interact()。映射只对这两层生效，其他分块层的 props
@@ -5091,9 +5260,16 @@ func _fixture_state() -> Dictionary:
 ## 块坐标 + 数组下标的纯整数编码。生成器重跑时同一份补给拿到同一个 uid，
 ## 所以"已拾取"集合不需要额外记录位置或物品名。
 func _chunk_uid(cx: int, cz: int, idx: int) -> int:
+	return _pack_uid(CHUNK_UID_BASE, cx, cz, idx)
+
+## 散落物用同一套坐标编码，只换标记位。
+func _clutter_uid(cx: int, cz: int, idx: int) -> int:
+	return _pack_uid(CLUTTER_UID_BASE, cx, cz, idx)
+
+func _pack_uid(base: int, cx: int, cz: int, idx: int) -> int:
 	var x := (cx + 32768) & 0xFFFF
 	var z := (cz + 32768) & 0xFFFF
-	return CHUNK_UID_BASE | (x << 28) | (z << 12) | (idx & CHUNK_UID_IDX_MASK)
+	return base | (x << 28) | (z << 12) | (idx & CHUNK_UID_IDX_MASK)
 
 ## 拾取回调。动态掉落的 uid 是小编号，不记进分块状态表。
 func mark_loot_taken(uid: int) -> void:
@@ -5237,26 +5413,62 @@ func _make_materials() -> void:
 	_mats["wall"] = _pbr(wi)
 	_mats["floor"] = _pbr(fi)
 	_mats["ceil"] = _pbr(ci)
+	# 建筑五金件改成带 albedo/normal/AO 的 PBR，代替原来的纯色塑料块。
+	# 这些几何走 Geom.Builder(want_tangents=false)，和 uv1_world_triplanar 是配套用法：
+	# 三平面在世界坐标取 UV，不需要网格切线；薄条（踢脚 0.12m）用小 tile_meters
+	# 才能在一根板上采到完整纹理，2 米平铺会退化成一块纯色。
 	if str(def.get("id", "")) == "L1":
-		# 可居区是仓库：踢脚、龙骨、门扇都偏冷灰的镀锌钢，不用 L0 的
-		# 暖木色。地面与墙仍由 level.gd 的材质钩子给。
-		_mats["trim"] = Geom.plain_material("chunk_trim_l1", Color(0.27, 0.28, 0.29), 0.80)
-		_mats["beam"] = Geom.plain_material("chunk_beam_l1", Color(0.38, 0.40, 0.42), 0.66)
-		_mats["door"] = Geom.plain_material("chunk_door_l1", Color(0.28, 0.30, 0.32), 0.58)
+		# 可居区是仓库：踢脚、门扇偏冷灰的镀锌钢。
+		_mats["trim"] = Geom.pbr_texture("green_metal_rust", 0.9, Color(0.66, 0.70, 0.74),
+			{"normal_scale": 0.5, "roughness": 0.85})
+		# 吊顶主龙骨：刷漆钢条，用浅色墙面贴图（细颗粒漆面）而不是锈铁贴图。
+		# 锈铁贴图的平均反照率只有 0.25，6 厘米宽的条在灯下会直接黑成一根线。
+		_mats["beam"] = Geom.pbr_texture("beige_wall_001", 1.1, Color(0.58, 0.60, 0.62),
+			{"normal_scale": 0.35, "roughness": 0.60, "metallic": 0.0})
+		_mats["door"] = Geom.pbr_texture("green_metal_rust", 1.4, Color(0.70, 0.74, 0.78),
+			{"normal_scale": 0.6, "roughness": 0.80})
 	else:
-		_mats["trim"] = Geom.plain_material("chunk_trim_l0", Color(0.30, 0.27, 0.22), 0.86, 0.0)
-		_mats["beam"] = Geom.plain_material("chunk_beam_l0", Color(0.66, 0.64, 0.58), 0.92)
-		_mats["door"] = Geom.plain_material("chunk_door_l0", Color(0.34, 0.23, 0.14), 0.72)
+		# L0 踢脚：旧办公楼的深棕漆面踢脚。木地板贴图是饱和红棕，
+		# 2 米平铺在 12 厘米高的踢脚上会被黄灯染成一条亮红边，
+		# 换成拉毛混凝土（中性灰）再染暖棕，才是"脏旧深色踢脚"。
+		_mats["trim"] = Geom.pbr_texture("brushed_concrete_04", 0.9, Color(0.56, 0.48, 0.38),
+			{"normal_scale": 0.45, "roughness": 0.84, "metallic": 0.0})
+		# 吊顶 T 型龙骨：刷漆钢条。纯色灰条在灯下是一根没有高光的塑料棍，
+		# 换成细颗粒漆面贴图后，只有 6 厘米宽的边条也能看到磨损。
+		_mats["beam"] = Geom.pbr_texture("concrete_slab_wall_02", 1.1, Color(0.72, 0.72, 0.71),
+			{"normal_scale": 0.30, "roughness": 0.62, "metallic": 0.0})
+		_mats["door"] = Geom.pbr_texture("wood", 1.4, Color(0.60, 0.42, 0.26),
+			{"normal_scale": 0.6, "roughness": 0.82})
+	# 黑洞（拱洞深处）必须保持纯黑，不能上贴图。
 	_mats["hole"] = Geom.plain_material("chunk_hole_l0", Color(0.025, 0.022, 0.018), 0.98)
-	_mats["steel"] = Geom.plain_material("chunk_steel", Color(0.33, 0.35, 0.37), 0.55)
-	_mats["cardboard"] = Geom.plain_material("chunk_cardboard", Color(0.42, 0.30, 0.17), 0.95)
-	_mats["pipe"] = Geom.plain_material("chunk_pipe", Color(0.19, 0.20, 0.21), 0.48)
-	_mats["partition"] = Geom.plain_material("chunk_partition", Color(0.52, 0.45, 0.32), 0.92)
+	_mats["steel"] = Geom.pbr_texture("metal", 1.2, Color(0.62, 0.66, 0.70),
+		{"normal_scale": 0.6, "roughness": 0.72})
+	# 纸箱：瓦楞纸是压出纹路的木浆纸，用 L0 纸张贴图染成牛皮纸色，
+	# 比一块 0.42/0.30/0.17 的纯色方块多出纸纤维和压痕。
+	_mats["cardboard"] = Geom.pbr_texture("l0_paper", 0.55, Color(0.62, 0.46, 0.28),
+		{"normal_scale": 0.45, "roughness": 0.96, "metallic": 0.0})
+	# 管道是 L2 的标志性景物（Wikidot: "small pipes on the ceiling"），
+	# 用锈 metal 贴图加正常凹凸，暗处也有金属高光，不再是死灰塑料管。
+	_mats["pipe"] = Geom.pbr_texture("metal", 1.1, Color(0.52, 0.55, 0.58),
+		{"normal_scale": 0.7, "roughness": 0.70})
+	_mats["partition"] = Geom.pbr_texture("plaster", 1.6, Color(0.82, 0.76, 0.60),
+		{"normal_scale": 0.55, "roughness": 0.90})
 	_mats["fixture"] = _fixture_material()
 	# 灯盘的深色铝框：白灯盘必须有边框，否则和天花板的白色糊成一片。
-	_mats["fixture_frame"] = Geom.plain_material("chunk_fixture_frame",
-		Color(0.20, 0.195, 0.19), 0.42, 0.55)
+	# 铝框是 2 厘米的窄条，纯色会退化成一条死灰线；金属贴图能留下漆面颗粒。
+	_mats["fixture_frame"] = Geom.pbr_texture("metal", 0.8, Color(0.24, 0.235, 0.23),
+		{"normal_scale": 0.4, "roughness": 0.50, "metallic": 0.35})
 	_mats["stain"] = _stain_material()
+	# 内装细节（墙角护条、插座、通风口、线管）用的三种小件材质。
+	# 这些小件尺寸只有几厘米，tile_meters 必须跟着缩小，否则三平面投影
+	# 在一个插座面板上只采到贴图的一小块纯色。
+	_mats["detail_metal"] = Geom.pbr_texture("brushed_concrete_04", 0.55, Color(0.70, 0.72, 0.74),
+		{"normal_scale": 0.40, "roughness": 0.50, "metallic": 0.0})
+	_mats["detail_dark"] = Geom.pbr_texture("metal", 0.45, Color(0.16, 0.155, 0.15),
+		{"normal_scale": 0.40, "roughness": 0.58, "metallic": 0.30})
+	_mats["detail_plate"] = Geom.pbr_texture("beige_wall_001", 0.35, Color(0.80, 0.78, 0.72),
+		{"normal_scale": 0.25, "roughness": 0.70, "metallic": 0.0})
+	_mats["peel"] = Fitout.peel_material()
 
 func _pbr(info: Dictionary) -> Material:
 	var extra := {}
@@ -5282,10 +5494,18 @@ func _fixture_material() -> StandardMaterial3D:
 
 func _stain_material() -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
-	m.albedo_color = Color(0.055, 0.050, 0.045, 0.30)
+	# 地面潮斑用离线烘焙的软边污渍贴图：纯色半透明面片是个硬边方块，
+	# 在低角度看过去像一块贴在地上的灰纸。贴图自带柔边，边缘才化得开。
+	var p := "res://assets/textures/decals/Leaking001/stain.png"
+	if ResourceLoader.exists(p):
+		m.albedo_texture = load(p)
+		m.albedo_color = Color(0.090, 0.078, 0.062, 0.55)
+	else:
+		m.albedo_color = Color(0.055, 0.050, 0.045, 0.30)
 	m.roughness = 0.28
 	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 	return m
 
 func _refresh_points() -> void:

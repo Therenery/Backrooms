@@ -440,6 +440,8 @@ static func _place_props_special(lv) -> void:
 	lv._pm("ps/furniture")
 	_place_extinguishers(lv, id)
 	lv._pm("ps/ext")
+	_place_corpses(lv, id)
+	lv._pm("ps/corpse")
 	_place_manholes_and_sewers(lv, id)
 	lv._pm("ps/sewer")
 	_place_level_special(lv, str(lv.def.get("special", "")), id)
@@ -526,6 +528,22 @@ static func _place_furniture(lv, id: String) -> void:
 				f.position = p
 				f.rotation.y = float(lv.rng.randi() % 4) * PI / 2.0
 				lv.add_child(f)
+
+## ---- 防护服尸体 ----
+## 只放在"有人工作过"的层：办公室、仓库、停车场、地下层。
+## 每层数量很少——后室里不该满地都是尸体，一具就够让人心里一沉。
+const CORPSE_PLAN := {"L0": 1, "L1": 2, "L3": 1, "L4": 1, "L11": 1}
+## 尸体身上能搜出来的东西。按"倒在这里的人身上会带什么"配，不按战利品表配。
+const CORPSE_LOOT := ["almond", "cloth", "battery_aa", "paper_pen"]
+
+static func _place_corpses(lv, id: String) -> void:
+	var n := int(CORPSE_PLAN.get(id, 0))
+	for _i in range(n):
+		var p: Vector3 = lv._random_walk_far(8.0)
+		p.y = 0.0
+		var c: Area3D = Props.corpse(CORPSE_LOOT, float(lv.rng.randi() % 4) * PI * 0.5)
+		c.position = p
+		lv.add_child(c)
 
 ## ---- 墙上挂的灭火器：L1/L2/L3/L4/L11 ----
 

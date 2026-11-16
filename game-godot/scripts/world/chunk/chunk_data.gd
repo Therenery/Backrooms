@@ -22,6 +22,12 @@ const TERRAIN_N := 19
 const TERRAIN_MESH_N := 17
 const TERRAIN_SUB := 2
 
+## 局部吊顶下沉量（米）。L0 的房间层高并不完全一致：部分房间的吊顶
+## 比走廊低半米左右，走进房间时头顶会突然压下来。结构表里用
+## {"type":"soffit","x":格x,"z":格z,"axis":宽,"value":高} 记录，
+## 流式器据此画下沉吊顶和四周的封边，数据本身不需要新增字段。
+const SOFFIT_DROP := 0.42
+
 ## 地表类型。生成器按世界坐标分类，流式器据此选材质。
 const SURF_ROCK := 0
 const SURF_SNOW := 1
@@ -167,6 +173,24 @@ func has_wall_v(x: int, z: int) -> bool:
 	if z < 0 or z >= Grid.CHUNK_CELLS or x < 0 or x > Grid.CHUNK_CELLS:
 		return true
 	return walls_v[idx_v(x, z)] != 0
+
+## 这一格的吊顶高度。默认就是块高度；落在 soffit 结构里的格低 SOFFIT_DROP。
+## 流式器画龙骨、灯盘、天花污渍时都走这个函数，吊顶下沉后灯具和污渍
+## 才不会留在原来的高度上悬空。
+func ceil_y_at(lx: int, lz: int) -> float:
+	for st in structures:
+		if str(st.get("type", "")) != "soffit":
+			continue
+		var x0 := int(st.get("x", 0))
+		var z0 := int(st.get("z", 0))
+		var w := int(st.get("axis", 0))
+		var h := int(st.get("value", 0))
+		if lx >= x0 and lx < x0 + w and lz >= z0 and lz < z0 + h:
+			return height - SOFFIT_DROP
+	return height
+
+func in_soffit(lx: int, lz: int) -> bool:
+	return ceil_y_at(lx, lz) < height
 
 func set_wall_h(x: int, z: int, v: bool) -> void:
 	if x < 0 or x >= Grid.CHUNK_CELLS or z < 0 or z > Grid.CHUNK_CELLS:
