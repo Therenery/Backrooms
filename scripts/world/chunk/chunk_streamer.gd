@@ -543,9 +543,20 @@ func _populate(holder: Node3D, data) -> Dictionary:
 		# L1 的顶灯是冷白荧光灯管；其它分块层继续沿用原来的暖色默认值。
 		if str(def.get("id", "")) == "L1":
 			warm = def.get("light_col", warm)
+		# 避免全场均匀平光：同一层里的荧光管也有老化差。按世界格点哈希给每盏灯
+		# ±18% 亮度起伏，约 12% 的灯管明显偏暗（老化/半坏的管，Wikidot 里
+		# L0/L1/L2 的灯本就明暗不齐、偶有失效）。用全局格点坐标参与哈希，
+		# 块边界两侧的灯拿到确定值，同种子同结果，联机一致。
+		var gx: int = int(data.cx) * Grid.CHUNK_CELLS + lc2.x
+		var gz: int = int(data.cz) * Grid.CHUNK_CELLS + lc2.y
+		var jitter := Grid.hash01(seed, gx, gz, 0x3E1A7B) * 2.0 - 1.0
+		var age := Grid.hash01(seed, gx, gz, 0x5C0F32)
+		var wear := 1.0 + 0.18 * jitter
+		if age < 0.12:
+			wear *= 0.55
 		var l := OmniLight3D.new()
 		l.light_color = warm if int(ld.get("color", 0)) == 0 else Color(1.0, 0.25, 0.18)
-		l.light_energy = float(ld.get("energy", 1.6))
+		l.light_energy = float(ld.get("energy", 1.6)) * wear
 		l.omni_range = float(ld.get("range", 10.5))
 		# LOOK5：衰减指数从 0.60 提到 1.15。0.60 的光几乎不随距离衰减，
 		# 一片区域被几盏灯摊成一块均匀的亮板，地上没有光池；
@@ -564,6 +575,9 @@ func _populate(holder: Node3D, data) -> Dictionary:
 			# 旧版是一整块平面，正好把两根管和中间的暗缝全糊掉，
 			# 从下面看就是一块不会发光的白板——用户说的"像块白塑料"。
 			var fm := _fixture_material()
+			# 灯罩自发光跟着灯的亮度走：老化偏暗的灯管，灯罩本身也要暗一档，
+			# 否则地面光池暗了、头顶灯盘还一样刺眼，看着不像是同一盏灯。
+			fm.emission_energy_multiplier *= wear
 			var fl_b := Geom.Builder.new()
 			fl_b.mat = fm
 			fl_b.want_tangents = false
