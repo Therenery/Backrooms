@@ -5,6 +5,7 @@ extends RefCounted
 
 # ---- 与 level.gd 同源的常量 ----
 const EntityScene := preload("res://scripts/entities/entity.gd")
+const Grid := preload("res://scripts/world/chunk/chunk_grid.gd")
 
 static func _process(lv, delta: float) -> void:
 	# **拼贴副本只提供几何，绝不能跑游戏逻辑。**
@@ -160,8 +161,17 @@ static func _tick_flicker(lv, _delta: float) -> void:
 		# 偶发暗闪从 12 秒一次降到平均三十几秒一次、只掉到 82%。
 		var n = sin(t * 4.4 + f["seed"]) * 0.7 + sin(t * 11.7 + f["seed"] * 2.3) * 0.3
 		var dip = 1.0
-		if fk > 0.0 and randf() < fk * 0.0015:
-			dip = 0.82
+		# 偶发暗闪改为无状态哈希，不再消耗全局 randf()（docs/CHUNK.md §10）。
+		# 全局 RNG 被 audio/entity/game 等共用；原来每帧对每盏灯取一次，
+		# 帧率不同则一秒内消耗次数不同，联机两端后续随机序列就此分叉。
+		# 这里用「灯的固定 seed + 时间片」做哈希，同种子同时间片结果恒定，
+		# 且不占用任何共享 RNG 流。时间片取 0.5 秒，维持原来约三十几秒一次的
+		# 暗闪频率（0.0015/帧 × 60 帧 × 0.5 秒 = 0.045）。
+		if fk > 0.0:
+			var slot := int(t / 0.5)
+			var roll := Grid.hash01(int(f["seed"] * 1000.0), slot, 0x5EEDF10C, 0)
+			if roll < fk * 0.045:
+				dip = 0.82
 		var e = f["base"] * (1.0 + 0.05 * n * (0.4 + fk)) * dip
 		l.light_energy = e
 		var fx = f.get("fx")
