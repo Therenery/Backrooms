@@ -16,6 +16,13 @@ var volume_sfx := 0.8
 var volume_ambience := 0.8
 var volume_ui := 0.8
 var shadows := true
+## 画质档位：0=低 1=中 2=高 3=极高。默认值 2（高），和改造前的画面一致。
+## 只调渲染开销与后处理强度，不改存档格式/联机协议。
+## 每档同时作用于两处：
+##   · Settings.apply_render_quality() —— 分辨率缩放 / MSAA / 阴影过滤（引擎级）
+##   · look_env.gd make_env() —— SSAO/SSIL/SSR/体积雾/Glow/色调映射（每层级）
+##   · post_fx.gdshader —— 色差 / 颗粒倍率（全屏后处理）
+var quality := 2
 var post_fx := true      # 胶片颗粒 + 暗角；关掉画面更"干净"，帧率基本不变
 var tutorial := true     # 新手引导；关掉就不再弹（也会把"已看过"标记写上）
 var subtitles := false   # 可选音频字幕（无障碍）；默认关，关闭时不建任何字幕节点
@@ -50,6 +57,7 @@ func _ready() -> void:
 	load_cfg()
 	apply_input_map()
 	apply_audio_buses()
+	apply_render_quality()
 	# 启动自检：只有"没有配置文件/读取失败"时才整体回退默认键位。
 	# 单个动作为空是玩家的合法选择（把键挪去别的动作后原动作不剩键），
 	# 这里不能擅自回填，否则 set_bind 的"一键一动作"重启后会被打回原形。
@@ -80,6 +88,7 @@ func load_cfg() -> void:
 	volume_ambience = c.get_value("general", "volume_ambience", 0.8)
 	volume_ui = c.get_value("general", "volume_ui", 0.8)
 	shadows = c.get_value("general", "shadows", true)
+	quality = clampi(int(c.get_value("general", "quality", 2)), 0, 3)
 	post_fx = c.get_value("general", "post_fx", true)
 	tutorial = c.get_value("general", "tutorial", true)
 	subtitles = c.get_value("general", "subtitles", false)
@@ -112,6 +121,7 @@ func save_cfg() -> void:
 	c.set_value("general", "volume_ambience", volume_ambience)
 	c.set_value("general", "volume_ui", volume_ui)
 	c.set_value("general", "shadows", shadows)
+	c.set_value("general", "quality", quality)
 	c.set_value("general", "post_fx", post_fx)
 	c.set_value("general", "tutorial", tutorial)
 	c.set_value("general", "subtitles", subtitles)
@@ -185,8 +195,31 @@ func set_val(key: String, v) -> void:
 	set(key, v)
 	if key.begins_with("volume"):
 		apply_audio_buses()
+	elif key == "quality":
+		apply_render_quality()
 	save_cfg()
 	changed.emit(key)
+
+## 把画质档位落到引擎级的渲染参数。
+## 这些是全局 ProjectSettings，运行时改会立刻影响后续新建的视口/环境；
+## 3D 分辨率缩放走 RenderingServer 的 scaling_3d，不必重启。
+## 只动 anti_aliasing / positional_shadow / scaling_3d 三组，绝不碰存档与联机。
+func apply_render_quality() -> void:
+	var q := clampi(quality, 0, 3)
+	# 分辨率缩放：低档 0.75、中档 0.9，高/极高满分辨率。
+	# 缩放档用 FSR1 放大，低分辨率下比双线性清晰得多。
+	var scales: Array = [0.75, 0.90, 1.0, 1.0]
+	var scale: float = float(scales[q])
+	ProjectSettings.set_setting("rendering/scaling_3d/scale", scale)
+	ProjectSettings.set_setting("rendering/scaling_3d/mode", 1 if scale < 1.0 else 0)
+	# MSAA：低/中关掉（靠 FSR + FXAA），高 4×，极高 8×。
+	var msaas: Array = [0, 0, 2, 3]
+	var msaa: int = int(msaas[q])
+	ProjectSettings.set_setting("rendering/anti_aliasing/quality/msaa_3d", msaa)
+	# 阴影过滤质量：低档关软阴影，极高档用最高过滤。
+	var shadow_qs: Array = [0, 1, 2, 3]
+	var shadow_q: int = int(shadow_qs[q])
+	ProjectSettings.set_setting("rendering/lights_and_shadows/positional_shadow/soft_shadow_filter_quality", shadow_q)
 
 func apply_audio_buses() -> void:
 	if get_node_or_null("/root/Audio") != null:

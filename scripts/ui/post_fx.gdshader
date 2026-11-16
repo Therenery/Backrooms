@@ -10,6 +10,9 @@ uniform vec3 tint = vec3(1.0);
 uniform float lift = 0.01;
 uniform float saturation = 0.95;
 uniform float contrast = 1.04;
+// 色差：红蓝通道沿水平轴微微错开，模拟镜头色散。0=关，1=满档（位移约 1.3 像素）。
+// 由画质档位经 level.grade["ca"] 传入；低档为 0，极高档为 1。
+uniform float ca = 0.0;
 
 // 便宜的哈希噪声。用屏幕坐标 + 时间偏移，逐帧变化，看起来像胶片颗粒。
 float hash(vec2 p) {
@@ -17,7 +20,18 @@ float hash(vec2 p) {
 }
 
 void fragment() {
-	vec3 src = texture(screen_tex, SCREEN_UV).rgb;
+	// 色差：越靠画面边缘错位越明显（镜头边缘色散比中心强），中心几乎为零。
+	vec2 ca_center = SCREEN_UV - 0.5;
+	float edge = clamp(length(ca_center) * 1.4, 0.0, 1.0);
+	vec2 off = vec2(ca * 0.0013 * edge, 0.0);
+	vec3 src;
+	if (ca > 0.0) {
+		src.r = texture(screen_tex, SCREEN_UV + off).r;
+		src.g = texture(screen_tex, SCREEN_UV).g;
+		src.b = texture(screen_tex, SCREEN_UV - off).b;
+	} else {
+		src = texture(screen_tex, SCREEN_UV).rgb;
+	}
 
 	// 分级：色偏 + 暗部抬升，模拟 LUT 的胶片底
 	vec3 c = src * tint + lift * (1.0 - src);

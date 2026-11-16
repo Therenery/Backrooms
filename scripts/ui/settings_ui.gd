@@ -150,6 +150,23 @@ func _rebuild(box: VBoxContainer) -> void:
 	lang_row.add_child(lang)
 	box.add_child(lang_row)
 
+	# 画质档位：低/中/高/极高。改的是渲染缩放、MSAA、SSAO/SSIL/SSR、
+	# 体积雾、Glow 与色调映射；低档专门给集显/笔记本保 60fps。
+	var q_row := HBoxContainer.new()
+	var ql := Label.new()
+	ql.text = L.t("set_quality")
+	ql.custom_minimum_size = Vector2(200, 0)
+	q_row.add_child(ql)
+	var q := OptionButton.new()
+	for i in range(4):
+		q.add_item(L.t("set_quality_" + str(i)))
+	q.selected = clampi(Settings.quality, 0, 3)
+	q.item_selected.connect(func(i):
+		Audio.play_ui("switch")
+		Settings.set_val("quality", i))
+	q_row.add_child(q)
+	box.add_child(q_row)
+
 	# 伽马
 	box.add_child(_slider_row(L.t("set_gamma"), 0.6, 1.7, Settings.gamma, func(x):
 		Settings.set_val("gamma", x)))
