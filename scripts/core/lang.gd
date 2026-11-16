@@ -528,6 +528,7 @@ const STRINGS := {
 	"app_terminal": ["终端", "Terminal"],
 	"app_notepad": ["记事本", "Notes"],
 	"app_flashlight": ["手电筒", "Flashlight"],
+	"app_settings": ["设置", "Settings"],
 	"app_about": ["关于", "About"],
 	"app_back": ["返回", "Back"],
 
