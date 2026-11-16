@@ -115,8 +115,8 @@ class ExitDoor extends Prop:
 		if style == "glyph":
 			glyphs = Props.glyph_text(rng, 3)
 		var w := 1.3; var h := 2.2; var d := 0.16
-		var fm := frame_mat if frame_mat else Geom.pbr_texture("metal", 1.0,
-			Color(0.34, 0.34, 0.36), {"normal_scale": 0.45, "roughness": 0.62, "metallic": 0.30})
+		var fm := frame_mat if frame_mat else Geom.pbr_texture("concrete_slab_wall_02", 1.0,
+			Color(0.44, 0.42, 0.39), {"normal_scale": 0.40, "roughness": 0.70, "metallic": 0.0})
 		var lm := leaf_mat
 		if lm == null:
 			var c := Color(0.45, 0.47, 0.5)
@@ -1369,8 +1369,8 @@ static func sticky_note_prop(text: String) -> Node3D:
 static func _furn_mat(tone: String) -> Material:
 	match tone:
 		"wood": return Geom.make_material("furn_wood", Color(0.45, 0.32, 0.2), "wood", 7)
-		"metal": return Geom.pbr_texture("metal", 0.9, Color(0.55, 0.57, 0.60),
-			{"normal_scale": 0.5, "roughness": 0.62, "metallic": 0.35})
+		"metal": return Geom.pbr_texture("brushed_concrete_04", 0.9, Color(0.60, 0.62, 0.64),
+			{"normal_scale": 0.45, "roughness": 0.58, "metallic": 0.0})
 		"plastic": return Geom.pbr_texture("beige_wall_001", 0.8, Color(0.70, 0.66, 0.60),
 			{"normal_scale": 0.30, "roughness": 0.72, "metallic": 0.0})
 		_: return Geom.make_material("furn_wood", Color(0.45, 0.32, 0.2), "wood", 7)
@@ -1800,8 +1800,8 @@ static func escalator_step(w: float, steps: int) -> Node3D:
 	var n := Node3D.new()
 	for i in range(steps):
 		var m := Props.box_mesh(Vector3(w, 0.18, 0.4),
-			Geom.pbr_texture("metal", 0.9, Color(0.42, 0.43, 0.45),
-				{"normal_scale": 0.4, "roughness": 0.55, "metallic": 0.30}),
+			Geom.pbr_texture("brushed_concrete_04", 0.9, Color(0.48, 0.50, 0.52),
+				{"normal_scale": 0.4, "roughness": 0.52, "metallic": 0.0}),
 			Vector3(0, 0.09 + i * 0.17, -i * 0.38))
 		n.add_child(m)
 	return n
