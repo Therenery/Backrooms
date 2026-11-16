@@ -133,7 +133,8 @@ func toggle() -> void:
 	_tween.finished.connect(func(): _busy = false)
 	var snd := ""
 	if opened:
-		snd = "door/open_" + str(randi_range(1, 2))
+		snd = "door/open_" + str(randi_range(1, 4))
 	else:
 		snd = "door/close_" + str(randi_range(1, 4))
-	Audio.play_world(snd, global_position, -9.0)
+	# 同一扇门每次开合的音高略有差别，避免连续开关像按了复读
+	Audio.play_world(snd, global_position, -9.0, randf_range(0.94, 1.06))

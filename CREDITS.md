@@ -141,15 +141,25 @@ CATALOG 共 187 条，全部为下列来源（2026-10-26 核对）：
 必须保留上一节的作者表；`imported/user/` 下的模型许可待核实，
 其中 Quaternius 的四个角色模型不可再分发。
 
-### 本地合成的音频（`assets/audio/` 的新增 17 键）
+### 本地合成的音频（`assets/audio/` 全部 146 键）
 
-heart/beat_1..2、breath/in_1、breath/out_1、player/drink、player/eat、
-player/punch_1..2、player/throw、entity/step_1..3、entity/death_1..2、
-music/ambient_1..3 —— 这批音效由本工程用 ffmpeg 滤镜
-（`aevalsrc` 正弦/噪声合成 + 包络 + 滤波）在本地合成，配方在
-`tools/audio_gen/gen_all.sh`，可随时全量重生成。
+**本工程的音频没有一条来自第三方采样库。** 全部由 `tools/audio_gen/` 下的脚本
+在本地离线合成，配方随仓库提交，可随时全量重生成：
+
+- `tools/audio_gen/gen_realistic.py`（numpy/scipy 合成 + 合成脉冲响应卷积 + ffmpeg
+  编码与响度统一）—— 现行主生成器，负责 `assets/audio/` 下全部 146 个 ogg。
+  音效多层叠加：接触瞬态（滤波噪声）+ 结构模态（阻尼正弦簇）+ 房间反射
+  （指数衰减噪声 IR 做 `fftconvolve`），不用裸正弦当音效；`music/` 的 3 条
+  120s 垫乐用低频叠音 + 失谐拍频 + 噪声床 + 长 IR，末尾等功率交叉淡化保证无缝。
+- `tools/audio_gen/gen_all.sh`、`gen_l6.py`、`gen_amb.sh` —— 早期版本，保留作对照。
+  它们产出的键已被 `gen_realistic.py` 全量替换。
+
+历史来源：17 键由 `gen_all.sh` 用 ffmpeg `aevalsrc` 合成，L6 的 5 键由
+`gen_l6.py` 合成，字幕用的 5 个事件音由 `gen_amb.sh` 合成；本批重做时统一
+并入 `gen_realistic.py` 重新生成，波形与配方均已更新。`music/` 的 3 条垫乐与
+`event/` 的惨叫、拖行、敲击、哭声、电话铃也在同一批里换成多层合成。
 
 **无第三方素材，许可 CC0**，可商用、免署名、允许再分发。
-规格与验证见 `docs/AUDIO.md`。
+规格、响度对齐方法与验证见 `docs/AUDIO.md`。
 
 

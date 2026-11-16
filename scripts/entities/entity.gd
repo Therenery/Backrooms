@@ -350,6 +350,8 @@ func setup(kind2: String, level_def: Dictionary) -> void:
 			cs.position = Vector3(0, 0.85 * s, 0)
 		cs.shape = cap
 	add_child(cs)
+	# 首次发声错开，避免一次刷一群实体时所有 3D 播放器同时开火
+	_growl_cd = randf_range(2.0, 7.0)
 	# 昼夜：仅夜间
 	if def.get("night_only", false) and level_def.get("dnight", false):
 		visible = false
@@ -1318,11 +1320,15 @@ func _physics_process(delta: float) -> void:
 	var hostile: bool = def.get("hostile", false) and Game.difficulty != "peaceful"
 	if kind == "faceling" and provoked:
 		hostile = true
-	if hostile and not dead:
+	# 发声：敌对时叫得勤，非敌对偶尔出声。离玩家 40m 以外不发声，
+	# 省下 3D 播放器给近处的脚步与门。
+	if not dead and has_voice():
 		_growl_cd -= delta
 		if _growl_cd <= 0.0:
-			_growl_cd = randf_range(4.0, 9.0)
-			_play_entity_growl(-4.0, 1.0)
+			_growl_cd = _voice_interval(hostile)
+			var vp := _nearest_player()
+			if vp != null and global_position.distance_to(vp.global_position) <= 40.0:
+				_play_entity_growl(-3.0 if hostile else -12.0, 1.0)
 
 	var p := _nearest_player()
 	var behavior := str(def.get("behavior", "passive"))
@@ -2265,6 +2271,8 @@ func _try_attack(p) -> void:
 	if _dist(p) > float(def.get("attack_r", 1.6)):
 		return
 	attack_cd = 1.25
+	# 扑咬的那一下带声，玩家背对时也能听出攻击来自哪个方向
+	_play_entity_growl(1.0, 1.3)
 	var dmg := float(def.get("dmg", 10)) * Game.diff_scale_dmg()
 	if dmg > 0.0:
 		p.hurt(dmg, def.get("name", ["", ""])[0], global_position)
@@ -2399,15 +2407,74 @@ func _base_growl_pitch() -> float:
 		"deathrat": return 1.85
 		_: return 0.85
 
+## 各实体的声音归属。按 Wikidot 条目描述分：
+##   Entity 8「猎犬」低沉的喉音；Entity 10「窃皮者」学人说话的气声低语；
+##   Entity 3「笑魇」压抑的笑；Entity 67「派对客」走调的派对喇叭与笑。
+## 其余种类沿用通用低吼。
+const VOICE_SETS := {
+	"dog": "entity/hound_%d",
+	"skinstealer": "entity/stealer_%d",
+	"smiler": "entity/smiler_%d",
+	"partygoer": "entity/party_%d",
+	"party_host": "entity/party_%d",
+}
+const VOICE_COUNTS := {
+	"entity/hound_%d": 4,
+	"entity/stealer_%d": 3,
+	"entity/smiler_%d": 3,
+	"entity/party_%d": 3,
+	"entity/growl_%d": 5,
+}
+
+## 不发声的种类：人类商人与杰瑞会说话，光导、纸鹤、木偶不发出兽吼。
+## 给它们套通用低吼会直接把「人」演成怪物，违背 Wiki 描述。
+const VOICE_SILENT := ["human", "jerry", "lightguide", "luckycrane", "squippy"]
+
+## 叫一次的间隔。派对客的素材是整段派对声，放太密会吵成背景音乐。
+func _voice_interval(hostile: bool) -> float:
+	match kind:
+		"partygoer", "party_host":
+			return randf_range(7.0, 14.0) if hostile else randf_range(15.0, 28.0)
+		"smiler":
+			return randf_range(5.0, 10.0) if hostile else randf_range(12.0, 22.0)
+		"skinstealer":
+			return randf_range(6.0, 11.0) if hostile else randf_range(12.0, 24.0)
+		_:
+			return randf_range(4.0, 9.0) if hostile else randf_range(10.0, 22.0)
+
+func _voice_key() -> String:
+	var pat := str(VOICE_SETS.get(kind, "entity/growl_%d"))
+	var n := int(VOICE_COUNTS.get(pat, 5))
+	return pat % randi_range(1, n)
+
+## 这个种类会不会发声。人类、杰瑞、光导这类不该有兽吼。
+func has_voice() -> bool:
+	return not kind in VOICE_SILENT
+
 func _play_entity_growl(vol_db := 0.0, pitch_mult := 1.0) -> void:
+	if not has_voice():
+		return
 	var p := _nearest_player()
 	if p == null:
 		return
 	if global_position.distance_to(p.global_position) > 60.0:
 		return
-	var sound := "entity/growl_" + str(randi_range(1, 5))
+	var sound := _voice_key()
 	var pitch := _base_growl_pitch() * pitch_mult * randf_range(0.95, 1.05)
 	Audio.play_world(sound, global_position, vol_db, pitch)
+	SubtitleFeed.say("sub_growl", global_position)
+
+## 倒地的一声：通用死亡音按种类变调，比低吼长、比低吼沉。
+func _play_entity_death() -> void:
+	if not has_voice():
+		return
+	var p := _nearest_player()
+	if p == null:
+		return
+	if global_position.distance_to(p.global_position) > 60.0:
+		return
+	var sound := "entity/death_" + str(randi_range(1, 2))
+	Audio.play_world(sound, global_position, 1.0, _base_growl_pitch() * 0.9)
 	SubtitleFeed.say("sub_growl", global_position)
 
 func _move_to_dark(delta: float, speed := 1.2) -> void:
@@ -2575,7 +2642,7 @@ func die() -> void:
 		velocity = Vector3.ZERO
 		visible = true
 		_pg_lie_down(true)
-		_play_entity_growl(0.0, 0.75)
+		_play_entity_death()
 		Game.msg(L.t("partygoer_down"), Color(1.0, 0.75, 0.5))
 		return
 	if kind == "party_host":
@@ -2583,7 +2650,7 @@ func die() -> void:
 		_end_drag(false)
 		_release_swarm()
 		Game.msg(L.t("party_host_dead"), Color(0.9, 0.82, 0.7))
-	_play_entity_growl(0.0, 0.75)
+	_play_entity_death()
 	dead = true
 	visible = false
 	set_physics_process(false)
