@@ -69,6 +69,9 @@ const LEVELS := [
 		"desc_zh": "潮湿地毯、黄色墙纸、荧光灯的嗡鸣。这里不直线工作——你走过的路会在背后改变。",
 		"desc_en": "Damp carpet, yellow wallpaper, fluorescent hum. Non-linear: halls shift behind you.",
 		"size": [22, 22], "cell": 4.2, "wall_h": 3.1, "density": 0.40,
+		# 内装细节：墙角护条、插座、通风口、明装线管、吊顶缺板、墙纸起翘。
+		# ceil_var 让最大的一间房做下沉吊顶，dust 在灯下补一层空气灰尘。
+		"detail_fitout": true, "ceil_var": 0.42, "dust": true,
 		"col_wall": Color(0.85, 0.80, 0.54), "col_floor": Color(0.75, 0.68, 0.45), "col_ceil": Color(0.89, 0.84, 0.61),
 		"fog": Color(0.78, 0.72, 0.49), "fog_d": 0.030, "ambient": 0.80,
 		# LOOK3：确定性布灯（每 4~6 个可走格点一盏），灯更强、衰减更长，
@@ -121,6 +124,9 @@ const LEVELS := [
 		"desc_zh": "Level 0 的翻新版：干燥红地毯、刷白的墙面、稳定工作的 Wi-Fi 和插座。整洁只是表面——被触碰过的地方会迅速剥落崩坏。偶尔能找到还在运转的卫生间。",
 		"desc_en": "A remodeled Level 0: dry red carpet, freshly painted white walls, working Wi-Fi and outlets. Skin-deep neatness that crumbles on interaction. Occasional functioning bathrooms.",
 		"size": [22, 22], "cell": 4.2, "wall_h": 3.1, "density": 0.40,
+		# 翻新版自称有插座和 Wi-Fi，这里真的把插座、通风口做出来；
+		# 整洁只是表面，墙纸起翘和吊顶缺板也一并打开。
+		"detail_fitout": true, "dust": true,
 		"col_wall": Color(0.76, 0.76, 0.76), "col_floor": Color(0.72, 0.16, 0.18), "col_ceil": Color(0.72, 0.72, 0.72),
 		"fog": Color(0.55, 0.55, 0.55), "fog_d": 0.015, "ambient": 0.46, "amb_mult": 0.75,
 		"exposure": 0.80,

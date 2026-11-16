@@ -407,11 +407,13 @@ static func build(def: Dictionary, seed: int, cx: int, cz: int) -> Data:
 				d.set_wall_v(x, z, false)
 
 	# 4) 房间。每个房间挖空内部，再留一条拱门入口。
+	#    尺寸 2~4 格：全是 2×3 的小格子会让整层看起来像同一间办公室的复制品，
+	#    掺进 4 格宽的房间后，同一块里就能同时有储物间和长条会议室。
 	var rooms: Array = []
 	var room_n := _rangei(st, 3, 5)
 	for _i in range(room_n):
-		var w := _rangei(st, 2, 3)
-		var h := _rangei(st, 2, 3)
+		var w := _rangei(st, 2, 4)
+		var h := _rangei(st, 2, 4)
 		var x0 := _rangei(st, 0, Grid.CHUNK_CELLS - w)
 		var z0 := _rangei(st, 0, Grid.CHUNK_CELLS - h)
 		var r := Rect2i(x0, z0, w, h)
@@ -437,6 +439,21 @@ static func build(def: Dictionary, seed: int, cx: int, cz: int) -> Data:
 			var px := x0 + 1 + _rangei(st, 0, w - 3)
 			var pz := z0 + 1 + _rangei(st, 0, h - 3)
 			d.structures.append({"type": "pillar", "axis": 0, "x": px, "z": pz, "value": 0})
+
+	# 4.5) 房间层高差。最大的一间做下沉吊顶：走廊还是 3.1 米，走进房间
+	#      头顶压到 2.68 米，同一个块里就有了两个净高。只改吊顶，不动墙，
+	#      块边界上的房间也照样接得上邻块（邻块的边界格仍是基准高度）。
+	if float(def.get("ceil_var", 0.0)) > 0.0 and not rooms.is_empty() \
+			and Grid.hash01(seed, cx, cz, 0x7A11CE) < 0.62:
+		var best: Rect2i = rooms[0]
+		for r in rooms:
+			if r.size.x * r.size.y > best.size.x * best.size.y:
+				best = r
+		if best.size.x >= 2 and best.size.y >= 2:
+			d.structures.append({
+				"type": "soffit", "axis": best.size.x, "value": best.size.y,
+				"x": best.position.x, "z": best.position.y,
+			})
 
 	# 5) 把边界门洞接到中心。门洞格本身已经开放，路径上的墙全部拆掉。
 	for side in range(4):
@@ -599,6 +616,13 @@ static func build(def: Dictionary, seed: int, cx: int, cz: int) -> Data:
 	if _randf(st) < 0.04:
 		var hc := Vector2i(_rangei(st, 1, 6), _rangei(st, 1, 6))
 		d.structures.append({"type": "ceil_hole", "axis": 0, "x": hc.x, "z": hc.y, "value": 0})
+
+	# 13.5) 吊顶板缺失。比破洞常见：矿棉板被水泡软后整块塌掉，
+	#       露出上面的黑腔和两根挂在龙骨上的碎板。位置记在结构表里，
+	#       流式器按当前格的吊顶高度（含下沉吊顶）来画。
+	if _randf(st) < 0.10:
+		var mc := Vector2i(_rangei(st, 1, 6), _rangei(st, 1, 6))
+		d.structures.append({"type": "ceil_missing", "axis": 0, "x": mc.x, "z": mc.y, "value": 0})
 
 	d.spawn_cell = Vector2i(4, 4) if (cx == 0 and cz == 0) else d.spawn_cell
 	return d

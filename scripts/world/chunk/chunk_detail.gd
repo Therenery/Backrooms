@@ -16,6 +16,7 @@ extends RefCounted
 
 const Grid := preload("res://scripts/world/chunk/chunk_grid.gd")
 const Field := preload("res://scripts/world/chunk/clutter_field.gd")
+const Geom := preload("res://scripts/world/geom.gd")
 
 ## 每 100 平米撒多少件。1129 平米的块 ≈ 100~170 件，对齐 detail_builder 的规格。
 const CLUTTER_PER_100M2 := 11.0
@@ -24,6 +25,8 @@ const CLUTTER_MAX := 180
 ## 贴花：每块最多几处水渍、几处墙脚污渍
 const STAIN_MAX := 10
 const GRIME_MAX := 8
+## 墙脚碎屑：一块固定撒多少片。全部并进一个 MultiMesh，一次 draw call。
+const DEBRIS_N := 26
 
 ## 污渍材质缓存（key = "stain:<贴图 id>"）
 static var _mats := {}
@@ -167,8 +170,11 @@ static func build(holder: Node3D, data, cell: float, uid_of := Callable(), taken
 
 	var n_dec := _add_stains(holder, data, cell, rng)
 	var n_oil := _add_oil(holder, data, cell, rng)
+	var n_wet := _add_wet(holder, data, cell, rng)
+	var n_deb := _add_debris(holder, data, cell, rng)
 	if OS.has_environment("DETAIL_DEBUG"):
-		print("[detail] chunk ", data.cx, ",", data.cz, " items=", n_items, " decals=", n_dec, " oil=", n_oil)
+		print("[detail] chunk ", data.cx, ",", data.cz, " items=", n_items,
+			" decals=", n_dec, " oil=", n_oil, " wet=", n_wet, " debris=", n_deb)
 
 ## 渗水/污渍贴花。
 ##
@@ -199,7 +205,6 @@ static func _decal_tex(id: String) -> Texture2D:
 static func _add_stains(holder: Node3D, data, cell: float, rng: RandomNumberGenerator) -> int:
 	var made := 0
 	var S: float = float(data.size)
-	var H: float = float(data.height)
 	var open: PackedByteArray = data.cell_open
 	var n_stain := rng.randi_range(1, 4)
 	var n_grime := rng.randi_range(1, 3)
@@ -226,10 +231,12 @@ static func _add_stains(holder: Node3D, data, cell: float, rng: RandomNumberGene
 		mi.material_override = _stain_mat(tex_id, tex)
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		if i < n_stain:
-			# 天花渗水：贴片朝下，离顶板 3 厘米
+			# 天花渗水：贴片朝下，离顶板 3 厘米。
+			# 顶板高度取这一格的吊顶（下沉吊顶的格低 0.42 米），
+			# 否则污渍会浮在下沉板上方，看不见。
 			var w := rng.randf_range(1.6, 3.2)
 			q.size = Vector2(w, w * rng.randf_range(0.8, 1.2))
-			mi.position = Vector3(lx, H - 0.03, lz)
+			mi.position = Vector3(lx, float(data.ceil_y_at(gx, gz)) - 0.03, lz)
 			mi.rotation = Vector3(PI * 0.5, rng.randf() * TAU, 0)
 		else:
 			# 墙脚污渍：贴片贴在某一面墙上，法线朝房间内
@@ -322,6 +329,125 @@ static func _add_oil(holder: Node3D, data, cell: float, rng: RandomNumberGenerat
 		mi.rotation = Vector3(-PI * 0.5, rng.randf() * TAU, 0)
 		holder.add_child(mi)
 		made += 1
+	return made
+
+## 地毯水渍。和油渍共用同一批软边贴图，区别在颜色和粗糙度：
+## 水渍是暗黄褐、有一点湿亮；油渍是近黑、更亮。L0 的潮湿地毯是原页的
+## 标志性细节，但整张贴图里的水渍是固定图案，平铺后每 2 米重复一次；
+## 这里按块再叠几摊随机位置的水渍，近处才不像一张循环贴图。
+const WET_IDS := ["Leaking003", "Leaking005", "Leaking007", "Leaking012B", "Leaking016B"]
+
+static func _add_wet(holder: Node3D, data, cell: float, rng: RandomNumberGenerator) -> int:
+	var n := rng.randi_range(1, 3)
+	if n <= 0:
+		return 0
+	var S: float = float(data.size)
+	var open: PackedByteArray = data.cell_open
+	var made := 0
+	for _i in range(n):
+		var idx := -1
+		for _t in range(6):
+			var cand := rng.randi_range(0, 63)
+			if open[cand] == 1:
+				idx = cand
+				break
+		if idx < 0:
+			continue
+		var gx := idx % 8
+		var gz := int(idx / 8)
+		var lx := (float(gx) + rng.randf_range(0.15, 0.85)) * cell - S * 0.5
+		var lz := (float(gz) + rng.randf_range(0.15, 0.85)) * cell - S * 0.5
+		var tex_id: String = str(WET_IDS[rng.randi_range(0, WET_IDS.size() - 1)])
+		var tex := _decal_tex(tex_id)
+		if tex == null:
+			continue
+		var mi := MeshInstance3D.new()
+		var q := QuadMesh.new()
+		var w := rng.randf_range(1.1, 2.4)
+		q.size = Vector2(w, w * rng.randf_range(0.65, 1.05))
+		mi.mesh = q
+		mi.material_override = _wet_mat(tex_id, tex)
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mi.position = Vector3(lx, 0.011, lz)
+		mi.rotation = Vector3(-PI * 0.5, rng.randf() * TAU, 0)
+		holder.add_child(mi)
+		made += 1
+	return made
+
+static func _wet_mat(id: String, tex: Texture2D) -> StandardMaterial3D:
+	var key := "wet:" + id
+	if _mats.has(key):
+		return _mats[key]
+	var m := StandardMaterial3D.new()
+	m.albedo_texture = tex
+	# 潮黄褐：比油渍亮、比地毯暗，叠在黄地毯上像一块吸饱水的绒面
+	m.albedo_color = Color(0.24, 0.20, 0.13, 0.62)
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_PER_PIXEL
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	m.roughness = 0.42
+	m.metallic = 0.0
+	m.no_depth_test = false
+	_mats[key] = m
+	return m
+
+## 墙脚碎屑：石膏/矿棉板掉下来的小碎块。全部躺在地上，不挂碰撞，
+## 也不参与拾取——踩上去的实感靠脚下的碎屑音效，不靠一百个碰撞盒。
+static var _debris_mat_cache: Material
+
+static func _debris_material() -> Material:
+	if _debris_mat_cache != null:
+		return _debris_mat_cache
+	_debris_mat_cache = Geom.pbr_texture("damaged_concrete_floor", 0.28,
+		Color(0.68, 0.63, 0.52),
+		{"normal_scale": 0.45, "roughness": 0.94, "metallic": 0.0})
+	return _debris_mat_cache
+
+static func _add_debris(holder: Node3D, data, cell: float, rng: RandomNumberGenerator) -> int:
+	var open: PackedByteArray = data.cell_open
+	var S: float = float(data.size)
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	var bm := BoxMesh.new()
+	bm.size = Vector3(0.058, 0.026, 0.044)
+	mm.mesh = bm
+	mm.instance_count = DEBRIS_N
+	var made := 0
+	for i in range(DEBRIS_N):
+		var idx := -1
+		for _t in range(6):
+			var cand := rng.randi_range(0, 63)
+			if open[cand] == 1:
+				idx = cand
+				break
+		if idx < 0:
+			continue
+		var gx := idx % 8
+		var gz := int(idx / 8)
+		var fx := rng.randf()
+		var fz := rng.randf()
+		# 七成推到墙脚：碎屑是墙皮/吊顶掉下来的，落在房间正中间不合常理
+		if rng.randf() < 0.70:
+			if rng.randf() < 0.5:
+				fx = 0.05 if rng.randf() < 0.5 else 0.95
+			else:
+				fz = 0.05 if rng.randf() < 0.5 else 0.95
+		var lx := (float(gx) + fx) * cell - S * 0.5
+		var lz := (float(gz) + fz) * cell - S * 0.5
+		var s := 0.55 + rng.randf() * 1.15
+		var basis := Basis(Vector3.UP, rng.randf() * TAU).scaled(
+			Vector3(s, 0.45 + rng.randf() * 0.9, s))
+		mm.set_instance_transform(i, Transform3D(basis, Vector3(lx, 0.012, lz)))
+		made += 1
+	if made <= 0:
+		return 0
+	mm.instance_count = made
+	var mmi := MultiMeshInstance3D.new()
+	mmi.name = "Debris"
+	mmi.multimesh = mm
+	mmi.material_override = _debris_material()
+	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	holder.add_child(mmi)
 	return made
 
 ## 油渍材质：同一张贴图压到近黑，粗糙度压低一点，让它在暗处有一点湿亮。
