@@ -8,6 +8,12 @@ extends ImpactBody
 ## 真撞上才触发；玩家走过时不该被一件易拉罐挡住，所以另挂一个只感知玩家层
 ## 的子 Area3D（Touch），负责"走近就碰倒"。
 
+## 持续推挤的速度伺服时间常数（秒）：把物品沿推力方向的速度拉到玩家速度，
+## 大致在这个时间内补平。
+const PUSH_TAU := 0.08
+## 持续推力的上限，按 μmg 的倍数算。人推箱子推不出体重，但也不是只能蹭。
+const PUSH_FORCE_K := 6.0
+
 var item_id := ""
 var count := 1
 var meta := {}
@@ -19,10 +25,16 @@ var use_fixed_xform := false
 var label: Label3D = null
 var _configured := false
 var _scan_cd := 0.0
+## 还站在感知区里的那个玩家。没有第二次 body_entered，靠它做持续推挤。
+var _pusher: CharacterBody3D = null
 
 func _ready() -> void:
 	super()
 	add_to_group("pickups")
+	# 感知区的进和出都要记：玩家顶住东西不放的时候，没有第二次 body_entered。
+	var t := get_node_or_null("Touch") as Area3D
+	if t != null and not t.body_exited.is_connected(_on_leave):
+		t.body_exited.connect(_on_leave)
 
 ## 按当前 item_id / count / meta 配好外观与物理。由 spawn() 调用，
 ## 也可以在编辑器里手动调（item_id 设好之后）。
@@ -164,39 +176,103 @@ func _process(delta: float) -> void:
 		var looking: bool = not p.has_method("is_looking_at") or p.is_looking_at(global_position, 0.90)
 		label.visible = dist < 3.0 and looking
 
-## 玩家走过：把贴地的东西碰倒、顺脚踢开一点，出一声。
+## 玩家走进感知区：记下是谁，进门先踢一脚。
 ##
 ## 只在"东西就在脚边"时生效。摆在桌面上的补给不参与——桌子底下的球体感知范围
 ## 一样会罩到玩家，不挡一下的话人从桌边走过，桌上的水会自己掉下来。
 func _on_touch(body: Node3D) -> void:
-	if knocked or not (body is CharacterBody3D):
+	if not (body is CharacterBody3D):
 		return
+	_pusher = body as CharacterBody3D
+	var dir := _push_dir()
+	if dir == Vector3.ZERO:
+		return
+	# 走多快就传多少动量：慢慢挪过去只是把东西蹭歪一点，跑过去才会踢飞。
+	var hv := _push_speed(dir)
+	var along := Vector2(linear_velocity.x, linear_velocity.z).dot(Vector2(dir.x, dir.z))
+	var rel := clampf(hv - along, 0.0, hv)
+	if rel < 0.15:
+		return
+	knock_down(dir, rel)
+
+## 玩家走出感知区，停止推挤。
+func _on_leave(body: Node3D) -> void:
+	if body == _pusher:
+		_pusher = null
+
+func _physics_process(delta: float) -> void:
+	super(delta)
+	_push_hold()
+
+## 顶住不放时的持续推力。
+##
+## 用速度伺服而不是反复补冲量：冲量只能一下一下地给，玩家走得比东西快，
+## 一穿过感知区就断了；伺服把东西沿推力方向的速度拉到和玩家一样，
+## 东西就会一直在前面跟着走，这才叫"推着走"。
+func _push_hold() -> void:
+	var dir := _push_dir()
+	if dir == Vector3.ZERO:
+		return
+	var hv := _push_speed(dir)
+	if hv <= 0.05:
+		return
+	var along := Vector2(linear_velocity.x, linear_velocity.z).dot(Vector2(dir.x, dir.z))
+	var need := hv - along
+	if need <= 0.05:
+		return
+	# 力分三份：把速度差在 PUSH_TAU 内补平的加速力、抵消阻尼的那份、
+	# 再垫上地面摩擦——不然箱子会在比玩家慢 0.4 m/s 的地方"稳住"，
+	# 玩家慢慢追上去，推着推着就变成从它身上走过去了。
+	var f := mass * (need / PUSH_TAU + linear_damp * hv)
+	f += static_friction * mass * PhysProps.GRAVITY
+	f = minf(f, static_friction * mass * PhysProps.GRAVITY * PUSH_FORCE_K)
+	if f <= 0.0:
+		return
+	apply_central_force(Vector3(dir.x, 0.0, dir.z) * f)
+	sleeping = false
+
+## 现在能不能推。返回"玩家 -> 物品"的水平单位向量；推不了就返回零向量。
+func _push_dir() -> Vector3:
+	var body := _pusher
+	if body == null or not is_instance_valid(body):
+		return Vector3.ZERO
 	# 蹲着走不碰倒：潜行就是从这些一碰就响的瓶瓶罐罐旁边溜过去的手段。
 	# 脚下那圈感知区照样罩得到东西，不挡一下等于蹲了也白蹲。
-	if bool(body.get("crouched")):
-		return
+	# 用 == true 而不是 bool()：body 没有 crouched 属性时 get 返回 null，
+	# bool(null) 在 GDScript 里是非法构造，会直接报错。
+	if body.get("crouched") == true:
+		return Vector3.ZERO
 	# 探测者模式在飞，不该踢翻地上的东西。
 	if Game.is_spectator():
-		return
+		return Vector3.ZERO
 	var feet := body.global_position.y
 	var base_y := global_position.y
 	if base_y - feet > 0.85 or feet - base_y > 0.6:
-		return
+		return Vector3.ZERO
 	var dir := global_position - body.global_position
 	dir.y = 0.0
+	# 玩家已经走到物品身上了（两者中心几乎重合）：相对位置在这个距离上
+	# 抖得厉害，推力会左右乱甩。这时候改成"按玩家走的方向推"，
+	# 和真实里用膝盖顶着箱子往前走是一个意思。
+	if dir.length() < 0.25:
+		var mv := Vector3(body.velocity.x, 0.0, body.velocity.z)
+		if mv.length() > 0.05:
+			return mv.normalized()
 	if dir.length_squared() < 0.0001:
-		dir = Vector3.FORWARD
-	# 走多快就传多少动量：慢慢挪过去只是把东西蹭歪一点，跑过去才会踢飞。
-	var cb := body as CharacterBody3D
-	var hv := Vector2(cb.velocity.x, cb.velocity.z).length()
-	knock_down(dir.normalized(), hv)
+		return Vector3.ZERO
+	return dir.normalized()
+
+## 玩家朝物品方向的水平速度分量。往反方向走就是负数，不能拿它推东西。
+func _push_speed(dir: Vector3) -> float:
+	var body := _pusher
+	if body == null or not is_instance_valid(body):
+		return 0.0
+	return Vector2(body.velocity.x, body.velocity.z).dot(Vector2(dir.x, dir.z))
 
 ## 被撞倒。冲量和力矩全部交给 ImpactBody.take_hit：它按质量、静摩擦、
 ## 重心高度和接触点高度算，这里只负责出声。
-## dir 是"玩家 -> 物品"的水平方向；v_push 是玩家当时的水平速度。
+## dir 是"玩家 -> 物品"的水平方向；v_push 是这一次要补的速度差。
 func knock_down(dir: Vector3, v_push := 2.0) -> void:
-	if knocked:
-		return
 	# 接触点取小腿下部 14cm：走路时脚背只有 9cm，踢一个立着的保温杯（重心 9.4cm）
 	# 力臂几乎为零，它会贴着地滑走不倒，看着很假。平放的东西会被 height 截断到顶面，
 	# lever 接近 0，只滑不翻——走过一张便签不会把它掀起来。

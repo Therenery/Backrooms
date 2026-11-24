@@ -12,6 +12,9 @@ const LAYER_PICKUP := 16
 const LAYER_INTERACT := 8
 const LAYER_ENTITY := 4
 const LAYER_PLAYER := 2
+## 大件掉落物（>2kg）额外占这一层。大件之间互相挡，能叠能靠；
+## 小件不占这一层，也就不会跟任何掉落物互撞——几十个易拉罐互相挤会抖成一团。
+const LAYER_PICKUP_HEAVY := 32
 
 ## 真实贴图目录：assets/textures/<surface>/{albedo,normal,roughness}.png|jpg
 const REAL_TEX_DIR := "res://assets/textures"

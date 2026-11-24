@@ -14,6 +14,17 @@ class_name ImpactBody
 ## 碰撞层默认 LAYER_PICKUP：玩家的交互射线能打到它，玩家自己的 collision_mask
 ## 不含这一层，所以它不会挡路。碰撞掩码只要 LAYER_WORLD：地板托住它，
 ## 它不跟别的刚体互撞——一堆刚体互相挤会抖，视觉上得不偿失。
+##
+## 超过 HEAVY_MASS 的大件例外：额外占 LAYER_PICKUP_HEAVY，掩码也加上这一层，
+## 于是大件之间能互撞——箱子能叠、拉杆箱能并排靠住。小件仍然只碰世界。
+
+## 超过这个质量算大件，参与掉落物之间的碰撞。
+const HEAVY_MASS := 2.0
+## 接触冲量换算成速度增量，超过这个值才出声（m/s）。
+## 静置支撑冲量只有 g·dt ≈ 0.16，滑动的摩擦冲量不到 0.1，都在这条线下面。
+const IMPACT_MIN := 0.75
+## 撞击声冷却（秒）。落地弹跳、被推着蹭墙，一秒里能撞五六下，全放出来像卡带。
+const IMPACT_CD := 0.12
 
 ## PhysProps 的查表键。掉落物用物品 id，家具用 shape 名。
 @export var prop_id := ""
@@ -34,12 +45,18 @@ var top_y := 0.07
 var _local_box := AABB()
 var _home := Vector3.ZERO
 var _has_home := false
+## 撞击声冷却计时，play_impact 里扣。
+var _impact_cd := 0.0
 
 func _ready() -> void:
 	collision_layer = Geom.LAYER_PICKUP
 	collision_mask = Geom.LAYER_WORLD
 	can_sleep = true
-	contact_monitor = false
+	# 接触监视：撞地、撞墙、砸在别的箱子上都要出声。求解器给的接触冲量
+	# 换算成速度增量，就是这一下的实际撞击强度，比在 body_entered 里读
+	# velocity 准——信号发出时速度已经被这次碰撞改过了。
+	contact_monitor = true
+	max_contacts_reported = 2
 	add_to_group("wind_bodies")
 	var t := get_node_or_null("Touch") as Area3D
 	if t != null:
@@ -64,6 +81,11 @@ func setup_body(box: AABB) -> void:
 	mass = maxf(float(props[0]), 0.002)
 	drag_area = float(props[1])
 	static_friction = float(props[2])
+	# 大件之间互撞：箱子叠箱子、拉杆箱并排靠住都靠这一层。
+	# 小件不加：一堆纸团易拉罐互相挤只会抖，堆叠收益远小于视觉代价。
+	if mass >= HEAVY_MASS:
+		collision_layer = Geom.LAYER_PICKUP | Geom.LAYER_PICKUP_HEAVY
+		collision_mask = Geom.LAYER_WORLD | Geom.LAYER_PICKUP_HEAVY
 	var pm := PhysicsMaterial.new()
 	pm.friction = float(props[2])
 	pm.bounce = float(props[3])
@@ -155,14 +177,36 @@ func impact_db() -> float:
 	return -9.0
 
 ## 按强度播放撞击声：轻碰几乎没声，一脚踢飞才按满音量。
+## 冷却在函数内部：所有出声路径（玩家踢、落地、撞墙、砸在别的箱子上）共用。
 func play_impact(strength: float) -> void:
 	var att := clampf(inverse_lerp(0.18, 1.10, strength), 0.0, 1.0)
 	if att <= 0.02:
 		return
+	if _impact_cd > 0.0:
+		return
+	_impact_cd = IMPACT_CD
 	Audio.play_world(impact_sound(), global_position,
 		impact_db() + linear_to_db(att), randf_range(0.92, 1.12))
 
-func _physics_process(_delta: float) -> void:
+## 读求解器这一帧的接触冲量。冲量除以质量就是速度增量，也就是"这一下撞得多重"。
+## 只有醒着的刚体会被积分，睡着的东西不花这笔开销。
+func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
+	var n := state.get_contact_count()
+	if n <= 0:
+		return
+	var m := maxf(mass, 0.002)
+	var best := 0.0
+	for i in n:
+		var s := state.get_contact_impulse(i).length() / m
+		if s > best:
+			best = s
+	if best < IMPACT_MIN:
+		return
+	play_impact(best)
+
+func _physics_process(delta: float) -> void:
+	if _impact_cd > 0.0:
+		_impact_cd -= delta
 	if not _has_home:
 		return
 	# 掉出世界（生成在没地板的空块里）：放回原处。直接 queue_free 会被
