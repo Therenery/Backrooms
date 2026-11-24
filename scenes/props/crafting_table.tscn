@@ -2,42 +2,70 @@
 
 [ext_resource type="Script" path="res://scripts/props/crafting_table.gd" id="1_script"]
 
-[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_v2i24"]
-albedo_color = Color(0.5, 0.38, 0.22, 1)
-roughness = 0.9
+[sub_resource type="StandardMaterial3D" id="Mat_top"]
+albedo_color = Color(0.47, 0.34, 0.21, 1)
+roughness = 0.84
 texture_filter = 5
 
-[sub_resource type="BoxMesh" id="BoxMesh_hip8p"]
-size = Vector3(0.9, 0.75, 0.9)
-
-[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_y6mf6"]
-albedo_color = Color(0.65, 0.5, 0.3, 1)
-roughness = 0.8
+[sub_resource type="StandardMaterial3D" id="Mat_leg"]
+albedo_color = Color(0.36, 0.26, 0.16, 1)
+roughness = 0.88
 texture_filter = 5
 
-[sub_resource type="BoxMesh" id="BoxMesh_3ddqx"]
-size = Vector3(0.96, 0.08, 0.96)
+[sub_resource type="BoxMesh" id="Mesh_top"]
+size = Vector3(0.86, 0.05, 0.62)
 
-[sub_resource type="BoxShape3D" id="BoxShape3D_j6oxw"]
-size = Vector3(0.95, 0.85, 0.95)
+[sub_resource type="BoxMesh" id="Mesh_leg"]
+size = Vector3(0.055, 0.725, 0.055)
 
-[node name="CraftingTable" type="Area3D" unique_id=299340386]
+[sub_resource type="BoxMesh" id="Mesh_brace"]
+size = Vector3(0.78, 0.032, 0.032)
+
+[sub_resource type="BoxShape3D" id="Shape_body"]
+size = Vector3(0.86, 0.775, 0.62)
+
+[node name="CraftingTable" type="Area3D"]
 collision_layer = 8
 script = ExtResource("1_script")
 
-[node name="Mesh" type="MeshInstance3D" parent="." unique_id=1381392321]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.375, 0)
-material_override = SubResource("StandardMaterial3D_v2i24")
-mesh = SubResource("BoxMesh_hip8p")
+[node name="Top" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.75, 0)
+material_override = SubResource("Mat_top")
+mesh = SubResource("Mesh_top")
 
-[node name="Mesh2" type="MeshInstance3D" parent="." unique_id=1337046168]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.79, 0)
-material_override = SubResource("StandardMaterial3D_y6mf6")
-mesh = SubResource("BoxMesh_3ddqx")
+[node name="LegFL" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.375, 0.3625, 0.255)
+material_override = SubResource("Mat_leg")
+mesh = SubResource("Mesh_leg")
 
-[node name="Body" type="StaticBody3D" parent="." unique_id=1192487151]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.42, 0)
+[node name="LegFR" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.375, 0.3625, 0.255)
+material_override = SubResource("Mat_leg")
+mesh = SubResource("Mesh_leg")
+
+[node name="LegBL" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.375, 0.3625, -0.255)
+material_override = SubResource("Mat_leg")
+mesh = SubResource("Mesh_leg")
+
+[node name="LegBR" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.375, 0.3625, -0.255)
+material_override = SubResource("Mat_leg")
+mesh = SubResource("Mesh_leg")
+
+[node name="BraceF" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.19, 0.255)
+material_override = SubResource("Mat_leg")
+mesh = SubResource("Mesh_brace")
+
+[node name="BraceB" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.19, -0.255)
+material_override = SubResource("Mat_leg")
+mesh = SubResource("Mesh_brace")
+
+[node name="Body" type="StaticBody3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.3875, 0)
 collision_mask = 0
 
-[node name="Shape" type="CollisionShape3D" parent="Body" unique_id=993501809]
-shape = SubResource("BoxShape3D_j6oxw")
+[node name="Shape" type="CollisionShape3D" parent="Body"]
+shape = SubResource("Shape_body")

@@ -756,7 +756,7 @@ static func ext_puff(lv, pos: Vector3, fwd: Vector3) -> void:
 		tw.parallel().tween_property(m, "albedo_color:a", 0.0, 0.7)
 		tw.tween_callback(puff.queue_free)
 
-static func throw_projectile(lv, _player_threw: Node3D, id2: String, th: Dictionary, from: Vector3, dir: Vector3) -> void:
+static func throw_projectile(lv, _player_threw: Node3D, id2: String, th: Dictionary, from: Vector3, dir: Vector3, power := 1.0) -> void:
 	var node = MeshInstance3D.new()
 	var q = SphereMesh.new()
 	q.radius = 0.09
@@ -766,7 +766,7 @@ static func throw_projectile(lv, _player_threw: Node3D, id2: String, th: Diction
 	node.material_override = m
 	node.position = from + dir * 0.5
 	lv.add_child(node)
-	lv._projectiles.append({"node": node, "vel": dir * 12.0 + Vector3(0, 2.5, 0), "t": 0.0,
+	lv._projectiles.append({"node": node, "vel": dir * (12.0 * power) + Vector3(0, 2.5 * power, 0), "t": 0.0,
 		"th": th, "id": id2})
 
 static func _explode(lv, pr: Dictionary) -> void:
@@ -774,13 +774,10 @@ static func _explode(lv, pr: Dictionary) -> void:
 	var th: Dictionary = pr["th"]
 	var splash = float(th.get("splash", 2.0))
 	var pid: String = str(pr.get("id", ""))
-	var pshape: String = str(Items.get_def(pid).get("shape", ""))
-	if pshape == "bottle":
-		Audio.play_world("impact/glass_1", pos)
-	elif pshape == "can" or th.get("bomb", false):
-		Audio.play_world("impact/metal_1", pos)
-	else:
-		Audio.play_world("impact/soft_1", pos)
+	# 落地/砸碎的声响按材质走 ItemVisual 那张表：杏仁水是不锈钢保温杯，
+	# 摔在地上是金属声；玻璃瓶才叮。按 shape 在这里另判一遍迟早会跟外观表走散。
+	var snd := ItemVisual.impact_sound(pid)
+	Audio.play_world(snd, pos, ItemVisual.impact_db(pid))
 	# 光闪
 	var fl = OmniLight3D.new()
 	fl.light_color = Color(1, 0.7, 0.3)

@@ -1,0 +1,145 @@
+extends RigidBody3D
+class_name ImpactBody
+## 可被撞、被踢、被炸飞的刚体基类。
+##
+## 掉落物、可破坏道具、被掀翻的家具、实体尸体都继承这个：
+## 质量 / 迎风面积 / 摩擦 / 重心来自 PhysProps，冲量与力矩来自 PhysProps.impact，
+## 感知玩家走近的 Touch 区按自身包围盒自动配。
+##
+## 子类只需要做三件事：
+##   1. 建好 mesh 后调 setup_body(包围盒)；
+##   2. 重写 impact_sound() / impact_db() 决定撞出什么声；
+##   3. 想额外响应（碎玻璃、掉血、喊叫）就重写 on_hit(strength)。
+##
+## 碰撞层默认 LAYER_PICKUP：玩家的交互射线能打到它，玩家自己的 collision_mask
+## 不含这一层，所以它不会挡路。碰撞掩码只要 LAYER_WORLD：地板托住它，
+## 它不跟别的刚体互撞——一堆刚体互相挤会抖，视觉上得不偿失。
+
+## PhysProps 的查表键。掉落物用物品 id，家具用 shape 名。
+@export var prop_id := ""
+## 迎风面积 m²，力场直接按这个属性名读。
+var drag_area := 0.02
+## 静摩擦系数，力场用它算"推不推得动"的阈值。
+var static_friction := 0.6
+## 被撞过。碎屑层靠这个判断能不能降回批量渲染。
+var knocked := false
+## 被风或别的力推动过。同上。
+var moved := false
+## 静置时的高度（底面到顶面）。
+var rest_y := 0.07
+## 当前姿态下物品的最高点（刚体局部），随姿态变化重算。
+var top_y := 0.07
+
+## mesh 在刚体局部、底面贴 y=0 的包围盒。刚体旋转后按它重算 top_y。
+var _local_box := AABB()
+var _home := Vector3.ZERO
+var _has_home := false
+
+func _ready() -> void:
+	collision_layer = Geom.LAYER_PICKUP
+	collision_mask = Geom.LAYER_WORLD
+	can_sleep = true
+	contact_monitor = false
+	add_to_group("wind_bodies")
+	var t := get_node_or_null("Touch") as Area3D
+	if t != null:
+		t.collision_layer = 0
+		t.collision_mask = Geom.LAYER_PLAYER
+		t.monitoring = true
+		t.monitorable = false
+		if not t.body_entered.is_connected(_on_touch):
+			t.body_entered.connect(_on_touch)
+
+## 子类钩子：有身体走进感知区。默认什么都不做。
+func _on_touch(_body: Node3D) -> void:
+	pass
+
+## 按包围盒配质量、重心、碰撞盒、感知区。子类建好 mesh 后调一次。
+## box 是 mesh 在刚体局部空间的 AABB（原点已经挪到底面中心）。
+func setup_body(box: AABB) -> void:
+	_local_box = box
+	rest_y = box.size.y
+	top_y = box.size.y
+	var props := PhysProps.of(prop_id)
+	mass = maxf(float(props[0]), 0.002)
+	drag_area = float(props[1])
+	static_friction = float(props[2])
+	var pm := PhysicsMaterial.new()
+	pm.friction = float(props[2])
+	pm.bounce = float(props[3])
+	physics_material_override = pm
+	# 阻尼压得比较重：风一停就很快稳住，不会在地上滑出十几米
+	linear_damp = 1.5
+	angular_damp = 2.2
+	# 重心：刚体绕重心转，原点在底面。装了液体的保温杯重心偏下，
+	# 立着时不容易被碰倒；空罐、纸团重心接近几何中心，一碰就翻。
+	center_of_mass_mode = RigidBody3D.CENTER_OF_MASS_MODE_CUSTOM
+	center_of_mass = Vector3(0.0, box.size.y * PhysProps.com_ratio(prop_id), 0.0)
+	# 碰撞盒贴合实际尺寸。场景里那颗固定大球是 Area 的感知范围，
+	# 拿来做刚体碰撞会让东西浮在地面上方半米，风一吹就飘。
+	var cs := get_node_or_null("BodyShape") as CollisionShape3D
+	if cs == null:
+		cs = CollisionShape3D.new()
+		cs.name = "BodyShape"
+		add_child(cs)
+	var bs := BoxShape3D.new()
+	bs.size = Vector3(maxf(box.size.x, 0.02), maxf(box.size.y, 0.02), maxf(box.size.z, 0.02))
+	cs.shape = bs
+	cs.position = box.get_center()
+	# 感知区也按自身尺寸给：走过一张便签时脚离它还有半米，不该触发"碰倒"。
+	var ts := get_node_or_null("Touch/TouchShape") as CollisionShape3D
+	if ts != null:
+		var touch := SphereShape3D.new()
+		touch.radius = maxf(box.size.length() * 0.5 + 0.05, 0.10)
+		ts.shape = touch
+
+## 被撞。dir 是撞击方向（只取水平分量），v 是撞击面的速度 m/s，
+## hit_h 是接触点离地高度。返回这一下的速度增量；返回 0 表示静摩擦吃掉了。
+func take_hit(dir: Vector3, v: float, hit_h := 0.14) -> float:
+	var m := maxf(mass, 0.002)
+	var com_h := top_y * PhysProps.com_ratio(prop_id)
+	var r := PhysProps.impact(m, static_friction, top_y, com_h, hit_h, v, dir)
+	if r.is_empty():
+		return 0.0
+	knocked = true
+	apply_central_impulse(r["impulse"])
+	var tq: Vector3 = r["torque"]
+	if tq.length_squared() > 0.0:
+		apply_torque_impulse(tq)
+	sleeping = false
+	var s := float(r["strength"])
+	on_hit(s)
+	return s
+
+## 子类钩子：被撞之后的额外反应（碎玻璃、掉血、喊叫）。默认什么都不做。
+func on_hit(_strength: float) -> void:
+	pass
+
+## 撞出什么声。默认软物；金属、玻璃各自重写。
+func impact_sound() -> String:
+	return "impact/soft_1"
+
+func impact_db() -> float:
+	return -9.0
+
+## 按强度播放撞击声：轻碰几乎没声，一脚踢飞才按满音量。
+func play_impact(strength: float) -> void:
+	var att := clampf(inverse_lerp(0.18, 1.10, strength), 0.0, 1.0)
+	if att <= 0.02:
+		return
+	Audio.play_world(impact_sound(), global_position,
+		impact_db() + linear_to_db(att), randf_range(0.92, 1.12))
+
+func _physics_process(_delta: float) -> void:
+	if not _has_home:
+		return
+	# 掉出世界（生成在没地板的空块里）：放回原处。直接 queue_free 会被
+	# 碎屑层当成"被捡走"，那件东西就永远从地上消失了。
+	if global_position.y < -30.0:
+		global_position = _home + Vector3(0, 0.15, 0)
+		linear_velocity = Vector3.ZERO
+		angular_velocity = Vector3.ZERO
+		return
+	# 被风、被玩家、被爆炸挪过位置：标记下来，碎屑层不再把它塞回批量渲染
+	if not moved and global_position.distance_squared_to(_home) > 0.09:
+		moved = true

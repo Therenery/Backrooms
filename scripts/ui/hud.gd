@@ -15,8 +15,9 @@ const VhsOverlay := preload("res://scripts/ui/vhs_overlay.gd")
 const HAND_COUNT := 2
 const HAND_PX := 64.0
 const HAND_GAP := 10.0
-const WEIGHT_PX := 160.0
-const WEIGHT_H := 6.0
+## 准星下方的蓄力条
+const CHARGE_PX := 72.0
+const CHARGE_H := 4.0
 
 # 状态条已经全部移除：血量/体力/饥饿/理智不再用条形和数字显示，
 # 改成画面边缘的晕影、呼吸压暗、颗粒和心跳节奏（见 _build_body_fx / _update_body_fx）。
@@ -32,10 +33,9 @@ var hotbar_nodes := []
 ## 手持槽上方的一行 12px 提示：激活手显示操作，另一只显示切换它的滚轮方向。
 var hand_hint_row: HBoxContainer
 var hand_hints := []
-## 右下角负重条：只有一条 160x6 的细线，不显示数字。
-var weight_bar: Control
-var weight_fill: ColorRect
-var _weight_sig := ""
+## 准星下方的蓄力条：右键蓄力投掷时显示，平时完全隐藏
+var charge_bar: Control
+var charge_fill: ColorRect
 var cross: Control
 ## 准星外圈的四个取景角：瞄到可交互物时点亮，给"现在能按"的即时反馈
 var cross_hint: Control
@@ -43,6 +43,8 @@ var vhs: Control
 var interact_lbl: Label
 var interact_icon: TextureRect
 var interact_key: Label
+## 探测器模式的坐标读数（设置里打开后且是观察者才显示）
+var coords_lbl: Label
 var interact_row: Control
 var msg_box: VBoxContainer
 var title_lbl: Label
@@ -218,13 +220,22 @@ func _ready() -> void:
 		_build()
 	# 身体反馈叠层：血量/体力/饥饿的画面表达（没有任何数值条）
 	_build_body_fx()
-	_build_weight_bar()
+	_build_charge_bar()
 	_build_hand_hints()
 	_build_goal()
 	_build_pickup_toasts()
 	_build_breath()
 	_ensure_flash_fx()
 	_build_vhs()
+	coords_lbl = Label.new()
+	coords_lbl.name = "Coords"
+	coords_lbl.visible = false
+	coords_lbl.position = Vector2(18, 18)
+	coords_lbl.add_theme_font_size_override("font_size", 12)
+	coords_lbl.add_theme_color_override("font_color", Color(0.86, 0.92, 0.86))
+	coords_lbl.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
+	coords_lbl.add_theme_constant_override("outline_size", 3)
+	add_child(coords_lbl)
 	Game.stat_changed.connect(refresh_status)
 	Game.message.connect(push_msg)
 	Game.level_entered.connect(show_level_title)
@@ -276,6 +287,11 @@ func _bind_scene() -> void:
 		else:
 			# 容器里已经没有任何要画的东西，整块隐藏，别留空底板
 			bl.visible = false
+	# 键帽栏整条不要了：手上拿什么直接看两只手的 3D 模型，
+	# 屏幕底部不再摆图标格，视线也干净。
+	var holder := get_node_or_null("HotbarHolder")
+	if holder != null:
+		holder.visible = false
 	var hb := get_node_or_null("HotbarHolder/Hotbar")
 	if hb != null:
 		# 旧场景里烘焙的是 9 格快捷栏，现在只要两只手。
@@ -349,6 +365,12 @@ func _build_hand_bar(hb: HBoxContainer) -> void:
 ## 手持槽正上方的一行操作提示。
 ## 两格宽度与手持槽一致（64 + 10 间距），整行和槽同轴居中；
 ## 激活手显示「左键 / 右键」，另一只显示切换到它的滚轮方向。
+##
+## 默认整行隐藏：新手阶段看过一遍就够了，之后每次低头都看到
+## "左键 / 右键 / 滚轮 ↓"只是在占画面。节点仍然建出来，
+## 需要时把 hand_hint_row.visible 打开即可。
+const SHOW_HAND_HINTS := false
+
 func _build_hand_hints() -> void:
 	if hand_hint_row != null and is_instance_valid(hand_hint_row):
 		return
@@ -372,6 +394,7 @@ func _build_hand_hints() -> void:
 		hand_hints.append(l)
 	# 手持槽中心在距底 40px、槽高 64：提示行中心放到槽顶再往上 17px
 	_place_center(hand_hint_row, 0.5, 1.0, 0.0, -(40.0 + HAND_PX * 0.5 + 17.0), "HandHintHolder")
+	hand_hint_row.visible = SHOW_HAND_HINTS
 
 ## 按当前激活手刷新提示文案；切语言后由 _on_lang_changed 清签名触发重刷。
 func _refresh_hand_hints(p) -> void:
@@ -408,52 +431,30 @@ func _hand_style(on: bool) -> StyleBoxFlat:
 		sb.border_color = Color(MenuStyle.LINE.r, MenuStyle.LINE.g, MenuStyle.LINE.b, 0.55)
 	return sb
 
-## 右下角负重条：160x6 细线，距屏幕右下各 24px，条上不写字。
-## 高于 80% 换成锈红，提醒玩家快满了，但不弹提示。
-func _build_weight_bar() -> void:
-	if weight_bar != null and is_instance_valid(weight_bar):
+func _build_charge_bar() -> void:
+	if charge_bar != null and is_instance_valid(charge_bar):
 		return
-	weight_bar = Control.new()
-	weight_bar.name = "WeightBar"
-	weight_bar.custom_minimum_size = Vector2(WEIGHT_PX, WEIGHT_H)
-	weight_bar.size = Vector2(WEIGHT_PX, WEIGHT_H)
-	weight_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	charge_bar = Control.new()
+	charge_bar.name = "ChargeBar"
+	charge_bar.custom_minimum_size = Vector2(CHARGE_PX, CHARGE_H)
+	charge_bar.size = Vector2(CHARGE_PX, CHARGE_H)
+	charge_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	charge_bar.visible = false
 	var track := ColorRect.new()
 	track.name = "Track"
 	var track_col := MenuStyle.INK_SOFT
-	track_col.a = 0.65
+	track_col.a = 0.72
 	track.color = track_col
 	track.set_anchors_preset(Control.PRESET_FULL_RECT)
 	track.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	weight_bar.add_child(track)
-	weight_fill = ColorRect.new()
-	weight_fill.name = "Fill"
-	weight_fill.color = MenuStyle.GOLD_DIM
-	weight_fill.size = Vector2(0, WEIGHT_H)
-	weight_fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	weight_bar.add_child(weight_fill)
-	# 条上方一行 9px 的 LOAD 读数，像监视器上的通道标签
-	var tag := Label.new()
-	tag.name = "Tag"
-	tag.text = "LOAD"
-	tag.set_anchors_preset(Control.PRESET_TOP_LEFT)
-	tag.offset_top = -14.0
-	tag.offset_right = 60.0
-	tag.offset_bottom = 0.0
-	tag.add_theme_font_size_override("font_size", 9)
-	tag.add_theme_color_override("font_color", Color(MenuStyle.SIGNAL_DIM.r, MenuStyle.SIGNAL_DIM.g, MenuStyle.SIGNAL_DIM.b, 0.85))
-	var mono := MenuStyle.mono_font(400)
-	if mono != null:
-		tag.add_theme_font_override("font", mono)
-	tag.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	weight_bar.add_child(tag)
-	# 右下角要给取景层的电量格让位：条整体上移到距底 50px
-	_place_center(weight_bar, 1.0, 1.0,
-		-(24.0 + WEIGHT_PX * 0.5), -(50.0 + WEIGHT_H * 0.5), "WeightHolder")
-	# 压在黑屏过渡之下，切层黑幕时不会被这条细线透出来
-	var holder := get_node_or_null("WeightHolder")
-	if holder != null and fade != null and fade.get_parent() == self:
-		move_child(holder, fade.get_index())
+	charge_bar.add_child(track)
+	charge_fill = ColorRect.new()
+	charge_fill.name = "Fill"
+	charge_fill.color = MenuStyle.SIGNAL
+	charge_fill.size = Vector2(0, CHARGE_H)
+	charge_fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	charge_bar.add_child(charge_fill)
+	_place_center(charge_bar, 0.5, 0.5, 0.0, 26.0, "ChargeHolder")
 
 func _build() -> void:
 	# 准星（屏幕正中）
@@ -599,27 +600,6 @@ func refresh_status() -> void:
 		press_lbl.visible = pr > 0
 		press_lbl.text = ("⬤ " + L.t("hud_presses") + ": " + str(pr)) if pr > 0 else ""
 	refresh_hotbar_if_needed(p)
-	_refresh_weight(p)
-
-## 负重条：已用格 / 总格。空槽也算容量（拉杆箱装上之后总格数会跳）。
-func _refresh_weight(p) -> void:
-	if weight_bar == null or not is_instance_valid(weight_bar):
-		return
-	if p is Dictionary or p == null or not p.has_method("inv_total_capacity"):
-		weight_bar.visible = false
-		return
-	var total: int = p.inv_total_capacity()
-	var used: int = p.inv_used()
-	var ratio := 0.0
-	if total > 0:
-		ratio = clampf(float(used) / float(total), 0.0, 1.0)
-	weight_bar.visible = true
-	var sig := "%d/%d" % [used, total]
-	if sig == _weight_sig:
-		return
-	_weight_sig = sig
-	weight_fill.size = Vector2(WEIGHT_PX * ratio, WEIGHT_H)
-	weight_fill.color = MenuStyle.GHOST_RUST if ratio > 0.8 else MenuStyle.GOLD_DIM
 
 ## 生成一张「边缘暗、中间透明」的径向渐变，用来当晕影。
 ## 只在启动时算一次 256x256，之后靠 modulate 改颜色和透明度。
@@ -983,20 +963,21 @@ func push_msg(text2: String, col := Color(1, 1, 1)) -> void:
 
 func show_level_title(id: String) -> void:
 	level_def = Levels.get_def(id)
-	title_lbl.text = Levels.title_of(id)
-	sub_lbl.text = Levels.class_of(id)
+	# 层级名不再弹在屏幕正中：切层后玩家要看的是新环境，
+	# 一张 "Level 0 · 阈限 / Class 1 · 安全 · 稳定" 的标题卡挡在准星上，
+	# 前四秒等于看不见路。数据仍然记进 level_def（负重、雾色、目标都要用）。
+	if title_lbl != null:
+		title_lbl.text = ""
+		title_lbl.modulate.a = 0.0
+	if sub_lbl != null:
+		sub_lbl.text = ""
+		sub_lbl.modulate.a = 0.0
 	if vhs != null and is_instance_valid(vhs):
 		vhs.call("set_footer", "LEVEL %s  ·  %s" % [str(level_def.get("num", "")), Levels.title_of(id)])
 	grain.visible = level_def.get("toon", false)
 	# 换层时把上一层的行进百分比清掉。原来它一直挂着，切层后还能看到旧数字。
 	clear_travel_hint()
 	set_goal_for_level(id)
-	var tw := create_tween()
-	tw.tween_property(title_lbl, "modulate:a", 1.0, 0.7)
-	tw.parallel().tween_property(sub_lbl, "modulate:a", 1.0, 0.7)
-	tw.tween_interval(2.6)
-	tw.tween_property(title_lbl, "modulate:a", 0.0, 1.4)
-	tw.parallel().tween_property(sub_lbl, "modulate:a", 0.0, 1.4)
 
 func travel_hint(prog: float, cue: String) -> void:
 	if travel_lbl == null:
@@ -1053,6 +1034,15 @@ func _process(delta: float) -> void:
 	refresh_status()
 	_update_body_fx(delta)
 	_tick_goal_hint(delta)
+	# 蓄力投掷进度条：只有玩家在蓄力时才出现
+	if charge_bar != null:
+		var pl = get_tree().get_first_node_in_group("player")
+		var cr := -1.0
+		if pl != null and pl.has_method("charge_ratio"):
+			cr = float(pl.charge_ratio())
+		charge_bar.visible = cr >= 0.0
+		if cr >= 0.0:
+			charge_fill.size.x = CHARGE_PX * clampf(cr, 0.0, 1.0)
 	# 交互角标：有目标时轻微呼吸，让"现在能按"这件事一直被看见
 	if cross_hint != null and is_instance_valid(cross_hint) and cross_hint.modulate.a > 0.01:
 		cross_hint.modulate.a = 0.62 + 0.30 * sin(_t * 6.5)
@@ -1074,13 +1064,32 @@ func _process(delta: float) -> void:
 	if grain.visible:
 		grain.modulate.a = 0.05 + 0.05 * randf()
 	
+	if coords_lbl != null:
+		var show_c := Settings.show_coords and Game.is_spectator() and Game.in_game
+		coords_lbl.visible = show_c
+		if show_c:
+			var pc = get_tree().get_first_node_in_group("player")
+			if pc != null and not (pc is Dictionary):
+				coords_lbl.text = "X %.1f   Y %.1f   Z %.1f" % [
+					pc.global_position.x, pc.global_position.y, pc.global_position.z]
 	if debug_lbl.visible:
 		var fps = Engine.get_frames_per_second()
 		var p = get_tree().get_first_node_in_group("player")
-		var t = "DEBUG (F3) | FPS: %d\nLevel: %s" % [fps, Game.level_id]
+		var t = "DEBUG (F3) | FPS: %d\nLevel: %s  Seed: %d" % [fps, Game.level_id, Game.world_seed]
 		if p:
 			t += "\nPOS: %.2f, %.2f, %.2f" % [p.global_position.x, p.global_position.y, p.global_position.z]
 			t += "\nFacing: %.2f, %.2f" % [p.rotation.x, p.rotation.y]
+			# 手上拿的、另一只手拿的，以及蓄力进度：验证双手与投掷时最直观
+			var lh: Dictionary = p.flat_item(0)
+			var rh: Dictionary = p.flat_item(1)
+			t += "\nHands: L=%s  R=%s" % [
+				"-" if lh.is_empty() else str(lh.get("id", "")),
+				"-" if rh.is_empty() else str(rh.get("id", "")),
+			]
+			if p.has_method("charge_ratio"):
+				var cr := float(p.charge_ratio())
+				if cr >= 0.0:
+					t += "\nCharge: %d%%" % int(cr * 100.0)
 		t += "\nHP:%.1f HUN:%.1f SAN:%.1f STA:%.1f" % [Game.hp, Game.hunger, Game.sanity, Game.stamina]
 		debug_lbl.text = t
 

@@ -15,17 +15,25 @@ extends Control
 
 const MS := preload("res://scripts/ui/menu_style.gd")
 
+## 总开关。默认关：扫描线 + REC + 时间码 + 滚动亮带是一整套"低画质录像"的观感，
+## 画面被它糊了一层之后，墙面的裂纹、地上的纸团都看不清。
+## 想要老录像的味道时把它打开，其余字段一起生效。
+@export var enabled := false
 ## 取景框内缩与臂长（像素）
 @export var inset := 16.0
 @export var arm := 26.0
 ## 是否显示 REC 与时间码
-@export var show_rec := true
+@export var show_rec := false
 ## 是否显示右上角的机型信息
-@export var show_meta := true
+@export var show_meta := false
 ## 是否显示底部左右两角的页脚
-@export var show_footer := true
+@export var show_footer := false
 ## 扫描线强度（0 关闭）
-@export var scanline_alpha := 0.55
+@export var scanline_alpha := 0.0
+## 缓慢下移的磁头亮带
+@export var show_roll := false
+## 右下角的电池格与 AUTO 标记。参考图的主菜单没有，默认关掉。
+@export var show_batt := false
 
 var _rec_dot: ColorRect
 var _rec_lbl: Label
@@ -42,6 +50,10 @@ func _ready() -> void:
 	name = "VhsOverlay"
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	if not enabled:
+		visible = false
+		set_process(false)
+		return
 	# 扫描线铺满
 	var scan := TextureRect.new()
 	scan.name = "Scanlines"
@@ -73,6 +85,7 @@ func _ready() -> void:
 	_roll.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_roll.size = Vector2(1280, 96)
 	_roll.position = Vector2(0, -120)
+	_roll.visible = show_roll
 	add_child(_roll)
 	# REC 点 + 时间码（左上）
 	_rec_dot = ColorRect.new()
@@ -86,10 +99,14 @@ func _ready() -> void:
 	_rec_lbl.name = "RecLabel"
 	_tc_lbl = _mk_label("00:00:00", 10, Color(0.86, 0.90, 0.87, 0.82), inset + 50, inset + 3)
 	_tc_lbl.name = "Timecode"
+	_rec_dot.visible = show_rec
+	_rec_lbl.visible = show_rec
+	_tc_lbl.visible = show_rec
 	_layout_top_row()
 	# 右上：机型信息
 	_meta_lbl = _mk_label("M.E.G. FIELD CAM 01", 9, Color(0.72, 0.80, 0.75, 0.72), 0, inset + 3)
 	_meta_lbl.name = "Meta"
+	_meta_lbl.visible = show_meta
 	_meta_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_meta_lbl.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
 	_meta_lbl.offset_left = -260
@@ -99,6 +116,7 @@ func _ready() -> void:
 	# 左下：层级 / 频道
 	_foot_lbl = _mk_label("", 9, Color(0.72, 0.80, 0.75, 0.66), inset + 2, 0)
 	_foot_lbl.name = "Footer"
+	_foot_lbl.visible = show_footer
 	_foot_lbl.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
 	_foot_lbl.offset_left = inset + 2
 	_foot_lbl.offset_top = -inset - 38
@@ -122,6 +140,8 @@ func _ready() -> void:
 	auto_lbl.offset_top = -inset - 32
 	auto_lbl.offset_right = -inset - 2
 	auto_lbl.offset_bottom = -inset - 20
+	auto_lbl.visible = show_batt
+	_batt.visible = show_batt
 	resized.connect(queue_redraw)
 	_layout_battery()
 
@@ -204,7 +224,7 @@ func _process(delta: float) -> void:
 		var on := _rec_on and fmod(_blink, 0.9) < 0.55
 		_rec_dot.color.a = 1.0 if on else 0.18
 	# 亮带：每 7 秒从画面上方滚到下方
-	if _roll != null:
+	if show_roll and _roll != null:
 		var vh := size.y
 		if vh > 0.0:
 			var ph := fmod(_t, 7.0) / 7.0

@@ -1291,8 +1291,11 @@ static func pbr_texture(id: String, tile_meters := 2.0, tint := Color.WHITE, ext
 		"metal", "green_metal_rust": tex_id = "green_metal_rust"
 		"wood": tex_id = "wood_floor"
 
-	# 照片贴图自带亮度，直接乘深色定义色会把图案压成一片死色，这里先做色相保留的提亮
-	tint = tex_tint(tint)
+	# 照片贴图自带亮度，直接乘深色定义色会把图案压成一片死色，这里先做色相保留的提亮。
+	# tint_raw 跳过这一步：要的是"把灰墙染成后室那种黄"，提亮会把饱和度又拉回去，
+	# 染出来是一堵土褐色的墙。
+	if not bool(extra.get("tint_raw", false)):
+		tint = tex_tint(tint)
 
 	var ck := "%s:%.4f:%s:%s" % [tex_id, tile_meters, tint.to_html(false), str(extra)]
 	if _pbr_tex_cache.has(ck):

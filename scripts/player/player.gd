@@ -178,7 +178,7 @@ func _build_nodes() -> void:
 
 	var im := Node3D.new()
 	im.name = "ItemMount"
-	im.position = Vector3(0.32, -0.28, -0.5)
+	im.position = Vector3(0.34, -0.30, -0.50)
 	cm.add_child(im)
 
 	var hl := OmniLight3D.new()
@@ -311,6 +311,10 @@ func give(id: String, n := 1, meta := {}) -> int:
 
 func _give_impl(id: String, n := 1, meta := {}) -> int:
 	# 返回放不进去的数量
+	# 搬不动的直接拒收：沙发、冰箱这类东西捡起来会跟着人飘，比捡不到还怪。
+	if ItemVisual.grip(id) == ItemVisual.Grip.NONE:
+		Game.msg(L.t("too_heavy"), Color(1, 0.8, 0.6))
+		return n
 	var stack := Items.stack_of(id)
 	# 1) 先和已有同类堆叠（所有槽位，包括容器里的）
 	for slot in SLOT_ORDER:
@@ -509,9 +513,27 @@ func _unhandled_input(event: InputEvent) -> void:
 		if not event.pressed:
 			if event.button_index == MOUSE_BUTTON_RIGHT:
 				_sweeping = false
+			var inter_up: PackedInt32Array = Settings.binds.get("interact", PackedInt32Array([MOUSE_BUTTON_RIGHT]))
+			if _charging and event.button_index in inter_up:
+				_finish_charge()
 			return
 		if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
 			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+			return
+		# 互动键（默认右键）：瞄到可交互目标就互动；没瞄到东西不立刻动作，
+		# 手里是投掷物时进入蓄力，按住再松开才扔。
+		var inter: PackedInt32Array = Settings.binds.get("interact", PackedInt32Array([MOUSE_BUTTON_RIGHT]))
+		if event.button_index in inter:
+			var t = interact_target(true)
+			if t != null and t.has_method("interact"):
+				t.interact(self)
+				# 从地上东西起手的这一下之后按住不放，就接着扫脚边一圈——
+				# 地上撒着上百件零碎，一件一件瞄太累了。
+				if t.is_in_group("pickups"):
+					_sweeping = true
+					_sweep_cd = SWEEP_INTERVAL
+				return
+			_start_charge()
 			return
 		if event.button_index == MOUSE_BUTTON_WHEEL_UP:
 			hot = (hot + INV_HOT - 1) % INV_HOT
@@ -521,17 +543,6 @@ func _unhandled_input(event: InputEvent) -> void:
 			inv_updated()
 		elif event.button_index == MOUSE_BUTTON_LEFT:
 			use_held(false)
-		elif event.button_index == MOUSE_BUTTON_RIGHT:
-			# 右键优先拾取瞄着的地上物品；没瞄到东西才是"投掷手持物"。
-			# 从地上东西起手的这一下之后按住不放，就接着扫脚边一圈——
-			# 地上撒着上百件零碎，一件一件瞄太累了。
-			var t = interact_target(true)
-			if t != null and t.is_in_group("pickups") and t.has_method("interact"):
-				t.interact(self)
-				_sweeping = true
-				_sweep_cd = SWEEP_INTERVAL
-			else:
-				use_held(true)
 	# 数字键
 	for i in range(INV_HOT):
 		if event is InputEventKey and event.pressed and not event.echo:
@@ -550,7 +561,7 @@ func _process(delta: float) -> void:
 		elif _it_hl_mat != null:
 			_it_hl_mat.albedo_color.a = 0.55 + 0.22 * sin(_hl_phase * 5.0)
 			if _hl_tick <= 0.0:
-				_hl_tick = 0.1
+				_hl_tick = 0.05
 				_update_hl_box()
 	if _sweeping:
 		_sweep_cd -= delta
@@ -559,6 +570,17 @@ func _process(delta: float) -> void:
 			# 脚边扫干净了就别一直扫，等下一次按键
 			if _sweep_pickups() <= 0:
 				_sweeping = false
+	# 蓄力：界面打开、死亡或换了手持物就取消，避免松开时扔错东西
+	if _charging:
+		if dead or ui_locked or Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
+			_charging = false
+		else:
+			var s := current_slot()
+			if s.is_empty() or str(s["id"]) != _charge_item:
+				_charging = false
+			else:
+				_charge_t = minf(_charge_t + delta, CHARGE_MAX)
+	_animate_held(delta)
 	var no_flash_here := _no_flash_here()
 	# L6 等"光源失效"层：不把任何手持光源算作亮着，HUD 也不显示手电图标。
 	set_meta("flash_on", not no_flash_here and ((flash and flash.visible) or light_charge > 0.0 or phone_light))
@@ -589,7 +611,18 @@ func _process(delta: float) -> void:
 				pass
 			else:
 				flash.visible = not flash.visible
-		if Input.is_action_just_pressed("use_item"):
+		# F 在左右手之间来回切。使用物品已经绑在鼠标左键上，这里用 elif：
+		# 老配置里 use_item 还留着 F，两个动作会同时触发，切手优先。
+		if Input.is_action_just_pressed("swap_hand"):
+			# 双手拿着的东西（灭火器、拉杆箱、消防斧）另一只手也占着，
+			# 切过去只会凭空多出一只手，先放下再切。
+			var cur := current_slot()
+			if not cur.is_empty() and ItemVisual.grip(str(cur["id"])) == ItemVisual.Grip.TWO:
+				Game.msg(L.t("grip_two_hint"), Color(1, 0.8, 0.6))
+			else:
+				hot = 1 if hot == 0 else 0
+				inv_updated()
+		elif Input.is_action_just_pressed("use_item"):
 			use_held(false)
 		if Input.is_action_just_pressed("throw_item"):
 			use_held(true)
@@ -1136,6 +1169,18 @@ const SWEEP_INTERVAL := 0.22
 var _sweeping := false
 var _sweep_cd := 0.0
 
+## 蓄力投掷：右键没瞄到东西时按住蓄力，松开才扔。
+## 轻点（< CHARGE_MIN）不触发任何动作；满蓄力约 1.1 秒，力度 0.55~1.75 倍。
+const CHARGE_MIN := 0.22
+const CHARGE_MAX := 1.10
+const CHARGE_POWER_MIN := 0.55
+const CHARGE_POWER_MAX := 1.75
+var _charging := false
+var _charge_t := 0.0
+var _charge_item := ""
+## 当前挂在 ItemMount 下的手持 rig，蓄力动画逐帧改它们的 transform
+var _held_rigs: Array = []
+
 ## 交互射线的容错：单一中心射线太苛刻——准星偏开物品几厘米、或者物品本身
 ## 很矮（易拉罐、地上的纸），明明压在上面也拿不到。这里做三层：
 ##   1. 中心射线（最准，3m）
@@ -1150,6 +1195,8 @@ const INTERACT_PROBE_R := 1.5
 ## 70ms 内复用上一次结果，按下交互键时强制刷新。
 var _it_target: Object = null
 var _it_stamp := -1.0
+var _it_yaw := 0.0
+var _it_pitch := 0.0
 ## 准星高亮：目标包围盒的线框，跟着准星走，告诉玩家"现在按有反应"
 var _it_hl: MeshInstance3D = null
 var _it_hl_mat: StandardMaterial3D = null
@@ -1273,13 +1320,19 @@ func _target_aabb(n: Node3D) -> AABB:
 
 func interact_target(force := false) -> Object:
 	var now := Time.get_ticks_msec() / 1000.0
+	# 视角动了就立刻重测。70ms 的纯时间缓存，在转头扫过一排东西时
+	# 就是"准星已经压上下一件、线框还留在上一件"的错位感。
+	var turned := absf(angle_difference(yaw, _it_yaw)) > 0.02 \
+			or absf(pitch - _it_pitch) > 0.02
 	# 缓存里也要包括"没瞄到东西"：否则玩家走在走廊里时，每一帧都会打
 	# 9 条辅助射线 + 一次球形查询，白白吃掉物理线程。
-	if not force and now - _it_stamp < 0.07:
+	if not force and not turned and now - _it_stamp < 0.07:
 		if _it_target != null and not is_instance_valid(_it_target):
 			_it_target = null
 			_on_focus_changed(null)
 		return _it_target
+	_it_yaw = yaw
+	_it_pitch = pitch
 	_it_stamp = now
 	var t := _find_interact_target()
 	if t != _it_target:
@@ -1358,6 +1411,41 @@ func try_interact() -> void:
 	if t and t.has_method("interact"):
 		t.interact(self)
 
+## 右键没瞄到东西时：手里是投掷物才开始蓄力，否则什么都不做。
+func _start_charge() -> void:
+	var s := current_slot()
+	if s.is_empty():
+		return
+	var id := str(s["id"])
+	var th: Dictionary = Items.get_def(id).get("throw", {})
+	if th.is_empty():
+		return
+	if th.get("needs_lighter", false) and count_item("lighter") <= 0:
+		Game.msg(L.t("lighter_need"), Color(1, 0.7, 0.5))
+		return
+	_charging = true
+	_charge_t = 0.0
+	_charge_item = id
+
+## 松开右键：按住时间不够就当没按过；够长就按蓄力比例扔出去。
+func _finish_charge() -> void:
+	var held := _charge_t
+	_charging = false
+	_charge_t = 0.0
+	if held < CHARGE_MIN:
+		return
+	var s := current_slot()
+	if s.is_empty() or str(s["id"]) != _charge_item:
+		return
+	var ratio := clampf(inverse_lerp(CHARGE_MIN, CHARGE_MAX, held), 0.0, 1.0)
+	_throw(s, lerpf(CHARGE_POWER_MIN, CHARGE_POWER_MAX, ratio))
+
+## 给 HUD 用：没在蓄力返回 -1，蓄力中返回 0..1。
+func charge_ratio() -> float:
+	if not _charging:
+		return -1.0
+	return clampf(_charge_t / CHARGE_MAX, 0.0, 1.0)
+
 func interact_label() -> String:
 	var t = interact_target()
 	if t and t.has_method("ilabel"):
@@ -1405,12 +1493,8 @@ func interact_info() -> Dictionary:
 	if t and t.has_method("ilabel"):
 		var s: String = t.ilabel(self)
 		if s != "":
-			var info := {"text": s, "icon": Icons.prompt_icon(t, s)}
-			# 地上的东西默认右键捡：左键是"使用手里那件"，右键在没瞄到东西时才是投掷。
-			# 键帽跟着换，否则提示写着 E、实际按右键，等于骗人。
-			if t.is_in_group("pickups"):
-				info["key"] = L.t("mouse_right")
-			return info
+			# 键帽交给 HUD 按"互动"动作的绑定画，拾取和开门保持一致。
+			return {"text": s, "icon": Icons.prompt_icon(t, s)}
 	return {}
 
 # ---- 物品使用 ----
@@ -1758,7 +1842,7 @@ func _melee(dmg: float) -> void:
 	if e:
 		e.hurt(dmg + (1.5 if Game.buff_time > 0.0 else 0.0), self)
 
-func _throw(s: Dictionary) -> void:
+func _throw(s: Dictionary, power := 1.0) -> void:
 	var id: String = s["id"]
 	var d := Items.get_def(id)
 	var th: Dictionary = d.get("throw", {})
@@ -1769,8 +1853,8 @@ func _throw(s: Dictionary) -> void:
 		return
 	take_at(hot, 1)
 	Audio.play_at_player("player/throw")
-	# 投掷物：简单抛物线 -> 命中点在准星方向 6m 处
-	get_tree().call_group("level", "throw_projectile", self, id, th, cam.global_position, -cam.global_transform.basis.z)
+	# 投掷物：简单抛物线，power 由蓄力时长决定（0.55~1.75 倍）
+	get_tree().call_group("level", "throw_projectile", self, id, th, cam.global_position, -cam.global_transform.basis.z, power)
 
 func _apply_use(use: Dictionary) -> void:
 	if use.has("hp"): Game.add_stat("hp", float(use["hp"]))
@@ -1806,7 +1890,6 @@ func _pour_paint() -> void:
 	m.cull_mode = BaseMaterial3D.CULL_DISABLED
 	m.roughness = 0.55
 	mi.material_override = m
-	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	mi.position = hit.position + Vector3(0, 0.012, 0)
 	mi.rotation = Vector3(-PI * 0.5, randf() * TAU, 0)
 	var parent := get_parent()
@@ -1907,51 +1990,128 @@ func drop_held() -> void:
 func _update_held() -> void:
 	for c in item_mount.get_children():
 		c.queue_free()
-	var s := current_slot()
-	if s.is_empty():
+	_held_rigs.clear()
+	# 两只手各画各的：左手槽在画面左下，右手槽在右下。
+	# 双手物品占满两只手，单独摆到画面中下，这时另一只手什么都不拿。
+	var act := current_slot()
+	if not act.is_empty() and ItemVisual.grip(str(act["id"])) == ItemVisual.Grip.TWO:
+		var m0 := _held_body(str(act["id"]), true, 0)
+		if m0 != null:
+			item_mount.add_child(m0)
 		return
-	var d := Items.get_def(s["id"])
-	var mi := MeshInstance3D.new()
-	var shape := str(d.get("shape", "box"))
-	match shape:
-		"flat":
-			var m := BoxMesh.new()
-			m.size = Vector3(0.11, 0.008, 0.15)
-			mi.mesh = m
-		"bottle":
-			var m := CylinderMesh.new()
-			m.top_radius = 0.03; m.bottom_radius = 0.035; m.height = 0.16
-			mi.mesh = m
-		"can", "coin":
-			var m := CylinderMesh.new()
-			m.top_radius = 0.04; m.bottom_radius = 0.04; m.height = 0.06
-			mi.mesh = m
-		"key":
-			var m := BoxMesh.new()
-			m.size = Vector3(0.02, 0.1, 0.01)
-			mi.mesh = m
-		"device":
-			var m := BoxMesh.new()
-			m.size = Vector3(0.09, 0.16, 0.012)
-			mi.mesh = m
+	var lh := _hand_item("hand_l")
+	if not lh.is_empty():
+		var m1 := _held_body(str(lh["id"]), hot == 0, -1)
+		if m1 != null:
+			item_mount.add_child(m1)
+	var rh := _hand_item("hand_r")
+	if not rh.is_empty():
+		var m2 := _held_body(str(rh["id"]), hot == 1, 1)
+		if m2 != null:
+			item_mount.add_child(m2)
+
+## 手槽里的第一格（手只有一格）。
+func _hand_item(slot: String) -> Dictionary:
+	var arr := slot_items(slot)
+	if arr.is_empty():
+		return {}
+	return arr[0]
+
+## 造一只手（或双手）连同它抓着的物品。side：-1 左手、1 右手、0 双手居中。
+## 物品用 ItemVisual 的网格/材质（真模型优先），手用 HandVisual 的程序化模型。
+## 返回的 rig 挂在 ItemMount 下，蓄力动画改 rig 的 position/rotation。
+func _held_body(id: String, active: bool, side: int) -> Node3D:
+	var item: Node3D = ItemVisual.make_body(id)
+	var grip := ItemVisual.grip(id)
+	# 搬不动的东西不该出现在手里；存档里万一有，直接不画。
+	if grip == ItemVisual.Grip.NONE:
+		return null
+	var bb: AABB = item.get_meta("aabb", AABB(Vector3.ZERO, Vector3.ONE * 0.2))
+	var longest: float = maxf(bb.size.x, maxf(bb.size.y, bb.size.z))
+	var two := grip == ItemVisual.Grip.TWO
+	var k: float = clampf((0.40 if two else 0.26) / maxf(longest, 0.001), 0.55, 1.35)
+	var sc: float = (0.72 if two else 0.62) * k
+	# 非激活手小一圈、低一点，玩家一眼能看出哪只手动得了
+	if not active and side != 0:
+		sc *= 0.88
+	item.scale = Vector3.ONE * sc
+	# 物品在 rig 里的位置：往手心上方抬一点，让手抓在它的下半截
+	match side:
+		-1:
+			item.position = Vector3(-0.02, 0.02, 0.0)
+		0:
+			item.position = Vector3(0.0, 0.05, 0.0)
 		_:
-			var m := BoxMesh.new()
-			m.size = Vector3(0.1, 0.06, 0.1)
-			mi.mesh = m
-	var mat := StandardMaterial3D.new()
-	# 手持物离相机和 HandLight 只有半米，物品色本身又很亮（杏仁水 0.94/0.88/0.68），
-	# 原色 + 场景 tonemap 会直接烧成一片白。压暗反照率、拉高粗糙度、压低高光，
-	# 让它看起来像塑料/玻璃瓶，压掉自发光感。
-	var base: Color = d.get("color", Color(0.8, 0.8, 0.8))
-	var dim := 0.55
-	mat.albedo_color = Color(base.r * dim, base.g * dim, base.b * dim, 1.0)
-	mat.roughness = 0.95
-	mat.metallic = 0.0
-	mat.metallic_specular = 0.15
-	mat.emission_enabled = false
-	mi.material_override = mat
-	mi.rotation_degrees = Vector3(15, 25, 0)
-	item_mount.add_child(mi)
+			item.position = Vector3(0.02, 0.02, 0.0)
+	# 按 id 先摆正"正面"：袋子、箱包不把正面翻上来就只能看见一个顶面
+	var rot := Vector3(12, -20, 8)
+	match id:
+		"firesalt", "gunpowder", "royal":
+			rot = Vector3(34, -26, 6)
+		"cloth", "bandage", "toilet_paper":
+			rot = Vector3(22, -52, 4)
+		"suitcase", "backpack", "satchel", "waist_bag":
+			rot = Vector3(18, -34, 4)
+		"wallet", "ration":
+			rot = Vector3(48, -30, 4)
+	# 再按形状兜底覆盖：刀、手机、纸片的朝向比 id 更可靠。
+	# 真模型和程序化网格的原始朝向不同，所以分两套。
+	var real_model := item.has_meta("real_model")
+	match str(Items.get_def(id).get("shape", "box")):
+		"knife":
+			rot = Vector3(8, -14, 10) if real_model else Vector3(-6, -96, 18)
+		"device":
+			rot = Vector3(6, -14, 4)
+		"flat":
+			rot = Vector3(16, -26, 0) if real_model else Vector3(62, -20, 0)
+	# 左手镜像：绕 Y / Z 反向，长条物在两侧朝内，不是两根平行筷子
+	if side < 0:
+		rot.y = -rot.y
+		rot.z = -rot.z
+	item.rotation_degrees = rot
+
+	# 暂时只画物品，不画手：程序手太丑，等以后接人物模型的真手。
+	# 物品悬浮在画面左下/右下，靠缩放和位置区分左右手。
+	var rig := Node3D.new()
+	rig.name = "HeldRig"
+	rig.add_child(item)
+	match side:
+		-1:
+			rig.position = Vector3(-0.60, 0.01, 0.02)
+		0:
+			rig.position = Vector3(-0.30, -0.03, 0.03)
+		_:
+			rig.position = Vector3(0.0, 0.04, 0.02)
+	rig.set_meta("base_pos", rig.position)
+	rig.set_meta("active", active)
+	rig.set_meta("side", side)
+	_held_rigs.append(rig)
+	return rig
+
+## 蓄力动画：往后拉、往下沉、枪口上抬，满蓄力时轻微发抖。
+## 松开或取消后自动回到基准位，不靠重建节点。
+func _animate_held(delta: float) -> void:
+	if _held_rigs.is_empty():
+		return
+	var t := charge_ratio()
+	var k: float = clampf(delta * 16.0, 0.0, 1.0)
+	for r in _held_rigs:
+		if r == null or not is_instance_valid(r):
+			continue
+		var base: Vector3 = r.get_meta("base_pos", Vector3.ZERO)
+		var want := base
+		var want_rot := Vector3.ZERO
+		if t >= 0.0 and bool(r.get_meta("active", false)):
+			var e := t * t
+			want += Vector3(0.018, -0.032, 0.070) * e
+			want_rot = Vector3(-24.0 * e, 7.0 * e, -5.0 * e)
+			if t > 0.65:
+				var amp: float = (t - 0.65) / 0.35 * 0.0035
+				var ms := float(Time.get_ticks_msec())
+				want.x += sin(ms * 0.045) * amp
+				want.y += cos(ms * 0.061) * amp
+		(r as Node3D).position = (r as Node3D).position.lerp(want, k)
+		(r as Node3D).rotation_degrees = (r as Node3D).rotation_degrees.lerp(want_rot, k)
 
 # ---- 供外部查询 ----
 

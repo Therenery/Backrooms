@@ -82,65 +82,7 @@ static func build(holder: Node3D, data, cell: float, uid_of := Callable(), taken
 		for _j in range(w):
 			table.append(str(k["id"]))
 
-	var xforms := {}
-	for _i in range(target):
-		# 抽格子：重试几次找一个开着的格
-		var idx := -1
-		for _try in range(6):
-			var cand := rng.randi_range(0, 63)
-			if open[cand] == 1 and not busy.has(cand):
-				idx = cand
-				break
-		if idx < 0:
-			continue
-		var gx := idx % 8
-		var gz := int(idx / 8)
-		# 靠墙/角落权重：把位置往格边推
-		var fx := rng.randf()
-		var fz := rng.randf()
-		if rng.randf() < 0.45:
-			fx = 0.08 if rng.randf() < 0.5 else 0.92
-		if rng.randf() < 0.45:
-			fz = 0.08 if rng.randf() < 0.5 else 0.92
-		var lx := (float(gx) + fx) * cell - S * 0.5
-		var lz := (float(gz) + fz) * cell - S * 0.5
-		var id: String = str(table[rng.randi_range(0, table.size() - 1)])
-		var xf := Transform3D.IDENTITY
-		var yaw := rng.randf() * TAU
-		var tilt := 0.0
-		# 按"形状种类"分支而不是按物品 id：加一件新的杂物只要在 ItemVisual.JUNK
-		# 里登记种类，这里不用跟着改（早先按 id 分支，改 id 之后整块静默失效，
-		# 一百多件全堆在块原点）。
-		match str(ItemVisual.JUNK.get(id, "")):
-			"paper":
-				xf.origin = Vector3(lx, 0.045, lz)
-			"can":
-				# 一半躺着、一半立着
-				if rng.randf() < 0.5:
-					xf.origin = Vector3(lx, 0.033, lz)
-					tilt = PI * 0.5
-				else:
-					xf.origin = Vector3(lx, 0.06, lz)
-			"bottle":
-				if rng.randf() < 0.7:
-					xf.origin = Vector3(lx, 0.038, lz)
-					tilt = PI * 0.5
-				else:
-					xf.origin = Vector3(lx, 0.12, lz)
-			"news":
-				xf.origin = Vector3(lx, 0.006, lz)
-			"butt":
-				xf.origin = Vector3(lx, 0.005, lz)
-				tilt = PI * 0.5
-			_:
-				xf.origin = Vector3(lx, 0.05, lz)
-		var basis := Basis(Vector3.UP, yaw)
-		if tilt != 0.0:
-			basis = Basis(Vector3.RIGHT, tilt) * basis
-		xf.basis = basis
-		if not xforms.has(id):
-			xforms[id] = []
-		(xforms[id] as Array).append(xf)
+	var xforms := _scatter(open, data, cell, S, target, busy, table, rng)
 
 	# 交互层：一整块的散落物共用一个 ClutterField，负责把走近的那几件
 	# 升格成正常 Pickup。渲染仍然在上面那几个 MultiMesh 里，节点本身不画东西。
@@ -175,6 +117,235 @@ static func build(holder: Node3D, data, cell: float, uid_of := Callable(), taken
 	if OS.has_environment("DETAIL_DEBUG"):
 		print("[detail] chunk ", data.cx, ",", data.cz, " items=", n_items,
 			" decals=", n_dec, " oil=", n_oil, " wet=", n_wet, " debris=", n_deb)
+
+# =====================================================================================
+# 散落物的位置与姿态
+# =====================================================================================
+#
+# 均匀撒点是最不像"有人住过"的做法：真实的空房间里，垃圾是被人扫到墙脚、
+# 被风推到角落、被踢到一边的，中间的人流线是干净的。所以这里按三条规则来：
+#   1. 成堆——七八成的东西集中在几处墙脚/角落，一堆十来件挤在一起；
+#   2. 留路——走廊格中间留一条不撒东西的带子，走进去就是一条干净小径；
+#   3. 姿态随机——每件独立转，但按旋转后的包围盒贴回地面，不浮空也不陷地。
+
+## 撒点主入口。返回 {物品 id: [Transform3D...]}，和 MultiMesh 里写的是同一份。
+static func _scatter(open: PackedByteArray, data, cell: float, S: float, target: int,
+		busy: Dictionary, table: Array, rng: RandomNumberGenerator) -> Dictionary:
+	var xforms := {}
+	if target <= 0 or table.is_empty():
+		return xforms
+	var left := target
+	# 七成进堆，剩下的当零星散件（被踢到一边的、从堆里滚出来的）。
+	var pile_total := int(round(float(target) * 0.70))
+	var n_piles := int(clampf(round(float(target) * 0.075), 2.0, 7.0))
+	var per_pile := maxi(3, int(round(float(pile_total) / float(n_piles))))
+	for _pi in range(n_piles):
+		if left <= 0:
+			break
+		var a := _wall_anchor(open, data, cell, S, busy, rng)
+		if a.is_empty():
+			continue
+		var n := mini(per_pile, left)
+		# 堆的大小跟着件数走：十来件挤在半个平方米里会互相穿插，摊到一米左右才像一堆垃圾
+		var spread := clampf(0.34 * sqrt(float(n)), 0.50, 1.05)
+		for _ii in range(n):
+			var p = _near_anchor(a, open, data, cell, S, rng, spread)
+			if p == null:
+				continue
+			_push(xforms, _pick_id(table, rng), p, rng)
+			left -= 1
+	# 零星散件：同样贴墙，落在堆外一米以内，像被谁一脚踢开的
+	var guard := 0
+	while left > 0 and guard < target * 8:
+		guard += 1
+		var a2 := _wall_anchor(open, data, cell, S, busy, rng)
+		if a2.is_empty():
+			continue
+		var q = _near_anchor(a2, open, data, cell, S, rng)
+		if q == null:
+			continue
+		left -= 1
+		_push(xforms, _pick_id(table, rng), q, rng)
+	return xforms
+
+static func _pick_id(table: Array, rng: RandomNumberGenerator) -> String:
+	return str(table[rng.randi_range(0, table.size() - 1)])
+
+static func _push(xforms: Dictionary, id: String, pos: Vector3,
+		rng: RandomNumberGenerator) -> void:
+	if not xforms.has(id):
+		xforms[id] = []
+	(xforms[id] as Array).append(_pose(id, pos, rng))
+
+## 这一格是不是开着的（有地板）。墙要看 _wall_at，两者不是一回事：
+## L0 的 64 格全都有地板，墙是立在格与格之间的，光看 cell_open 会以为整块空场。
+static func _is_open(open: PackedByteArray, gx: int, gz: int) -> bool:
+	if gx < 0 or gx > 7 or gz < 0 or gz > 7:
+		return false
+	return open[gz * 8 + gx] == 1
+
+## 这一格的某个方向有没有墙。越界按有墙算，分块边界的门洞已经在生成器里拆掉了，
+## 所以墙表本身就是最终答案，不用再单独查 boundary_gates。
+static func _wall_at(data, gx: int, gz: int, dx: int, dz: int) -> bool:
+	return data.wall_between(Vector2i(gx, gz), Vector2i(gx + dx, gz + dz))
+
+## 找一个墙脚落点。优先级：两面墙相交的角落 > 单面墙的墙脚 > 块边界的墙脚 > 空地。
+##
+## 真实房间里的垃圾几乎全在角落——两面围合，风推过来就出不去；墙脚次之；
+## 房间中间只有被人踢过去的零星几件。角落必须单独一轮去找：单面墙的格子
+## 数量碾压角落，混在同一个随机池里抽，结果会是满屋墙脚、一个角落都没有。
+##
+## 返回 {pos, in: 指向房间内的水平法线}；四面全开（大厅正中）就返回空。
+static func _wall_anchor(open: PackedByteArray, data, cell: float, S: float,
+		busy: Dictionary, rng: RandomNumberGenerator) -> Dictionary:
+	# 块边界也是真墙，但一块只有 28 个边界格：七堆全挤上去会沿着块缝连成一条
+	# 几十米长的垃圾带。内部有墙就优先用内部，边界只当备选。
+	var edge_hit := {}
+	var corner_hit := {}
+	# 第一轮：只认两面墙相交的角落
+	for _t in range(20):
+		var idx := rng.randi_range(0, 63)
+		if open[idx] != 1 or busy.has(idx):
+			continue
+		var gx := idx % 8
+		var gz := int(idx / 8)
+		var rec := _edge_point(data, gx, gz, cell, S, rng, true)
+		if rec.is_empty():
+			continue
+		if gx > 0 and gx < 7 and gz > 0 and gz < 7:
+			return rec
+		if corner_hit.is_empty():
+			corner_hit = rec
+	if not corner_hit.is_empty():
+		return corner_hit
+	# 第二轮：单面墙的墙脚
+	for _t in range(16):
+		var idx := rng.randi_range(0, 63)
+		if open[idx] != 1 or busy.has(idx):
+			continue
+		var gx := idx % 8
+		var gz := int(idx / 8)
+		var rec := _edge_point(data, gx, gz, cell, S, rng, false)
+		if rec.is_empty():
+			continue
+		if gx > 0 and gx < 7 and gz > 0 and gz < 7:
+			return rec
+		if edge_hit.is_empty():
+			edge_hit = rec
+	if not edge_hit.is_empty() and rng.randf() < 0.90:
+		return edge_hit
+	return _open_anchor(open, cell, S, busy, rng)
+
+## 在一格里贴着墙取一点。corner 为真时要求至少两面墙，落点压在两条墙的交角上；
+## 为假时只要求有一面墙，落点在那面墙的墙脚，另一维随机偏向格子的一侧
+## （垃圾不会正好躺在格子正中）。
+static func _edge_point(data, gx: int, gz: int, cell: float, S: float,
+		rng: RandomNumberGenerator, corner: bool) -> Dictionary:
+	var w := _wall_at(data, gx, gz, -1, 0)
+	var e := _wall_at(data, gx, gz, 1, 0)
+	var n := _wall_at(data, gx, gz, 0, -1)
+	var s := _wall_at(data, gx, gz, 0, 1)
+	var n_sides := int(w) + int(e) + int(n) + int(s)
+	if n_sides == 0 or (corner and n_sides < 2):
+		return {}
+	# 离墙 0.14~0.40 米：贴太死会插进踢脚线，太远就不像墙脚的堆积
+	var off_x := rng.randf_range(0.14, 0.40) / cell
+	var off_z := rng.randf_range(0.14, 0.40) / cell
+	var fx := 0.5
+	var fz := 0.5
+	var ix := 0.0
+	var iz := 0.0
+	if w:
+		fx = off_x
+		ix += 1.0
+	elif e:
+		fx = 1.0 - off_x
+		ix -= 1.0
+	else:
+		fx = rng.randf_range(0.20, 0.42) if rng.randf() < 0.5 else rng.randf_range(0.58, 0.80)
+	if n:
+		fz = off_z
+		iz += 1.0
+	elif s:
+		fz = 1.0 - off_z
+		iz -= 1.0
+	else:
+		fz = rng.randf_range(0.20, 0.42) if rng.randf() < 0.5 else rng.randf_range(0.58, 0.80)
+	if _in_lane(data, gx, gz, fx, fz, cell):
+		return {}
+	var dir := Vector2(ix, iz)
+	if dir.length_squared() < 0.0001:
+		var a := rng.randf() * TAU
+		dir = Vector2(cos(a), sin(a))
+	return {
+		"pos": Vector3((float(gx) + fx) * cell, 0.0,
+			(float(gz) + fz) * cell),
+		"in": dir.normalized(),
+	}
+
+## 没有墙可依的堆：贴着一格的角落放。空地正中央是最不像有人待过的地方——
+## 真实的垃圾会被扫到边上，哪怕周围没有墙。
+static func _open_anchor(open: PackedByteArray, cell: float, S: float,
+		busy: Dictionary, rng: RandomNumberGenerator) -> Dictionary:
+	for _t in range(10):
+		var idx := rng.randi_range(0, 63)
+		if open[idx] != 1 or busy.has(idx):
+			continue
+		var gx := idx % 8
+		var gz := int(idx / 8)
+		# 四个格角随机挑一个，离两条格边各 0.10~0.34 格
+		var fx := rng.randf_range(0.10, 0.34) if rng.randf() < 0.5 else rng.randf_range(0.66, 0.90)
+		var fz := rng.randf_range(0.10, 0.34) if rng.randf() < 0.5 else rng.randf_range(0.66, 0.90)
+		var ang := rng.randf() * TAU
+		return {
+			"pos": Vector3((float(gx) + fx) * cell, 0.0,
+				(float(gz) + fz) * cell),
+			"in": Vector2(cos(ang), sin(ang)),
+		}
+	return {}
+
+## 在锚点周围撒一件：主要沿墙面铺开，往房间里的偏移小得多。
+## 墙角的一堆是"塌下去"的扁椭圆，不是均匀的圆盘。
+static func _near_anchor(a: Dictionary, open: PackedByteArray, data, cell: float, S: float,
+		rng: RandomNumberGenerator, spread := 0.55) -> Variant:
+	var base: Vector3 = a["pos"]
+	var inward: Vector2 = a["in"]
+	var along := Vector2(-inward.y, inward.x)
+	# 沿墙铺开 ±spread 米，离墙 0~1.1×spread 米；开平方让靠近墙面的概率更高
+	var u := rng.randf_range(-spread, spread)
+	var v := sqrt(rng.randf()) * spread * 1.1
+	var off := along * u + inward * v
+	var p := base + Vector3(off.x, 0.0, off.y)
+	# 落点必须还在开着的格子里，否则会穿进隔壁的墙
+	var gx := int(floor(p.x / cell))
+	var gz := int(floor(p.z / cell))
+	if not _is_open(open, gx, gz):
+		return null
+	var fx := p.x / cell - float(gx)
+	var fz := p.z / cell - float(gz)
+	if _in_lane(data, gx, gz, fx, fz, cell):
+		return null
+	return p
+
+## 人流道。走廊格（前后通、左右是墙）的中间留一条不撒东西的带子，
+## 于是走廊中间自然空出一条干净的小径，杂物全在两边墙脚。
+## 房间和路口不判这条，靠"只堆墙脚"把中间空出来。
+static func _in_lane(data, gx: int, gz: int, fx: float, fz: float, cell: float) -> bool:
+	var n := not _wall_at(data, gx, gz, 0, -1)
+	var s := not _wall_at(data, gx, gz, 0, 1)
+	var w := not _wall_at(data, gx, gz, -1, 0)
+	var e := not _wall_at(data, gx, gz, 1, 0)
+	if n and s and not w and not e:
+		return absf(fx - 0.5) * cell < 0.95
+	if w and e and not n and not s:
+		return absf(fz - 0.5) * cell < 0.95
+	return false
+
+## 随机姿态。稳定朝向和倾斜由 ItemVisual.settle_basis 算（碎屑层和掉落物共用），
+## 这里只负责把包围盒最低点贴回地面，所以任何姿态都不会浮空或者陷进地板。
+static func _pose(id: String, pos: Vector3, rng: RandomNumberGenerator) -> Transform3D:
+	var basis: Basis = ItemVisual.settle_basis(id, rng) * ItemVisual.basis_for(id)
+	return Transform3D(basis, Vector3(pos.x, ItemVisual.ground_offset(id, basis), pos.z))
 
 ## 渗水/污渍贴花。
 ##
@@ -219,8 +390,8 @@ static func _add_stains(holder: Node3D, data, cell: float, rng: RandomNumberGene
 			continue
 		var gx := idx % 8
 		var gz := int(idx / 8)
-		var lx := (float(gx) + rng.randf_range(0.15, 0.85)) * cell - S * 0.5
-		var lz := (float(gz) + rng.randf_range(0.15, 0.85)) * cell - S * 0.5
+		var lx := (float(gx) + rng.randf_range(0.15, 0.85)) * cell
+		var lz := (float(gz) + rng.randf_range(0.15, 0.85)) * cell
 		var tex_id: String = str(STAIN_IDS[rng.randi_range(0, STAIN_IDS.size() - 1)])
 		var tex := _decal_tex(tex_id)
 		if tex == null:
@@ -234,43 +405,50 @@ static func _add_stains(holder: Node3D, data, cell: float, rng: RandomNumberGene
 			# 天花渗水：贴片朝下，离顶板 3 厘米。
 			# 顶板高度取这一格的吊顶（下沉吊顶的格低 0.42 米），
 			# 否则污渍会浮在下沉板上方，看不见。
-			var w := rng.randf_range(1.6, 3.2)
-			q.size = Vector2(w, w * rng.randf_range(0.8, 1.2))
+			var w := rng.randf_range(1.3, 2.4)
+			q.size = Vector2(w, w * rng.randf_range(0.8, 1.1))
+			lx = clampf(lx, float(gx) * cell + w * 0.6 + 0.1, float(gx + 1) * cell - w * 0.6 - 0.1)
+			lz = clampf(lz, float(gz) * cell + w * 0.6 + 0.1, float(gz + 1) * cell - w * 0.6 - 0.1)
 			mi.position = Vector3(lx, float(data.ceil_y_at(gx, gz)) - 0.03, lz)
 			mi.rotation = Vector3(PI * 0.5, rng.randf() * TAU, 0)
 		else:
 			# 墙脚污渍：贴片贴在某一面墙上，法线朝房间内
-			var w2 := rng.randf_range(1.3, 2.4)
+			var w2 := rng.randf_range(1.0, 1.6)
 			q.size = Vector2(w2, w2 * rng.randf_range(0.7, 1.0))
 			# 只能贴在有墙的那一边。早先按随机方向摆，结果污渍挂在半空——
 			# 格中心到格边的距离是 cell/2，但那一侧未必有墙，贴片就悬在空气里发光。
 			var sides: Array = []
-			if gz - 1 < 0 or open[(gz - 1) * 8 + gx] == 0:
+			if data.has_wall_h(gx, gz) and data.door_h(gx, gz) == 0:
 				sides.append(0)   # 北
-			if gz + 1 > 7 or open[(gz + 1) * 8 + gx] == 0:
+			if gz + 1 < 8 and data.has_wall_h(gx, gz + 1) and data.door_h(gx, gz + 1) == 0:
 				sides.append(1)   # 南
-			if gx - 1 < 0 or open[gz * 8 + (gx - 1)] == 0:
+			if data.has_wall_v(gx, gz) and data.door_v(gx, gz) == 0:
 				sides.append(2)   # 西
-			if gx + 1 > 7 or open[gz * 8 + (gx + 1)] == 0:
+			if gx + 1 < 8 and data.has_wall_v(gx + 1, gz) and data.door_v(gx + 1, gz) == 0:
 				sides.append(3)   # 东
 			if sides.is_empty():
 				continue
 			var side: int = sides[rng.randi_range(0, sides.size() - 1)]
-			var hy := rng.randf_range(0.5, 0.9)
-			var x0 := float(gx) * cell - S * 0.5
-			var z0 := float(gz) * cell - S * 0.5
+			q.size = Vector2(w2, rng.randf_range(0.5, 0.78))
+			var hy := 0.13 + q.size.y * 0.5
+			var x0c := float(gx) * cell
+			var z0c := float(gz) * cell
+			lx = clampf(lx, x0c + w2 * 0.5 + 0.25, x0c + cell - w2 * 0.5 - 0.25)
+			lz = clampf(lz, z0c + w2 * 0.5 + 0.25, z0c + cell - w2 * 0.5 - 0.25)
+			var x0 := float(gx) * cell
+			var z0 := float(gz) * cell
 			match side:
 				0:
-					mi.position = Vector3(lx, hy, z0 + 0.03)
+					mi.position = Vector3(lx, hy, z0 + 0.154)
 					mi.rotation = Vector3(0, 0, 0)
 				1:
-					mi.position = Vector3(lx, hy, z0 + cell - 0.03)
+					mi.position = Vector3(lx, hy, z0 + cell - 0.154)
 					mi.rotation = Vector3(0, PI, 0)
 				2:
-					mi.position = Vector3(x0 + 0.03, hy, lz)
+					mi.position = Vector3(x0 + 0.154, hy, lz)
 					mi.rotation = Vector3(0, PI * 0.5, 0)
 				_:
-					mi.position = Vector3(x0 + cell - 0.03, hy, lz)
+					mi.position = Vector3(x0 + cell - 0.154, hy, lz)
 					mi.rotation = Vector3(0, -PI * 0.5, 0)
 		holder.add_child(mi)
 		made += 1
@@ -280,7 +458,7 @@ static func _add_stains(holder: Node3D, data, cell: float, rng: RandomNumberGene
 ##
 ## 贴图直接用水渍那一套，把 albedo 压到近黑——水痕的软边和油迹的软边是一回事，
 ## 区别只在颜色和光泽。车库、仓库这类地方多，纯办公室偶尔一摊，露天层不撒。
-const OIL_IDS := ["Leaking002", "Leaking004", "Leaking006", "Leaking008"]
+const OIL_IDS := ["Leaking001", "Leaking007", "Leaking009", "Leaking014A"]
 
 static func _oil_count(rng: RandomNumberGenerator) -> int:
 	var b := ""
@@ -311,8 +489,8 @@ static func _add_oil(holder: Node3D, data, cell: float, rng: RandomNumberGenerat
 			continue
 		var gx := idx % 8
 		var gz := int(idx / 8)
-		var lx := (float(gx) + rng.randf_range(0.2, 0.8)) * cell - S * 0.5
-		var lz := (float(gz) + rng.randf_range(0.2, 0.8)) * cell - S * 0.5
+		var lx := (float(gx) + rng.randf_range(0.2, 0.8)) * cell
+		var lz := (float(gz) + rng.randf_range(0.2, 0.8)) * cell
 		var tex_id: String = str(OIL_IDS[rng.randi_range(0, OIL_IDS.size() - 1)])
 		var tex := _decal_tex(tex_id)
 		if tex == null:
@@ -355,8 +533,8 @@ static func _add_wet(holder: Node3D, data, cell: float, rng: RandomNumberGenerat
 			continue
 		var gx := idx % 8
 		var gz := int(idx / 8)
-		var lx := (float(gx) + rng.randf_range(0.15, 0.85)) * cell - S * 0.5
-		var lz := (float(gz) + rng.randf_range(0.15, 0.85)) * cell - S * 0.5
+		var lx := (float(gx) + rng.randf_range(0.15, 0.85)) * cell
+		var lz := (float(gz) + rng.randf_range(0.15, 0.85)) * cell
 		var tex_id: String = str(WET_IDS[rng.randi_range(0, WET_IDS.size() - 1)])
 		var tex := _decal_tex(tex_id)
 		if tex == null:
@@ -432,8 +610,8 @@ static func _add_debris(holder: Node3D, data, cell: float, rng: RandomNumberGene
 				fx = 0.05 if rng.randf() < 0.5 else 0.95
 			else:
 				fz = 0.05 if rng.randf() < 0.5 else 0.95
-		var lx := (float(gx) + fx) * cell - S * 0.5
-		var lz := (float(gz) + fz) * cell - S * 0.5
+		var lx := (float(gx) + fx) * cell
+		var lz := (float(gz) + fz) * cell
 		var s := 0.55 + rng.randf() * 1.15
 		var basis := Basis(Vector3.UP, rng.randf() * TAU).scaled(
 			Vector3(s, 0.45 + rng.randf() * 0.9, s))

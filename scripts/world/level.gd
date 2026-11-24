@@ -610,6 +610,8 @@ func _b(role: String) -> Geom.Builder:
 			var wextra := {}
 			if winfo.has("normal_scale"):
 				wextra["normal_scale"] = winfo["normal_scale"]
+			if bool(winfo.get("tint_raw", false)):
+				wextra["tint_raw"] = true
 			b.mat = _pbr(winfo["id"], winfo["tile_meters"], winfo["tint"], wextra)
 		"floor":
 			var finfo := _floor_material_info()
@@ -648,11 +650,14 @@ func _wall_material_info() -> Dictionary:
 		"L974":
 			return {"id": "beige_wall_001", "tile_meters": 2.0, "tint": col}
 		"L0":
-			# L0 黄墙纸（LOOK5）：程序化木屑纸，2 米一循环（4.2 米一面墙 → 2 次，
-			# 3.1 米墙高 → 1.5 次），贴图 x=0 带一条纸卷拼缝。
-			# 旧版用 ambientCG 的霉斑壁纸，2 米一铺把大块霉斑叠成了迷彩；
-			# 新贴图本身已经是单黄，tint 只做极轻的暖化，避免二次上色发橙。
-			return {"id": "l0_wallpaper", "tile_meters": 2.0, "tint": Color(1.00, 0.97, 0.86), "normal_scale": 1.0}
+			# L0 黄墙纸。LOOK5 用的是程序化木屑纸（l0_wallpaper）：底色干净，
+			# 但水痕 0.17、霉斑 0.30 这点强度在 2 米一铺、又被灯盘照亮之后
+			# 基本看不出来，整面墙就是一块平涂的黄，近看像纸板。
+			# 改回真实旧壁纸扫描件 + 偏黄的 tint：底色仍是后室的黄，
+			# 裂纹、剥落和霉斑能撑住近处的细节。1.6 米一循环，
+			# 比原来的 2 米密一档，大块霉斑不会被拉成迷彩。
+			return {"id": "decrepit_wallpaper", "tile_meters": 1.6, "tint": Color(1.00, 0.95, 0.26),
+				"normal_scale": 1.15, "tint_raw": true}
 		"LEX":
 			# 废弃层才用真的破墙纸
 			return {"id": "decrepit_wallpaper", "tile_meters": 2.0, "tint": col}
@@ -1780,8 +1785,8 @@ func extinguish_stagger(from: Vector3, fwd: Vector3, range_d := 3.5) -> void:
 func ext_puff(pos: Vector3, fwd: Vector3) -> void:
 	Mod_place.ext_puff(self, pos, fwd)
 
-func throw_projectile(_player_threw: Node3D, id2: String, th: Dictionary, from: Vector3, dir: Vector3) -> void:
-	Mod_place.throw_projectile(self, _player_threw, id2, th, from, dir)
+func throw_projectile(_player_threw: Node3D, id2: String, th: Dictionary, from: Vector3, dir: Vector3, power := 1.0) -> void:
+	Mod_place.throw_projectile(self, _player_threw, id2, th, from, dir, power)
 
 func _explode(pr: Dictionary) -> void:
 	Mod_place._explode(self, pr)

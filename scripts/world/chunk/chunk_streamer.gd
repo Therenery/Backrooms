@@ -4354,7 +4354,10 @@ func _build_wall_rows(wb: Geom.Builder, tb: Geom.Builder,
 				x2 += 1
 			var minb := Vector3(float(x) * cell, 0, float(z) * cell - WALL_T * 0.5)
 			var maxb := Vector3(float(x2 + 1) * cell, H, float(z) * cell + WALL_T * 0.5)
-			wb.box(minb, maxb, SIDE_FACES)
+			# 自由端倒角，接竖墙的那一端保持直角——L 角两边都倒的话，
+			# 两个倒角面接不上，墙角会露出一个两厘米的洞。
+			_wall_solid(wb, minb, maxb,
+				not _wall_v_at(data, x, z), not _wall_v_at(data, x2 + 1, z), true, true)
 			_trim_h(tb, float(x) * cell, float(x2 + 1) * cell, float(z) * cell, H)
 			x = x2 + 1
 
@@ -4381,18 +4384,95 @@ func _build_wall_cols(wb: Geom.Builder, tb: Geom.Builder,
 				z2 += 1
 			var minb := Vector3(float(x) * cell - WALL_T * 0.5, 0, float(z) * cell)
 			var maxb := Vector3(float(x) * cell + WALL_T * 0.5, H, float(z2 + 1) * cell)
-			wb.box(minb, maxb, SIDE_FACES)
+			_wall_solid(wb, minb, maxb, true, true,
+				not _wall_h_at(data, x, z), not _wall_h_at(data, x, z2 + 1))
 			_trim_v(tb, float(x) * cell, float(z) * cell, float(z2 + 1) * cell, H)
 			z = z2 + 1
 
+## 墙角的倒角宽度。真实墙角的抹灰是有一点圆的，纯 90° 直角在灯下会拉出
+## 一条刀切一样的明暗分界，整面墙看起来像纸板拼的。2.4 厘米够让高光在
+## 转角处铺开一条窄带，又不至于把 30 厘米厚的墙削成一根柱子。
+const WALL_CHAMFER := 0.024
+
+## 这一段墙的某一端有没有竖墙。有就是 L/T 接，不能倒角。
+func _wall_v_at(data, x: int, z: int) -> bool:
+	if x < 0 or x > Grid.CHUNK_CELLS or z < 0 or z >= Grid.CHUNK_CELLS:
+		return true
+	return data.walls_v[x * Grid.CHUNK_CELLS + z] != 0
+
+## 这一段墙的某一端有没有横墙。
+func _wall_h_at(data, x: int, z: int) -> bool:
+	if x < 0 or x >= Grid.CHUNK_CELLS or z < 0 or z > Grid.CHUNK_CELLS:
+		return true
+	return data.walls_h[z * Grid.CHUNK_CELLS + x] != 0
+
+## 一段墙：四面 + 四条竖直棱上的 45° 倒角（顶底面不建，墙顶压在吊顶下面）。
+## chx0/chx1 是 x 两端要不要倒角，chz0/chz1 是 z 两端。横墙给 (ch0, ch1, true, true)，
+## 竖墙给 (true, true, ch0, ch1)——端面那两条棱永远要倒，沿墙方向那两端看接不接墙。
+func _wall_solid(b: Geom.Builder, minb: Vector3, maxb: Vector3,
+		chx0: bool, chx1: bool, chz0: bool, chz1: bool) -> void:
+	var x0 := minb.x
+	var y0 := minb.y
+	var z0 := minb.z
+	var x1 := maxb.x
+	var y1 := maxb.y
+	var z1 := maxb.z
+	var c := WALL_CHAMFER
+	var ax0 := x0 + (c if chx0 else 0.0)
+	var ax1 := x1 - (c if chx1 else 0.0)
+	var az0 := z0 + (c if chz0 else 0.0)
+	var az1 := z1 - (c if chz1 else 0.0)
+	# 四个大面，倒了角的边各缩进一个倒角宽
+	b.quad(Vector3(ax0, y0, z0), Vector3(ax1, y0, z0),
+		Vector3(ax1, y1, z0), Vector3(ax0, y1, z0), Vector3(0, 0, -1))
+	b.quad(Vector3(ax1, y0, z1), Vector3(ax0, y0, z1),
+		Vector3(ax0, y1, z1), Vector3(ax1, y1, z1), Vector3(0, 0, 1))
+	b.quad(Vector3(x0, y0, az1), Vector3(x0, y0, az0),
+		Vector3(x0, y1, az0), Vector3(x0, y1, az1), Vector3(-1, 0, 0))
+	b.quad(Vector3(x1, y0, az0), Vector3(x1, y0, az1),
+		Vector3(x1, y1, az1), Vector3(x1, y1, az0), Vector3(1, 0, 0))
+	# 四条竖直棱的斜面。法线是 45°，光照在转角上会有一条窄窄的过渡，
+	# 而不是从一个面直接跳到另一个面。
+	if chx0 and chz0:
+		b.quad(Vector3(x0, y0, z0 + c), Vector3(x0 + c, y0, z0),
+			Vector3(x0 + c, y1, z0), Vector3(x0, y1, z0 + c),
+			Vector3(-1, 0, -1).normalized())
+	if chx0 and chz1:
+		b.quad(Vector3(x0 + c, y0, z1), Vector3(x0, y0, z1 - c),
+			Vector3(x0, y1, z1 - c), Vector3(x0 + c, y1, z1),
+			Vector3(-1, 0, 1).normalized())
+	if chx1 and chz0:
+		b.quad(Vector3(x1 - c, y0, z0), Vector3(x1, y0, z0 + c),
+			Vector3(x1, y1, z0 + c), Vector3(x1 - c, y1, z0),
+			Vector3(1, 0, -1).normalized())
+	if chx1 and chz1:
+		b.quad(Vector3(x1, y0, z1 - c), Vector3(x1 - c, y0, z1),
+			Vector3(x1 - c, y1, z1), Vector3(x1, y1, z1 - c),
+			Vector3(1, 0, 1).normalized())
+
+## 墙裙压条的高度和厚度。1.05 米是办公空间的常规做法：踢脚线到腰线一段、
+## 腰线到吊顶一段，一整面 33 米长的平墙被切成上下两截，近看才有尺度。
+const RAIL_Y := 1.03
+const RAIL_H := 0.075
+const RAIL_OUT := 0.028
+
 func _trim_h(tb: Geom.Builder, x0: float, x1: float, z: float, H: float) -> void:
 	# 一条踢脚线包住墙的两面（比原来两条薄片省一半顶点）。
-	# 顶角线不建：吊顶 T 型龙骨就在 H-0.035，3.1 米层高下那条线几乎看不见，
-	# 却要占掉每块近一半的 trim 顶点。
 	tb.box(Vector3(x0, 0, z - WALL_T * 0.5 - 0.020), Vector3(x1, 0.12, z + WALL_T * 0.5 + 0.020))
+	# 墙裙压条：一条横贯整面墙的细线，上下各留一点阴影
+	tb.box(Vector3(x0, RAIL_Y, z - WALL_T * 0.5 - RAIL_OUT),
+		Vector3(x1, RAIL_Y + RAIL_H, z + WALL_T * 0.5 + RAIL_OUT))
+	# 顶角线：墙顶和吊顶之间那道 90° 硬缝是"折角太尖"最明显的一处，
+	# 一条 7 厘米的收边把硬缝变成两级台阶，掠射角下不再是一条刀线。
+	tb.box(Vector3(x0, H - 0.07, z - WALL_T * 0.5 - 0.030),
+		Vector3(x1, H, z + WALL_T * 0.5 + 0.030))
 
 func _trim_v(tb: Geom.Builder, x: float, z0: float, z1: float, H: float) -> void:
 	tb.box(Vector3(x - WALL_T * 0.5 - 0.020, 0, z0), Vector3(x + WALL_T * 0.5 + 0.020, 0.12, z1))
+	tb.box(Vector3(x - WALL_T * 0.5 - RAIL_OUT, RAIL_Y, z0),
+		Vector3(x + WALL_T * 0.5 + RAIL_OUT, RAIL_Y + RAIL_H, z1))
+	tb.box(Vector3(x - WALL_T * 0.5 - 0.030, H - 0.07, z0),
+		Vector3(x + WALL_T * 0.5 + 0.030, H, z1))
 
 func _build_door_h(wb: Geom.Builder, tb: Geom.Builder,
 		holder: Node3D, x: int, z: int, style: int, cell: float, H: float) -> void:
@@ -5476,6 +5556,8 @@ func _pbr(info: Dictionary) -> Material:
 		extra["normal_scale"] = info["normal_scale"]
 	if info.has("roughness"):
 		extra["roughness"] = info["roughness"]
+	if bool(info.get("tint_raw", false)):
+		extra["tint_raw"] = true
 	var tint: Color = info.get("tint", Color.WHITE)
 	return Geom.pbr_texture(str(info.get("id", "concrete_slab_wall_02")),
 		float(info.get("tile_meters", 2.0)), tint, extra)
