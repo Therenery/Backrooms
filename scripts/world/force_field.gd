@@ -122,6 +122,37 @@ func _physics_process(delta: float) -> void:
 				if tq.length() > thresh * 0.02:
 					rb.apply_torque(tq)
 
+## 一次性冲击波。爆炸用这个：持续力会把东西一路吹到墙上贴住，
+## 冲击波只该推一下，之后交给摩擦和阻尼。
+##
+## impulse_time 是等效作用时长（秒）。真实冲击波是毫秒级，但按几毫秒
+## 折算出来的初速度根本看不见，取几十毫秒才像样。
+func pulse(impulse_time := 0.06) -> void:
+	if not is_inside_tree():
+		return
+	var bodies := get_tree().get_nodes_in_group(affect_group)
+	if bodies.is_empty():
+		return
+	var origin := global_position
+	var far := max_distance * max_distance
+	for b in bodies:
+		if not (b is RigidBody3D) or not is_instance_valid(b):
+			continue
+		var rb := b as RigidBody3D
+		if rb.global_position.distance_squared_to(origin) > far:
+			continue
+		var v_rel := velocity_at(rb.global_position) - rb.linear_velocity
+		var area := _drag_area(rb, v_rel)
+		var f := force_on(rb.global_position, rb.mass, area, rb.linear_velocity)
+		if f.length_squared() < 0.000001:
+			continue
+		# 冲量打在几何中心而不是重心上：立着的东西会被掀翻，平放的只滑。
+		var arm := Vector3.ZERO
+		if rb.has_method("wind_arm"):
+			arm = rb.call("wind_arm")
+		rb.sleeping = false
+		rb.apply_impulse(f * impulse_time, arm)
+
 ## 介质在某个世界坐标处的流速。玩家、粒子、碎屑想被风吹，调这个。
 func velocity_at(pos: Vector3) -> Vector3:
 	var w := _weight(pos)

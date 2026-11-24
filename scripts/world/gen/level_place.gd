@@ -788,6 +788,18 @@ static func _explode(lv, pr: Dictionary) -> void:
 	var tw = lv.create_tween()
 	tw.tween_property(fl, "light_energy", 0.0, 0.5)
 	tw.tween_callback(fl.queue_free)
+	# 冲击波：附近的东西按质量被推开，1/r 衰减就是爆炸超压的经验曲线。
+	# 一次性脉冲，不是持续力场——否则东西会被一路吹到墙上贴住。
+	var blast := ForceField3D.new()
+	blast.mode = ForceField3D.Mode.RADIAL
+	blast.shape = ForceField3D.Shape.SPHERE
+	blast.extents = Vector3(splash + 1.5, 0.0, 0.0)
+	blast.max_distance = splash + 1.5
+	blast.radial_strength = 90.0
+	lv.add_child(blast)
+	blast.global_position = pos
+	blast.pulse(0.06)
+	blast.queue_free()
 	# 效果
 	for e_raw in lv.get_tree().get_nodes_in_group("damageable"):
 		var e = e_raw
