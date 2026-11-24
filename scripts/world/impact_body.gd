@@ -17,7 +17,7 @@ class_name ImpactBody
 
 ## PhysProps 的查表键。掉落物用物品 id，家具用 shape 名。
 @export var prop_id := ""
-## 迎风面积 m²，力场直接按这个属性名读。
+## 迎风面积 m²。力场直接按这个属性名读；wind_area() 拿不到包围盒时才用它。
 var drag_area := 0.02
 ## 静摩擦系数，力场用它算"推不推得动"的阈值。
 var static_friction := 0.6
@@ -114,6 +114,38 @@ func take_hit(dir: Vector3, v: float, hit_h := 0.14) -> float:
 ## 子类钩子：被撞之后的额外反应（碎玻璃、掉血、喊叫）。默认什么都不做。
 func on_hit(_strength: float) -> void:
 	pass
+
+## 沿世界方向 dir 看过去，这件东西的迎风投影面积 m²。
+##
+## 固定 drag_area 算出来的力跟朝向无关：一张报纸平铺和立着受的风力一样大，
+## 风一吹连躺在桌上的都飞。按包围盒三个面的投影加权才是对的：
+## 正对风向的那一面贡献全部面积，侧着的贡献接近零。
+func wind_area(dir: Vector3) -> float:
+	if _local_box.size.length_squared() < 0.000001:
+		return drag_area
+	var d := dir.normalized()
+	if d.length_squared() < 0.5:
+		return drag_area
+	var ld := (global_transform.basis.inverse() * d).normalized()
+	var s := _local_box.size
+	var area := absf(ld.x) * s.y * s.z + absf(ld.y) * s.x * s.z + absf(ld.z) * s.x * s.y
+	# 薄片贴地时风只能带走贴着地表的那层气流，面积压一截。
+	# 判据用厚度，不用重心高度：立着的保温杯重心也低，但它该吃满面积。
+	var ground_k := 1.0
+	if s.y < 0.06:
+		ground_k = lerpf(0.35, 1.0, s.y / 0.06)
+	return maxf(area * ground_k, 0.00002)
+
+## 风压中心相对重心的力臂（世界坐标）。几何中心和重心不重合时，
+## 风吹在几何中心上就会产生绕重心的力矩：薄板、立着的瓶子会自己转。
+func wind_arm() -> Vector3:
+	if _local_box.size.length_squared() < 0.000001:
+		return Vector3.ZERO
+	var geo := _local_box.get_center()
+	var arm := geo - center_of_mass
+	if arm.length_squared() < 0.000001:
+		return Vector3.ZERO
+	return global_transform.basis * arm
 
 ## 撞出什么声。默认软物；金属、玻璃各自重写。
 func impact_sound() -> String:

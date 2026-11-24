@@ -11,7 +11,8 @@ class_name ForceField3D
 ##          相对速度变小、受力自然衰减。风和水最写实的模型，也是唯一
 ##          需要"迎风面积"的模式。
 ##   ACCEL  直接给加速度，与质量无关。重力、浮力、传送带。
-##   RADIAL 沿径向推或拉，强度随距离衰减。爆炸冲击波、引力井、排斥力场。
+##   RADIAL 沿径向推或拉，强度随距离衰减。radial_power 选指数：
+##          1 是 1/r（爆炸超压的经验衰减），2 是 1/r²（引力井、静电场）。
 ##
 ## 力场自己不碰物理引擎，只算数；_physics_process 统一施加给组内刚体。
 ## 非刚体（玩家、粒子、碎屑）可以自己调 velocity_at() 采样介质流速。
@@ -44,6 +45,9 @@ const GRAVITY := 9.81
 @export var accel := Vector3.ZERO
 ## RADIAL：正数往外推，负数往里吸。
 @export var radial_strength := 0.0
+## RADIAL 的距离衰减指数：1 是 1/r（爆炸超压的经验衰减），2 是 1/r²（引力、静电场）。
+## 近处截断到 0.5 米，免得贴脸时除出天文数字。
+@export var radial_power := 1.0
 
 ## 阵风：在基础流速上叠两条慢正弦，周期错开才不会听出循环。
 ## 幅度是 flow 长度的比例，0 表示恒定流。
@@ -91,7 +95,10 @@ func _physics_process(delta: float) -> void:
 		var rb := b as RigidBody3D
 		if rb.global_position.distance_squared_to(origin) > far:
 			continue
-		var f := force_on(rb.global_position, rb.mass, _drag_area(rb), rb.linear_velocity)
+		# 迎风面积按相对风向算：平铺的报纸和立着受的风力差一个量级
+		var v_rel := velocity_at(rb.global_position) - rb.linear_velocity
+		var area := _drag_area(rb, v_rel)
+		var f := force_on(rb.global_position, rb.mass, area, rb.linear_velocity)
 		var mag := f.length()
 		if mag < 0.000001:
 			continue
@@ -106,6 +113,14 @@ func _physics_process(delta: float) -> void:
 			continue
 		rb.sleeping = false
 		rb.apply_central_force(f)
+		# 风压中心不在重心上就产生力矩：薄板打旋、立着的瓶子被吹倒都靠这个。
+		# 力矩同样要过阈值，否则一根羽毛也会被转醒。
+		if mode == Mode.DRAG and rb.has_method("wind_arm"):
+			var arm: Vector3 = rb.call("wind_arm")
+			if arm.length_squared() > 0.000001:
+				var tq := arm.cross(f)
+				if tq.length() > thresh * 0.02:
+					rb.apply_torque(tq)
 
 ## 介质在某个世界坐标处的流速。玩家、粒子、碎屑想被风吹，调这个。
 func velocity_at(pos: Vector3) -> Vector3:
@@ -148,12 +163,15 @@ func force_on(pos: Vector3, mass: float, area: float, body_vel := Vector3.ZERO) 
 			var dist := d.length()
 			if dist < 0.001:
 				return Vector3.ZERO
-			# 强度按 1/r 衰减：爆炸近处猛、远处几乎没感觉
-			return d / dist * radial_strength * mass * w / maxf(dist, 0.5)
+			# 衰减指数可选：爆炸用 1/r，引力井用 1/r²
+			var atten := 1.0 / pow(maxf(dist, 0.5), maxf(radial_power, 0.0))
+			return d / dist * radial_strength * mass * w * atten
 	return Vector3.ZERO
 
-## 刚体的迎风面积。优先读 drag_area 属性，没有就给个中庸值。
-func _drag_area(b: RigidBody3D) -> float:
+## 刚体的迎风面积。优先按包围盒和相对风向算投影，没有 wind_area() 才退回固定值。
+func _drag_area(b: RigidBody3D, dir := Vector3.ZERO) -> float:
+	if dir.length_squared() > 0.000001 and b.has_method("wind_area"):
+		return float(b.call("wind_area", dir))
 	var v = b.get("drag_area")
 	if v != null:
 		return float(v)
