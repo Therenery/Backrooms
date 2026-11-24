@@ -4,14 +4,16 @@ shader_type canvas_item;
 // 屏幕纹理用 hint_screen_texture，Godot 4 里这是唯一可靠的取法。
 
 uniform sampler2D screen_tex : hint_screen_texture, filter_linear_mipmap;
-uniform float grain = 0.018;
-uniform float vignette = 0.14;
+// 默认全部关闭：这一层只做调色。颗粒/暗角/色差由 apply_grade 按层传入，
+// 需要录像带观感时再打开。
+uniform float grain = 0.0;
+uniform float vignette = 0.02;
 uniform vec3 tint = vec3(1.0);
 uniform float lift = 0.01;
 uniform float saturation = 0.95;
 uniform float contrast = 1.04;
 // 色差：红蓝通道沿水平轴微微错开，模拟镜头色散。0=关，1=满档（位移约 1.3 像素）。
-// 由画质档位经 level.grade["ca"] 传入；低档为 0，极高档为 1。
+// 由画质档位经 level.grade["ca"] 传入；默认关。
 uniform float ca = 0.0;
 
 // 便宜的哈希噪声。用屏幕坐标 + 时间偏移，逐帧变化，看起来像胶片颗粒。

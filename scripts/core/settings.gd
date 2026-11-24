@@ -7,7 +7,8 @@ signal changed(key)
 const CFG_PATH := "user://settings.cfg"
 
 var language := "zh"
-var gamma := 1.0          # 0.6 - 1.7，映射到 Environment.adjustment_brightness
+var gamma := 0.93       # 0.6 - 1.7，映射到 Environment.adjustment_brightness
+## 默认 0.93：比中位稍暗，黄墙不会发白、暗部细节反而更清楚，实测观感最好。
 var sensitivity := 1.0    # 0.2 - 3.0
 var fov := 75.0
 var volume := 0.8
@@ -69,9 +70,9 @@ const ACTIONS := {
 }
 
 var binds := {}  # action -> PackedInt32Array(keycodes)
-## 键位方案版本。v2 起：互动默认右键、背包固定 E。
+## 键位方案版本。v2 起：互动默认右键、背包固定 E；v4 清掉 use_item 上的 F。
 ## 老配置只在版本落后时迁移一次，玩家之后自己改的键不会被反复覆盖。
-const BINDS_VERSION := 2
+const BINDS_VERSION := 4
 var binds_version := BINDS_VERSION
 var _cfg_loaded := false  # 配置文件是否存在且读取成功（区分"故意空绑定"与"配置损坏"）
 
@@ -102,7 +103,7 @@ func load_cfg() -> void:
 		return
 	_cfg_loaded = true
 	language = c.get_value("general", "language", "zh")
-	gamma = c.get_value("general", "gamma", 1.0)
+	gamma = c.get_value("general", "gamma", 0.93)
 	sensitivity = c.get_value("general", "sensitivity", 1.0)
 	fov = c.get_value("general", "fov", 75.0)
 	volume = c.get_value("general", "volume", 0.8)
@@ -140,17 +141,24 @@ func load_cfg() -> void:
 	# 先把存档里的无效键码洗掉，再做方案迁移：迁移逻辑按"数组里有什么键"
 	# 判断，混进无效码会让判断落空。
 	_sanitize_binds()
-	# 键位方案 v2：互动从 E 改到右键，背包固定 E。
+	# 键位方案 v4：互动固定右键、背包固定 E。
 	# 旧版互动默认就是 E，配置里还留着 E 的视为旧方案，一并换成新默认；
 	# 只在版本落后时做一次，玩家之后自己改的键不会被反复覆盖。
+	# 注意：判断条件是"数组里还有 E"，不是版本号等于某个值——v3 时代码
+	# 已经发过一版但用户配置可能停在 3，只比版本号会漏掉这批人。
 	if binds_version < BINDS_VERSION:
 		var inter_arr: PackedInt32Array = binds.get("interact", PackedInt32Array())
 		if inter_arr.has(KEY_E):
 			binds["interact"] = PackedInt32Array([MOUSE_BUTTON_RIGHT])
 		var inv_arr: PackedInt32Array = binds.get("inventory", PackedInt32Array())
-		if (inv_arr.size() == 1 and inv_arr[0] == KEY_TAB) \
+		if inv_arr.is_empty() or (inv_arr.size() == 1 and inv_arr[0] == KEY_TAB) \
 				or (inv_arr.size() == 2 and inv_arr[0] == KEY_E and inv_arr[1] == KEY_TAB):
 			binds["inventory"] = PackedInt32Array([KEY_E])
+		# 使用物品由鼠标左键直接监听，不占可绑定键。老配置里 use_item 上的
+		# F 和切手撞键，清掉；玩家自己绑到别的键就不动。
+		var use_arr: PackedInt32Array = binds.get("use_item", PackedInt32Array())
+		if use_arr.size() == 1 and use_arr[0] == KEY_F:
+			binds["use_item"] = PackedInt32Array()
 		binds_version = BINDS_VERSION
 	L.set_language(language)
 	apply_window()

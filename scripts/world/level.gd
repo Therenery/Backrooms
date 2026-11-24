@@ -650,14 +650,13 @@ func _wall_material_info() -> Dictionary:
 		"L974":
 			return {"id": "beige_wall_001", "tile_meters": 2.0, "tint": col}
 		"L0":
-			# L0 黄墙纸。LOOK5 用的是程序化木屑纸（l0_wallpaper）：底色干净，
-			# 但水痕 0.17、霉斑 0.30 这点强度在 2 米一铺、又被灯盘照亮之后
-			# 基本看不出来，整面墙就是一块平涂的黄，近看像纸板。
-			# 改回真实旧壁纸扫描件 + 偏黄的 tint：底色仍是后室的黄，
-			# 裂纹、剥落和霉斑能撑住近处的细节。1.6 米一循环，
-			# 比原来的 2 米密一档，大块霉斑不会被拉成迷彩。
-			return {"id": "decrepit_wallpaper", "tile_meters": 1.6, "tint": Color(1.00, 0.95, 0.26),
-				"normal_scale": 1.15, "tint_raw": true}
+			# L0 黄墙纸。官网对 Level 0 的描写只有"病态的黄色墙纸 + 发霉地毯"，
+			# 没有花纹——原图就是淡黄底 + 一层极细的竖条纹。
+			# 之前用的 decrepit_wallpaper 是剥落旧壁纸扫描件，染黄之后竖纹变成
+			# 一道道深沟，远看像树皮。这里换回带细竖纹的黄色墙纸，
+			# 1.2 米一循环，条纹密度接近原图。
+			return {"id": "yellow_wallpaper", "tile_meters": 1.2, "tint": Color(1.00, 0.99, 0.94),
+				"normal_scale": 0.8}
 		"LEX":
 			# 废弃层才用真的破墙纸
 			return {"id": "decrepit_wallpaper", "tile_meters": 2.0, "tint": col}

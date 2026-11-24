@@ -67,14 +67,22 @@ const MODEL_MAP := {
 	"super_almond": "prop_thermos",
 	"thermos": "prop_thermos",
 	"thermos_almond": "prop_thermos",
-	# 瓶罐类：拿在手里是透明 PET 瓶 / 玻璃酒瓶 / 锈铁罐，不再是纯色圆柱。
-	"water_bottle": "plastic_bottle_gallon",
-	"bottle_empty": "plastic_bottle_gallon",
+	# 瓶罐类：拿在手里是透明 PET 瓶 / 玻璃酒瓶 / 易拉罐，不再是纯色圆柱。
+	# 2026-11-24 换成 Sketchfab 的透明塑料水瓶，不再借用保温杯。
+	"water_bottle": "sf_water_bottle",
+	"bottle_empty": "sf_water_bottle",
 	"alcohol": "wine_bottles_01",
 	"lucky_soy": "wine_bottles_01",
-	"can_empty": "can_rusted",
+	"can_empty": "sf_soda_can",
 	"ration": "russian_food_cans_01",
-	"bandage": "blend_tape",
+	"bandage": "sf_bandage",
+	# ---- 2026-11-24 接入的 Sketchfab 道具（CC-BY 4.0，署名见 CREDITS.md）----
+	"house_keys": "sf_keys",
+	"level_key": "sf_keys",
+	"radio": "sf_walkie",
+	"glowstick": "sf_glowstick",
+	"tablet": "sf_tablet",
+	"backpack": "sf_backpack",
 }
 
 ## 真模型的原始朝向和程序化网格不一定一致，这里把它们的长轴掰到同一套约定上：
@@ -86,6 +94,10 @@ const MODEL_ROT := {
 	"axe": Vector3(0.0, 90.0, 0.0),
 	# 活页本合上那本平躺、封面朝 +Y，绕 X 转 90 度把封面立起来对着镜头。
 	"blend_notebook": Vector3(90.0, 0.0, 0.0),
+	# 钥匙串原始平摊在 XZ 平面（面朝 +Y），立起来让钥匙面朝镜头。
+	"sf_keys": Vector3(90.0, 0.0, 0.0),
+	# 平板原始平放、屏幕朝 +Y，同样立起来正对镜头。
+	"sf_tablet": Vector3(90.0, 0.0, 0.0),
 }
 
 ## 有些 glTF 把好几个变体摆在一起：行李箱是两只并排（x 差 0.9 米），
@@ -1020,12 +1032,7 @@ static func _battery_mesh() -> ArrayMesh:
 static func _junk_mesh(kind: String) -> Mesh:
 	match kind:
 		"paper":
-			var s := SphereMesh.new()
-			s.radius = 0.045
-			s.height = 0.09
-			s.radial_segments = 8
-			s.rings = 4
-			return s
+			return _paper_ball_mesh()
 		"can":
 			var c := CylinderMesh.new()
 			c.top_radius = 0.033
@@ -1035,13 +1042,7 @@ static func _junk_mesh(kind: String) -> Mesh:
 			c.rings = 1
 			return c
 		"bottle":
-			var b := CylinderMesh.new()
-			b.top_radius = 0.030
-			b.bottom_radius = 0.038
-			b.height = 0.24
-			b.radial_segments = 10
-			b.rings = 1
-			return b
+			return _junk_bottle_mesh()
 		"news":
 			var n := BoxMesh.new()
 			n.size = Vector3(0.30, 0.008, 0.22)
@@ -1056,6 +1057,74 @@ static func _junk_mesh(kind: String) -> Mesh:
 			return t
 	var box := BoxMesh.new()
 	return box
+
+## 纸团：一个被揉皱的球。
+##
+## 原来的 8 段低模球 + 纯色材质在暗走廊里就是一颗黑多面体，用户一眼认出"几何体"。
+## 这里把球面细分到 24×12，再用三层确定性噪声推顶点：大褶、小褶、折痕沟。
+## 噪声全部按物体局部坐标算，同一份 mesh 每次启动完全一样（MultiMesh 逐实例
+## 只能共享一份网格，所以褶皱靠几何，不靠每件单独变形）。
+static func _paper_ball_mesh() -> ArrayMesh:
+	var src := SphereMesh.new()
+	src.radius = 0.046
+	src.height = 0.092
+	src.radial_segments = 24
+	src.rings = 12
+	var arr := src.get_mesh_arrays()
+	var verts: PackedVector3Array = (arr[Mesh.ARRAY_VERTEX] as PackedVector3Array).duplicate()
+	var uvs: PackedVector2Array = arr[Mesh.ARRAY_TEX_UV]
+	var idx: PackedInt32Array = arr[Mesh.ARRAY_INDEX]
+	var big := FastNoiseLite.new()
+	big.seed = 17
+	big.frequency = 5.0
+	var small := FastNoiseLite.new()
+	small.seed = 29
+	small.frequency = 14.0
+	var crease := FastNoiseLite.new()
+	crease.seed = 41
+	crease.frequency = 9.0
+	for i in range(verts.size()):
+		var dir := verts[i].normalized()
+		# 噪声输入用方向而不是位置：球面上不会因为顶点疏密产生采样差
+		var k := 1.0
+		k += 0.15 * big.get_noise_3dv(dir)
+		k += 0.06 * small.get_noise_3dv(dir)
+		# 折痕：噪声等值面附近压出一道沟，模拟纸被折叠后的硬棱
+		var c := absf(crease.get_noise_3dv(dir))
+		k -= 0.13 * pow(maxf(0.0, 1.0 - c * 2.2), 2.0)
+		verts[i] = dir * (0.046 * clampf(k, 0.70, 1.32))
+	# 位移之后原法线全错，用 SurfaceTool 重建。顶点会被复制展开，面数不变。
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for i in idx:
+		st.set_uv(uvs[i])
+		st.add_vertex(verts[i])
+	st.generate_normals()
+	return st.commit()
+
+## 地上的空玻璃瓶：24cm 高的旧瓶子，瓶身、肩、颈、口四段。
+##
+## 原来是一根 10 段圆柱，躺在地上就是一个深色胶囊。16 段圆周 + 收肩收口之后，
+## 轮廓在暗处也能看出是瓶子；材质换成半透明脏玻璃（见 _junk_mat）。
+static func _junk_bottle_mesh() -> ArrayMesh:
+	var h := 0.24
+	var r := 0.037
+	var y0 := -h * 0.5
+	var body_h := h * 0.60
+	var sh_h := h * 0.20
+	var neck_h := h * 0.14
+	var lip_h := h - body_h - sh_h - neck_h
+	var parts := [
+		[_cyl(r, r * 1.02, body_h, 16), y0 + body_h * 0.5],
+		[_cyl(r * 0.40, r, sh_h, 16), y0 + body_h + sh_h * 0.5],
+		[_cyl(r * 0.36, r * 0.40, neck_h, 14), y0 + body_h + sh_h + neck_h * 0.5],
+		[_cyl(r * 0.42, r * 0.40, lip_h, 14), y0 + h - lip_h * 0.5],
+	]
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for p in parts:
+		st.append_from(p[0], 0, Transform3D(Basis.IDENTITY, Vector3(0, p[1], 0)))
+	return st.commit()
 
 ## 一部分杂物原本全退回同一个 0.20×0.14×0.20 的方块，十八件东西拿在手里
 ## 长得一模一样，玩家只看得见"一坨方块"。这里按 id 给几种常见轮廓：
@@ -1298,6 +1367,10 @@ static func _build_mat(id: String) -> StandardMaterial3D:
 ## 地面杂物的材质。反照率按"落在这层地上的垃圾"调，不按新纸调：
 ## 第一版用了近白色，L1 那种几乎全黑的仓库里每一件都亮成一个白点，像贴上去的贴纸。
 static func _junk_mat(kind: String, col: Color) -> StandardMaterial3D:
+	# 纸团走真纸张材质：l0_paper 自带纤维和泛黄，tile 压到 12cm
+	# （纸团直径 9cm），暗处是一团有纹理的灰白，不再是一颗黑球。
+	if kind == "paper":
+		return Geom.paper_material(Color(0.72, 0.69, 0.62), 0.12)
 	var m := StandardMaterial3D.new()
 	# 地上的东西都是旧的、脏的。反照率统一压两成：定义色是"这东西本来什么颜色"，
 	# 撒在暗走廊里还按原色算，纸团会亮成一块白点，像有人往地上丢了个灯泡。
@@ -1307,8 +1380,14 @@ static func _junk_mat(kind: String, col: Color) -> StandardMaterial3D:
 			m.metallic = 0.55
 			m.roughness = 0.58
 		"bottle":
-			# 脏玻璃：太光滑会在地上拉出一条刺眼的高光条
-			m.roughness = 0.44
+			# 脏玻璃：瓶身半透明，能透出后面的地面；粗糙度压到 0.10 才有玻璃高光。
+			# 原来的深绿纯色（约 0.09,0.17,0.09）在暗处就是一根黑棒子。
+			m.albedo_color = Color(0.44, 0.54, 0.46, 0.62)
+			m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+			m.cull_mode = BaseMaterial3D.CULL_DISABLED
+			m.roughness = 0.10
+			m.metallic = 0.0
+			m.metallic_specular = 0.95
 		"news":
 			m.roughness = 0.96
 		"butt":

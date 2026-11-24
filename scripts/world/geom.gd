@@ -1293,6 +1293,14 @@ static func pbr_texture(id: String, tile_meters := 2.0, tint := Color.WHITE, ext
 		"ceiling", "ceiling_mineral", "ceiling_office": tex_id = "ceiling_interior"
 		"metal", "green_metal_rust": tex_id = "green_metal_rust"
 		"wood": tex_id = "wood_floor"
+		# ---- 2026-11 补的材质族：塑料 / 纸板 / 橡胶 / 陶瓷 / 帆布 / 砌块 ----
+		"plastic", "pvc", "vinyl", "bucket", "jerrycan": tex_id = "weathered_pvc_tank"
+		"cardboard", "carton", "card_box", "cardboard_box": tex_id = "cardboard_001"
+		"rubber", "tyre", "tire", "cable", "hose": tex_id = "rubber_tiles"
+		"ceramic", "porcelain", "enamel", "sink", "toilet", "urinal", "mug": tex_id = "porcelain_001"
+		"canvas", "hessian", "burlap", "sack", "sandbag": tex_id = "hessian_380"
+		"brick", "brick_wall": tex_id = "brick_wall_001"
+		"block", "cinder_block", "concrete_block", "hollow_block": tex_id = "ribbed_block_wall"
 
 	# 照片贴图自带亮度，直接乘深色定义色会把图案压成一片死色，这里先做色相保留的提亮。
 	# tint_raw 跳过这一步：要的是"把灰墙染成后室那种黄"，提亮会把饱和度又拉回去，
@@ -1389,7 +1397,16 @@ static func pbr(kind: String, base: Color, seed := 1, uv := 0.0) -> Material:
 		"brick_patch": "concrete_slab_wall_02",
 		"painted_concrete": "beige_wall_001",
 		"metal": "green_metal_rust",
-		"green_metal_rust": "green_metal_rust"
+		"green_metal_rust": "green_metal_rust",
+		# ---- 2026-11 补的材质族 ----
+		"brick": "brick_wall_001",
+		"brick_wall": "brick_wall_001",
+		"concrete_block": "ribbed_block_wall",
+		"plastic": "weathered_pvc_tank",
+		"cardboard": "cardboard_001",
+		"rubber": "rubber_tiles",
+		"ceramic": "porcelain_001",
+		"canvas": "hessian_380"
 	}
 
 	if pbr_map.has(kind):
@@ -1472,10 +1489,72 @@ static func tex_tint(col: Color) -> Color:
 	return c.lerp(Color(1, 1, 1), 0.15)
 
 ## 纯色材质（管道、家具等小物件）
+## 材质族：按 key 里的词猜这件东西是什么做的，返回 PBR 贴图 id。
+##
+## 纯色在近景里一眼假——垃圾桶和旁边的水泥墙一样平，没有划痕、没有锈点、
+## 没有织纹。这里把 plain_material 的调用点统一接到真贴图上，调用方不用改。
+## 顺序有讲究：rust 必须在 metal 前面，否则"rusty_metal"会先命中金属。
+const _MAT_FAMILY := [
+	# 身体和皮肤要排在金属前面："playerbody"、"avatarhead" 里没有 metal，
+	# 但会被兜底规则抓成金属板，第一人称的手臂就成了一块黑铁。
+	["head", "fabric_leather_01"], ["skin", "fabric_leather_01"],
+	["hand", "fabric_leather_01"], ["face", "fabric_leather_01"],
+	["body", "denim_fabric"], ["avatar", "denim_fabric"], ["cloth_body", "denim_fabric"],
+	# 2026-11 补的材质族。这一组必须排在 metal / wood 前面：
+	# "cardboard" 含 "board"（否则先命中木板），"cabletray" 含 "cable"（否则先命中橡胶）。
+	["cabletray", "metal_plate"], ["cable_tray", "metal_plate"],
+	["plastic", "weathered_pvc_tank"], ["pvc", "weathered_pvc_tank"],
+	["vinyl", "weathered_pvc_tank"], ["bucket", "weathered_pvc_tank"],
+	["jerrycan", "weathered_pvc_tank"],
+	["cardboard", "cardboard_001"], ["carton", "cardboard_001"],
+	["card_box", "cardboard_001"], ["cardboard_box", "cardboard_001"],
+	["rubber", "rubber_tiles"], ["tyre", "rubber_tiles"], ["tire", "rubber_tiles"],
+	["cable", "rubber_tiles"], ["hose", "rubber_tiles"],
+	["ceramic", "porcelain_001"], ["porcelain", "porcelain_001"],
+	["enamel", "porcelain_001"], ["sink", "porcelain_001"],
+	["toilet", "porcelain_001"], ["urinal", "porcelain_001"], ["mug", "porcelain_001"],
+	["brick", "brick_wall_001"],
+	["cinder", "ribbed_block_wall"], ["concrete_block", "ribbed_block_wall"],
+	["hollow_block", "ribbed_block_wall"], ["masonry", "ribbed_block_wall"],
+	["block", "ribbed_block_wall"],
+	["rust", "metal_grate_rusty"],
+	["steel", "metal_plate"], ["iron", "metal_plate"], ["metal", "metal_plate"],
+	["pipe", "metal_plate"], ["duct", "metal_plate"], ["rail", "metal_plate"],
+	["hinge", "metal_plate"], ["bolt", "metal_plate"], ["screw", "metal_plate"],
+	["locker", "metal_plate"], ["cabinet", "metal_plate"], ["rack", "metal_plate"],
+	["shelf", "metal_plate"], ["bin", "metal_plate"], ["pole", "metal_plate"],
+	["frame", "metal_plate"], ["plate", "metal_plate"], ["panel", "metal_plate"],
+	["tower", "metal_plate"], ["vending", "metal_plate"], ["outlet", "metal_plate"],
+	["wood", "oak_wood_planks"], ["plank", "oak_wood_planks"], ["crate", "oak_wood_planks"],
+	["board", "oak_wood_planks"], ["desk", "oak_wood_planks"], ["table", "oak_wood_planks"],
+	["fence", "oak_wood_planks"], ["tree", "oak_wood_planks"], ["tom_", "oak_wood_planks"],
+	["cloth", "denim_fabric"], ["fabric", "denim_fabric"], ["canvas", "hessian_380"],
+	["tarp", "hessian_380"], ["tent", "hessian_380"], ["sack", "hessian_380"],
+	["sandbag", "hessian_380"], ["burlap", "hessian_380"],
+	["bag", "fabric_leather_01"], ["leather", "fabric_leather_01"],
+	["suitcase", "fabric_leather_01"], ["wallet", "fabric_leather_01"],
+	["door", "painted_metal_shutter"], ["paint", "painted_metal_shutter"],
+	["shutter", "painted_metal_shutter"], ["trim", "painted_metal_shutter"],
+]
+
+static func family_for(key: String) -> String:
+	var k := key.to_lower()
+	for pair in _MAT_FAMILY:
+		if k.contains(pair[0]):
+			return pair[1]
+	return "metal_plate"
+
 static func plain_material(key: String, col: Color, rough := 0.9, emissive_e := 0.0) -> StandardMaterial3D:
 	var k := "plain:" + key
 	if _mat_cache.has(k):
 		return _mat_cache[k]
+	# 自发光件（灯管、指示灯、招牌）保持纯色：它们本来就是一块发光的色，
+	# 套贴图只会把光斑弄脏。其余一律走真贴图。
+	if emissive_e <= 0.0:
+		var pm := pbr_texture(family_for(key), 1.2, col, {"roughness": rough})
+		if pm != null:
+			_mat_cache[k] = pm
+			return pm
 	var m := StandardMaterial3D.new()
 	m.albedo_color = col
 	m.roughness = rough

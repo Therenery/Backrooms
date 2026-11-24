@@ -64,6 +64,10 @@ project/assembly_name="The Backrooms"
 
 theme/custom="res://assets/default_theme.tres"
 
+[physics]
+
+3d/physics_engine="Jolt Physics"
+
 [rendering]
 
 lights_and_shadows/positional_shadow/soft_shadow_filter_quality=3

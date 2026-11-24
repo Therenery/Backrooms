@@ -18,9 +18,6 @@ const HAND_GAP := 10.0
 ## 准星下方的蓄力条
 const CHARGE_PX := 72.0
 const CHARGE_H := 4.0
-## 右下角的负重条：一条细线，长度 = 全身质量 / CARRY_REF_KG
-const WEIGHT_PX := 160.0
-const WEIGHT_H := 6.0
 
 # 状态条已经全部移除：血量/体力/饥饿/理智不再用条形和数字显示，
 # 改成画面边缘的晕影、呼吸压暗、颗粒和心跳节奏（见 _build_body_fx / _update_body_fx）。
@@ -39,16 +36,6 @@ var hand_hints := []
 ## 准星下方的蓄力条：右键蓄力投掷时显示，平时完全隐藏
 var charge_bar: Control
 var charge_fill: ColorRect
-## 右下角负重条：只有一条 160x6 的细线，不显示数字。
-var weight_bar: Control
-var weight_fill: ColorRect
-var weight_tag: Label
-var _weight_sig := ""
-## 负重条的满格参考值（kg）。45kg 差不多是背满双包再拖一个箱子的量，
-## 条走到头就是"再拿一件就走不动了"。
-const CARRY_REF_KG := 45.0
-## 与 player.gd 的 FREE_MASS 对齐：超过这个数条子变锈色，提示开始减速。
-const CARRY_FREE_KG := 8.0
 var cross: Control
 ## 准星外圈的四个取景角：瞄到可交互物时点亮，给"现在能按"的即时反馈
 var cross_hint: Control
@@ -74,14 +61,6 @@ var press_lbl: Label
 var level_def := {}
 var debug_lbl: Label
 var loading_lbl: Label
-
-# ---- 目标行（常驻的一行小字，告诉玩家这一层该干什么）----
-var goal_lbl: Label
-var _goal_base := ""          # 本层的基础目标文案
-var _goal_near := false       # 当前是否处于"切出点就在附近"的提示态
-var _goal_tick := 0.0
-const GOAL_NEAR_M := 8.0      # 进入这个距离就换成"走进去"
-const GOAL_SIGNAL_M := 16.0   # 切出点定位音的可闻半径，与 noclip.gd 一致
 
 # ---- 拾取提示（屏幕下方，可叠几行，2 秒淡出）----
 var pickup_box: VBoxContainer
@@ -234,9 +213,7 @@ func _ready() -> void:
 	# 身体反馈叠层：血量/体力/饥饿的画面表达（没有任何数值条）
 	_build_body_fx()
 	_build_charge_bar()
-	_build_weight_bar()
 	_build_hand_hints()
-	_build_goal()
 	_build_pickup_toasts()
 	_build_breath()
 	_ensure_flash_fx()
@@ -486,60 +463,6 @@ func _build_charge_bar() -> void:
 	charge_bar.add_child(charge_fill)
 	_place_center(charge_bar, 0.5, 0.5, 0.0, 26.0, "ChargeHolder")
 
-## 右下角的负重条：一条 160x6 的细线 + 一行 kg 读数。
-## 单独一个函数，和准星下的蓄力条互不影响。
-func _build_weight_bar() -> void:
-	if weight_bar != null and is_instance_valid(weight_bar):
-		return
-	weight_bar = Control.new()
-	weight_bar.name = "WeightBar"
-	weight_bar.custom_minimum_size = Vector2(WEIGHT_PX, WEIGHT_H)
-	weight_bar.size = Vector2(WEIGHT_PX, WEIGHT_H)
-	weight_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var track := ColorRect.new()
-	track.name = "Track"
-	var track_col := MenuStyle.INK_SOFT
-	# 0.65 时压在黄地毯上几乎看不见，只看到一条比地面稍暗的线。
-	# 0.88 保证在任何亮背景上都读得出条子的起止位置。
-	track_col.a = 0.88
-	track.color = track_col
-	track.set_anchors_preset(Control.PRESET_FULL_RECT)
-	track.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	weight_bar.add_child(track)
-	weight_fill = ColorRect.new()
-	weight_fill.name = "Fill"
-	weight_fill.color = MenuStyle.GOLD_DIM
-	weight_fill.size = Vector2(0, WEIGHT_H)
-	weight_fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	weight_bar.add_child(weight_fill)
-	# 条上方一行读数，像监视器上的通道标签。
-	# 必须带黑色描边：这行字直接压在场景上，浅色地毯或白墙前面
-	# 无描边的 9px 红字完全读不出来。
-	var tag := Label.new()
-	tag.name = "Tag"
-	tag.text = "LOAD"
-	tag.set_anchors_preset(Control.PRESET_TOP_LEFT)
-	tag.offset_top = -15.0
-	tag.offset_right = 90.0
-	tag.offset_bottom = 0.0
-	tag.add_theme_font_size_override("font_size", 10)
-	tag.add_theme_constant_override("outline_size", 2)
-	tag.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
-	tag.add_theme_color_override("font_color", Color(MenuStyle.SIGNAL_DIM.r, MenuStyle.SIGNAL_DIM.g, MenuStyle.SIGNAL_DIM.b, 0.95))
-	var mono := MenuStyle.text_font()
-	if mono != null:
-		tag.add_theme_font_override("font", mono)
-	tag.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	weight_bar.add_child(tag)
-	weight_tag = tag
-	# 右下角要给取景层的电量格让位：条整体上移到距底 50px
-	_place_center(weight_bar, 1.0, 1.0,
-		-(24.0 + WEIGHT_PX * 0.5), -(50.0 + WEIGHT_H * 0.5), "WeightHolder")
-	# 压在黑屏过渡之下，切层黑幕时不会被这条细线透出来
-	var holder := get_node_or_null("WeightHolder")
-	if holder != null and fade != null and fade.get_parent() == self:
-		move_child(holder, fade.get_index())
-
 func _build() -> void:
 	# 准星（屏幕正中）
 	cross = Control.new()
@@ -684,32 +607,6 @@ func refresh_status() -> void:
 		press_lbl.visible = pr > 0
 		press_lbl.text = ("⬤ " + L.t("hud_presses") + ": " + str(pr)) if pr > 0 else ""
 	refresh_hotbar_if_needed(p)
-	_refresh_weight(p)
-
-## 负重条：全身质量（kg）/ 45kg 参考上限。8kg 以内条子是金色、不减速；
-## 超了变锈色，同时跑速和冲刺消耗都开始吃惩罚。空手时显示 0.0 KG。
-func _refresh_weight(p) -> void:
-	if weight_bar == null or not is_instance_valid(weight_bar):
-		return
-	if p is Dictionary or p == null or not p.has_method("carry_mass"):
-		weight_bar.visible = false
-		return
-	var kg: float = p.carry_mass()
-	var ratio := clampf(kg / CARRY_REF_KG, 0.0, 1.0)
-	weight_bar.visible = true
-	var sig := "%.1f" % kg
-	if sig == _weight_sig:
-		return
-	_weight_sig = sig
-	var over := kg > CARRY_FREE_KG
-	weight_fill.size = Vector2(WEIGHT_PX * ratio, WEIGHT_H)
-	weight_fill.color = MenuStyle.GHOST_RUST if over else MenuStyle.GOLD_DIM
-	if weight_tag != null and is_instance_valid(weight_tag):
-		weight_tag.text = "%.1f KG" % kg
-		var dim := Color(MenuStyle.SIGNAL_DIM.r, MenuStyle.SIGNAL_DIM.g,
-			MenuStyle.SIGNAL_DIM.b, 0.85)
-		weight_tag.add_theme_color_override("font_color",
-			Color(0.88, 0.46, 0.30, 0.95) if over else dim)
 
 ## 生成一张「边缘暗、中间透明」的径向渐变，用来当晕影。
 ## 只在启动时算一次 256x256，之后靠 modulate 改颜色和透明度。
@@ -817,34 +714,6 @@ func _build_vhs() -> void:
 	if fade != null and fade.get_parent() == self:
 		move_child(vhs, fade.get_index())
 
-## 目标行：左上角一行小字，说明这一层该往哪走。
-##
-## 只做一件事——让玩家知道该干什么。所以字号小、透明度低、不带图标，
-## 不和准星、快捷栏、层级标题卡抢注意力；靠近切出点时它自己换一句话。
-func _build_goal() -> void:
-	if goal_lbl != null and is_instance_valid(goal_lbl):
-		return
-	goal_lbl = get_node_or_null("GoalLbl") as Label
-	if goal_lbl == null:
-		goal_lbl = Label.new()
-		goal_lbl.name = "GoalLbl"
-		add_child(goal_lbl)
-	goal_lbl.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
-	goal_lbl.offset_left = 18.0
-	# 让开取景层左上角的 REC + 时间码（那行占 16~34px），目标行从 40 起
-	goal_lbl.offset_top = 40.0
-	goal_lbl.offset_right = 18.0 + 620.0
-	goal_lbl.offset_bottom = 40.0 + 20.0
-	goal_lbl.add_theme_font_size_override("font_size", 14)
-	goal_lbl.add_theme_color_override("font_color", Color(0.97, 0.99, 0.96, 0.92))
-	goal_lbl.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.95))
-	goal_lbl.add_theme_constant_override("outline_size", 2)
-	goal_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	goal_lbl.text = ""
-	# 调试信息原来也在 (10,10)，目标行占了这块，往下让开
-	if debug_lbl != null:
-		debug_lbl.position = Vector2(10, 66)
-
 ## 拾取提示容器：底部正中、快捷栏上方。新的一行接在下面，最多留 4 行。
 func _build_pickup_toasts() -> void:
 	if pickup_box != null and is_instance_valid(pickup_box):
@@ -898,21 +767,6 @@ func pickup_toast(item_name: String, n: int) -> void:
 		if is_instance_valid(l):
 			l.queue_free()
 			_pickup_lines = maxi(0, _pickup_lines - 1))
-
-## 换层后重新取一遍目标文案。首进某层时先亮一点，几秒后落到常驻的暗度。
-func set_goal_for_level(id: String) -> void:
-	_goal_base = L.t("goal_" + id)
-	if _goal_base == "goal_" + id:
-		# L.t 查不到 key 会原样返回 key，说明这一层没写专属目标
-		_goal_base = L.t("goal_default")
-	_goal_near = false
-	if goal_lbl == null:
-		return
-	goal_lbl.text = "▸ " + _goal_base
-	goal_lbl.modulate.a = 1.0
-	var tw := create_tween()
-	tw.tween_interval(5.0)
-	tw.tween_property(goal_lbl, "modulate:a", 0.62, 2.5)
 
 ## 每帧把血量/体力/饥饿翻译成画面变化。
 ## 这里刻意不给任何数字：玩家只能「感觉到」状态变差。
@@ -1087,7 +941,6 @@ func show_level_title(id: String) -> void:
 	grain.visible = level_def.get("toon", false)
 	# 换层时把上一层的行进百分比清掉。原来它一直挂着，切层后还能看到旧数字。
 	clear_travel_hint()
-	set_goal_for_level(id)
 
 func travel_hint(prog: float, cue: String) -> void:
 	if travel_lbl == null:
@@ -1104,46 +957,11 @@ func clear_travel_hint() -> void:
 	if travel_lbl != null:
 		travel_lbl.text = ""
 
-## 每 0.25 秒看一次最近的切出点：8 米内把目标行换成"就在附近"。
-## 用 8 / 9.5 两个距离做迟滞，站在边界上时文案不会来回闪。
-func _tick_goal_hint(delta: float) -> void:
-	if goal_lbl == null or _goal_base == "":
-		return
-	_goal_tick -= delta
-	if _goal_tick > 0.0:
-		return
-	_goal_tick = 0.25
-	var p = get_tree().get_first_node_in_group("player")
-	var lvl = get_tree().get_first_node_in_group("level")
-	if p == null or lvl == null or not lvl.has_method("nearest_tear"):
-		return
-	var t = lvl.nearest_tear(p.global_position)
-	var d := 1e9
-	if t != null and is_instance_valid(t):
-		d = p.global_position.distance_to(t.global_position)
-	# 16 米内显示信号强度，8 米内换成明确的"走进去"；两段都带迟滞。
-	if d <= GOAL_NEAR_M:
-		var near_text := "▸ " + L.t("goal_near_tear")
-		if goal_lbl.text != near_text:
-			goal_lbl.text = near_text
-		goal_lbl.modulate.a = 1.0
-		_goal_near = true
-	elif d <= GOAL_SIGNAL_M:
-		var pct := int(clampf((1.0 - d / GOAL_SIGNAL_M) * 100.0, 0.0, 100.0))
-		goal_lbl.text = "▸ " + L.tf("goal_signal", [pct])
-		goal_lbl.modulate.a = 0.86
-		_goal_near = true
-	elif _goal_near and d > GOAL_SIGNAL_M + 1.5:
-		_goal_near = false
-		goal_lbl.text = "▸ " + _goal_base
-		goal_lbl.modulate.a = 0.62
-
 var _t := 0.0
 func _process(delta: float) -> void:
 	_t += delta
 	refresh_status()
 	_update_body_fx(delta)
-	_tick_goal_hint(delta)
 	# 蓄力投掷进度条：只有玩家在蓄力时才出现
 	if charge_bar != null:
 		var pl = get_tree().get_first_node_in_group("player")

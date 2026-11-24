@@ -38,10 +38,10 @@ var knocked := false
 var moved := false
 ## 静置时的高度（底面到顶面）。
 var rest_y := 0.07
-## 当前姿态下物品的最高点（刚体局部），随姿态变化重算。
-var top_y := 0.07
+## 原点以上到顶面的距离（刚体原点在几何中心，所以是半高）。
+var top_y := 0.035
 
-## mesh 在刚体局部、底面贴 y=0 的包围盒。刚体旋转后按它重算 top_y。
+## mesh 在刚体局部、**以原点为中心**的包围盒。刚体旋转后按它重算 top_y。
 var _local_box := AABB()
 var _home := Vector3.ZERO
 var _has_home := false
@@ -72,11 +72,16 @@ func _on_touch(_body: Node3D) -> void:
 	pass
 
 ## 按包围盒配质量、重心、碰撞盒、感知区。子类建好 mesh 后调一次。
-## box 是 mesh 在刚体局部空间的 AABB（原点已经挪到底面中心）。
+## box 是 mesh 在刚体局部空间的 AABB，**原点在几何中心**。
+##
+## 原点必须在中心，不能放在底面：刚体绕原点转，原点在底面时碰撞盒整体
+## 偏在原点上方，物品一被碰歪，盒子的一角就沉进地板，求解器每帧把它顶
+## 出来，东西就在原地无规则地转、跳。原点居中之后，盒子怎么转都是绕
+## 自己的中心，接触面稳定。
 func setup_body(box: AABB) -> void:
 	_local_box = box
 	rest_y = box.size.y
-	top_y = box.size.y
+	top_y = box.size.y * 0.5
 	var props := PhysProps.of(prop_id)
 	mass = maxf(float(props[0]), 0.002)
 	drag_area = float(props[1])
@@ -93,10 +98,11 @@ func setup_body(box: AABB) -> void:
 	# 阻尼压得比较重：风一停就很快稳住，不会在地上滑出十几米
 	linear_damp = 1.5
 	angular_damp = 2.2
-	# 重心：刚体绕重心转，原点在底面。装了液体的保温杯重心偏下，
-	# 立着时不容易被碰倒；空罐、纸团重心接近几何中心，一碰就翻。
-	center_of_mass_mode = RigidBody3D.CENTER_OF_MASS_MODE_CUSTOM
-	center_of_mass = Vector3(0.0, box.size.y * PhysProps.com_ratio(prop_id), 0.0)
+	# 重心放在几何中心。以前按 com_ratio 往下偏一点，想让装液的容器
+	# 立着不容易倒；但重心偏移是**局部**的，跟着物体一起转——瓶子躺倒后
+	# 那个偏移变成水平方向，重力就一直给它一个力矩，东西在地上自己打转，
+	# 永远睡不着。真实液体会流到最低处，不会这么偏。
+	center_of_mass_mode = RigidBody3D.CENTER_OF_MASS_MODE_AUTO
 	# 碰撞盒贴合实际尺寸。场景里那颗固定大球是 Area 的感知范围，
 	# 拿来做刚体碰撞会让东西浮在地面上方半米，风一吹就飘。
 	var cs := get_node_or_null("BodyShape") as CollisionShape3D
@@ -104,8 +110,11 @@ func setup_body(box: AABB) -> void:
 		cs = CollisionShape3D.new()
 		cs.name = "BodyShape"
 		add_child(cs)
+	# 碰撞盒最小 2 cm。纸片、烟头、硬币按真实厚度（1~3 mm）建盒，求解器
+	# 在毫米级的接触面上算不准，会原地抖。
+	var hs := Vector3(maxf(box.size.x, 0.02), maxf(box.size.y, 0.02), maxf(box.size.z, 0.02))
 	var bs := BoxShape3D.new()
-	bs.size = Vector3(maxf(box.size.x, 0.02), maxf(box.size.y, 0.02), maxf(box.size.z, 0.02))
+	bs.size = hs
 	cs.shape = bs
 	cs.position = box.get_center()
 	# 感知区也按自身尺寸给：走过一张便签时脚离它还有半米，不该触发"碰倒"。
@@ -119,8 +128,9 @@ func setup_body(box: AABB) -> void:
 ## hit_h 是接触点离地高度。返回这一下的速度增量；返回 0 表示静摩擦吃掉了。
 func take_hit(dir: Vector3, v: float, hit_h := 0.14) -> float:
 	var m := maxf(mass, 0.002)
-	var com_h := top_y * PhysProps.com_ratio(prop_id)
-	var r := PhysProps.impact(m, static_friction, top_y, com_h, hit_h, v, dir)
+	var h := _local_box.size.y
+	var com_h := h * PhysProps.com_ratio(prop_id)
+	var r := PhysProps.impact(m, static_friction, h, com_h, hit_h, v, dir)
 	if r.is_empty():
 		return 0.0
 	knocked = true

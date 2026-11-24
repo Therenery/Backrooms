@@ -118,6 +118,20 @@ const SCALE_FIX := {
 	# 是标准手电钻的机身长度。弹药箱 0.258 长，1.4 倍后 0.36 米，接近 M2A1 铁箱。
 	"prop_drill": 1.5,
 	"prop_ammo_box": 1.4,
+	# ---- Sketchfab 写实道具（imported/props/sf_*，2026-11-24 接入）----
+	# 系数 = 目标尺寸 / 实测尺寸，实测值来自 tools/audit_models.gd。
+	# 这批模型的原始单位不统一：locker / soda_can 是米，water_bottle / keys /
+	# backpack 是厘米，walkie / tablet 是毫米级，cardboard 是无单位立方体。
+	"sf_locker": 0.9443,          # 1.906m -> 1.80m（单门金属储物柜，门是独立节点）
+	"sf_water_bottle": 0.007546,  # 29.15cm -> 0.22m（500ml 水瓶）
+	"sf_soda_can": 0.6753,        # 0.170m -> 0.115m（易拉罐）
+	"sf_keys": 0.0213,            # 4.226 -> 0.09m（钥匙串）
+	"sf_walkie": 0.0002846,       # 456.8 -> 0.13m（对讲机，含天线总高）
+	"sf_glowstick": 0.002283,     # 65.72cm -> 0.15m（荧光棒）
+	"sf_tablet": 0.0006067,       # 395.6 宽 -> 0.24m（平板）
+	"sf_bandage": 0.0375,         # 直径 1.60 -> 0.06m（绷带卷）
+	"sf_backpack": 0.003425,      # 145.97cm -> 0.50m（大背包，含背带总高）
+	"sf_cardboard": 0.1,          # 2.0 -> 0.20m（纸箱，单个）
 }
 
 ## 取模型的缩放系数
@@ -136,6 +150,10 @@ const ROT_FIX := {
 	# 储物柜模型的门朝 +X，其余道具一律按 -Z 当正面。转 90° 让门朝 -Z，
 	# 靠墙生成时 yaw 才能把柜门转向房间，而不是转过去对着墙。
 	"pp_locker_metal": Vector3(0.0, 90.0, 0.0),
+	# Sketchfab 的储物柜也是门朝 +X（门板在 x=+0.25 面），同一套约定转 90°。
+	# 注意：门节点 Locker_Door 的父节点 Locker_Body 带着 FBX 的 -90° X 轴修正，
+	# 所以门在自己的局部空间里绕 Z 转才是"绕竖轴开合"，绕局部 Y 会变成翻盖。
+	"sf_locker": Vector3(0.0, 90.0, 0.0),
 }
 
 static func get_rot(name: String) -> Vector3:
@@ -203,12 +221,12 @@ const CATALOG := {
 	"ottoman": "furniture/Ottoman_01/Ottoman_01_1k",
 	# ---- 道具（Poly Haven）----
 	# 瓶罐类：物品手持和掉落都直接吃这些真模型，不再用程序化圆柱。
-	"plastic_bottle_gallon": "polyhaven/plastic_bottle_gallon/plastic_bottle_gallon_1k",
-	"wine_bottles_01": "polyhaven/wine_bottles_01/wine_bottles_01_1k",
-	"can_rusted": "polyhaven/can_rusted/can_rusted_1k",
-	"russian_food_cans_01": "polyhaven/russian_food_cans_01/russian_food_cans_01_1k",
-	"medical_box": "polyhaven/medical_box/medical_box_1k",
-	"spray_paint_bottles_02": "polyhaven/spray_paint_bottles_02/spray_paint_bottles_02_1k",
+	"plastic_bottle_gallon": "imported/polyhaven/plastic_bottle_gallon/plastic_bottle_gallon_1k",
+	"wine_bottles_01": "imported/polyhaven/wine_bottles_01/wine_bottles_01_1k",
+	"can_rusted": "imported/polyhaven/can_rusted/can_rusted_1k",
+	"russian_food_cans_01": "imported/polyhaven/russian_food_cans_01/russian_food_cans_01_1k",
+	"medical_box": "imported/polyhaven/medical_box/medical_box_1k",
+	"spray_paint_bottles_02": "imported/polyhaven/spray_paint_bottles_02/spray_paint_bottles_02_1k",
 	"trashcan": "props/metal_trash_can/metal_trash_can_1k",
 	"trashbag": "props/trashbag/trashbag_1k",
 	"box": "props/cardboard_box_01/cardboard_box_01_1k",
@@ -418,6 +436,19 @@ const CATALOG := {
 	# namaqualand_boulder_02 就是 blend_boulder 指向的那个石头文件，名字本来就是它。
 	"cabinet": "imported/props/drawer_cabinet/drawer_cabinet_1k",
 	"namaqualand_boulder_02": "imported/namaqualand_boulder_02_4k/namaqualand_boulder_02_4k",
+	# ---- Sketchfab 写实道具（CC-BY 4.0，必须署名，见 assets/models/CREDITS.md）----
+	# 2026-11-24 接入。每个模型一个文件夹：gltf + bin + textures/，贴图走相对路径。
+	# 缩放系数见 SCALE_FIX，实测数据见 tools/audit_models.gd 的输出。
+	"sf_locker": "imported/props/sf_locker/sf_locker",
+	"sf_water_bottle": "imported/props/sf_water_bottle/sf_water_bottle",
+	"sf_soda_can": "imported/props/sf_soda_can/sf_soda_can",
+	"sf_keys": "imported/props/sf_keys/sf_keys",
+	"sf_walkie": "imported/props/sf_walkie/sf_walkie",
+	"sf_glowstick": "imported/props/sf_glowstick/sf_glowstick",
+	"sf_tablet": "imported/props/sf_tablet/sf_tablet",
+	"sf_bandage": "imported/props/sf_bandage/sf_bandage",
+	"sf_backpack": "imported/props/sf_backpack/sf_backpack",
+	"sf_cardboard": "imported/props/sf_cardboard/sf_cardboard",
 }
 
 static var _scenes := {}

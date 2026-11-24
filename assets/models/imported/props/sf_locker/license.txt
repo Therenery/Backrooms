@@ -1,0 +1,11 @@
+Model Information:
+* title:	Metal Locker - Game Ready (PBR)
+* source:	https://sketchfab.com/3d-models/metal-locker-game-ready-pbr-08e3957589cd4d219854de3651f6ec21
+* author:	Ropez3D (https://sketchfab.com/iviropez3D)
+
+Model License:
+* license type:	CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)
+* requirements:	Author must be credited. Commercial use is allowed.
+
+If you use this 3D model in your project be sure to copy paste this credit wherever you share it:
+This work is based on "Metal Locker - Game Ready (PBR)" (https://sketchfab.com/3d-models/metal-locker-game-ready-pbr-08e3957589cd4d219854de3651f6ec21) by Ropez3D (https://sketchfab.com/iviropez3D) licensed under CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)

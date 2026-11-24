@@ -16,6 +16,8 @@ var wander_wait := 0.0
 
 ## 外部模型库。工程约定：不用 class_name，一律 preload。
 const ModelsDB := preload("res://scripts/world/models.gd")
+## 人形模型"穿衣服"的分面上色。工程约定不用 class_name，走 preload。
+const CharacterLook := preload("res://scripts/world/character_look.gd")
 var life := 0.0
 var provoked := false
 var speed_mult := 1.0
@@ -287,6 +289,12 @@ func setup(kind2: String, level_def: Dictionary) -> void:
 				nn.scale = Vector3(usc, usc, usc)
 				body_root.add_child(nn)
 				used_user_model = true
+				# 无面灵的原模型是裸体低模，站在走廊里像服装店的假人模特。
+				# 按身体部位重新分面上色，穿成一身洗旧的工装；脸仍然是空的（设定如此）。
+				if k == "faceling":
+					var mm := _first_mesh(nn)
+					if mm != null:
+						CharacterLook.dress(mm)
 				# 记录视觉来源，方便自检/排查（别靠网格数猜）
 				set_meta("visual_source", "user:" + un)
 	if not used_user_model:
@@ -466,6 +474,16 @@ const USER_MODEL_SCALE := {
 ## 里面只有 **视觉子树**（躯干/头/四肢的网格与材质），碰撞体和行为仍在代码里。
 ##
 ## 优先级：用户模型 > 预制写实场景 > 代码程序化人形。彻底不使用低模方块人。
+## 模型里第一个蒙皮网格。改材质、重新分面都作用在它上面。
+static func _first_mesh(n: Node) -> MeshInstance3D:
+	if n is MeshInstance3D:
+		return n as MeshInstance3D
+	for c in n.get_children():
+		var r := _first_mesh(c)
+		if r != null:
+			return r
+	return null
+
 static func _humanoid_scene_path(kind2: String) -> String:
 	match kind2:
 		"faceling", "partygoer", "skinstealer", "wretch":
@@ -2242,6 +2260,10 @@ func _nearest_player() -> Node3D:
 	var bd := 1e9
 	for pl in players:
 		if pl.get_meta("spectator", false):
+			continue
+		# 躲在柜子里的玩家：看不见、也听不见。柜门一关就等于从这层消失了，
+		# 实体继续在走廊里游荡，玩家可以等它走远再出来。
+		if pl.get_meta("hidden", false):
 			continue
 		var d := _dist(pl)
 		if d < bd:

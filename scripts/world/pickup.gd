@@ -61,18 +61,18 @@ func configure() -> void:
 	mi.mesh = ItemVisual.mesh_for(item_id)
 	mi.material_override = ItemVisual.mat_for(item_id)
 	mi.transform.basis = ItemVisual.basis_for(item_id)
-	# 把 mesh 原点挪到包围盒底面中心。刚体绕质心转，原点在底面看起来才像
-	# "搁在地上"；原点留在 mesh 自己的中心会让物品一半陷进地板。
+	# 把 mesh 原点挪到包围盒中心。刚体绕原点转，原点必须在几何中心：
+	# 放到底面的话，碰撞盒整体偏在原点上方，物品一被碰歪盒子就扎进地板，
+	# 求解器每帧往外顶，东西就在原地无规则地转、跳。
 	var mb: AABB = mi.transform * mi.get_aabb()
-	mi.position = Vector3(-mb.get_center().x, -mb.position.y, -mb.get_center().z)
+	mi.position = -mb.get_center()
 	mb = mi.transform * mi.get_aabb()
 	visual.add_child(mi)
 
 	# 物理参数：质量、迎风面积、摩擦、重心、碰撞盒、感知区，全在基类。
-	prop_id = item_id
-	setup_body(mb)
-
-	# 姿态只在第一次配：重复调用时重新随机会让物品原地跳一下
+	# 姿态只在第一次配：重复调用时重新随机会让物品原地跳一下。
+	# 必须在 setup_body 之前定下来——碰撞盒要按旋转后的姿态贴地，
+	# 晚设 basis 会让盒子沉进地板，物品就在原地乱抖。
 	if not _configured:
 		_configured = true
 		if use_fixed_xform:
@@ -84,6 +84,9 @@ func configure() -> void:
 			# 随机撒出来的：走同一套稳定姿态，细高的瓶子躺倒、扁的平铺，
 			# 不再一律直立。丢出去的东西物理会接管，这里只是起点。
 			basis = ItemVisual.settle_basis(item_id)
+
+	prop_id = item_id
+	setup_body(mb)
 
 	var l := Props.make_label3d(
 		Items.display_name(item_id) + (" ×" + str(count) if count > 1 else ""),
@@ -149,10 +152,15 @@ func _snap_to_surface() -> void:
 	var hit := ss.intersect_ray(q)
 	if hit.is_empty():
 		return
-	# 偏差小的时候交给物理：每帧把刚体拉回射线高度会跟求解器打架
-	if absf(global_position.y - hit.position.y) <= 0.25:
+	# 原点在几何中心，落到地面要按"旋转之后的碰撞盒下沿"算，不能直接贴原点。
+	# 判据也必须用下沿：用原点的话，躺倒的东西原点离地才两三厘米，
+	# 永远落在"偏差很小"那一档，于是从来没被修正过——盒子一直埋在地里，
+	# 求解器每帧往外顶，东西就在原地无规则地转、跳。
+	var low := (Transform3D(basis, Vector3.ZERO) * _local_box).position.y
+	var bottom := global_position.y + low
+	if absf(bottom - hit.position.y) <= 0.02:
 		return
-	global_position.y = hit.position.y
+	global_position.y = hit.position.y - low
 	linear_velocity = Vector3.ZERO
 	angular_velocity = Vector3.ZERO
 
@@ -316,7 +324,7 @@ func _collect(body, quiet := false) -> void:
 		if has_meta("loot_uid"):
 			get_tree().call_group("game", "loot_taken", int(get_meta("loot_uid")))
 		# 从柜子隔板上拿走的：把清单同步给柜子，让它写进存档。
-		var fix = get_meta("in_fixture", null)
+		var fix = get_meta("in_fixture") if has_meta("in_fixture") else null
 		if fix != null and is_instance_valid(fix) and fix.has_method("take_shelf_item"):
 			fix.call("take_shelf_item", int(get_meta("shelf_idx", -1)), self)
 		queue_free()

@@ -1311,7 +1311,7 @@ func _ray_inside_fixture(fix, from: Vector3, fwd: Vector3) -> Object:
 	var c = _node_interactable(h.get("collider"))
 	if c == null or not (c is Node3D):
 		return null
-	return c if c.get_meta("in_fixture", null) == fix else null
+	return c if (c.has_meta("in_fixture") and c.get_meta("in_fixture") == fix) else null
 
 func _find_interact_target() -> Object:
 	if ui_locked or dead:
@@ -1387,7 +1387,7 @@ func _find_interact_target() -> Object:
 		# 柜子里的物品：柜体自己的碰撞盒会把射线挡在门外，站在柜前
 		# 永远选不中隔板上的东西。把所属柜子的整棵碰撞子树一起排除，
 		# 射线才能穿进去打到物品。
-		var in_fix = c3.get_meta("in_fixture", null)
+		var in_fix = c3.get_meta("in_fixture") if c3.has_meta("in_fixture") else null
 		if in_fix != null and is_instance_valid(in_fix):
 			var st4: Array = [in_fix]
 			while not st4.is_empty():

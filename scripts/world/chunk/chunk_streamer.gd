@@ -135,8 +135,10 @@ func setup(lv: Node3D, def_in: Dictionary, seed_in: int) -> void:
 	_refresh_points()
 	_refresh_light_visibility()
 	_make_outdoor_extras(kit)
-	if kit == "" and bool(def.get("dust", false)):
-		_make_dust()
+	# 扬尘先关掉：现在是悬浮粒子，不像真的浮灰。要的是"会落到地上"的灰，
+	# 不是贴在空气里的光点。等重做成有重力的灰再打开。
+	# if kit == "" and bool(def.get("dust", false)):
+	#	_make_dust()
 	_warmup()
 	print("[chunk] initial 3x3 built: chunks=%d nodes=%d" % [active.size(), node_count()])
 
@@ -5594,8 +5596,11 @@ func _make_materials() -> void:
 	# 用锈 metal 贴图加正常凹凸，暗处也有金属高光，不再是死灰塑料管。
 	_mats["pipe"] = Geom.pbr_texture("metal", 1.1, Color(0.52, 0.55, 0.58),
 		{"normal_scale": 0.7, "roughness": 0.70})
-	_mats["partition"] = Geom.pbr_texture("plaster", 1.6, Color(0.82, 0.76, 0.60),
-		{"normal_scale": 0.55, "roughness": 0.90})
+	# 隔断：办公室半高隔墙，木饰面。原来用 beige_wall_001（光滑涂漆墙照片，
+	# 几乎纯色）染深棕，远看就是一块纯色板；木纹贴图在 1.6 米平铺下
+	# 有板材纹理和色差，近距离才像一堵真的隔断。
+	_mats["partition"] = Geom.pbr_texture("wood", 1.6, Color(0.74, 0.62, 0.46),
+		{"normal_scale": 0.65, "roughness": 0.86})
 	_mats["fixture"] = _fixture_material()
 	# 灯盘的深色铝框：白灯盘必须有边框，否则和天花板的白色糊成一片。
 	# 铝框是 2 厘米的窄条，纯色会退化成一条死灰线；金属贴图能留下漆面颗粒。

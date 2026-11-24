@@ -68,7 +68,7 @@ const LEVELS := [
 		"gen": "chunk", "chunk_gen": "indoor",
 		"desc_zh": "潮湿地毯、黄色墙纸、荧光灯的嗡鸣。这里不直线工作——你走过的路会在背后改变。",
 		"desc_en": "Damp carpet, yellow wallpaper, fluorescent hum. Non-linear: halls shift behind you.",
-		"size": [22, 22], "cell": 4.2, "wall_h": 3.7, "density": 0.40,
+		"size": [22, 22], "cell": 4.2, "wall_h": 4.6, "density": 0.40,
 		# 内装细节：墙角护条、插座、通风口、明装线管、吊顶缺板、墙纸起翘。
 		# ceil_var 让最大的一间房做下沉吊顶，dust 在灯下补一层空气灰尘。
 		"detail_fitout": true, "ceil_var": 0.28, "dust": true,
