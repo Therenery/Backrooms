@@ -115,6 +115,8 @@
 | pp_vent_register | 通风口格栅 | J-Toastie | https://poly.pizza/m/GD2xyqUesu |
 | pp_bathroom_sink | 洗手盆 | CreativeTrio | https://poly.pizza/m/7yXd2z5Kvp |
 | pp_toilet | 马桶 | Poly by Google | https://poly.pizza/m/1Xudt9ErVxm |
+| pp_locker_metal | 单门金属储物柜（可躲藏） | J-Toastie | https://poly.pizza/m/aGmZ4jQD2y |
+| pp_file_cabinet | 四抽屉文件柜 | J-Toastie | https://poly.pizza/m/9732ObD3OY |
 
 > 注：pp_bathroom_sink 在 poly.pizza 上标注为 CC0，这里按来源页的 CC-BY 3.0 一并署名，避免漏署。
 ## UI 图标（2026-10-22 添加）

@@ -72,6 +72,8 @@ const SCALE_FIX := {
 	# 没列出的就是实测已经符合真实比例，按 1.0 用。
 	"prop_desk_metal": 0.952,     # 0.788m -> 0.75m（办公桌标准高）
 	"prop_cabinet": 0.957,        # 1.881m -> 1.80m（文件柜）
+	"pp_locker_metal": 2.25,      # 0.80m -> 1.80m（单门金属储物柜，可躲藏）
+	"pp_file_cabinet": 0.95,      # 1.55m -> 1.47m（四抽屉文件柜）
 	"cabinet": 0.957,             # 和 prop_cabinet 同一个抽屉柜，1.881m -> 1.80m
 	"prop_office_chair": 0.02214, # 45.17 单位 -> 1.00m（poly.pizza 按厘米导出）
 	"prop_arm_chair": 0.880,      # 1.023m -> 0.90m
@@ -126,6 +128,9 @@ static func get_scale(name: String) -> float:
 ## 这里改的是模型自身的旋转，get_aabb() 会跟着重算，所以碰撞盒和贴地偏移都是对的。
 const ROT_FIX := {
 	"prop_bolt_cutters": Vector3(-90.0, 0.0, 0.0),
+	# 储物柜模型的门朝 +X，其余道具一律按 -Z 当正面。转 90° 让门朝 -Z，
+	# 靠墙生成时 yaw 才能把柜门转向房间，而不是转过去对着墙。
+	"pp_locker_metal": Vector3(0.0, 90.0, 0.0),
 }
 
 static func get_rot(name: String) -> Vector3:
@@ -329,6 +334,8 @@ const CATALOG := {
 	# 用途对照表：assets/models/imported/props/MANIFEST_models.md
 	"prop_desk_metal": "imported/props/metal_office_desk/metal_office_desk_1k",
 	"prop_cabinet": "imported/props/drawer_cabinet/drawer_cabinet_1k",
+	"pp_locker_metal": "imported/props/locker_metal/pp_locker_metal",
+	"pp_file_cabinet": "imported/props/file_cabinet_4d/pp_file_cabinet",
 	"prop_office_chair": "imported/props/pp_office_chair",
 	"prop_arm_chair": "imported/props/modern_arm_chair_01/modern_arm_chair_01_1k",
 	"prop_sofa": "imported/props/sofa_03/sofa_03_1k",
@@ -632,6 +639,29 @@ static func spawn_with_collision(name: String) -> Dictionary:
 ## 调用方只要把容器放到目标点就行，不用再自己算偏移。
 ##
 ## collide=true 时附带一个 AABB 盒碰撞（大型家具用，小杂物不要）。
+## 节点当前变换下的真实包围盒。手动累积变换，不依赖节点是否已进场景树。
+## 和 get_aabb() 的区别：get_aabb 是把原始 AABB 绕原点转一次，
+## 对带 ROT_FIX 的模型，这个结果的中心和模型实际占的位置差一次旋转
+## （尺寸对、位置错）。摆家具、算隔板必须用这个。
+static func real_aabb(root: Node) -> AABB:
+	var out := AABB()
+	var first := true
+	var stack: Array = [[root, Transform3D()]]
+	while not stack.is_empty():
+		var pair: Array = stack.pop_back()
+		var n: Node = pair[0]
+		var xf: Transform3D = pair[1]
+		var t: Transform3D = xf
+		if n is Node3D:
+			t = xf * (n as Node3D).transform
+		if n is MeshInstance3D and (n as MeshInstance3D).mesh != null:
+			var b: AABB = t * (n as MeshInstance3D).get_aabb()
+			out = b if first else out.merge(b)
+			first = false
+		for c in n.get_children():
+			stack.append([c, t])
+	return out
+
 static func spawn_grounded(name: String, collide := false) -> Dictionary:
 	var info := spawn(name)
 	if info["node"] == null:
@@ -639,8 +669,16 @@ static func spawn_grounded(name: String, collide := false) -> Dictionary:
 	var box: AABB = info["aabb"]
 	var holder := Node3D.new()
 	var model: Node3D = info["node"]
+	# 居中用实测包围盒。get_aabb 对带 ROT_FIX 的模型给的是"转过的 AABB"，
+	# 中心差一次旋转，照它平移柜子会偏出半个身位，隔板就戳到柜体外面。
+	var real := real_aabb(model)
+	var off := Vector3.ZERO
+	if real.size.length() > 0.001:
+		off = Vector3(-real.get_center().x, -real.position.y, -real.get_center().z)
+	else:
+		off = Vector3(-box.get_center().x, -box.position.y, -box.get_center().z)
 	# 把模型摆到"脚底在原点、水平居中"的位置
-	model.position = Vector3(-box.get_center().x, -box.position.y, -box.get_center().z)
+	model.position = off
 	holder.add_child(model)
 	if collide:
 		var body := StaticBody3D.new()

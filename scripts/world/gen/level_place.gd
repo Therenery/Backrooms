@@ -766,7 +766,14 @@ static func throw_projectile(lv, _player_threw: Node3D, id2: String, th: Diction
 	node.material_override = m
 	node.position = from + dir * 0.5
 	lv.add_child(node)
-	lv._projectiles.append({"node": node, "vel": dir * (12.0 * power) + Vector3(0, 2.5 * power, 0), "t": 0.0,
+	# 投掷初速按物品质量算：0.5kg 的瓶子 12 m/s，是基准手感。
+	# 质量指数取 0.30 而不是 0.5：纯物理会让 5kg 的灭火器只飞 1 米，
+	# 手感上像扔在脚边；0.30 让重物落在 3~4 米，仍然是"砸"的距离。
+	# power 是蓄力倍率，在质量速度之上再乘一道；上抛跟着水平速度微调，
+	# 保证重物不会又慢又飘。
+	var mass: float = maxf(Items.mass_of(id2), 0.02)
+	var v: float = clampf(12.0 * pow(0.5 / mass, 0.30), 5.0, 15.0) * power
+	lv._projectiles.append({"node": node, "vel": dir * v + Vector3(0, 2.5 * power + v * 0.05, 0), "t": 0.0,
 		"th": th, "id": id2})
 
 static func _explode(lv, pr: Dictionary) -> void:

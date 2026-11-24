@@ -164,6 +164,12 @@ func _process(delta: float) -> void:
 	if _scan_cd > 0.0:
 		return
 	_scan_cd = 0.2
+	# 名称显示默认关。关着的时候直接返回，连"找玩家 + 算距离"都省掉——
+	# 场上上百件待捡物，每件每 0.2 秒算一次距离是白烧。
+	if not Settings.item_names:
+		if label != null and is_instance_valid(label):
+			label.visible = false
+		return
 	var p = get_tree().get_first_node_in_group("player")
 	if p == null or p.dead:
 		if label != null and is_instance_valid(label):
@@ -174,7 +180,7 @@ func _process(delta: float) -> void:
 	# 全都挂着名字会把走廊变成一张清单；而且不看着的东西本来也不该有字。
 	if label != null and is_instance_valid(label):
 		var looking: bool = not p.has_method("is_looking_at") or p.is_looking_at(global_position, 0.90)
-		label.visible = dist < 3.0 and looking
+		label.visible = Settings.item_names and dist < 3.0 and looking
 
 ## 玩家走进感知区：记下是谁，进门先踢一脚。
 ##
@@ -305,6 +311,10 @@ func _collect(body, quiet := false) -> void:
 			Audio.play_at_player("world/pickup_" + str(randi_range(1, 2)))
 		if has_meta("loot_uid"):
 			get_tree().call_group("game", "loot_taken", int(get_meta("loot_uid")))
+		# 从柜子隔板上拿走的：把清单同步给柜子，让它写进存档。
+		var fix = get_meta("in_fixture", null)
+		if fix != null and is_instance_valid(fix) and fix.has_method("take_shelf_item"):
+			fix.call("take_shelf_item", int(get_meta("shelf_idx", -1)), self)
 		queue_free()
 	else:
 		count = left

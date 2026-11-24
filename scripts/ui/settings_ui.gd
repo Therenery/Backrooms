@@ -217,11 +217,15 @@ func _page_display() -> void:
 		Settings.set_val("fullscreen", on)
 		Settings.apply_window())
 
-	var params := _group(6, 184, 432, 336, "PARAMETERS")
+	var params := _group(6, 184, 432, 420, "PARAMETERS")
 	_row_check(params, L.t("set_shadows"), Settings.shadows, func(on):
 		Settings.set_val("shadows", on))
 	_row_check(params, L.t("set_post_fx"), Settings.post_fx, func(on):
 		Settings.set_val("post_fx", on))
+	_row_check(params, L.t("set_item_highlight"), Settings.item_highlight, func(on):
+		Settings.set_val("item_highlight", on))
+	_row_check(params, L.t("set_item_names"), Settings.item_names, func(on):
+		Settings.set_val("item_names", on))
 	_row_check(params, L.t("set_sanity_fx"), _sanity_fx_enabled(), func(on):
 		_set_sanity_fx(on))
 

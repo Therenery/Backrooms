@@ -24,6 +24,11 @@ var shadows := true
 ##   · post_fx.gdshader —— 色差 / 颗粒倍率（全屏后处理）
 var quality := 2
 var post_fx := true      # 胶片颗粒 + 暗角；关掉画面更"干净"，帧率基本不变
+## 瞄准目标时的线框。默认开：没有它，玩家分不清准星到底对着哪件东西。
+var item_highlight := true
+## 瞄准物品时在它上方浮出的名字。默认关：地上撒着上百件零碎，
+## 全挂名字会把走廊变成一张清单，准星旁的交互提示已经够看。
+var item_names := false
 var tutorial := true     # 新手引导；关掉就不再弹（也会把"已看过"标记写上）
 ## 开局背包（类比 Minecraft 的"奖励箱"）：新世界第一次进人时，身上背一个双肩包，
 ## 里面按类别装好常见的前厅随身物品。只在**新世界**生效，读档不会重复发放。
@@ -108,6 +113,8 @@ func load_cfg() -> void:
 	shadows = c.get_value("general", "shadows", true)
 	quality = clampi(int(c.get_value("general", "quality", 2)), 0, 3)
 	post_fx = c.get_value("general", "post_fx", true)
+	item_highlight = c.get_value("general", "item_highlight", true)
+	item_names = c.get_value("general", "item_names", false)
 	tutorial = c.get_value("general", "tutorial", true)
 	starter_kit = c.get_value("general", "starter_kit", false)
 	subtitles = c.get_value("general", "subtitles", false)
@@ -130,6 +137,9 @@ func load_cfg() -> void:
 			for k in v:
 				arr.append(int(k))
 		binds[a] = arr
+	# 先把存档里的无效键码洗掉，再做方案迁移：迁移逻辑按"数组里有什么键"
+	# 判断，混进无效码会让判断落空。
+	_sanitize_binds()
 	# 键位方案 v2：互动从 E 改到右键，背包固定 E。
 	# 旧版互动默认就是 E，配置里还留着 E 的视为旧方案，一并换成新默认；
 	# 只在版本落后时做一次，玩家之后自己改的键不会被反复覆盖。
@@ -155,6 +165,29 @@ func apply_window() -> void:
 	DisplayServer.window_set_mode(
 		DisplayServer.WINDOW_MODE_FULLSCREEN if fullscreen else DisplayServer.WINDOW_MODE_WINDOWED)
 
+## 清洗存档里的键位。旧版本/异常写入会留下 OS 里根本不存在的键码，
+## 这种码永远按不出来，提示行还会显示成空的 "[]"。无效码一律丢掉；
+## 整条只剩无效码就回退默认键。空数组是玩家主动解绑，保留不动。
+func _sanitize_binds() -> void:
+	for a in binds.keys():
+		var arr: PackedInt32Array = binds[a]
+		if arr.is_empty():
+			continue
+		var keep := PackedInt32Array()
+		var dropped := false
+		for kc in arr:
+			# 1~9 是鼠标按钮，合法；32 以上是可打印字符与特殊键。
+			# 中间 10~31 是控制字符——OS.get_keycode_string 对它们返回的
+			# 是一枚看不见的控制符而不是空串，只判 != "" 会把垃圾码当有效键。
+			var is_mouse := kc >= MOUSE_BUTTON_LEFT and kc <= MOUSE_BUTTON_XBUTTON2
+			if is_mouse or kc >= 32:
+				keep.append(kc)
+			else:
+				dropped = true
+		if keep.is_empty() and dropped and ACTIONS.has(a):
+			keep = PackedInt32Array(ACTIONS[a])
+		binds[a] = keep
+
 func save_cfg() -> void:
 	var c := ConfigFile.new()
 	c.set_value("general", "language", language)
@@ -169,6 +202,8 @@ func save_cfg() -> void:
 	c.set_value("general", "shadows", shadows)
 	c.set_value("general", "quality", quality)
 	c.set_value("general", "post_fx", post_fx)
+	c.set_value("general", "item_highlight", item_highlight)
+	c.set_value("general", "item_names", item_names)
 	c.set_value("general", "tutorial", tutorial)
 	c.set_value("general", "starter_kit", starter_kit)
 	c.set_value("general", "subtitles", subtitles)

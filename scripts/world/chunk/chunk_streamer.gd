@@ -573,7 +573,9 @@ func _populate(holder: Node3D, data) -> Dictionary:
 		# 白灯盘和白天花板糊在一起，看过去就是"一块白塑料"。
 		# 挪到房间中段后，天花板和地面各拿到一半照度，灯盘才是天花板上最亮的东西。
 		lp2.y = maxf(H * 0.5, 1.60)
-		var warm := Color(1.0, 0.95, 0.75)
+		# 暖白荧光：蓝通道留到 0.82。0.75 时整层被染成单黄，墙纸的
+		# 奶油色被吃掉，天花板的白色矿棉板也发黄，像蒙了一层旧滤镜。
+		var warm := Color(1.0, 0.96, 0.82)
 		# L1 的顶灯是冷白荧光灯管；其它分块层继续沿用原来的暖色默认值。
 		if str(def.get("id", "")) == "L1":
 			warm = def.get("light_col", warm)
@@ -4882,17 +4884,35 @@ func _add_props(holder: Node3D, data, cell: float) -> void:
 			node = _make_fixture(id, bool(pd.get("collide", false)))
 			# 容器搜刮过就保持空壳；拿走整件（灭火器）的直接不再生成。
 			# 否则走出卸载半径再回来，柜子会凭空补满。
-			if node != null and bool(node.get("once")):
+			# 有隔板的柜子不管 once 都要挂 uid：柜内物品也要跟着存档走，
+			# 不然放进去的东西走远就没了。
+			if node != null:
+				var shelves_v: Array = node.get("shelves") if node.get("shelves") != null else []
+				var keep_uid := bool(node.get("once")) or not shelves_v.is_empty()
 				var fuid := _chunk_uid(int(data.cx), int(data.cz), i)
+				if keep_uid:
+					node.set_meta("fixture_uid", fuid)
 				if used_fixtures.has(fuid):
+					var st = used_fixtures[fuid]
 					if bool(node.get("remove_on_take")):
 						node.free()
 						continue
-					node.set("used", true)
-					node.set("enabled", false)
-				else:
-					node.set_meta("fixture_uid", fuid)
+					# 老存档里存的是 true，新格式是 {used, items}
+					if st is Dictionary:
+						var was_used := bool(st.get("used", false))
+						node.set("used", was_used)
+						if was_used:
+							node.set("enabled", false)
+						var items: Array = st.get("items", [])
+						if not items.is_empty() and node.has_method("restore_shelf_items"):
+							node.call("restore_shelf_items", items)
+					else:
+						node.set("used", true)
+						node.set("enabled", false)
+				if bool(node.get("once")):
 					node.connect("searched", Callable(self, "_on_fixture_searched"))
+				if not shelves_v.is_empty():
+					node.connect("stored_changed", Callable(self, "_on_fixture_stored"))
 		if node == null:
 			if not ModelsDB.has(id):
 				continue
@@ -4907,6 +4927,9 @@ func _add_props(holder: Node3D, data, cell: float) -> void:
 			node.position = Vector3(pp.x, float(pd.get("y", pp.y)), pp.z)
 		else:
 			node.position = Grid.local_cell_center(pc, def)
+			# 靠墙道具由生成器给格内偏移：柜子、桌子的背面贴墙，正面朝房间。
+			var off: Vector3 = pd.get("off", Vector3.ZERO)
+			node.position += off
 			# 室内道具默认贴地；室外的高度场道具由生成器写 y。
 			node.position.y = float(pd.get("y", 0.0))
 		node.rotation.y = float(int(pd.get("yaw", 0))) * TAU / 16.0
@@ -5025,6 +5048,22 @@ func _make_fixture(id: String, data_collide: bool) -> Node3D:
 			f.loot = ["cloth", "paper_pen", "plastic"]
 			f.once = true
 			f.sound = "world/creak_3"
+		"pp_locker_metal":
+			# 单门金属储物柜。一人多高、内部是空的，可以钻进去躲实体；
+			# 门是独立节点，模型自带半开的门缝，躲在里面能看见外面一条缝。
+			f.model = id
+			f.box = Vector3(0.55, 1.80, 0.50)
+			f.label_key = "interact_locker"
+			f.loot = ["cloth", "paper_pen", "plastic"]
+			f.once = true
+			f.can_hide = true
+			f.collide = true
+			f.sound = "world/creak_3"
+			# 两层隔板，每层 3 个位置：柜子里能真摆 6 件东西。
+			# 高度按柜内净空 1.79m 分：0.60 和 1.20 各一块，
+			# 下层放瓶子罐子，上层放纸箱杂物，中间留 0.6m 够拿。
+			f.shelves = [0.60, 1.20]
+			f.shelf_slots = 3
 		"l1_bed":
 			f.model = "prop_bed"
 			f.box = Vector3(1.00, 0.62, 2.00)
@@ -5360,10 +5399,31 @@ func mark_loot_taken(uid: int) -> void:
 func mark_fixture_used(uid: int) -> void:
 	if uid < CHUNK_UID_BASE:
 		return
-	_fixture_state()[uid] = true
+	var tbl := _fixture_state()
+	var prev = tbl.get(uid)
+	# 已经存成字典的（柜子里有东西）只翻 used 位，不能整条覆盖成 true，
+	# 否则搜一次柜子就把里面摆的东西从存档里抹掉了。
+	if prev is Dictionary:
+		prev["used"] = true
+	else:
+		tbl[uid] = true
 
 func _on_fixture_searched(uid: int) -> void:
 	mark_fixture_used(uid)
+
+## 柜内物品变动：整份写回 {used, items}。used 位沿用上一次的值，
+## 放东西不该让柜子变成"已搜过"，也不该把搜过的柜子变回没搜过。
+func _on_fixture_stored(uid: int, items: Array) -> void:
+	if uid < CHUNK_UID_BASE:
+		return
+	var tbl := _fixture_state()
+	var prev = tbl.get(uid)
+	var was_used := false
+	if prev is Dictionary:
+		was_used = bool(prev.get("used", false))
+	elif prev != null:
+		was_used = true
+	tbl[uid] = {"used": was_used, "items": items.duplicate(true)}
 
 func _add_loot(holder: Node3D, data, cell: float) -> void:
 	var taken := _loot_state()

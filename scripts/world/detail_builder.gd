@@ -455,7 +455,18 @@ static func _build_clutter(level: Node3D, segments: Array, walk_pts: Array, buil
 
 	# 计算大致建筑面积
 	var area_sqm := float(walk_pts.size()) * 16.0
-	var target_count := clampi(int(area_sqm * 0.10), 30, 220)
+	var target_count := clampi(int(area_sqm * 0.075), 24, 180)
+
+	# 杂物成簇：真实建筑里垃圾是一小堆一小堆的（墙角、门后、常站的地方），
+	# 整条走廊沿墙均匀撒一遍反而像关卡编辑器摆的，每个墙角都有东西。
+	# 先选几段墙做"堆心"，杂物集中在堆心两侧一两米，其余墙边保持干净。
+	var cluster_segs: Array = []
+	var cluster_ts: Array = []
+	if not segments.is_empty():
+		var clusters := clampi(int(area_sqm / 260.0), 2, 8)
+		for _c in range(clusters):
+			cluster_segs.append(segments[rng.randi() % segments.size()])
+			cluster_ts.append(rng.randf_range(0.15, 0.85))
 
 	# 1. 易拉罐与塑料瓶 (CylinderMesh MultiMesh)
 	var can_mesh := CylinderMesh.new()
@@ -512,13 +523,19 @@ static func _build_clutter(level: Node3D, segments: Array, walk_pts: Array, buil
 
 	for _i in range(target_count):
 		var p: Vector3
-		# 80% 权重偏向靠墙与角落
-		if not segments.is_empty() and rng.randf() < 0.80:
-			var seg: Dictionary = segments[rng.randi() % segments.size()]
+		# 75% 落在堆心附近，25% 散在中间——墙边不再是均匀的一条垃圾带
+		if not cluster_segs.is_empty() and rng.randf() < 0.75:
+			var ci := rng.randi() % cluster_segs.size()
+			var seg: Dictionary = cluster_segs[ci]
+			var t0: float = cluster_ts[ci]
 			var s: Vector3 = seg["start"]
 			var e: Vector3 = seg["end"]
 			var n: Vector3 = seg["normal"]
-			p = s.lerp(e, rng.randf()) + n * rng.randf_range(0.12, 0.65)
+			var seg_len := s.distance_to(e)
+			# 沿墙 ±1.4 米，换算成 t 再夹紧，避免越过端点跑到转角另一侧
+			var along := rng.randf_range(-1.4, 1.4)
+			var t := clampf(t0 + along / maxf(seg_len, 0.1), 0.04, 0.96)
+			p = s.lerp(e, t) + n * rng.randf_range(0.10, 0.50)
 		else:
 			p = walk_pts[rng.randi() % walk_pts.size()] + Vector3(rng.randf_range(-1.2, 1.2), 0, rng.randf_range(-1.2, 1.2))
 
