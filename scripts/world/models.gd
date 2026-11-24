@@ -361,6 +361,8 @@ const CATALOG := {
 	"prop_hydrant": "imported/props/fire_hydrant/fire_hydrant_1k",
 	"prop_door_pp": "imported/props/pp_door",
 	"prop_airduct": "imported/props/modular_airduct_rectangular_01/modular_airduct_rectangular_01_1k",
+	# 复古保温瓶 0.31 米，真实比例不用缩放。杏仁水按 Wiki 设定就装在这种瓶子里。
+	"prop_thermos": "imported/props/modified_thermos/modified_thermos_1k",
 
 	# ---- 第三批：五金 / 保洁 / 化验 / 食物杂物（Poly Haven 1K，CC0）----
 	# 2026-10-28 实测（tools/probe_polyhaven.gd）：这批全是真实比例，

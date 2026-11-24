@@ -62,6 +62,11 @@ const MODEL_MAP := {
 	"suitcase": "prop_suitcase",       # 复古行李箱
 	"crafting_kit": "toolbox",         # 金属工具箱 40cm
 	"tool": "wrench",                  # 兜底：其余 tool 形状当扳手
+	# 保温瓶系列共用一只复古钢瓶模型：杏仁水、超级杏仁水、空瓶、装水后的瓶
+	"almond": "prop_thermos",
+	"super_almond": "prop_thermos",
+	"thermos": "prop_thermos",
+	"thermos_almond": "prop_thermos",
 }
 
 ## 真模型的原始朝向和程序化网格不一定一致，这里把它们的长轴掰到同一套约定上：
