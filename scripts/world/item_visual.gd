@@ -875,6 +875,25 @@ static func _pen_mesh() -> ArrayMesh:
 	st.append_from(tip, 0, Transform3D(Basis.IDENTITY, Vector3(0, -0.070, 0)))
 	return st.commit()
 
+## 手机充电头：白色方块 + 两根插脚 + 一截绕成两圈的线。
+static func _charger_mesh() -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var body := BoxMesh.new()
+	body.size = Vector3(0.042, 0.032, 0.050)
+	st.append_from(body, 0, Transform3D(Basis.IDENTITY, Vector3(0, 0.016, 0)))
+	for sx in [-0.011, 0.011]:
+		var pin := BoxMesh.new()
+		pin.size = Vector3(0.004, 0.004, 0.020)
+		st.append_from(pin, 0, Transform3D(Basis.IDENTITY, Vector3(sx, 0.016, -0.033)))
+	for k in range(2):
+		var ring := TorusMesh.new()
+		ring.inner_radius = 0.030
+		ring.outer_radius = 0.038
+		st.append_from(ring, 0, Transform3D(Basis(Vector3.RIGHT, PI * 0.5),
+			Vector3(0, 0.004, 0.058 + float(k) * 0.013)))
+	return st.commit()
+
 ## 小刀：刀身 + 刀柄，两段盒子拼起来，总长 0.21m。
 static func _knife_mesh() -> ArrayMesh:
 	var blade := BoxMesh.new()
@@ -1043,6 +1062,8 @@ static func _special_mesh(id: String) -> Mesh:
 			return _case_mesh(0.34, 0.24, 0.12, true)
 		"backpack", "satchel", "waist_bag":
 			return _case_mesh(0.24, 0.28, 0.13, false)
+		"charger":
+			return _charger_mesh()
 		"wallet":
 			return _wallet_mesh()
 		"fruit":
@@ -1236,7 +1257,18 @@ static func _build_mat(id: String) -> StandardMaterial3D:
 			m.metallic = 0.75
 			m.roughness = 0.32
 		"bottle":
-			m.roughness = 0.25
+			# 矿泉水瓶是透明 PET：瓶身几乎无色，只有水折射出一点冷调。
+			# 原来跟着物品色走（水被定义成白色）就成了不透明的白塑料瓶，
+			# 拿在手里像一瓶农药。空瓶同理，透过去能看见后面的走廊。
+			if id == "water_bottle" or id == "bottle_empty":
+				m.albedo_color = Color(0.88, 0.94, 0.97, 0.28)
+				m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+				m.cull_mode = BaseMaterial3D.CULL_DISABLED
+				m.roughness = 0.05
+				m.metallic = 0.0
+				m.metallic_specular = 0.85
+			else:
+				m.roughness = 0.25
 		"clock":
 			# 黄铜壳子：一点金属感，暗处还能看出是金属不是塑料
 			m.metallic = 0.42

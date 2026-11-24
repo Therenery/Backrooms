@@ -126,6 +126,10 @@ func _settle_later() -> void:
 	await get_tree().create_timer(0.6).timeout
 	if not is_inside_tree():
 		return
+	# 柜子里的东西不往下打射线：射线从头顶 1 米往下走，会先打到上层隔板，
+	# 把摆在下层的东西整件拽到上层去。柜内本来就靠隔板碰撞托着。
+	if has_meta("in_fixture"):
+		return
 	_snap_to_surface()
 	_home = global_position
 	_has_home = true

@@ -79,4 +79,7 @@ void fragment() {
 
 	vec3 lit = (diffuse + spec_col + base * rim * 0.10 * (1.0 - m)) * exposure;
 	ALBEDO = lit + env_col;
+	// 瓶装水这类透明件：albedo.a 小于 1 时走混合，其余物品仍是 1.0，
+	// 观感和之前完全一致。
+	ALPHA = albedo.a;
 }

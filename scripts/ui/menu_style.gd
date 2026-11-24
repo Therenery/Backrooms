@@ -148,6 +148,7 @@ static var _system_font_cache: Dictionary = {}
 static var _cjk_reg: FontFile = null
 static var _cjk_bold: FontFile = null
 static var _ui_font: Font = null
+static var _text_font: Font = null
 static var _frost_tex: ImageTexture = null
 static var _scan_tex: ImageTexture = null
 
@@ -156,6 +157,33 @@ static func pixel_font() -> Font:
 	if _ui_font == null and ResourceLoader.exists(_UI_FONT_PATH):
 		_ui_font = load(_UI_FONT_PATH) as Font
 	return _ui_font
+
+## 游戏内文字（HUD、提示、字幕、拾取浮动字）用的混合字体：等宽拉丁 + 中文黑体。
+##
+## 像素字体只在整数倍放大下干净。HUD 字号 9~15px，画布又被拉伸 1.25~2.25 倍，
+## 一个点阵像素要摊到 1~3 个屏幕像素上，中文的密集笔画会糊成一团噪点
+## （"翻找储物柜"这种五字连排最明显）。矢量字体任何缩放下都是平滑的，
+## 拉丁仍走等宽保留终端感，中文由 Noto 兜底。
+##
+## 菜单不换：那里是 Win95 的整块面板，像素字是风格的一部分。
+static func text_font() -> Font:
+	if _text_font != null:
+		return _text_font
+	var mono: FontFile = null
+	if ResourceLoader.exists(_MONO_FONT_PATH):
+		mono = load(_MONO_FONT_PATH) as FontFile
+	var cjk: FontFile = null
+	if ResourceLoader.exists(_CJK_REG_PATH):
+		cjk = load(_CJK_REG_PATH) as FontFile
+	if mono == null:
+		_text_font = cjk
+		return _text_font
+	var fv := FontVariation.new()
+	fv.base_font = mono
+	if cjk != null:
+		fv.fallbacks = [cjk]
+	_text_font = fv
+	return _text_font
 
 static func display_font(w: int) -> Font:
 	var pf := pixel_font()

@@ -193,6 +193,12 @@ var ITEMS := {
 		"device_os": "pocket", "desc_zh": "还有电。没信号，但自带电筒和备忘录。",
 		"desc_en": "Still charged. No bars, but the flashlight app works.",
 	},
+	"charger": {
+		"name_zh": "充电器", "name_en": "Charger",
+		"kind": "device", "shape": "device", "color": Color(0.90, 0.90, 0.88), "stack": 1, "mass": 0.08,
+		"desc_zh": "手机充电头，线还缠着。这层楼没有插座。",
+		"desc_en": "Phone charger, cable still coiled. There are no sockets down here.",
+	},
 	"tablet": {
 		"name_zh": "平板", "name_en": "Tablet",
 		"kind": "device", "shape": "device", "color": Color(0.25, 0.25, 0.3), "stack": 1, "mass": 0.5,

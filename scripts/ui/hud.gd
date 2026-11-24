@@ -195,10 +195,10 @@ func _make_interact_row() -> HBoxContainer:
 	row.add_child(cap)
 	var txt := Label.new()
 	txt.name = "Text"
-	txt.add_theme_font_size_override("font_size", 14)
+	txt.add_theme_font_size_override("font_size", 15)
 	txt.add_theme_color_override("font_color", Color(0.94, 0.98, 0.95, 0.96))
 	txt.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.88))
-	txt.add_theme_constant_override("outline_size", 5)
+	txt.add_theme_constant_override("outline_size", 2)
 	txt.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row.add_child(txt)
 	return row
@@ -248,8 +248,9 @@ func _ready() -> void:
 	coords_lbl.add_theme_font_size_override("font_size", 12)
 	coords_lbl.add_theme_color_override("font_color", Color(0.86, 0.92, 0.86))
 	coords_lbl.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
-	coords_lbl.add_theme_constant_override("outline_size", 3)
+	coords_lbl.add_theme_constant_override("outline_size", 2)
 	add_child(coords_lbl)
+	_apply_text_font()
 	Game.stat_changed.connect(refresh_status)
 	Game.message.connect(push_msg)
 	Game.level_entered.connect(show_level_title)
@@ -257,6 +258,21 @@ func _ready() -> void:
 	# 手持提示的文案在 refresh_hotbar 里取 L.t；切语言时清掉签名让它下一帧重刷
 	if not L.language_changed.is_connected(_on_lang_changed):
 		L.language_changed.connect(_on_lang_changed)
+
+## HUD 整体换成矢量字体（等宽拉丁 + 中文黑体）。
+##
+## 像素字体在 9~15px 这个区间被画布拉伸后会糊成噪点，原因见
+## MenuStyle.text_font() 的注释。这里只给顶层 Control 挂一个 Theme，
+## 消息、拾取浮动字、快捷栏文字顺着父链继承，不用逐个改。
+func _apply_text_font() -> void:
+	var f := MenuStyle.text_font()
+	if f == null:
+		return
+	var t := Theme.new()
+	t.default_font = f
+	for c in get_children():
+		if c is Control:
+			(c as Control).theme = t
 
 func _on_lang_changed() -> void:
 	_hot_sig = ""
@@ -358,7 +374,7 @@ func _build_hand_bar(hb: HBoxContainer) -> void:
 		var ink := MenuStyle.INK
 		ink.a = 0.85
 		cnt.add_theme_color_override("font_outline_color", ink)
-		cnt.add_theme_constant_override("outline_size", 3)
+		cnt.add_theme_constant_override("outline_size", 2)
 		cnt.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		inner.add_child(cnt)
 		# 左上角手别标记：L / R，让两只手的关系一眼能看出来
@@ -368,7 +384,7 @@ func _build_hand_bar(hb: HBoxContainer) -> void:
 		tag.position = Vector2(3, 1)
 		tag.add_theme_font_size_override("font_size", 9)
 		tag.add_theme_color_override("font_color", Color(MenuStyle.SIGNAL_DIM.r, MenuStyle.SIGNAL_DIM.g, MenuStyle.SIGNAL_DIM.b, 0.9))
-		var mono := MenuStyle.mono_font(500)
+		var mono := MenuStyle.text_font()
 		if mono != null:
 			tag.add_theme_font_override("font", mono)
 		tag.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -402,7 +418,7 @@ func _build_hand_hints() -> void:
 		l.add_theme_color_override("font_color", Color(0.62, 0.60, 0.55))
 		# 提示压在明亮的地面/墙面上时，靠一圈暗描边保住可读性
 		l.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.6))
-		l.add_theme_constant_override("outline_size", 3)
+		l.add_theme_constant_override("outline_size", 2)
 		l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		hand_hint_row.add_child(l)
 		hand_hints.append(l)
@@ -507,10 +523,10 @@ func _build_weight_bar() -> void:
 	tag.offset_right = 90.0
 	tag.offset_bottom = 0.0
 	tag.add_theme_font_size_override("font_size", 10)
-	tag.add_theme_constant_override("outline_size", 4)
+	tag.add_theme_constant_override("outline_size", 2)
 	tag.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
 	tag.add_theme_color_override("font_color", Color(MenuStyle.SIGNAL_DIM.r, MenuStyle.SIGNAL_DIM.g, MenuStyle.SIGNAL_DIM.b, 0.95))
-	var mono := MenuStyle.mono_font(400)
+	var mono := MenuStyle.text_font()
 	if mono != null:
 		tag.add_theme_font_override("font", mono)
 	tag.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -625,7 +641,7 @@ func _build() -> void:
 	debug_lbl.position = Vector2(10, 10)
 	debug_lbl.add_theme_font_size_override("font_size", 12)
 	debug_lbl.add_theme_color_override("font_outline_color", Color.BLACK)
-	debug_lbl.add_theme_constant_override("outline_size", 4)
+	debug_lbl.add_theme_constant_override("outline_size", 2)
 	debug_lbl.visible = false
 	add_child(debug_lbl)
 
@@ -648,7 +664,7 @@ func _build() -> void:
 	loading_lbl.add_theme_font_size_override("font_size", 26)
 	loading_lbl.add_theme_color_override("font_color", Color(0.80, 0.83, 0.86, 1.0))
 	loading_lbl.add_theme_color_override("font_outline_color", Color(0, 0, 0, 1))
-	loading_lbl.add_theme_constant_override("outline_size", 6)
+	loading_lbl.add_theme_constant_override("outline_size", 3)
 	loading_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	loading_lbl.visible = false
 	add_child(loading_lbl)
@@ -767,7 +783,7 @@ func _build_breath() -> void:
 	breath_lbl.add_theme_font_size_override("font_size", 15)
 	breath_lbl.add_theme_color_override("font_color", Color(0.72, 0.92, 0.96, 0.82))
 	breath_lbl.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.72))
-	breath_lbl.add_theme_constant_override("outline_size", 4)
+	breath_lbl.add_theme_constant_override("outline_size", 2)
 	breath_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	breath_lbl.visible = false
 	add_child(breath_lbl)
@@ -822,7 +838,7 @@ func _build_goal() -> void:
 	goal_lbl.add_theme_font_size_override("font_size", 14)
 	goal_lbl.add_theme_color_override("font_color", Color(0.97, 0.99, 0.96, 0.92))
 	goal_lbl.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.95))
-	goal_lbl.add_theme_constant_override("outline_size", 5)
+	goal_lbl.add_theme_constant_override("outline_size", 2)
 	goal_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	goal_lbl.text = ""
 	# 调试信息原来也在 (10,10)，目标行占了这块，往下让开
@@ -864,7 +880,7 @@ func pickup_toast(item_name: String, n: int) -> void:
 	l.add_theme_font_size_override("font_size", 13)
 	l.add_theme_color_override("font_color", Color(0.93, 0.90, 0.80, 0.92))
 	l.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
-	l.add_theme_constant_override("outline_size", 4)
+	l.add_theme_constant_override("outline_size", 2)
 	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	l.modulate.a = 0.0
 	pickup_box.add_child(l)

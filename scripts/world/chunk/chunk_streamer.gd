@@ -5057,7 +5057,10 @@ func _make_fixture(id: String, data_collide: bool) -> Node3D:
 			f.loot = ["cloth", "paper_pen", "plastic"]
 			f.once = true
 			f.can_hide = true
-			f.collide = true
+			# 不能给整只柜子一个实心碰撞盒：里面的东西会被挤出来。
+			# 柜壁、顶底、隔板各建薄碰撞（见 Fixture._build_shell），
+			# 正面留空，东西才落得住，人也才钻得进去。
+			f.collide = false
 			f.sound = "world/creak_3"
 			# 两层隔板，每层 3 个位置：柜子里能真摆 6 件东西。
 			# 高度按柜内净空 1.79m 分：0.60 和 1.20 各一块，

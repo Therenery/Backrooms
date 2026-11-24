@@ -776,6 +776,13 @@ class Fixture extends Prop:
 			(pm as MeshInstance3D).set_meta("open_body", true)
 			add_child(pm)
 
+	## 柜门铰链。建好时门是关着的，玩家交互才拉开——不是一生成就敞着。
+	var _door_pivot: Node3D = null
+	var door_open := false
+	## 开到头约 78°，站在正面能直接看到两层隔板上的东西。
+	const DOOR_ANGLE := 78.0
+	var _door_tween: Tween = null
+
 	## 找柜门节点（模型里叫 Door_Cube_001）。
 	func _find_door(n: Node) -> Node3D:
 		for c in n.get_children():
@@ -786,22 +793,21 @@ class Fixture extends Prop:
 				return r
 		return null
 
-	## 把柜门摆开。模型的门是独立节点，直接 rotation.y 会绕几何中心转、
-	## 变成旋转门；先量出门在父空间里的包围盒，在铰链那条竖边上建 pivot，
-	## 再把门挂上去。开 65°，站在正面能直接看到隔板上放了什么。
-	## 躲进柜子时视角在柜内，门开着不影响。
-	func _open_door() -> void:
+	## 在铰链那条竖边上建 pivot，把门挂上去。门绕几何中心转会变成旋转门，
+	## 所以先量门在父空间里的包围盒，pivot 落在 z 最小那条竖边、x 取门厚中线。
+	## 顺带给门做一块跟着摆的 WORLD 碰撞：关着的时候人走不进去。
+	func _make_door_pivot() -> void:
+		if _door_pivot != null:
+			return
 		var door := _find_door(self)
 		if door == null:
 			return
 		var holder := door.get_parent()
 		if holder == null:
 			return
-		# real_aabb 从 door 自身开始累积变换，返回的就是 door 父空间的包围盒
 		var local: AABB = ModelsDB.real_aabb(door)
 		if local.size.length() < 0.01:
 			return
-		# 铰链取 z 最小那条竖边，x 取门厚度的中线
 		var hinge := Vector3(local.position.x + local.size.x * 0.5,
 			local.position.y, local.position.z)
 		var pivot := Node3D.new()
@@ -815,13 +821,66 @@ class Fixture extends Prop:
 		holder.remove_child(door)
 		pivot.add_child(door)
 		door.transform = Transform3D(keep.basis, keep.origin - hinge)
-		pivot.rotation.y = deg_to_rad(65.0)
+		var sb := StaticBody3D.new()
+		sb.collision_layer = Geom.LAYER_WORLD
+		sb.collision_mask = Geom.LAYER_PLAYER | Geom.LAYER_ENTITY
+		var cs := CollisionShape3D.new()
+		var bs := BoxShape3D.new()
+		bs.size = local.size
+		cs.shape = bs
+		sb.add_child(cs)
+		sb.position = local.get_center() - hinge
+		pivot.add_child(sb)
+		_door_pivot = pivot
+
+	## 开合柜门。带一点阻尼，像一块薄铁皮被拉开。
+	func set_door_open(on: bool) -> void:
+		door_open = on
+		if _door_pivot == null:
+			return
+		if _door_tween != null and _door_tween.is_valid():
+			_door_tween.kill()
+		_door_tween = create_tween()
+		_door_tween.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+		_door_tween.tween_property(_door_pivot, "rotation:y",
+			deg_to_rad(DOOR_ANGLE) if on else 0.0, 0.45)
+		var an := au("Audio")
+		if an != null and sound != "":
+			an.play_world(sound, global_position)
+
+	## 柜体本身是一块实心碰撞盒时，里面的东西会被挤出来。这里换成"壳"：
+	## 背板、两侧、顶底各一块薄碰撞，正面留空，东西才能真的落在隔板上，
+	## 玩家也能从敞开的门口钻进去躲。
+	func _build_shell() -> void:
+		var W := 0.56
+		var H := 1.80
+		var D := 0.56
+		var T := 0.03
+		var parts := [
+			[Vector3(W, H, T), Vector3(0, H * 0.5, D * 0.5 - T * 0.5)],
+			[Vector3(T, H, D), Vector3(-W * 0.5 + T * 0.5, H * 0.5, 0)],
+			[Vector3(T, H, D), Vector3(W * 0.5 - T * 0.5, H * 0.5, 0)],
+			[Vector3(W, T, D), Vector3(0, H - T * 0.5, 0)],
+			[Vector3(W, T, D), Vector3(0, T * 0.5, 0)],
+		]
+		for pv in parts:
+			var sb := StaticBody3D.new()
+			sb.collision_layer = Geom.LAYER_WORLD
+			sb.collision_mask = 0
+			var cs := CollisionShape3D.new()
+			var bs := BoxShape3D.new()
+			bs.size = pv[0]
+			cs.shape = bs
+			sb.add_child(cs)
+			sb.position = pv[1]
+			add_child(sb)
 
 	## 建隔板：每层一块薄板 + 一个只做 WORLD 层的静态碰撞体。
 	## 材质用偏冷的金属灰，和柜体本身的灰蓝接近，远看不突兀。
 	func _build_shelves() -> void:
 		_build_open_body()
-		_open_door()
+		_make_door_pivot()
+		_build_shell()
 		var mat := Geom.plain_material("locker_shelf", Color(0.40, 0.42, 0.44), 0.55)
 		var size := Vector3(0.46, 0.02, 0.36)
 		for y in shelves:
@@ -855,7 +914,9 @@ class Fixture extends Prop:
 		return _pickup_script
 
 	## 按格位号生成柜内那件东西的实体。idx 必须是 shelf_items 里的下标。
-	func _spawn_shelf_item(idx: int) -> void:
+	## 落点带一点随机偏移和高度：东西是"丢进去"的，让物理把它摔到板面上，
+	## 而不是摆成一条整齐的货架。
+	func _spawn_shelf_item(idx: int, rng: RandomNumberGenerator = null) -> void:
 		if idx < 0 or idx >= shelf_items.size():
 			return
 		var gs := _pickup_gs()
@@ -867,7 +928,11 @@ class Fixture extends Prop:
 		var pk: Node3D = gs.new()
 		pk.set("item_id", str(it.get("id", "")))
 		pk.set("count", int(it.get("n", 1)))
-		pk.position = shelf_pos(idx)
+		var p := shelf_pos(idx)
+		if rng != null:
+			p += Vector3(rng.randf_range(-0.05, 0.05), rng.randf_range(0.04, 0.10),
+				rng.randf_range(-0.04, 0.04))
+		pk.position = p
 		# 标记"我在柜子里"：玩家瞄柜子时，交互射线要能穿过柜门选中它；
 		# shelf_idx 用来在拿走时从清单里删掉对应那条。
 		pk.set_meta("in_fixture", self)
@@ -875,6 +940,8 @@ class Fixture extends Prop:
 		add_child(pk)
 		if pk.has_method("build"):
 			pk.call("build")
+		if rng != null:
+			pk.rotation.y = rng.randf() * TAU
 		# 拾取球要收小。地上那套 0.55 的球是为了好点中，摆在柜里
 		# 会把相邻格位（间距 0.145）和上下层（间距 0.6）全罩住，
 		# 瞄下层会先撞上上层的球，拿错东西。
@@ -895,14 +962,33 @@ class Fixture extends Prop:
 
 	## 把玩家手里那件放进柜子。返回 true 表示这次按键被吃掉了
 	## （放成功、或者柜子满了——两种都不该再落到"搜刮"分支上）。
+	## 第一次拉开门才把东西放进去。空柜子拉开门就是空的——东西是这一下
+	## 才"看见"的。清单同时写进存档，之后再怎么开关都不会重抽。
+	## 随机数按固定件 uid 播种：没被碰过的柜子，每次进来摆的东西一致。
+	func _fill_on_first_open() -> void:
+		if not shelf_items.is_empty():
+			return
+		var rng := RandomNumberGenerator.new()
+		if has_meta("fixture_uid"):
+			rng.seed = int(get_meta("fixture_uid")) * 7919
+		else:
+			rng.randomize()
+		var pool: Array = loot if not loot.is_empty() else ["cloth", "paper_pen", "plastic"]
+		var n := rng.randi_range(2, mini(shelf_cap(), 4))
+		for _k in range(n):
+			shelf_items.append({"id": str(pool[rng.randi() % pool.size()]), "n": 1})
+			_spawn_shelf_item(shelf_items.size() - 1, rng)
+		if has_meta("fixture_uid"):
+			stored_changed.emit(int(get_meta("fixture_uid")), shelf_items)
+
 	func store_one(p) -> bool:
 		if shelves.is_empty() or p == null:
 			return false
 		if shelf_count() >= shelf_cap():
-			var gn0 := au("Game")
-			var ln0 := lang_node()
-			if gn0 != null and ln0 != null:
-				gn0.msg(ln0.t("locker_full"), Color(1, 0.75, 0.55))
+			# 满了不弹字：东西塞不进去，只有一声磕在铁皮上的闷响。
+			var an0 := au("Audio")
+			if an0 != null:
+				an0.play_world("world/drop", global_position)
 			return true
 		if not p.has_method("current_slot"):
 			return false
@@ -925,7 +1011,9 @@ class Fixture extends Prop:
 			slot = shelf_items.size()
 			shelf_items.append(null)
 		shelf_items[slot] = {"id": id, "n": int(got.get("n", 1))}
-		_spawn_shelf_item(slot)
+		var rng := RandomNumberGenerator.new()
+		rng.randomize()
+		_spawn_shelf_item(slot, rng)
 		var an := au("Audio")
 		if an != null:
 			an.play_world("world/drop", global_position)
@@ -1170,45 +1258,45 @@ class Fixture extends Prop:
 		p.material_override = _l7_mat("vent_bubble", Color(0.55, 0.78, 0.80), 0.25, 0.50)
 		add_child(p)
 
-	## 可躲藏的柜子多给一条提示：E 搜刮、F 躲进去。
-	## 两个键写在同一行，玩家对着柜子不会以为只能翻。
+	## 储物柜不弹字。现实里拉开柜子不会跳出一行提示：开门、看见、伸手拿，
+	## 三步全在画面上，准星瞄上去的线框已经说明这东西能交互。
+	## 只留躲藏那条键位提示——F 不是玩家自己会想到的键。
 	func ilabel(p) -> String:
+		if not shelves.is_empty():
+			if not can_hide:
+				return ""
+			var l_node := lang_node()
+			var hint := str(l_node.t("interact_hide")) if l_node != null else "Hide inside"
+			var sn := au("Settings")
+			var key := str(sn.bind_text("use_item")) if sn != null else "F"
+			return "[" + key + "] " + hint
 		var base := super.ilabel(p)
-		# 柜内隔板：手里有东西时提示"放进去"，空手时提示还剩几件。
-		# 这两条比"翻找"更贴近玩家当下想做的事，放在最前面。
-		if not shelves.is_empty() and p != null and p.has_method("current_slot"):
-			var ln_s := lang_node()
-			var sn_s := au("Settings")
-			var ekey := str(sn_s.bind_text("interact")) if sn_s != null else "E"
-			var held: Dictionary = p.current_slot()
-			if not held.is_empty():
-				var store_txt := str(ln_s.t("locker_store")) if ln_s != null else "Store inside"
-				var s1 := "[" + ekey + "] " + store_txt
-				return s1 if base == "" else s1 + "   " + base
-			if shelf_count() > 0 and ln_s != null:
-				var have := str(ln_s.t("locker_has")) % shelf_count()
-				var s2 := "[" + ekey + "] " + have
-				# 空手且已经搜过的柜子，只有"里面有几件"这一条有用
-				if base == "":
-					base = s2
 		if not can_hide:
 			return base
-		var l_node := lang_node()
-		var hint := str(l_node.t("interact_hide")) if l_node != null else "Hide inside"
-		var sn := au("Settings")
-		var key := str(sn.bind_text("use_item")) if sn != null else "F"
+		var l2 := lang_node()
+		var h2 := str(l2.t("interact_hide")) if l2 != null else "Hide inside"
+		var s2 := au("Settings")
+		var k2 := str(s2.bind_text("use_item")) if s2 != null else "F"
 		if base == "":
-			return "[" + key + "] " + hint
-		return base + "   [" + key + "] " + hint
+			return "[" + k2 + "] " + h2
+		return base + "   [" + k2 + "] " + h2
 
 	func interact(p) -> void:
-		# 手里拿着东西、这个柜子有隔板 —— E 优先当"放进去"。
-		# 空手才是搜刮。同一个键按手上的状态分流，玩家不用记第二个键，
-		# 也不会出现"想放东西结果把柜子搜了"。
-		if not shelves.is_empty() and p != null and p.has_method("current_slot"):
-			var held: Dictionary = p.current_slot()
-			if not held.is_empty() and store_one(p):
+		# 有隔板的柜子不讲文字，只讲动作：
+		#   关着 -> 拉开；开着且手里有东西 -> 放进去；开着且空手 -> 关上。
+		# 里面的东西是实体，右键拿，跟地上捡的一样。
+		if not shelves.is_empty():
+			if not door_open:
+				set_door_open(true)
+				_fill_on_first_open()
 				return
+			if p != null and p.has_method("current_slot"):
+				var held: Dictionary = p.current_slot()
+				if not held.is_empty():
+					store_one(p)
+					return
+			set_door_open(false)
+			return
 		if not enabled or (used and once):
 			return
 		if message_key != "":

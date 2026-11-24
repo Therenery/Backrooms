@@ -34,6 +34,17 @@ const BREATH_MAX := 1800.0
 ## 快捷栏格数（HUD 底部 9 格）。扁平物品数组的前 INV_HOT 格就是快捷栏。
 const INV_HOT := 9
 
+## 空身负重（kg）。身上的衣服、口袋里的零碎不算，超过这个数才开始变慢。
+## 8kg 大约是十瓶水，或者一个灭火器加几件杂物——轻装探索不该有任何惩罚。
+const FREE_MASS := 8.0
+## 超重减速：每多 1kg 掉 2% 速度，最低压到 ×0.55。
+## 20kg 掉到 0.76，30kg 掉到 0.56，再往上就到底了。
+const MASS_SLOW := 0.020
+const MASS_SLOW_MIN := 0.55
+## 超重耐力惩罚：每公斤额外多烧 0.22/s。跑起来 14/s 是基准，
+## 背 40kg 时接近 23/s，满条体力只能冲刺 4 秒半。
+const MASS_STAMINA := 0.22
+
 ## 穿戴槽位固定顺序；get_inventory() 按这个顺序拼扁平数组。
 const SLOT_ORDER := [
 	"hand_l", "hand_r",
@@ -61,6 +72,10 @@ var dead := false
 var yaw := 0.0
 var pitch := 0.0
 var crouched := false
+## 躲藏：正缩在哪个柜子里。非空时移动锁死、实体感知不到（见 entity._nearest_player）。
+var hidden_in: Node3D = null
+var _hide_return := Vector3.ZERO
+var _hide_yaw := 0.0
 var speed2d := 0.0
 var punch_cd := 0.0
 var light_charge := 0.0      # 手持光源剩余时间（打火机/荧光棒）
@@ -556,7 +571,8 @@ func _process(delta: float) -> void:
 	_hl_phase += delta
 	_hl_tick -= delta
 	if _it_hl != null and _it_hl.visible:
-		if ui_locked or dead or _it_hl_target == null or not is_instance_valid(_it_hl_target):
+		if ui_locked or dead or not Settings.item_highlight \
+				or _it_hl_target == null or not is_instance_valid(_it_hl_target):
 			_it_hl.visible = false
 		elif _it_hl_mat != null:
 			_it_hl_mat.albedo_color.a = 0.55 + 0.22 * sin(_hl_phase * 5.0)
@@ -613,15 +629,18 @@ func _process(delta: float) -> void:
 				flash.visible = not flash.visible
 		# F 在左右手之间来回切。使用物品已经绑在鼠标左键上，这里用 elif：
 		# 老配置里 use_item 还留着 F，两个动作会同时触发，切手优先。
+		# 对着可躲藏的柜子时，F 先当"躲进去/出来"——同一个键按上下文分流，
+		# 玩家不用再记一个键；旁边没有柜子时才轮到切手。
 		if Input.is_action_just_pressed("swap_hand"):
-			# 双手拿着的东西（灭火器、拉杆箱、消防斧）另一只手也占着，
-			# 切过去只会凭空多出一只手，先放下再切。
-			var cur := current_slot()
-			if not cur.is_empty() and ItemVisual.grip(str(cur["id"])) == ItemVisual.Grip.TWO:
-				Game.msg(L.t("grip_two_hint"), Color(1, 0.8, 0.6))
-			else:
-				hot = 1 if hot == 0 else 0
-				inv_updated()
+			if not try_hide():
+				# 双手拿着的东西（灭火器、拉杆箱、消防斧）另一只手也占着，
+				# 切过去只会凭空多出一只手，先放下再切。
+				var cur := current_slot()
+				if not cur.is_empty() and ItemVisual.grip(str(cur["id"])) == ItemVisual.Grip.TWO:
+					Game.msg(L.t("grip_two_hint"), Color(1, 0.8, 0.6))
+				else:
+					hot = 1 if hot == 0 else 0
+					inv_updated()
 		elif Input.is_action_just_pressed("use_item"):
 			use_held(false)
 		if Input.is_action_just_pressed("throw_item"):
@@ -679,6 +698,15 @@ func _physics_process(delta: float) -> void:
 		set_meta("spectator", false)
 		if cap.disabled:
 			cap.disabled = false
+
+	if hidden_in != null:
+		# 躲着的时候只能看和等，不能动。理智/体力照常结算，
+		# 脚步声与碰撞全停——实体在外面听不到你。
+		velocity = Vector3.ZERO
+		_tick_stats(delta)
+		_head_bob(delta)
+		_tick_camera_feel(delta)
+		return
 
 	if flying or spectator:
 		_fly_move(delta)
@@ -738,13 +766,33 @@ func _input_dir() -> Vector3:
 		d += transform.basis.x
 	return d
 
-## 载重减速：背和胸同时有包 ×0.85；拖着拉杆箱 ×0.75，并且不能跑。
+## 全身负重（kg）：两只手、口袋、挎包、背包、胸挂、拖箱里的东西全算。
+## 容器本身的空重也计入——背包在 inv 的 container 字段里，不在 items 里。
+func carry_mass() -> float:
+	var m := 0.0
+	for slot in inv:
+		var s: Dictionary = inv[slot]
+		var cid := str(s.get("container", ""))
+		if cid != "":
+			m += Items.mass_of(cid)
+		for it in s.get("items", []):
+			var id := str(it.get("id", ""))
+			if id == "":
+				continue
+			m += Items.mass_of(id) * float(it.get("n", 1))
+	return m
+
+## 载重减速。三档叠乘：
+##   1) 超过 FREE_MASS 的部分线性减速，最低 ×0.55；
+##   2) 背+胸同时有包 ×0.95 —— 两个包主要是累赘，重量已经在第 1 档算过；
+##   3) 拖着拉杆箱 ×0.75，并且不能跑。
 func carry_speed_mult() -> float:
-	var m := 1.0
+	var over := maxf(carry_mass() - FREE_MASS, 0.0)
+	var m := clampf(1.0 - over * MASS_SLOW, MASS_SLOW_MIN, 1.0)
 	var back: Dictionary = inv.get("back", {})
 	var chest: Dictionary = inv.get("chest", {})
 	if str(back.get("container", "")) != "" and str(chest.get("container", "")) != "":
-		m *= 0.85
+		m *= 0.95
 	if str(inv.get("towed", {}).get("container", "")) != "":
 		m *= 0.75
 	return m
@@ -766,7 +814,9 @@ func _walk_move(delta: float) -> void:
 		velocity.x = move_toward(velocity.x, dir.x * speed, 40.0 * delta)
 		velocity.z = move_toward(velocity.z, dir.z * speed, 40.0 * delta)
 		if want_run and not crouched:
-			Game.add_stat("stamina", -14.0 * delta)
+			# 负重直接加在冲刺消耗上：背 40kg 时从 14/s 涨到 23/s，
+			# 同样的体力条只能跑一半距离。轻装冲刺的节奏不变。
+			Game.add_stat("stamina", -(14.0 + carry_mass() * MASS_STAMINA) * delta)
 		else:
 			Game.add_stat("stamina", 9.0 * delta)
 	else:
@@ -1225,6 +1275,44 @@ func _ray_interact(from: Vector3, dir: Vector3, dist: float) -> Dictionary:
 	q.collide_with_areas = true
 	return space.intersect_ray(q)
 
+## 瞄到带隔板的柜子时，穿过柜体再打一条，看是不是正对着里面摆的东西。
+## 柜子的交互盒比柜体大一圈、柜体本身还有 WORLD 碰撞，两条都会把射线
+## 停在柜门外——不排除的话隔板上的物品永远选不中。排除整棵碰撞子树后
+## 只认"确实属于这个柜子"的物品，避免穿柜打到后面的别的东西。
+func _ray_inside_fixture(fix, from: Vector3, fwd: Vector3) -> Object:
+	if fix == null or not (fix is Node3D) or not fix.has_method("shelf_cap"):
+		return null
+	if int(fix.call("shelf_cap")) <= 0:
+		return null
+	var space := get_world_3d().direct_space_state
+	if space == null:
+		return null
+	var ex: Array[RID] = [get_rid()]
+	# 柜子自己的交互盒也要排除：它比柜体大一圈，不排掉射线就停在柜门外。
+	if fix is CollisionObject3D:
+		ex.append((fix as CollisionObject3D).get_rid())
+	var st: Array = [fix]
+	while not st.is_empty():
+		var nn = st.pop_back()
+		for cc in nn.get_children():
+			# 隔板上的物品是柜子的子节点，但它们是我们要打中的目标，
+			# 不能跟着柜体一起排除，否则穿柜射线永远打空。
+			if cc.has_meta("in_fixture"):
+				continue
+			st.append(cc)
+			if cc is CollisionObject3D:
+				ex.append((cc as CollisionObject3D).get_rid())
+	var q := PhysicsRayQueryParameters3D.create(from, from + fwd * INTERACT_R,
+		Geom.LAYER_WORLD | Geom.LAYER_INTERACT | Geom.LAYER_ENTITY | Geom.LAYER_PICKUP, ex)
+	q.collide_with_areas = true
+	var h := space.intersect_ray(q)
+	if h.is_empty():
+		return null
+	var c = _node_interactable(h.get("collider"))
+	if c == null or not (c is Node3D):
+		return null
+	return c if c.get_meta("in_fixture", null) == fix else null
+
 func _find_interact_target() -> Object:
 	if ui_locked or dead:
 		return null
@@ -1240,6 +1328,11 @@ func _find_interact_target() -> Object:
 	if not hit.is_empty():
 		var c0 = _node_interactable(hit.get("collider"))
 		if c0 != null:
+			# 柜子有隔板且正对着里面的东西 —— 那件东西优先，
+			# 不然站在柜前永远是"放/搜柜子"，拿不出自己摆进去的物品。
+			var inner = _ray_inside_fixture(c0, from, fwd)
+			if inner != null:
+				return inner
 			return c0
 	# 辅助射线：距离越远，同样的角度偏得越多，正好补上"远处物品看起来很小"
 	var best: Object = null
@@ -1278,8 +1371,34 @@ func _find_interact_target() -> Object:
 			continue
 		if to.normalized().dot(fwd) < INTERACT_CONE_DOT:
 			continue
-		# 遮挡检查：从相机到物体中心，世界层有东西挡着就不算
-		var occ := PhysicsRayQueryParameters3D.create(from, center, Geom.LAYER_WORLD, [self])
+		# 遮挡检查：从相机到物体中心，世界层有东西挡着就不算。
+		# 目标自己的实体碰撞盒要排除：柜子、桌子这些带 WORLD 碰撞的家具，
+		# 不排除的话射线永远先打中它自己，站在跟前也选不中。
+		var ex: Array[RID] = [get_rid()]
+		var st3: Array = [c3]
+		while not st3.is_empty():
+			var nn = st3.pop_back()
+			for cc in nn.get_children():
+				st3.append(cc)
+				if cc is CollisionObject3D:
+					ex.append((cc as CollisionObject3D).get_rid())
+		if c3 is CollisionObject3D:
+			ex.append((c3 as CollisionObject3D).get_rid())
+		# 柜子里的物品：柜体自己的碰撞盒会把射线挡在门外，站在柜前
+		# 永远选不中隔板上的东西。把所属柜子的整棵碰撞子树一起排除，
+		# 射线才能穿进去打到物品。
+		var in_fix = c3.get_meta("in_fixture", null)
+		if in_fix != null and is_instance_valid(in_fix):
+			var st4: Array = [in_fix]
+			while not st4.is_empty():
+				var nn4 = st4.pop_back()
+				for cc4 in nn4.get_children():
+					st4.append(cc4)
+					if cc4 is CollisionObject3D:
+						ex.append((cc4 as CollisionObject3D).get_rid())
+			if in_fix is CollisionObject3D:
+				ex.append((in_fix as CollisionObject3D).get_rid())
+		var occ := PhysicsRayQueryParameters3D.create(from, center, Geom.LAYER_WORLD, ex)
 		if not space.intersect_ray(occ).is_empty():
 			continue
 		var dd := to.length()
@@ -1349,8 +1468,13 @@ func _on_focus_changed(t: Object) -> void:
 		return
 	if _it_hl == null:
 		return
-	_update_hl_box()
-	_it_hl.visible = true
+	# 高亮可以在设置里关掉。关掉时线框一直藏着，但下面那声"对上了"
+	# 的提示音保留——没有线框时它是唯一能确认准星咬住目标的反馈。
+	if Settings.item_highlight:
+		_update_hl_box()
+		_it_hl.visible = true
+	else:
+		_it_hl.visible = false
 	var now := Time.get_ticks_msec() / 1000.0
 	if now - _focus_snd > 0.3:
 		_focus_snd = now
@@ -1445,6 +1569,43 @@ func charge_ratio() -> float:
 	if not _charging:
 		return -1.0
 	return clampf(_charge_t / CHARGE_MAX, 0.0, 1.0)
+
+## F 键：对着可躲藏的柜子时躲进去；已经在柜子里就出来。
+## 返回 true 表示这次按键被躲藏逻辑吃掉了，调用方不再去使用手持物品。
+func try_hide() -> bool:
+	if hidden_in != null:
+		exit_hide()
+		return true
+	var t = interact_target(true)
+	if t == null or not bool(t.get("can_hide")):
+		return false
+	enter_hide(t)
+	return true
+
+func enter_hide(fixture: Node3D) -> void:
+	_hide_return = global_position
+	_hide_yaw = yaw
+	hidden_in = fixture
+	set_meta("hidden", true)
+	# 站进柜子中心并关掉碰撞：柜子自己的碰撞盒把玩家挡在外面，
+	# 不关的话 move_and_slide 会把人挤出来。
+	cap.disabled = true
+	velocity = Vector3.ZERO
+	var p: Vector3 = fixture.global_position
+	global_position = Vector3(p.x, p.y + 0.1, p.z)
+	# 朝柜门看：fixture 的正面是它自身 -Z 转 rotation.y 之后的方向
+	yaw = fixture.rotation.y
+	Game.msg(L.t("hide_enter"), Color(0.75, 0.85, 0.75))
+
+func exit_hide() -> void:
+	if hidden_in == null:
+		return
+	hidden_in = null
+	set_meta("hidden", false)
+	cap.disabled = false
+	global_position = _hide_return
+	yaw = _hide_yaw
+	Game.msg(L.t("hide_exit"), Color(0.85, 0.9, 0.85))
 
 func interact_label() -> String:
 	var t = interact_target()

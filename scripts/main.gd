@@ -359,7 +359,9 @@ func _give_starter_kit() -> void:
 		kit.append(["house_keys", 1])
 	if rng.randf() < 0.55:
 		kit.append(["battery_aa", 2])
-	kit.append(["almond", 2])
+	# 刚切进后室的人是带着前厅的东西掉下来的：充电器、钥匙、钱包都还在。
+	# 杏仁水是后室才有的东西，开局不该有。
+	kit.append(["charger", 1])
 	kit.append(["bandage", 2])
 
 	for pair in kit:
