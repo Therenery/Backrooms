@@ -62,6 +62,15 @@ var hum_cfg := {"freq": 108.0, "wave": 1, "gain": 0.03, "noise": 0.012}
 func _ready() -> void:
 	add_to_group("game")
 	randomize()
+	# 命令行 --ui-theme=xxx 优先：截图探针要在不碰玩家配置的前提下试四套配色
+	var __theme := ""
+	for __a in OS.get_cmdline_user_args():
+		if __a.begins_with("--ui-theme="):
+			__theme = __a.substr(11)
+	__theme = __theme if __theme != "" else Settings.ui_theme
+	W95Kit.apply_theme(__theme)
+	# 主菜单/HUD/电脑终端那套 VHS 皮肤用同一份 key，一起换
+	W95Kit.MenuStyle.apply_theme(__theme)
 	# main 自己必须 ALWAYS：ESC 恢复游戏、暂停管理都在这里，
 	# 树停了也得能收到输入。
 	process_mode = Node.PROCESS_MODE_ALWAYS
@@ -107,6 +116,9 @@ func _handle_cmdline() -> void:
 
 # ---- 累计死亡次数：独立小文件，跟存档解耦（换存档也记得死过几回）----
 const RUN_STATS_PATH := "user://run_stats.cfg"
+
+# 界面配色：必须在建任何 UI 之前套上，控件颜色是构建时逐节点写死的。
+const W95Kit := preload("res://scripts/ui/w95_kit.gd")
 
 func _load_death_stats() -> void:
 	var c := ConfigFile.new()

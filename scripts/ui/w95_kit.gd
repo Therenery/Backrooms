@@ -1,4 +1,5 @@
 extends RefCounted
+class_name W95Kit
 ## Win95 控件工厂：窗口、标题栏、分组框、标签页、下拉框、滑条、勾选框。
 ##
 ## 参考图里这套界面的特征是**四色斜角**（左上白、右下深灰、1px 黑外框），
@@ -8,25 +9,109 @@ extends RefCounted
 
 const MenuStyle := preload("res://scripts/ui/menu_style.gd")
 
-const FACE := Color(0.753, 0.753, 0.753)
-const WHITE := Color(1.0, 1.0, 1.0)
-const MID_LIGHT := Color(0.871, 0.871, 0.871)
-const MID_DARK := Color(0.502, 0.502, 0.502)
-const BLACK := Color(0.0, 0.0, 0.0)
-const TITLE_BG := Color(0.0, 0.0, 0.502)
-const SEL_BG := Color(0.0, 0.0, 0.502)
+## 四套配色。控件结构不变，只换调色板与强调色。
+## BLACK 是"前景色"（文字/描边），深色主题下它是浅灰而不是纯黑。
+## WHITE 是"凹陷底色/左上高光"，MID_LIGHT/MID_DARK 是两道斜角边。
+const THEMES := {
+	"win95": {
+		"name_zh": "Windows 95", "name_en": "Windows 95",
+		"face": Color(0.753, 0.753, 0.753),
+		"white": Color(1.0, 1.0, 1.0),
+		"mid_light": Color(0.871, 0.871, 0.871),
+		"mid_dark": Color(0.502, 0.502, 0.502),
+		"black": Color(0.0, 0.0, 0.0),
+		"title_bg": Color(0.0, 0.0, 0.502),
+		"sel_bg": Color(0.0, 0.0, 0.502),
+		"title_fg": Color(1.0, 1.0, 1.0),
+	},
+	"slate": {
+		"name_zh": "深色钢板", "name_en": "Slate",
+		"face": Color(0.227, 0.247, 0.267),
+		"white": Color(0.310, 0.337, 0.365),
+		"mid_light": Color(0.322, 0.349, 0.376),
+		"mid_dark": Color(0.420, 0.450, 0.480),
+		"black": Color(0.902, 0.914, 0.925),
+		"title_bg": Color(0.122, 0.227, 0.373),
+		"sel_bg": Color(0.180, 0.353, 0.541),
+		"title_fg": Color(0.949, 0.961, 0.973),
+	},
+	"amber": {
+		"name_zh": "琥珀显像管", "name_en": "Amber CRT",
+		"face": Color(0.039, 0.031, 0.0),
+		"white": Color(0.110, 0.086, 0.0),
+		"mid_light": Color(0.180, 0.141, 0.0),
+		"mid_dark": Color(0.450, 0.320, 0.0),
+		"black": Color(1.0, 0.690, 0.0),
+		"title_bg": Color(0.290, 0.200, 0.0),
+		"sel_bg": Color(0.420, 0.290, 0.0),
+		"title_fg": Color(1.0, 0.847, 0.353),
+	},
+	"green": {
+		"name_zh": "绿磷光", "name_en": "Green Phosphor",
+		"face": Color(0.008, 0.039, 0.008),
+		"white": Color(0.039, 0.110, 0.039),
+		"mid_light": Color(0.078, 0.188, 0.078),
+		"mid_dark": Color(0.150, 0.400, 0.150),
+		"black": Color(0.200, 1.0, 0.400),
+		"title_bg": Color(0.059, 0.165, 0.059),
+		"sel_bg": Color(0.118, 0.353, 0.118),
+		"title_fg": Color(0.600, 1.0, 0.700),
+	},
+}
+
+static var _theme_key := "win95"
+
+static var FACE := Color(0.753, 0.753, 0.753)
+static var WHITE := Color(1.0, 1.0, 1.0)
+static var MID_LIGHT := Color(0.871, 0.871, 0.871)
+static var MID_DARK := Color(0.502, 0.502, 0.502)
+static var BLACK := Color(0.0, 0.0, 0.0)
+static var TITLE_BG := Color(0.0, 0.0, 0.502)
+static var SEL_BG := Color(0.0, 0.0, 0.502)
+static var TITLE_FG := Color(1.0, 1.0, 1.0)
 
 static var _grabber: ImageTexture = null
 static var _arrow: ImageTexture = null
 
+## 把调色板换成指定主题。设置里选了新主题要重启才生效：
+## 已经建好的控件颜色是逐节点 override 上去的，运行中换色要整棵 UI 重建。
+static func apply_theme(key: String) -> void:
+	if not THEMES.has(key):
+		key = "win95"
+	if key == _theme_key:
+		return
+	_theme_key = key
+	var t: Dictionary = THEMES[key]
+	FACE = t["face"]
+	WHITE = t["white"]
+	MID_LIGHT = t["mid_light"]
+	MID_DARK = t["mid_dark"]
+	BLACK = t["black"]
+	TITLE_BG = t["title_bg"]
+	SEL_BG = t["sel_bg"]
+	TITLE_FG = t["title_fg"]
+	# 勾选框、滑条把手、下拉箭头是按旧配色画的贴图，换主题要重画
+	_grabber = null
+	_arrow = null
+	# 主菜单那扇 Win95 窗口在 MenuStyle 里，配色从这边推过去
+	MenuStyle.set_w95_palette(FACE, WHITE, MID_LIGHT, MID_DARK, BLACK, TITLE_BG, SEL_BG, TITLE_FG)
+
+static func theme_key() -> String:
+	return _theme_key
+
 ## ---------------- 基础 ----------------
 
 
-static func label(text: String, px := 12, col := BLACK) -> Label:
+## 颜色默认值传 Color(-1,-1,-1) 表示"用当前主题的前景色"：
+## static var 不能出现在默认参数里（GDScript 要求默认值是常量）。
+const _AUTO := Color(-1, -1, -1)
+
+
+static func label(text: String, px := 12, col := _AUTO) -> Label:
 	var l := Label.new()
 	l.text = text
 	l.add_theme_font_size_override("font_size", px)
-	l.add_theme_color_override("font_color", col)
+	l.add_theme_color_override("font_color", BLACK if col == _AUTO else col)
 	var f := MenuStyle.display_font(400)
 	if f != null:
 		l.add_theme_font_override("font", f)
@@ -34,9 +119,9 @@ static func label(text: String, px := 12, col := BLACK) -> Label:
 
 
 ## 凸起（raised）盒：外 1px 黑，内圈左上白 / 右下深灰。
-static func raised(bg := FACE) -> StyleBoxFlat:
+static func raised(bg := _AUTO) -> StyleBoxFlat:
 	var sb := StyleBoxFlat.new()
-	sb.bg_color = bg
+	sb.bg_color = FACE if bg == _AUTO else bg
 	sb.set_border_width_all(1)
 	sb.border_color = BLACK
 	sb.anti_aliasing = false
@@ -46,9 +131,9 @@ static func raised(bg := FACE) -> StyleBoxFlat:
 ## 凹陷（sunken）盒：白底，外 1px 黑，内圈左上深灰 / 右下白。
 ## Godot 的 StyleBoxFlat 画不了双色内圈，这里用 2px 单色近似：
 ## 外黑 + 内深灰，视觉上已经能读成"凹进去"。
-static func sunken(bg := WHITE) -> StyleBoxFlat:
+static func sunken(bg := _AUTO) -> StyleBoxFlat:
 	var sb := StyleBoxFlat.new()
-	sb.bg_color = bg
+	sb.bg_color = WHITE if bg == _AUTO else bg
 	sb.set_border_width_all(2)
 	sb.border_color = BLACK
 	sb.anti_aliasing = false
@@ -68,6 +153,10 @@ static func window(w: float, h: float, title: String, on_close := Callable()) ->
 	var win := W95Panel.new()
 	win.name = "Win"
 	win.face = FACE
+	win.hi = WHITE
+	win.mid_light = MID_LIGHT
+	win.mid_dark = MID_DARK
+	win.line = BLACK
 	win.custom_minimum_size = Vector2(w, h)
 	win.size = Vector2(w, h)
 
@@ -87,7 +176,7 @@ static func window(w: float, h: float, title: String, on_close := Callable()) ->
 	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	win.add_child(icon)
 
-	var t := label(title, 12, WHITE)
+	var t := label(title, 12, TITLE_FG)
 	t.name = "WinTitle"
 	t.position = Vector2(27, 5)
 	t.size = Vector2(w - 40, 16)
@@ -130,13 +219,22 @@ static func window(w: float, h: float, title: String, on_close := Callable()) ->
 class Group extends Control:
 	var title := ""
 	var body: Control
+	var face_col := Color(0.753, 0.753, 0.753)
+	var ink_col := Color(0, 0, 0)
+	var md_col := Color(0.502, 0.502, 0.502)
+	var wh_col := Color(1, 1, 1)
 
-	func _init(t: String) -> void:
+	## 颜色从外面传进来：内部类读不到外部脚本的 static var（GDScript 作用域限制）。
+	func _init(t: String, face: Color, ink: Color, md: Color, wh: Color) -> void:
 		title = t
+		face_col = face
+		ink_col = ink
+		md_col = md
+		wh_col = wh
 		mouse_filter = Control.MOUSE_FILTER_PASS
 		var bg := ColorRect.new()
 		bg.name = "TitleBg"
-		bg.color = FACE
+		bg.color = face_col
 		bg.position = Vector2(7, -1)
 		bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		add_child(bg)
@@ -145,7 +243,7 @@ class Group extends Control:
 		l.text = t
 		l.position = Vector2(9, -8)
 		l.add_theme_font_size_override("font_size", 12)
-		l.add_theme_color_override("font_color", BLACK)
+		l.add_theme_color_override("font_color", ink_col)
 		var f := MenuStyle.display_font(400)
 		if f != null:
 			l.add_theme_font_override("font", f)
@@ -161,14 +259,14 @@ class Group extends Control:
 		var h := size.y
 		if w < 8.0 or h < 8.0:
 			return
-		draw_rect(Rect2(0, 0, w, 1), MID_DARK, true)
-		draw_rect(Rect2(0, 0, 1, h), MID_DARK, true)
-		draw_rect(Rect2(0, h - 1, w, 1), WHITE, true)
-		draw_rect(Rect2(w - 1, 0, 1, h), WHITE, true)
+		draw_rect(Rect2(0, 0, w, 1), md_col, true)
+		draw_rect(Rect2(0, 0, 1, h), md_col, true)
+		draw_rect(Rect2(0, h - 1, w, 1), wh_col, true)
+		draw_rect(Rect2(w - 1, 0, 1, h), wh_col, true)
 
 
 static func group(t: String, w: float, h: float) -> Group:
-	var g := Group.new(t)
+	var g := Group.new(t, FACE, BLACK, MID_DARK, WHITE)
 	g.custom_minimum_size = Vector2(w, h)
 	g.size = Vector2(w, h)
 	return g
@@ -183,18 +281,22 @@ class Tabs extends Control:
 	var active := 0
 	var on_pick := Callable()
 	var _btns: Array = []
+	var face_col := Color(0.753, 0.753, 0.753)
+	var ink_col := Color(0, 0, 0)
 
-	func _init(list: Array) -> void:
+	func _init(list: Array, face: Color, ink: Color) -> void:
 		titles = list
+		face_col = face
+		ink_col = ink
 		var x := 0.0
 		for i in range(list.size()):
 			var b := Button.new()
 			b.text = str(list[i])
 			b.focus_mode = Control.FOCUS_NONE
 			b.add_theme_font_size_override("font_size", 12)
-			b.add_theme_color_override("font_color", BLACK)
-			b.add_theme_color_override("font_hover_color", BLACK)
-			b.add_theme_color_override("font_pressed_color", BLACK)
+			b.add_theme_color_override("font_color", ink_col)
+			b.add_theme_color_override("font_hover_color", ink_col)
+			b.add_theme_color_override("font_pressed_color", ink_col)
 			var f := MenuStyle.display_font(400)
 			if f != null:
 				b.add_theme_font_override("font", f)
@@ -233,8 +335,8 @@ class Tabs extends Control:
 			var on: bool = i == active
 			for st in ["normal", "hover", "pressed", "focus"]:
 				var sb := StyleBoxFlat.new()
-				sb.bg_color = FACE
-				sb.border_color = BLACK
+				sb.bg_color = face_col
+				sb.border_color = ink_col
 				sb.border_width_left = 1
 				sb.border_width_top = 1
 				sb.border_width_right = 1
@@ -245,11 +347,11 @@ class Tabs extends Control:
 				sb.content_margin_bottom = 2 if on else 3
 				sb.anti_aliasing = false
 				b.add_theme_stylebox_override(st, sb)
-			b.add_theme_color_override("font_color", BLACK)
+			b.add_theme_color_override("font_color", ink_col)
 
 
 static func tabs(list: Array) -> Tabs:
-	return Tabs.new(list)
+	return Tabs.new(list, FACE, BLACK)
 
 
 ## ---------------- 控件 ----------------

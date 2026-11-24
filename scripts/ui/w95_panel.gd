@@ -8,6 +8,11 @@ class_name W95Panel
 
 @export var sunken := false
 @export var face := Color(0.753, 0.753, 0.753)
+## 四色斜角由主题决定：Win95 是白高光，深色/单色主题要跟着换成对应亮度。
+@export var hi := Color(1, 1, 1)
+@export var mid_light := Color(0.871, 0.871, 0.871)
+@export var mid_dark := Color(0.502, 0.502, 0.502)
+@export var line := Color(0, 0, 0)
 
 func _ready() -> void:
 	resized.connect(queue_redraw)
@@ -17,10 +22,8 @@ func _draw() -> void:
 	var h := size.y
 	if w < 4.0 or h < 4.0:
 		return
-	var white := Color(1, 1, 1)
-	var mid_light := Color(0.871, 0.871, 0.871)
-	var mid_dark := Color(0.502, 0.502, 0.502)
-	var black := Color(0, 0, 0)
+	var white := hi
+	var black := line
 	var tl1 := mid_dark if sunken else white
 	var br1 := white if sunken else black
 	var tl2 := black if sunken else mid_light

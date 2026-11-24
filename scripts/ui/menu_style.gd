@@ -19,26 +19,108 @@ extends RefCounted
 ##   MenuStyle.apply_panel(p)
 
 ## ---- 基础色 ----
-const INK := Color(0.035, 0.043, 0.043)            # 近黑底
-const INK_SOFT := Color(0.052, 0.062, 0.061, 0.90) # 半透明磨砂底板
-const BONE := Color(0.788, 0.804, 0.776)           # 旧纸白正文
-const BODY := BONE
-const MUTED := Color(0.502, 0.541, 0.522)          # 弱化文字
-const SIGNAL := Color(0.760, 0.870, 0.804)         # 冷磷光主色
-const SIGNAL_DIM := Color(0.451, 0.549, 0.502)     # 暗信号色
-const REC_RED := Color(0.800, 0.231, 0.192)        # 磁带红
-const LINE := Color(0.620, 0.690, 0.647, 0.30)     # 1px 发丝线
-const LINE_FAINT := Color(0.620, 0.690, 0.647, 0.13)
+## 四套配色跟 w95_kit 的主题共用同一个 key，主菜单、HUD、电脑终端一起换。
+## 默认这套是原来的 VHS 冷磷光，另外三套是深色钢板 / 琥珀显像管 / 绿磷光。
+const THEME_PALETTES := {
+	"win95": {
+		"ink": Color(0.035, 0.043, 0.043),
+		"ink_soft": Color(0.052, 0.062, 0.061, 0.90),
+		"bone": Color(0.788, 0.804, 0.776),
+		"muted": Color(0.502, 0.541, 0.522),
+		"signal": Color(0.760, 0.870, 0.804),
+		"signal_dim": Color(0.451, 0.549, 0.502),
+		"alert": Color(0.800, 0.231, 0.192),
+		"title_main": Color(0.902, 0.918, 0.890),
+		"title_tail": Color(0.596, 0.663, 0.627),
+		"ghost": Color(0.560, 0.780, 0.850),
+	},
+	"slate": {
+		"ink": Color(0.043, 0.051, 0.062),
+		"ink_soft": Color(0.067, 0.078, 0.090, 0.90),
+		"bone": Color(0.847, 0.871, 0.894),
+		"muted": Color(0.541, 0.592, 0.647),
+		"signal": Color(0.498, 0.702, 0.878),
+		"signal_dim": Color(0.318, 0.451, 0.573),
+		"alert": Color(0.878, 0.376, 0.318),
+		"title_main": Color(0.929, 0.949, 0.965),
+		"title_tail": Color(0.616, 0.678, 0.733),
+		"ghost": Color(0.639, 0.812, 0.925),
+	},
+	"amber": {
+		"ink": Color(0.031, 0.024, 0.0),
+		"ink_soft": Color(0.055, 0.043, 0.0, 0.92),
+		"bone": Color(1.0, 0.690, 0.0),
+		"muted": Color(0.620, 0.443, 0.078),
+		"signal": Color(1.0, 0.800, 0.302),
+		"signal_dim": Color(0.647, 0.494, 0.125),
+		"alert": Color(1.0, 0.353, 0.157),
+		"title_main": Color(1.0, 0.831, 0.400),
+		"title_tail": Color(0.729, 0.573, 0.235),
+		"ghost": Color(1.0, 0.890, 0.600),
+	},
+	"green": {
+		"ink": Color(0.008, 0.031, 0.008),
+		"ink_soft": Color(0.016, 0.055, 0.016, 0.92),
+		"bone": Color(0.200, 1.0, 0.400),
+		"muted": Color(0.180, 0.541, 0.278),
+		"signal": Color(0.478, 1.0, 0.612),
+		"signal_dim": Color(0.235, 0.647, 0.353),
+		"alert": Color(1.0, 0.412, 0.235),
+		"title_main": Color(0.600, 1.0, 0.700),
+		"title_tail": Color(0.302, 0.702, 0.412),
+		"ghost": Color(0.700, 1.0, 0.800),
+	},
+}
+
+static var INK := Color(0.035, 0.043, 0.043)            # 近黑底
+static var INK_SOFT := Color(0.052, 0.062, 0.061, 0.90) # 半透明磨砂底板
+static var BONE := Color(0.788, 0.804, 0.776)           # 旧纸白正文
+static var BODY := BONE
+static var MUTED := Color(0.502, 0.541, 0.522)          # 弱化文字
+static var SIGNAL := Color(0.760, 0.870, 0.804)         # 冷磷光主色
+static var SIGNAL_DIM := Color(0.451, 0.549, 0.502)     # 暗信号色
+static var REC_RED := Color(0.800, 0.231, 0.192)        # 磁带红
+static var LINE := Color(0.620, 0.690, 0.647, 0.30)     # 1px 发丝线
+static var LINE_FAINT := Color(0.620, 0.690, 0.647, 0.13)
 
 ## ---- 兼容别名：老代码里到处在用 GOLD / GOLD_DIM ----
-const GOLD := SIGNAL
-const GOLD_DIM := SIGNAL_DIM
-const GOLD_FAINT := Color(0.760, 0.870, 0.804, 0.16)
-const TITLE_MAIN := Color(0.902, 0.918, 0.890)
-const TITLE_TAIL := Color(0.596, 0.663, 0.627)
-const EYEBROW_GOLD := Color(0.612, 0.702, 0.647)
-const GHOST_CYAN := Color(0.560, 0.780, 0.850)
-const GHOST_RUST := REC_RED
+static var GOLD := SIGNAL
+static var GOLD_DIM := SIGNAL_DIM
+static var GOLD_FAINT := Color(0.760, 0.870, 0.804, 0.16)
+static var TITLE_MAIN := Color(0.902, 0.918, 0.890)
+static var TITLE_TAIL := Color(0.596, 0.663, 0.627)
+static var EYEBROW_GOLD := Color(0.612, 0.702, 0.647)
+static var GHOST_CYAN := Color(0.560, 0.780, 0.850)
+static var GHOST_RUST := REC_RED
+
+static var _theme_key := "win95"
+
+## 换配色。和 w95_kit.apply_theme 用同一个 key，main 启动时两处一起调。
+static func apply_theme(key: String) -> void:
+	if not THEME_PALETTES.has(key):
+		key = "win95"
+	if key == _theme_key:
+		return
+	_theme_key = key
+	var t: Dictionary = THEME_PALETTES[key]
+	INK = t["ink"]
+	INK_SOFT = t["ink_soft"]
+	BONE = t["bone"]
+	BODY = BONE
+	MUTED = t["muted"]
+	SIGNAL = t["signal"]
+	SIGNAL_DIM = t["signal_dim"]
+	REC_RED = t["alert"]
+	LINE = Color(SIGNAL.r, SIGNAL.g, SIGNAL.b, 0.30)
+	LINE_FAINT = Color(SIGNAL.r, SIGNAL.g, SIGNAL.b, 0.13)
+	GOLD = SIGNAL
+	GOLD_DIM = SIGNAL_DIM
+	GOLD_FAINT = Color(SIGNAL.r, SIGNAL.g, SIGNAL.b, 0.16)
+	TITLE_MAIN = t["title_main"]
+	TITLE_TAIL = t["title_tail"]
+	EYEBROW_GOLD = t["signal_dim"]
+	GHOST_CYAN = t["ghost"]
+	GHOST_RUST = REC_RED
 
 ## Big Shoulders Display 的可变字体默认实例是 Thin(100)，而 Godot 4.7 mono
 ## 不应用 variation_opentype 的 wght 轴——直接 load 可变字体，大标题永远是一根发丝。
@@ -923,14 +1005,31 @@ static func make_index_row(index: String, title: String, state := "") -> HBoxCon
 ## ---------------- Win95 / 参考图配色 ----------------
 ## 主菜单按参考图复刻：浅灰面板、深蓝标题栏、深蓝选中条。
 ## 这套只给主菜单和暂停菜单用，游戏内 HUD 仍走上面那套冷磷光色。
-const W95_FACE := Color(0.753, 0.753, 0.753)
-const W95_WHITE := Color(1.0, 1.0, 1.0)
-const W95_MID_LIGHT := Color(0.871, 0.871, 0.871)
-const W95_MID_DARK := Color(0.502, 0.502, 0.502)
-const W95_BLACK := Color(0.0, 0.0, 0.0)
-const W95_TITLE_A := Color(0.0, 0.0, 0.502)
-const W95_TITLE_B := Color(0.063, 0.239, 0.565)
-const W95_SEL := Color(0.0, 0.0, 0.502)
+## 主菜单那扇 Win95 窗口的配色。数据源在 w95_kit 的 THEMES，
+## 由 W95Kit.apply_theme 反过来写进这里（w95_kit preload 本文件，不能反向依赖）。
+static var W95_FACE := Color(0.753, 0.753, 0.753)
+static var W95_WHITE := Color(1.0, 1.0, 1.0)
+static var W95_MID_LIGHT := Color(0.871, 0.871, 0.871)
+static var W95_MID_DARK := Color(0.502, 0.502, 0.502)
+static var W95_BLACK := Color(0.0, 0.0, 0.0)
+static var W95_TITLE_A := Color(0.0, 0.0, 0.502)
+static var W95_TITLE_B := Color(0.063, 0.239, 0.565)
+static var W95_SEL := Color(0.0, 0.0, 0.502)
+## 选中项上的文字色。不能复用 W95_WHITE：暗色/单色主题里 WHITE 是"凹陷底色"，
+## 拿它当悬停文字会糊在选中条上看不见。
+static var W95_HILITE := Color(1.0, 1.0, 1.0)
+
+static func set_w95_palette(face: Color, white: Color, mid_light: Color,
+		mid_dark: Color, ink: Color, title_a: Color, sel: Color, hilite: Color) -> void:
+	W95_FACE = face
+	W95_WHITE = white
+	W95_MID_LIGHT = mid_light
+	W95_MID_DARK = mid_dark
+	W95_BLACK = ink
+	W95_TITLE_A = title_a
+	W95_TITLE_B = title_a.lightened(0.18)
+	W95_SEL = sel
+	W95_HILITE = hilite
 
 ## Win95 菜单项：无边框，悬停或获得焦点时深蓝底白字，左侧露一个 ▶。
 ## 文本前缀在两个状态间切换，宽字符会让文字跳一点——Win95 原版也这样。
@@ -945,10 +1044,10 @@ static func w95_menu_item(text: String, cb: Callable, w := 300) -> Button:
 		b.add_theme_font_override("font", f)
 	b.add_theme_font_size_override("font_size", 12)
 	b.add_theme_color_override("font_color", W95_BLACK)
-	b.add_theme_color_override("font_hover_color", W95_WHITE)
-	b.add_theme_color_override("font_focus_color", W95_WHITE)
-	b.add_theme_color_override("font_pressed_color", W95_WHITE)
-	b.add_theme_color_override("font_hover_pressed_color", W95_WHITE)
+	b.add_theme_color_override("font_hover_color", W95_HILITE)
+	b.add_theme_color_override("font_focus_color", W95_HILITE)
+	b.add_theme_color_override("font_pressed_color", W95_HILITE)
+	b.add_theme_color_override("font_hover_pressed_color", W95_HILITE)
 	var flat := StyleBoxEmpty.new()
 	var sel := StyleBoxFlat.new()
 	sel.bg_color = W95_SEL

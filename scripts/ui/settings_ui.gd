@@ -225,6 +225,23 @@ func _page_display() -> void:
 	_row_check(params, L.t("set_sanity_fx"), _sanity_fx_enabled(), func(on):
 		_set_sanity_fx(on))
 
+	# 界面配色：四套调色板，控件结构不变。改完重启生效，这里给一行说明。
+	var theme_keys := ["win95", "slate", "amber", "green"]
+	var theme_names: Array = []
+	for k in theme_keys:
+		theme_names.append(L.t("set_theme_" + k))
+	var cur_theme := theme_keys.find(Settings.ui_theme)
+	if cur_theme < 0:
+		cur_theme = 0
+	_row_option(params, L.t("set_theme"), theme_names, cur_theme, func(i):
+		Audio.play_ui("switch")
+		Settings.set_val("ui_theme", theme_keys[i])
+		Settings.save_cfg())
+	var th := Kit.label(L.t("set_theme_hint"), 12, Kit.MID_DARK)
+	th.autowrap_mode = TextServer.AUTOWRAP_WORD
+	th.custom_minimum_size = Vector2(396, 0)
+	params.add_child(th)
+
 	var right := _group(446, 6, 432, 170, "VIEW")
 	_row_slider(right, L.t("set_fov"), 60.0, 110.0, Settings.fov, "[ %.0f ]", func(x):
 		Settings.set_val("fov", x)

@@ -31,6 +31,9 @@ var starter_kit := false
 var subtitles := false   # 可选音频字幕（无障碍）；默认关，关闭时不建任何字幕节点
 ## 显示坐标：只在探测器（观察者）模式下生效，普通游玩不显示
 var show_coords := false
+## 界面配色主题：win95 / slate / amber / green。改完要重启才生效，
+## 控件颜色是逐节点 override 的，运行中换色得整棵 UI 重建。
+var ui_theme := "win95"
 ## 启动后自动全屏。默认开：后室是沉浸向的，窗口边框很出戏。
 var fullscreen := true
 var player_name := ""
@@ -109,6 +112,7 @@ func load_cfg() -> void:
 	starter_kit = c.get_value("general", "starter_kit", false)
 	subtitles = c.get_value("general", "subtitles", false)
 	show_coords = c.get_value("general", "show_coords", false)
+	ui_theme = str(c.get_value("general", "ui_theme", "win95"))
 	fullscreen = c.get_value("general", "fullscreen", true)
 	player_name = c.get_value("general", "player_name", "")
 	last_port = c.get_value("general", "last_port", 25565)
@@ -169,6 +173,7 @@ func save_cfg() -> void:
 	c.set_value("general", "starter_kit", starter_kit)
 	c.set_value("general", "subtitles", subtitles)
 	c.set_value("general", "show_coords", show_coords)
+	c.set_value("general", "ui_theme", ui_theme)
 	c.set_value("general", "fullscreen", fullscreen)
 	c.set_value("general", "player_name", player_name)
 	c.set_value("general", "last_port", last_port)
