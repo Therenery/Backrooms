@@ -227,8 +227,16 @@ func slot_capacity(slot: String) -> int:
 	return 1 if slot in FIXED_SLOTS else 0
 
 ## 往槽位里装容器（双肩包/挎包/腰包/拉杆箱）。槽位类型不匹配或已占用则失败。
-func equip_container(slot: String, id: String) -> bool:
+## carry_items：从手里这件容器物品里带过来的内容物。卸下时装进 meta，
+## 重新背上时原样放回格子——东西不会因为摘包掉一地。
+func equip_container(slot: String, id: String, carry_items: Array = []) -> bool:
 	var ok := _equip_container_raw(slot, id)
+	if ok and not carry_items.is_empty():
+		var cells: Array = inv[slot].get("items", [])
+		for i in range(mini(carry_items.size(), cells.size())):
+			var it = carry_items[i]
+			if it is Dictionary and not (it as Dictionary).is_empty():
+				cells[i] = it
 	if ok:
 		inv_updated()
 	return ok
@@ -327,7 +335,7 @@ func give(id: String, n := 1, meta := {}) -> int:
 func _give_impl(id: String, n := 1, meta := {}) -> int:
 	# 返回放不进去的数量
 	# 搬不动的直接拒收：沙发、冰箱这类东西捡起来会跟着人飘，比捡不到还怪。
-	if ItemVisual.grip(id) == ItemVisual.Grip.NONE:
+	if ItemVisual.grip_for_hand(id, 0, _packed_mass(meta)) == ItemVisual.Grip.NONE:
 		Game.msg(L.t("too_heavy"), Color(1, 0.8, 0.6))
 		return n
 	var stack := Items.stack_of(id)
@@ -636,7 +644,7 @@ func _process(delta: float) -> void:
 				# 双手拿着的东西（灭火器、拉杆箱、消防斧）另一只手也占着，
 				# 切过去只会凭空多出一只手，先放下再切。
 				var cur := current_slot()
-				if not cur.is_empty() and ItemVisual.grip(str(cur["id"])) == ItemVisual.Grip.TWO:
+				if not cur.is_empty() and ItemVisual.grip_for_hand(str(cur["id"]), 0, _packed_mass(cur.get("meta", {}))) == ItemVisual.Grip.TWO:
 					Game.msg(L.t("grip_two_hint"), Color(1, 0.8, 0.6))
 				else:
 					hot = 1 if hot == 0 else 0
@@ -776,10 +784,31 @@ func carry_mass() -> float:
 		if cid != "":
 			m += Items.mass_of(cid)
 		for it in s.get("items", []):
-			var id := str(it.get("id", ""))
-			if id == "":
-				continue
-			m += Items.mass_of(id) * float(it.get("n", 1))
+			m += item_mass(it)
+	return m
+
+## 单件物品的总重：本体 + 它装着的东西。
+## 背包从背上卸下来时会带着内容物一起变成一件物品，重量必须算进去，
+## 否则装满东西的包拿在手里和空包一样轻。
+func item_mass(it) -> float:
+	if not (it is Dictionary) or (it as Dictionary).is_empty():
+		return 0.0
+	var d: Dictionary = it
+	var id := str(d.get("id", ""))
+	if id == "":
+		return 0.0
+	var m := Items.mass_of(id) * float(d.get("n", 1))
+	m += _packed_mass(d.get("meta", {}))
+	return m
+
+## 容器 meta 里内容物的总重。
+func _packed_mass(meta) -> float:
+	if not (meta is Dictionary):
+		return 0.0
+	var m := 0.0
+	for sub in (meta as Dictionary).get("items", []):
+		if sub is Dictionary and not (sub as Dictionary).is_empty():
+			m += Items.mass_of(str(sub.get("id", ""))) * float(sub.get("n", 1))
 	return m
 
 ## 载重减速。三档叠乘：
@@ -1106,11 +1135,19 @@ func _default_surface_by_level(lid: String, bld: String) -> String:
 			return "concrete"
 func _head_bob(delta: float) -> void:
 	if flying or Game.is_spectator() or not is_on_floor():
+		# 离地/飞行时把上一次的偏移收回去，别让头一直歪着。
+		var back: float = clampf(delta * 8.0, 0.0, 1.0)
+		cam.position = cam.position.lerp(Vector3.ZERO, back)
+		head.rotation.z = lerpf(head.rotation.z, 0.0, back)
 		return
 	var sp := speed2d
 	_bob_t += delta * sp * 1.6
-	cam.position.y = sin(_bob_t * 2.0) * 0.028 * minf(sp / WALK_SPEED, 1.2)
-	cam.position.x = cos(_bob_t) * 0.02 * minf(sp / WALK_SPEED, 1.2)
+	var k: float = minf(sp / WALK_SPEED, 1.2)
+	# 每一步上下 4.5cm、左右 2.6cm，再加不到 1° 的左右倾斜。
+	# 之前只有 2.8/2.0cm 且没有倾斜，走起来几乎察觉不到。
+	cam.position.y = sin(_bob_t * 2.0) * 0.045 * k
+	cam.position.x = cos(_bob_t) * 0.026 * k
+	head.rotation.z = cos(_bob_t) * 0.010 * k
 
 # ---- LOOK2 相机手感 ----
 # 手持晃动 / 奔跑 FOV / 急停回弹。三条都刻意调小：追求"手拿着设备"的真实感，
@@ -2155,19 +2192,22 @@ func _update_held() -> void:
 	# 两只手各画各的：左手槽在画面左下，右手槽在右下。
 	# 双手物品占满两只手，单独摆到画面中下，这时另一只手什么都不拿。
 	var act := current_slot()
-	if not act.is_empty() and ItemVisual.grip(str(act["id"])) == ItemVisual.Grip.TWO:
-		var m0 := _held_body(str(act["id"]), true, 0)
+	# 按物品实际所在的那只手判定：同样一件 12kg 的工具箱，
+	# 右手能单手提，左手只能双手抱。
+	var act_side := -1 if hot == 0 else 1
+	if not act.is_empty() and ItemVisual.grip_for_hand(str(act["id"]), act_side, _packed_mass(act.get("meta", {}))) == ItemVisual.Grip.TWO:
+		var m0 := _held_body(act, true, 0)
 		if m0 != null:
 			item_mount.add_child(m0)
 		return
 	var lh := _hand_item("hand_l")
 	if not lh.is_empty():
-		var m1 := _held_body(str(lh["id"]), hot == 0, -1)
+		var m1 := _held_body(lh, hot == 0, -1)
 		if m1 != null:
 			item_mount.add_child(m1)
 	var rh := _hand_item("hand_r")
 	if not rh.is_empty():
-		var m2 := _held_body(str(rh["id"]), hot == 1, 1)
+		var m2 := _held_body(rh, hot == 1, 1)
 		if m2 != null:
 			item_mount.add_child(m2)
 
@@ -2181,20 +2221,23 @@ func _hand_item(slot: String) -> Dictionary:
 ## 造一只手（或双手）连同它抓着的物品。side：-1 左手、1 右手、0 双手居中。
 ## 物品用 ItemVisual 的网格/材质（真模型优先），手用 HandVisual 的程序化模型。
 ## 返回的 rig 挂在 ItemMount 下，蓄力动画改 rig 的 position/rotation。
-func _held_body(id: String, active: bool, side: int) -> Node3D:
+func _held_body(it: Dictionary, active: bool, side: int) -> Node3D:
+	var id := str(it.get("id", ""))
 	var item: Node3D = ItemVisual.make_body(id)
-	var grip := ItemVisual.grip(id)
+	var grip := ItemVisual.grip_for_hand(id, side, _packed_mass(it.get("meta", {})))
 	# 搬不动的东西不该出现在手里；存档里万一有，直接不画。
 	if grip == ItemVisual.Grip.NONE:
 		return null
 	var bb: AABB = item.get_meta("aabb", AABB(Vector3.ZERO, Vector3.ONE * 0.2))
 	var longest: float = maxf(bb.size.x, maxf(bb.size.y, bb.size.z))
 	var two := grip == ItemVisual.Grip.TWO
-	var k: float = clampf((0.40 if two else 0.26) / maxf(longest, 0.001), 0.55, 1.35)
-	var sc: float = (0.72 if two else 0.62) * k
-	# 非激活手小一圈、低一点，玩家一眼能看出哪只手动得了
+	# 手持物按真实尺寸放，不再按画面适配统一压到 16cm。
+	# 只给大件设上限：单手 34cm、双手 55cm，超过才缩，避免顶穿镜头。
+	var cap: float = 0.55 if two else 0.34
+	var sc: float = minf(1.0, cap / maxf(longest, 0.001))
+	# 非激活手小一圈，玩家一眼能看出哪只手动得了
 	if not active and side != 0:
-		sc *= 0.88
+		sc *= 0.92
 	item.scale = Vector3.ONE * sc
 	# 物品在 rig 里的位置：往手心上方抬一点，让手抓在它的下半截
 	match side:
@@ -2236,13 +2279,16 @@ func _held_body(id: String, active: bool, side: int) -> Node3D:
 	var rig := Node3D.new()
 	rig.name = "HeldRig"
 	rig.add_child(item)
+	# 大件往下沉：按真实尺寸拿，背包/行李箱会挡住准星。
+	# 越长沉得越多，小件（钥匙、打火机）不动。
+	var drop := clampf((longest * sc - 0.16) * 0.55, 0.0, 0.14)
 	match side:
 		-1:
-			rig.position = Vector3(-0.60, 0.01, 0.02)
+			rig.position = Vector3(-0.64, 0.01 - drop, 0.02)
 		0:
-			rig.position = Vector3(-0.30, -0.03, 0.03)
+			rig.position = Vector3(-0.30, -0.03 - drop, 0.03)
 		_:
-			rig.position = Vector3(0.0, 0.04, 0.02)
+			rig.position = Vector3(0.0, 0.04 - drop, 0.02)
 	rig.set_meta("base_pos", rig.position)
 	rig.set_meta("active", active)
 	rig.set_meta("side", side)
@@ -2256,12 +2302,18 @@ func _animate_held(delta: float) -> void:
 		return
 	var t := charge_ratio()
 	var k: float = clampf(delta * 16.0, 0.0, 1.0)
+	# 手持物跟着步伐轻晃，相位和头部摇晃一致。静止时为 0。
+	var bob_k: float = 0.0
+	if not flying and not Game.is_spectator() and is_on_floor():
+		bob_k = minf(speed2d / WALK_SPEED, 1.2)
 	for r in _held_rigs:
 		if r == null or not is_instance_valid(r):
 			continue
 		var base: Vector3 = r.get_meta("base_pos", Vector3.ZERO)
 		var want := base
 		var want_rot := Vector3.ZERO
+		if bob_k > 0.0:
+			want += Vector3(cos(_bob_t) * 0.010, sin(_bob_t * 2.0) * 0.016, 0.0) * bob_k
 		if t >= 0.0 and bool(r.get_meta("active", false)):
 			var e := t * t
 			want += Vector3(0.018, -0.032, 0.070) * e

@@ -1067,34 +1067,55 @@ func _placeholder_light() -> OmniLight3D:
 	_dummy_light.omni_range = 1.0
 	return _dummy_light
 
-## 只给离出生点最近的几盏灯开实时阴影。
+## 只给离玩家最近的几盏灯开实时阴影。
 ## 接触阴影在近处最容易被看见，远处的灯开阴影只是白烧 GPU；
 ## 一盏全向阴影要渲染六个面，露天层这么干会多出上百万个三角形。
 const SHADOW_LIGHT_MAX := 2
 
+## 当前开着阴影的灯。换位置时先关掉上一批，不然走过的灯会一直留着阴影。
+var _shadow_on: Array = []
+
 func _tune_shadows() -> void:
 	if not Settings.shadows or lights_all.is_empty():
 		return
+	for l in _shadow_on:
+		if is_instance_valid(l):
+			l.shadow_enabled = false
+	_shadow_on.clear()
 	# 露天层的几何量太大，一盏灯的六个阴影面就能把整座城重画一遍。
-	# 室内的 2 盏只影响出生点附近，成本可控。
+	# 室内的 2 盏只影响玩家附近，成本可控。
 	if bool(def.get("outdoor", false)):
 		return
+	# 跟着玩家走：原来固定在出生点，走出十几米后脚下就没有接触阴影了。
+	var ref := player_spawn
+	var p = get_tree().get_first_node_in_group("player")
+	if p != null and is_instance_valid(p):
+		ref = (p as Node3D).global_position
 	var near: Array = []
 	for l in lights_all:
-		if is_instance_valid(l):
+		if is_instance_valid(l) and l.visible:
 			near.append(l)
 	near.sort_custom(func(a, b):
-		return a.position.distance_to(player_spawn) < b.position.distance_to(player_spawn))
+		return a.global_position.distance_to(ref) < b.global_position.distance_to(ref))
 	var n := 0
 	for l in near:
-		if not l.visible:
-			continue
-		if n >= SHADOW_LIGHT_MAX or l.position.distance_to(player_spawn) > 14.0:
+		if n >= SHADOW_LIGHT_MAX or l.global_position.distance_to(ref) > 14.0:
 			break
 		l.shadow_enabled = true
 		l.shadow_bias = 0.05
 		l.shadow_normal_bias = 1.4
+		_shadow_on.append(l)
 		n += 1
+
+## 每 0.5 秒重新挑一次最近灯。开关阴影本身很便宜，但不能每帧做。
+var _shadow_tick := 0.0
+
+func _tick_shadows(delta: float) -> void:
+	_shadow_tick -= delta
+	if _shadow_tick > 0.0:
+		return
+	_shadow_tick = 0.5
+	_tune_shadows()
 
 ## 统一灯光：色温、能量、数量。
 ##

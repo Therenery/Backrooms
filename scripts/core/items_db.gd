@@ -225,7 +225,7 @@ var ITEMS := {
 	},
 	"crafting_kit": {
 		"name_zh": "工作台（套件）", "name_en": "Workbench (Kit)",
-		"kind": "misc", "shape": "box", "color": Color(0.6, 0.45, 0.25), "stack": 4, "mass": 3.0,
+		"kind": "misc", "shape": "box", "color": Color(0.6, 0.45, 0.25), "stack": 4, "mass": 11.0,
 		"desc_zh": "可放置在地面上的简易木质工作台，台面散落着手工工具与木屑。",
 		"desc_en": "A placeable wooden worktable with scattered hand tools and shavings.",
 		"placeable": "crafting_table",

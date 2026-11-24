@@ -27,6 +27,12 @@ const GRIP_ONE_LEN := 0.45
 const GRIP_TWO_MASS := 16.0
 const GRIP_TWO_LEN := 0.90
 
+## 左右手各自的力量上限（kg）。惯用手比非惯用手强一档。
+## 13kg 大约是满满一桶 12L 水；9kg 是一整箱罐头。
+## 差值只影响"单手还是双手"，不影响能不能捡：超过 GRIP_TWO_MASS 才彻底拿不动。
+const HAND_ONE_MASS_L := 9.0
+const HAND_ONE_MASS_R := 13.0
+
 ## 这件东西要用几只手。质量或尺寸任一超限就升一档。
 ##
 ## 尺寸用**程序化网格**的 AABB，不用真模型：真模型里有"一整摞便签本"
@@ -39,6 +45,20 @@ static func grip(id: String) -> int:
 	if m > GRIP_TWO_MASS or l > GRIP_TWO_LEN:
 		return Grip.NONE
 	if m > GRIP_ONE_MASS or l > GRIP_ONE_LEN:
+		return Grip.TWO
+	return Grip.ONE
+
+## 按某只手的力量判定。side：-1 左手、1 右手、0 不分（取两手之间）。
+## extra_mass 是容器里内容物的重量：装满东西的背包会从单手升到双手，
+## 再重就只能背在身上。
+static func grip_for_hand(id: String, side: int, extra_mass := 0.0) -> int:
+	var m := float(PP.mass(id)) + extra_mass
+	var s: Vector3 = mesh_for(id).get_aabb().size
+	var l := maxf(s.x, maxf(s.y, s.z))
+	if m > GRIP_TWO_MASS or l > GRIP_TWO_LEN:
+		return Grip.NONE
+	var one := HAND_ONE_MASS_R if side > 0 else (HAND_ONE_MASS_L if side < 0 else GRIP_ONE_MASS)
+	if m > one or l > GRIP_ONE_LEN:
 		return Grip.TWO
 	return Grip.ONE
 

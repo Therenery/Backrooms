@@ -288,6 +288,17 @@ class Tabs extends Control:
 		titles = list
 		face_col = face
 		ink_col = ink
+		# 先量出最宽的一个，所有标签统一宽度——中文/英文混排时
+		# 按各自文字宽度排会参差不齐，看着像没对齐。
+		var cell := 0.0
+		var pf := MenuStyle.display_font(400)
+		for i in range(list.size()):
+			var tw := 0.0
+			if pf != null:
+				tw = pf.get_string_size(str(list[i]), HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
+			else:
+				tw = str(list[i]).length() * 12.0
+			cell = maxf(cell, tw + 20.0)
 		var x := 0.0
 		for i in range(list.size()):
 			var b := Button.new()
@@ -300,13 +311,12 @@ class Tabs extends Control:
 			var f := MenuStyle.display_font(400)
 			if f != null:
 				b.add_theme_font_override("font", f)
-			var w: float = b.get_minimum_size().x + 20
 			b.position = Vector2(x, 0)
-			b.size = Vector2(w, 22)
+			b.size = Vector2(cell, 22)
 			b.pressed.connect(func(): pick(i))
 			add_child(b)
 			_btns.append(b)
-			x += w + 2
+			x += cell + 2
 		size = Vector2(x, 22)
 		custom_minimum_size = Vector2(x, 22)
 		_style()

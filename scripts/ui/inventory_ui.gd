@@ -266,15 +266,23 @@ func _build_inventory_page() -> void:
 
 	pocket_title = Kit.label("", 12, Kit.BLACK)
 	pocket_title.name = "PocketTitle"
-	pocket_title.position = Vector2(8, 436)
+	pocket_title.position = Vector2(36, 428)
 	right.add_child(pocket_title)
 
 	pocket_grid = GridContainer.new()
 	pocket_grid.name = "PocketGrid"
 	pocket_grid.columns = 4
-	pocket_grid.position = Vector2(8, 456)
+	# 4 格 × 72 + 3 条 4px 缝 = 300，在 372 宽的面板里居中，左右各留 36。
+	# 之前固定在 x=8，右边空出一大块，看着像没排完。
+	pocket_grid.position = Vector2(36, 456)
 	pocket_grid.add_theme_constant_override("h_separation", 4)
 	pocket_grid.add_theme_constant_override("v_separation", 4)
+	# 格子宽度由 GridContainer 按内容算，构建时拿不到最终尺寸；
+	# 等它排完再按面板宽度居中一次，左右留白才一样。
+	pocket_grid.resized.connect(func():
+		pocket_grid.position.x = (right.size.x - pocket_grid.size.x) * 0.5
+		if pocket_title != null:
+			pocket_title.position.x = pocket_grid.position.x)
 	right.add_child(pocket_grid)
 
 func _build_craft_page() -> void:
@@ -752,10 +760,16 @@ func _unequip(slot_name: String) -> void:
 		return
 	var cid := str(got.get("container", ""))
 	var items: Array = got.get("items", [])
+	# 内容物跟着容器一起回到手里，不散落。
+	# 这样"空包单手拎、装满只能双手抱或背回去"才成立。
+	var packed: Array = []
 	for it in items:
 		if it is Dictionary and not (it as Dictionary).is_empty():
-			_return_to_player(p, str(it["id"]), int(it.get("n", 1)), it.get("meta", {}))
-	_return_to_player(p, cid, 1, {})
+			packed.append(it)
+	var meta := {}
+	if not packed.is_empty():
+		meta["items"] = packed
+	_return_to_player(p, cid, 1, meta)
 	if sel_slot == slot_name:
 		sel_slot = _default_sel(p)
 	Game.msg(L.tf("inv_unequipped", [Items.display_name(cid)]), MenuStyle.BODY)
@@ -809,7 +823,8 @@ func _equip_cursor() -> bool:
 	var data: Dictionary = cursor.duplicate(true)
 	cursor = {}
 	sel_slot = target
-	if not p.equip_container(target, id):
+	var carried: Array = data.get("meta", {}).get("items", [])
+	if not p.equip_container(target, id, carried):
 		cursor = data
 		return false
 	Audio.play_at_player("world/pickup_1")

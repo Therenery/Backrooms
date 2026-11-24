@@ -20,6 +20,8 @@ static func _process(lv, delta: float) -> void:
 	# 无限延伸：玩家跨过一整块时，把拼贴网格重新对位
 	lv._process_infinite()
 	_tick_flicker(lv, delta)
+	# 接触阴影跟着玩家走：每 0.5 秒把最近两盏灯的阴影挪到脚下。
+	lv._tick_shadows(delta)
 	_tick_sanity(lv, delta)
 	_tick_water_state(lv)
 	_tick_tar_pits(lv, delta)
