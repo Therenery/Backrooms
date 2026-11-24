@@ -75,6 +75,11 @@ const SCALE_FIX := {
 	"pp_locker_metal": 2.25,      # 0.80m -> 1.80m（单门金属储物柜，可躲藏）
 	"pp_file_cabinet": 0.95,      # 1.55m -> 1.47m（四抽屉文件柜）
 	"cabinet": 0.957,             # 和 prop_cabinet 同一个抽屉柜，1.881m -> 1.80m
+	# 瓶罐类实测高度 -> 目标高度
+	"plastic_bottle_gallon": 0.80,    # 0.274m -> 0.22m（500ml 水瓶）
+	"wine_bottles_01": 0.85,          # 0.331m -> 0.28m（葡萄酒瓶）
+	"can_rusted": 0.76,               # 0.151m -> 0.115m（易拉罐）
+	"russian_food_cans_01": 1.30,     # 0.085m -> 0.11m（罐头）
 	"prop_office_chair": 0.02214, # 45.17 单位 -> 1.00m（poly.pizza 按厘米导出）
 	"prop_arm_chair": 0.880,      # 1.023m -> 0.90m
 	"prop_sofa": 0.760,           # 1.118m -> 0.85m（沙发靠背高）
@@ -197,6 +202,13 @@ const CATALOG := {
 	"sofa": "furniture/sofa_02/sofa_02_1k",
 	"ottoman": "furniture/Ottoman_01/Ottoman_01_1k",
 	# ---- 道具（Poly Haven）----
+	# 瓶罐类：物品手持和掉落都直接吃这些真模型，不再用程序化圆柱。
+	"plastic_bottle_gallon": "polyhaven/plastic_bottle_gallon/plastic_bottle_gallon_1k",
+	"wine_bottles_01": "polyhaven/wine_bottles_01/wine_bottles_01_1k",
+	"can_rusted": "polyhaven/can_rusted/can_rusted_1k",
+	"russian_food_cans_01": "polyhaven/russian_food_cans_01/russian_food_cans_01_1k",
+	"medical_box": "polyhaven/medical_box/medical_box_1k",
+	"spray_paint_bottles_02": "polyhaven/spray_paint_bottles_02/spray_paint_bottles_02_1k",
 	"trashcan": "props/metal_trash_can/metal_trash_can_1k",
 	"trashbag": "props/trashbag/trashbag_1k",
 	"box": "props/cardboard_box_01/cardboard_box_01_1k",

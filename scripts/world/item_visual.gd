@@ -67,6 +67,14 @@ const MODEL_MAP := {
 	"super_almond": "prop_thermos",
 	"thermos": "prop_thermos",
 	"thermos_almond": "prop_thermos",
+	# 瓶罐类：拿在手里是透明 PET 瓶 / 玻璃酒瓶 / 锈铁罐，不再是纯色圆柱。
+	"water_bottle": "plastic_bottle_gallon",
+	"bottle_empty": "plastic_bottle_gallon",
+	"alcohol": "wine_bottles_01",
+	"lucky_soy": "wine_bottles_01",
+	"can_empty": "can_rusted",
+	"ration": "russian_food_cans_01",
+	"bandage": "blend_tape",
 }
 
 ## 真模型的原始朝向和程序化网格不一定一致，这里把它们的长轴掰到同一套约定上：
@@ -86,6 +94,9 @@ const MODEL_ROT := {
 const MODEL_VARIANT := {
 	"prop_suitcase": "vintage_suitcase_01",
 	"blend_notebook": "binder_notebook_closed",
+	# 酒瓶一格里摆了四支，罐头一格里摆了两罐加一盒盐：手持只能拿一支。
+	"wine_bottles_01": "wine_bottles_01_bordeaux",
+	"russian_food_cans_01": "russian_food_cans_01_can_fish",
 }
 
 ## 有真模型的名字；没有返回空串。
