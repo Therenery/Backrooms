@@ -5482,7 +5482,7 @@ func _pick_tear_target() -> String:
 func _make_materials() -> void:
 	# 默认值只给没有 level 钩子的极端兜底；正常走 level._*_material_info()。
 	var wi := {"id": "l0_wallpaper", "tile_meters": 2.0, "tint": Color(1.00, 0.97, 0.86), "normal_scale": 1.0}
-	var fi := {"id": "l0_carpet", "tile_meters": 2.0, "tint": Color(1.00, 0.98, 0.90), "normal_scale": 1.0}
+	var fi := {"id": "l0_carpet", "tile_meters": 0.8, "tint": Color(1.00, 0.98, 0.90), "normal_scale": 1.0}
 	var ci := {"id": "l0_ceiling", "tile_meters": 2.4, "tint": Color(1.0, 0.98, 0.90)}
 	if level != null and level.has_method("_wall_material_info"):
 		wi = level._wall_material_info()

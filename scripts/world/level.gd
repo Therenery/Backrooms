@@ -715,11 +715,11 @@ func _floor_material_info() -> Dictionary:
 		"L974":
 			return {"id": "caban", "tile_meters": 2.0, "tint": col, "kind": "carpet_pink"}
 		"L0", "L26":
-			# L0 潮湿地毯（LOOK5）：程序化圈绒，2 米一循环（纤维约 3~6 毫米）。
-			# 旧版 Carpet011 在 2 米平铺下只剩均匀金色噪点，像砂纸；
-			# 新贴图带绒圈起伏、踩踏磨损和几块局部更深的水渍，
-			# ARM 通道里水渍处粗糙度 0.55、干处 0.95，湿面才有反光。
-			return {"id": "l0_carpet", "tile_meters": 2.0, "tint": Color(1.00, 0.98, 0.90),
+			# L0 潮湿地毯：照片裁的圈绒纹理。贴图里一颗绒圈约 8~12 像素，
+			# 2 米一循环时每颗放大到 1.5~2.3 厘米，像一地粗砂砾；
+			# 收到 0.8 米一循环（1280 像素/米）后绒圈回到 6~9 毫米，接近真实圈绒。
+			# 贴图左右/上下边缘差 0.008，和邻列基线 0.006 差不多，密铺看不出接缝。
+			return {"id": "l0_carpet", "tile_meters": 0.8, "tint": Color(1.00, 0.98, 0.90),
 				"kind": "carpet_l0", "normal_scale": 1.0}
 		"L4":
 			# L4 办公地毯（灰蓝调，靠 tint 压成冷灰）
