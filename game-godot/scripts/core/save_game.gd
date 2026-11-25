@@ -95,7 +95,12 @@ func delete_save(wname: String) -> void:
 	if FileAccess.file_exists(p):
 		DirAccess.remove_absolute(p)
 
-## 层 id -> { uid: true } 转成层 id -> [uid 字符串]，按 uid 排序保证存档稳定。
+## 层 id -> { uid: true } 转成层 id -> [条目]，按 uid 排序保证存档稳定。
+##
+## 条目有两种：
+##   - 字符串 uid：只表示"这条处理过了"（补给捡过、柜子搜过）。
+##   - 字典 {"uid","used","items"}：柜子里存了东西，内容要一起存。
+## 以前只存 uid，读档后柜子会变成一个空壳——玩家放进去的货全没了。
 func _uid_state_to_json(table: Dictionary) -> Dictionary:
 	var out := {}
 	for lid in table.keys():
@@ -103,12 +108,39 @@ func _uid_state_to_json(table: Dictionary) -> Dictionary:
 		var inner = table[lid]
 		if typeof(inner) == TYPE_DICTIONARY:
 			for uid in inner.keys():
-				arr.append(str(uid))
-		arr.sort()
+				var v = inner[uid]
+				if v is Dictionary:
+					arr.append({
+						"uid": str(uid),
+						"used": bool(v.get("used", true)),
+						"items": _shelf_items_to_json(v.get("items", [])),
+					})
+				else:
+					arr.append(str(uid))
+		arr.sort_custom(func(a, b): return _uid_entry_key(a) < _uid_entry_key(b))
 		out[str(lid)] = arr
 	return out
 
+## 排序用的键。条目有字符串也有字典，不能直接比大小。
+func _uid_entry_key(entry) -> String:
+	if entry is Dictionary:
+		return str(entry.get("uid", ""))
+	return str(entry)
+
+## 柜内清单：每一格是 {"id","n"} 或 null（空位）。原样存、原样读回。
+func _shelf_items_to_json(items) -> Array:
+	var out: Array = []
+	if typeof(items) != TYPE_ARRAY:
+		return out
+	for it in items:
+		if it is Dictionary:
+			out.append({"id": str(it.get("id", "")), "n": int(it.get("n", 1))})
+		else:
+			out.append(null)
+	return out
+
 ## 旧存档没有这两个字段，读出来就是空表；有一层坏了也不影响其他层。
+## 条目是字符串 = 老格式（只表示"处理过"）；是字典 = 带着柜内清单的新格式。
 func _uid_state_from_json(raw) -> Dictionary:
 	var out := {}
 	if typeof(raw) != TYPE_DICTIONARY:
@@ -118,8 +150,25 @@ func _uid_state_from_json(raw) -> Dictionary:
 		var arr = raw[lid]
 		if typeof(arr) == TYPE_ARRAY:
 			for s in arr:
-				inner[int(s)] = true
+				if s is Dictionary:
+					inner[int(str(s.get("uid", "0")))] = {
+						"used": bool(s.get("used", true)),
+						"items": _shelf_items_from_json(s.get("items", [])),
+					}
+				else:
+					inner[int(str(s))] = true
 		out[str(lid)] = inner
+	return out
+
+func _shelf_items_from_json(raw) -> Array:
+	var out: Array = []
+	if typeof(raw) != TYPE_ARRAY:
+		return out
+	for it in raw:
+		if it is Dictionary:
+			out.append({"id": str(it.get("id", "")), "n": int(it.get("n", 1))})
+		else:
+			out.append(null)
 	return out
 
 func apply_loaded(data: Dictionary) -> void:

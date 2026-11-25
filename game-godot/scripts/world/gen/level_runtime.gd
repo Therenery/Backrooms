@@ -894,7 +894,9 @@ static func _tick_loot(lv) -> void:
 		cap = 26                       # 大层（比如 Level 0）允许更多掉落物同时存在
 	var count = 0
 	for c in lv.get_children():
-		if c.get_class() == "Area3D" and c.has_meta("loot_uid"):
+		# 掉落物是刚体（Pickup 继承 RigidBody3D），以前这里判的是 Area3D，
+		# 一个都数不到：上限形同虚设，地上的东西会越堆越多。
+		if c.has_meta("loot_uid"):
 			count += 1
 	if count >= cap:
 		return

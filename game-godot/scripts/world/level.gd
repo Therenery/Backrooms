@@ -95,8 +95,6 @@ var loot_uid := 1
 
 var net_timer := 0.0
 
-var tear_uid := 1
-
 var _scatter_pending := false
 
 var _catch_floor_added := false
@@ -135,7 +133,7 @@ var env: Environment
 
 var cell_walls := {}  # "i,j,dir" -> true 有墙
 
-signal tear_spawned(pos, normal, target, life, surface)
+signal tear_spawned(pos, normal, target, life, surface, uid)
 
 ## 生成耗时探针开关。tools/time_levels.gd 会把它打开；正式运行时恒为 false。
 var prof := false
@@ -1850,11 +1848,14 @@ func _remove_loot_recursive(node: Node, uid: int) -> void:
 func nearest_tear(pos: Vector3, max_d := 40.0):
 	return Mod_place.nearest_tear(self, pos, max_d)
 
-func _on_tear_spawned(pos: Vector3, normal: Vector3, target: String, life: float, surface: String) -> void:
-	Mod_place._on_tear_spawned(self, pos, normal, target, life, surface)
+func _on_tear_spawned(pos: Vector3, normal: Vector3, target: String, life: float, surface: String, uid: int) -> void:
+	Mod_place._on_tear_spawned(self, pos, normal, target, life, surface, uid)
 
 func client_tear_spawn(uid: int, pos: Vector3, normal: Vector3, target: String, life: float, surface: String) -> void:
 	Mod_place.client_tear_spawn(self, uid, pos, normal, target, life, surface)
+
+func client_tear_despawn(uid: int) -> void:
+	Mod_place.client_tear_despawn(self, uid)
 
 func _gen_maze() -> void:
 	Mod_indoor._gen_maze(self)

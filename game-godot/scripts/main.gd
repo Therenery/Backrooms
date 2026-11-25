@@ -564,6 +564,11 @@ func _load_level(id: String) -> void:
 	_ensure_rest_ui()
 	if chat_ui != null:
 		chat_ui.apply_pending_tp()
+	# 联机：层建好了，向主机要一份场上的动态掉落。
+	# 分块补给各端自己按种子长，"已捡"的部分靠 uid 表补；手工层里随机刷的
+	# 那些只有主机有，不主动要一份，新人进来就看不见。
+	if Net.connected and not Net.is_server:
+		Net.request_live_loot(id)
 	get_tree().call_group("hud", "hide_loading")
 
 ## 探测者模式的层级跳跃面板。第一次打开才建，普通模式永远不建。

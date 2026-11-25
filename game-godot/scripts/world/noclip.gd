@@ -15,6 +15,9 @@ class Tear:
 	var seed: float
 	var next: Node3D = null
 	var snd_cd := 0.0     # 下一次发定位音的倒计时
+	## 联机编号：主机给每个切出点一个号，客户端按这个号认人。
+	## 单机时是 -1，表示这件事跟联机无关。
+	var net_uid: int = -1
 
 var _tears: Array[Tear] = []
 var _uid := 1
@@ -451,7 +454,11 @@ func _pick_surface() -> String:
 	if r < 0.95: return "floor"
 	return "ceiling"
 
-func spawn_tear(pos: Vector3, normal: Vector3, target: String, surface: String) -> void:
+## 生成一个切出点。
+## net_uid >= 0：客户端按主机给的号建点，寿命也照主机给的算（life_sec > 0 时）。
+## net_uid < 0：主机自己生成点，这时现编一个号，之后消失时通知客户端。
+func spawn_tear(pos: Vector3, normal: Vector3, target: String, surface: String,
+		net_uid := -1, life_sec := -1.0) -> void:
 	if target == "":
 		return
 	var t := Tear.new()
@@ -461,8 +468,16 @@ func spawn_tear(pos: Vector3, normal: Vector3, target: String, surface: String) 
 	t.surface = surface
 	t.born = Time.get_ticks_msec() / 1000.0
 	# 寿命：Level 4 的出口在移开视线时消失 → 更短命
-	t.life = _rng.randf_range(7.0, 22.0) if _def.get("tear_ephemeral", false) else _rng.randf_range(14.0, 45.0)
+	if life_sec > 0.0:
+		# 客户端用主机给的寿命，两边同一时刻消失
+		t.life = life_sec
+	else:
+		t.life = _rng.randf_range(7.0, 22.0) if _def.get("tear_ephemeral", false) else _rng.randf_range(14.0, 45.0)
 	t.seed = _rng.randf() * 100.0
+	t.net_uid = net_uid
+	if t.net_uid < 0 and Net.connected and Net.is_server:
+		# 编号由主机统一发：按层各发各的会撞号，客户端就分不清谁是谁
+		t.net_uid = Net.next_tear_uid()
 
 	var root := Node3D.new()
 	root.position = pos
@@ -523,7 +538,7 @@ func spawn_tear(pos: Vector3, normal: Vector3, target: String, surface: String) 
 	_tears.append(t)
 	_appear_anim(t)
 	if Net.connected and Net.is_server and _level and _level.has_signal("tear_spawned"):
-		_level.tear_spawned.emit(pos, normal, target, t.life, surface)
+		_level.tear_spawned.emit(pos, normal, target, t.life, surface, t.net_uid)
 
 func _appear_anim(t: Tear) -> void:
 	var tw := create_tween()
@@ -545,6 +560,19 @@ func _free_tear(t: Tear) -> void:
 		t.node.queue_free()
 		t.node = null
 	_tears.erase(t)
+	# 主机这边这个点没了，要告诉客户端把它也收掉。
+	# 不然客户端会一直留着它，玩家能走进一个主机那边已经不存在的出口。
+	if t.net_uid >= 0 and Net.connected and Net.is_server:
+		Net.rpc("_tear_despawn", t.net_uid)
+
+## 客户端收到"这个切出点没了"：把本地那一份也收掉。
+func despawn_tear(nuid: int) -> void:
+	if not is_inside_tree():
+		return
+	for t in _tears:
+		if t.net_uid == nuid:
+			_vanish_anim(t)
+			return
 
 func _on_player_enter(t: Tear) -> void:
 	# 概率检定统一放在 main.request_travel 里：本层每个 noclip 出口各自按

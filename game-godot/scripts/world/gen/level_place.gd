@@ -7,9 +7,6 @@ extends RefCounted
 const EntityScene := preload("res://scripts/entities/entity.gd")
 
 const PickupsScript := preload("res://scripts/world/pickups.gd")
-# 内部类的类型引用也要走常量（局部变量不能当类型用）
-
-const PickupClass := preload("res://scripts/world/pickup.gd")
 # 外部 CC0 模型库（preload，不依赖全局类名注册）
 
 const ModelsDB := preload("res://scripts/world/models.gd")
@@ -852,11 +849,10 @@ static func _random_spawn_out_of_sight(lv, p: Node3D) -> Vector3:
 static func spawn_pickup(lv, id2: String, n: int, pos: Vector3, meta := {}) -> void:
 	var uid = lv.loot_uid
 	lv.loot_uid += 1
-	PickupsScript.spawn(lv, id2, n, pos, meta)
-	# 给新生成的掉落物打上 uid（用于联机同步时定位/移除）
-	for c in lv.get_children():
-		if c is PickupClass and not c.has_meta("loot_uid"):
-			c.set_meta("loot_uid", uid)
+	# uid 只发给这一件。以前是"扫一遍子节点，把没编号的都补上同一个号"，
+	# 场上只要还有一件没编号的东西（比如闹钟掉出来的那瓶），两件就共用一个
+	# uid：联机校验会找错对象，存档也会把没捡的记成捡过了。
+	PickupsScript.spawn(lv, id2, n, pos, meta, uid)
 	if Net.connected and Net.is_server:
 		Net.rpc("_loot_spawn", uid, id2, n, pos, meta)
 
@@ -887,10 +883,8 @@ static func client_spawn_entity(lv, net_id: int, kind2: String, pos: Vector3) ->
 	lv.entities.append(e)
 
 static func client_spawn_loot(lv, uid: int, id2: String, n: int, pos: Vector3, meta: Dictionary) -> void:
-	PickupsScript.spawn(lv, id2, n, pos, meta)
-	for c in lv.get_children():
-		if c is PickupClass and not c.has_meta("loot_uid"):
-			c.set_meta("loot_uid", uid)
+	# uid 直接发给这一件，别再"给场上所有没编号的补同一个号"
+	PickupsScript.spawn(lv, id2, n, pos, meta, uid)
 
 ## 最近的切出点位置（笑魇找暗点、粉笔箭头指引用）
 
@@ -908,13 +902,18 @@ static func nearest_tear(lv, pos: Vector3, max_d := 40.0):
 		return best
 	return null
 
-static func _on_tear_spawned(lv, pos: Vector3, normal: Vector3, target: String, life: float, surface: String) -> void:
+static func _on_tear_spawned(lv, pos: Vector3, normal: Vector3, target: String, life: float, surface: String, uid: int) -> void:
 	if Net.is_server:
-		var uid = lv.tear_uid
-		lv.tear_uid += 1
+		# uid 由切出点管理器给的（每个点一个号），后面消失时按这个号通知客户端
 		Net.rpc("_tear_spawn", uid, pos, normal, target, life)
 
 static func client_tear_spawn(lv, uid: int, pos: Vector3, normal: Vector3, target: String, life: float, surface: String) -> void:
 	if lv.noclip_mgr == null:
 		return
-	lv.noclip_mgr.spawn_tear(pos, normal, target, surface)
+	# 寿命照主机给的算：两边同一时刻消失，玩家不会走进一个主机那边已经没了的点
+	lv.noclip_mgr.spawn_tear(pos, normal, target, surface, uid, life)
+
+static func client_tear_despawn(lv, uid: int) -> void:
+	if lv.noclip_mgr == null:
+		return
+	lv.noclip_mgr.despawn_tear(uid)

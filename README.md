@@ -4,7 +4,7 @@ Godot 4.7 主工程在 [game-godot/](game-godot)。浏览器原型存档在 [gam
 
 ## 现状
 
-- **36 个层级**，其中 **18 个已接入分块无限生成**：L0、L0B、L1、L2、L3、L4、L5、L6、L6.1、L8、L21、L93、L232、L268、L283、L404、L601、L906
+- **36 个层级**，其中 **22 个已接入分块无限生成**：L0、L0B、L1、L2、L3、L4、L5、L6、L6.1、L7、L8、L9、L10、L11、L21、L93、L232、L268、L283、L404、L601、L906
 - 分块按坐标哈希生成，同一坐标永远得到同一块，走动范围不限
 - 已有系统：理智 / 生命 / 饱食 / 感染、合成、交易、联机、可选字幕、多档存档
 - 中英双语，界面语言可切
@@ -37,6 +37,7 @@ Godot 4.7 主工程在 [game-godot/](game-godot)。浏览器原型存档在 [gam
 - [game-godot/docs/AUDIO.md](game-godot/docs/AUDIO.md) —— 音频与字幕
 - [game-godot/docs/INTERACT_FIX.md](game-godot/docs/INTERACT_FIX.md) —— 交互缺陷根因记录
 - [game-godot/docs/COPY_TONE.md](game-godot/docs/COPY_TONE.md) —— 文案规范与改写对照
+- [game-godot/docs/GAP_REVIEW.md](game-godot/docs/GAP_REVIEW.md) —— 缺口复查：改掉的、仍然有的、还没人管的
 
 ## 许可
 
@@ -60,5 +61,9 @@ Godot 4.7 主工程在 [game-godot/](game-godot)。浏览器原型存档在 [gam
 
 ## 已知缺失
 
-- 剩余 18 层未接分块（多数是有限层或单体场景）
-- 联机：后加入的客户端拿不到历史拾取集合，容器搜刮状态不广播
+- 剩余 14 层未接分块（多数是有限层或单体场景：L0A、L26、L33、L37、L52、L94、L388、L3999、L421、L666、L810、L974、HUB、LEX）
+- 内容：Clicker 实体未实现，L21 走廊按 Wiki 本该常见，现在不生成
+- 玩法：玩家之间的交易与以物易物未开放（只有 NPC 交易）
+- 联机：客户端切层是本地的，主机不同步跟着换层，多人分散在不同层时体验不完整
+- 发布：导出包未做代码签名；14 个手工层里只有 L26 有进层保底物资，其余靠随机散落，待策划复查
+

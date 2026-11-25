@@ -14,6 +14,7 @@ signal kicked
 signal lan_found(list)   # 局域网发现列表变化
 
 const LanBeacon := preload("res://scripts/core/lan_beacon.gd")
+const PickupScript := preload("res://scripts/world/pickup.gd")
 
 ## ENet 超时三件套：重传上限 64 次、最小等待 5 秒、最大等待 60 秒。
 ##
@@ -48,6 +49,11 @@ const SAVE_TTL_MS := 600000       # 断线存档保留 10 分钟，超时不再�
 ## 原来写死 1024，ENet 会照单全收，满员后既没有提示也没有拒绝。
 const DEFAULT_MAX_PLAYERS := 64
 const MAX_RECONNECT := 3          # 连不上时最多重试 3 次，间隔 1/2/4 秒
+## 分块补给的 uid 从 1<<44 起（见 chunk_streamer.gd 的 CHUNK_UID_BASE）。
+## 比它小的是动态掉落：手工层里随机刷的、玩家丢的那些。
+const DYNAMIC_UID_MAX := 1 << 44
+## 同一个 peer 两次索要场上掉落至少隔 5 秒（跟 HELLO_MIN_GAP_MS 一样的道理）。
+const LOOT_REQ_MIN_GAP_MS := 5000
 
 var is_server := false
 var connected := false
@@ -72,10 +78,14 @@ var _boot_ms := 0
 var _stats_log := false    # 设了环境变量 BACKROOMS_NET_STATS 就每秒打一行状态
 var _next_stats_ms := 0
 var _last_hello := {}    # peer id -> 上次 hello 的毫秒时间
+var _last_loot_req := {} # peer id -> 上次索要场上掉落的毫秒时间
 var _level_ids := {}     # 关卡白名单缓存
 var _saved := {}         # 服务端：名字 -> 掉线时的位置与层号
 var _lan = null
 var lan_servers := []   # [{name, addr, port, age}] 局域网里发现的主机
+## 切出点的全局编号。主机每层都从 1 开始编号的话，换层之后新层的 1 号
+## 会跟旧层的 1 号撞上，客户端按号收点就会收错。
+var _tear_uid_seq := 1
 
 func _ready() -> void:
 	_boot_ms = Time.get_ticks_msec()
@@ -504,8 +514,11 @@ func _hello(pname: String, lang: String, resuming: bool) -> void:
 	peer_list_changed.emit()
 	# 回发世界信息。层号用这个玩家自己的层（新玩家就是主机当前层），
 	# 客户端收到后按它重建世界，不再用本地残留的层号。
+	# 顺带把"已经捡过 / 已经搜过"的清单一起发过去：不给的话，新人进来
+	# 会看到别人早就拿走的补给还在地上，捡了就是凭空多出来。
 	rpc_id(id, "_world_info", Game.world_seed, lv, Game.difficulty, Game.world_mode,
-		Game.world_name, {"pos": p0, "yaw": y0, "has_pos": has_pos})
+		Game.world_name, {"pos": p0, "yaw": y0, "has_pos": has_pos,
+			"loot_state": _taken_state_payload()})
 	_send_roster(id)
 	_broadcast_roster()
 	_broadcast_chat("[server]", nm + " " + ("加入了游戏" if lg == "zh" else "joined"))
@@ -537,6 +550,78 @@ func _valid_level(lvl: String) -> bool:
 func _vec_ok(v: Vector3) -> bool:
 	return is_finite(v.x) and is_finite(v.y) and is_finite(v.z)
 
+# ---- "已经捡过 / 已经搜过"的清单 ----
+# 分块层的补给 uid 里带着块坐标，是 44 位整数。走 RPC 时用字符串表示：
+# 当成数字传会被当成浮点，超过 2^53 就丢精度，同一个 uid 在两端对不上。
+
+## 主机把当前这份清单打包。新加入的客户端要靠它才知道地上哪些东西已经被拿走了。
+func _taken_state_payload() -> Dictionary:
+	return {
+		"loot": _uid_table_to_wire(Game.chunk_loot_taken),
+		"fixtures": _uid_table_to_wire(Game.chunk_fixtures_used),
+	}
+
+## 层 id -> {uid: 值} 变成 层 id -> [条目]，uid 全部转成字符串。
+## 值是字典的（柜子里存了东西）连内容一起带走。
+func _uid_table_to_wire(table: Dictionary) -> Dictionary:
+	var out := {}
+	for lid in table.keys():
+		var raw_inner = table[lid]
+		if typeof(raw_inner) != TYPE_DICTIONARY:
+			continue
+		var inner: Dictionary = raw_inner
+		var arr: Array = []
+		for uid in inner.keys():
+			var v = inner[uid]
+			if v is Dictionary:
+				var items = v.get("items", [])
+				arr.append({
+					"uid": str(uid),
+					"used": bool(v.get("used", true)),
+					"items": items if typeof(items) == TYPE_ARRAY else [],
+				})
+			else:
+				arr.append(str(uid))
+		out[str(lid)] = arr
+	return out
+
+## 客户端把主机发来的清单并进本地状态。两边都有的取并集：谁捡过就是捡过。
+func _merge_taken_state(payload) -> void:
+	if typeof(payload) != TYPE_DICTIONARY:
+		return
+	_merge_uid_table(Game.chunk_loot_taken, payload.get("loot", {}), false)
+	_merge_uid_table(Game.chunk_fixtures_used, payload.get("fixtures", {}), true)
+
+func _merge_uid_table(dst: Dictionary, src, keep_items: bool) -> void:
+	if typeof(src) != TYPE_DICTIONARY:
+		return
+	for lid in src.keys():
+		var arr = src[lid]
+		if typeof(arr) != TYPE_ARRAY:
+			continue
+		var inner: Dictionary = {}
+		var cur = dst.get(str(lid))
+		if typeof(cur) == TYPE_DICTIONARY:
+			inner = cur
+		dst[str(lid)] = inner
+		for entry in arr:
+			if entry is Dictionary:
+				var uid := int(str(entry.get("uid", "0")))
+				if uid <= 0:
+					continue
+				if keep_items:
+					var items = entry.get("items", [])
+					inner[uid] = {
+						"used": bool(entry.get("used", true)),
+						"items": items if typeof(items) == TYPE_ARRAY else [],
+					}
+				else:
+					inner[uid] = true
+			else:
+				var uid2 := int(str(entry))
+				if uid2 > 0:
+					inner[uid2] = true
+
 @rpc("authority", "reliable")
 func _world_info(seed: int, lvl: String, diff: String, mode: String, wname: String, extra: Dictionary) -> void:
 	if multiplayer.get_remote_sender_id() != 1:
@@ -554,6 +639,9 @@ func _world_info(seed: int, lvl: String, diff: String, mode: String, wname: Stri
 	# 层号以主机为准。旧代码收下 lvl 就丢了，客户端总用本地层号重开，
 	# 重连后位置、层号、数值全对不上。
 	Game.level_id = lvl if _valid_level(lvl) else "L0"
+	# 先把主机给的"已捡 / 已搜"清单并进本地状态，再建层：
+	# 生成器建块时会查这张表决定哪些补给不再出现。
+	_merge_taken_state(extra.get("loot_state", {}))
 	connect_ok.emit()
 	if bool(extra.get("has_pos", false)):
 		var p = extra.get("pos", Vector3.ZERO)
@@ -816,24 +904,77 @@ func _ent_despawn(net_id: int) -> void:
 
 # ---- 切出点同步 ----
 
+## 主机给切出点发号。整个主机一份，不按层重置：层一换，新层的 1 号就会
+## 跟旧层的 1 号撞上，客户端按号收点会收错。
+func next_tear_uid() -> int:
+	var u := _tear_uid_seq
+	_tear_uid_seq += 1
+	return u
+
 @rpc("authority", "reliable")
 func _tear_spawn(uid: int, pos: Vector3, normal: Vector3, target: String, life: float) -> void:
 	# 客户端按服务器快照创建切出点
 	get_tree().call_group("level", "client_tear_spawn", uid, pos, normal, target, life, "wall")
 
+## 主机那边这个切出点没了（自然消失或被玩家走掉）。客户端要跟着收掉：
+## 不然客户端会一直留着这个点，玩家能走进一个主机那边已经不存在的出口，
+## 本地切了层，跟其他玩家就此分家。
 @rpc("authority", "reliable")
 func _tear_despawn(uid: int) -> void:
-	pass
+	if multiplayer.get_remote_sender_id() != 1:
+		return
+	get_tree().call_group("level", "client_tear_despawn", uid)
 
 # ---- 物品同步 ----
-
-@rpc("any_peer", "reliable")
-func _pickup_req(net_id: int) -> void:
-	pass
 
 @rpc("authority", "reliable")
 func _loot_spawn(uid: int, id2: String, n: int, pos: Vector3, meta: Dictionary) -> void:
 	get_tree().call_group("level", "client_spawn_loot", uid, id2, n, pos, meta)
+
+## 客户端在层建好之后，问主机要一份场上的掉落。
+##
+## 分块补给靠"已捡 uid 表"就能补齐；手工层里随机刷的那些（以及玩家丢的）
+## 只有主机知道，不主动要一份，新人进来就看不到这些东西。
+func request_live_loot(lvl: String) -> void:
+	if not connected or is_server:
+		return
+	rpc_id(1, "_want_live_loot", lvl)
+
+@rpc("any_peer", "reliable")
+func _want_live_loot(lvl: String) -> void:
+	if not is_server:
+		return
+	var sid := multiplayer.get_remote_sender_id()
+	if sid == 0 or not peers.has(sid):
+		return
+	# 同一个 peer 两次要掉落至少隔 5 秒。不然改过的客户端可以一直要，
+	# 每次都要一份场上掉落，白白把整层的东西重发一遍。
+	var now := Time.get_ticks_msec()
+	if now - int(_last_loot_req.get(sid, 0)) < LOOT_REQ_MIN_GAP_MS:
+		return
+	_last_loot_req[sid] = now
+	# 只发主机自己这一层的：别人在哪一层，主机根本没在模拟
+	if lvl != Game.level_id:
+		return
+	var lv = get_tree().get_first_node_in_group("level")
+	if lv == null:
+		return
+	var nodes: Array = []
+	_collect_live_loot(lv, nodes)
+	for c in nodes:
+		rpc_id(sid, "_loot_spawn", int(c.get_meta("loot_uid")), str(c.get("item_id")),
+			int(c.get("count")), c.global_position, c.get("meta"))
+
+## 层里所有还活着的**动态**掉落。
+## 分块补给（uid >= 1<<44）由各端自己按种子生成、补给表只管"捡过没有"，
+## 这里再发一遍会重影，所以只收 uid 小的那些。
+func _collect_live_loot(node: Node, out: Array) -> void:
+	for c in node.get_children():
+		if c is PickupScript and c.has_meta("loot_uid"):
+			var uid := int(c.get_meta("loot_uid"))
+			if uid > 0 and uid < DYNAMIC_UID_MAX:
+				out.append(c)
+		_collect_live_loot(c, out)
 
 ## 掉落被拿走。main.gd 里拾取时直接 Net.rpc("_loot_gone", uid)，所以这里不能
 ## 简单改成 authority（客户端就发不出去了），只能在服务端补校验：
