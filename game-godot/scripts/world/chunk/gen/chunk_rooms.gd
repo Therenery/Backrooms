@@ -16,6 +16,7 @@ extends RefCounted
 const Grid := preload("res://scripts/world/chunk/chunk_grid.gd")
 const Data := preload("res://scripts/world/chunk/chunk_data.gd")
 const Placer := preload("res://scripts/world/chunk/structure_placer.gd")
+const HotelLayout := preload("res://scripts/world/chunk/gen/hotel_layout.gd")
 
 const SALT_PLAN := 0x5EED1001
 const SALT_ROOM := 0x5EED1002
@@ -57,10 +58,10 @@ const KITS := {
 		"rows": [[2, 5], [1, 4], [3, 6]], "cols": [[6], [1], [5]],
 		"corridor_w": 1, "lobby_band": 1, "lobby_w": 3, "lobby_h": 2,
 		"room_w_min": 2, "room_w_max": 3, "room_h_max": 2, "split_depth": false,
-		"door_kind": "arch", "arch_chance": 0.82, "secondary_door_chance": 0.36,
-		"door_style": 1, "max_props": 14, "props_per_room": [1, 3],
-		"light_e": 1.80, "light_range": 8.0, "light_flicker": 0.20,
-		"light_every": 3, "room_light_chance": 0.40,
+		"door_kind": "plain", "arch_chance": 0.05, "secondary_door_chance": 0.36,
+		"door_style": 3, "main_doors": true, "max_props": 96, "props_per_room": [2, 5],
+		"light_e": 3.0, "light_range": 10.5, "light_flicker": 0.20,
+		"light_every": 3, "room_light_chance": 0.90, "max_lights": 26,
 		"loot_chance": 0.18, "loot_count": [1, 2], "entity_chance": 0.0020,
 		"craft_chance": 0.012, "ceil_hole_chance": 0.02, "pillar_chance": 0.35,
 	},
@@ -181,6 +182,68 @@ const KIT_PROPS := {
 		"prop_table_wood", "prop_floor_lamp", "pot", "plant"],
 }
 
+## 旅馆房型的陈设变体：同一房型摆出不同样子，避免每间客房一模一样。
+## 索引就是 room["variant"]，越界时回落到 0 号。
+const HOTEL_VARIANTS := {
+	"hotel_guest": [
+		{"props": ["prop_bed", "prop_nightstand", "prop_floor_lamp"],
+			"count": [3, 3], "arrange": "edge"},
+		{"props": ["prop_bed", "prop_suitcase", "prop_arm_chair"],
+			"count": [3, 3], "arrange": "edge"},
+		{"props": ["prop_bed", "prop_bed", "prop_nightstand"],
+			"count": [3, 3], "arrange": "edge"},
+		{"props": ["prop_bed", "prop_suitcase", "prop_crate_wood"],
+			"count": [3, 3], "arrange": "edge"},
+		{"props": ["prop_bed", "prop_table_wood", "prop_chair_school"],
+			"count": [3, 3], "arrange": "edge"},
+		{"props": ["prop_bed", "prop_nightstand", "prop_floor_lamp", "prop_suitcase"],
+			"count": [3, 4], "arrange": "edge"},
+		{"props": ["prop_bed", "prop_suitcase", "prop_suitcase", "plant"],
+			"count": [3, 4], "arrange": "edge"},
+	],
+	"hotel_suite": [
+		{"props": ["prop_bed", "prop_sofa", "prop_coffee_table", "prop_floor_lamp",
+			"prop_nightstand"], "count": [4, 5], "arrange": "edge"},
+		{"props": ["prop_bed", "prop_arm_chair", "prop_arm_chair", "prop_coffee_table"],
+			"count": [4, 4], "arrange": "edge"},
+		{"props": ["prop_bed", "prop_bookshelf", "prop_table_wood", "prop_chair_school"],
+			"count": [3, 4], "arrange": "edge"},
+		{"props": ["prop_bed", "prop_nightstand", "prop_suitcase", "prop_suitcase",
+			"plant"], "count": [4, 5], "arrange": "edge"},
+	],
+	"hotel_lounge": [
+		{"props": ["prop_sofa", "prop_sofa", "prop_coffee_table", "prop_floor_lamp"],
+			"count": [4, 4], "arrange": "center"},
+		{"props": ["prop_arm_chair", "prop_arm_chair", "prop_coffee_table", "prop_bookshelf"],
+			"count": [3, 4], "arrange": "center"},
+		{"props": ["prop_sofa", "prop_arm_chair", "plant", "prop_floor_lamp"],
+			"count": [3, 4], "arrange": "edge"},
+	],
+	"hotel_ballroom": [
+		{"props": ["prop_dining_table", "prop_dining_table", "prop_dining_chair",
+			"prop_floor_lamp"], "count": [4, 6], "arrange": "center",
+			"pair": "prop_dining_chair"},
+		{"props": ["prop_table_wood", "prop_dining_chair", "prop_sofa", "prop_floor_lamp"],
+			"count": [4, 6], "arrange": "center", "pair": "prop_dining_chair"},
+		{"props": ["prop_dining_table", "prop_dining_table", "prop_dining_chair"],
+			"count": [4, 6], "arrange": "center", "pair": "prop_dining_chair"},
+	],
+	"hotel_service": [
+		{"props": ["prop_shelf_metal", "prop_crate_wood", "prop_cabinet_wood"],
+			"count": [2, 3], "arrange": "edge"},
+		{"props": ["prop_shelf_metal", "prop_shelf_metal", "prop_box_cardboard"],
+			"count": [2, 3], "arrange": "line"},
+		{"props": ["prop_cabinet_wood", "prop_crate_wood", "utility_box"],
+			"count": [2, 3], "arrange": "edge"},
+	],
+	"hotel_boiler": [
+		{"props": ["prop_barrel", "prop_barrel", "utility_box"],
+			"count": [2, 3], "arrange": "edge"},
+		{"props": ["prop_barrel", "prop_crate_wood", "blend_cables"],
+			"count": [2, 3], "arrange": "edge"},
+	],
+}
+
 # ---------------------------------------------------------------------------
 # 确定性随机
 # ---------------------------------------------------------------------------
@@ -289,7 +352,11 @@ static func _bands(rows: Array) -> Array:
 		out.append(Vector2i(start, Grid.CHUNK_CELLS - 1))
 	return out
 
-static func _plan(kit_name: String, kit: Dictionary, st: Array) -> Dictionary:
+static func _plan(kit_name: String, kit: Dictionary, st: Array,
+		seed := 0, cx := 0, cz := 0) -> Dictionary:
+	# 旅馆走专用平面：走廊骨架整层一致、客房沿走廊成排、房型带变体。
+	if kit_name == "hotel":
+		return HotelLayout.plan(seed, cx, cz, st)
 	var row_pat: Array = _pick(st, kit.get("rows", [[2, 5]]))
 	var col_pat: Array = _pick(st, kit.get("cols", [[]]))
 	var cw := int(kit.get("corridor_w", 1))
@@ -575,6 +642,23 @@ static func _open_arch(d, axis: int, x: int, z: int) -> void:
 		d.set_wall_v(x, z, false)
 		d.structures.append({"type": "arch", "axis": 1, "x": x, "z": z, "value": 0})
 
+## 木套门洞：整格墙挖开，只留顶部过梁，两侧加胡桃木壁柱。
+## 和 L0 的拱门（砖垛 + 圆弧顶）区分开——旅馆是装修过的。
+static func _open_portal(d, axis: int, x: int, z: int) -> void:
+	if axis == 0:
+		if z <= 0 or z >= Grid.CHUNK_CELLS:
+			return
+		if x < 0 or x >= Grid.CHUNK_CELLS:
+			return
+		d.set_wall_h(x, z, false)
+	else:
+		if x <= 0 or x >= Grid.CHUNK_CELLS:
+			return
+		if z < 0 or z >= Grid.CHUNK_CELLS:
+			return
+		d.set_wall_v(x, z, false)
+	d.structures.append({"type": "portal", "axis": axis, "x": x, "z": z, "value": 0})
+
 static func _open_edge(d, axis: int, x: int, z: int, use_arch: bool) -> void:
 	if use_arch:
 		_open_arch(d, axis, x, z)
@@ -584,11 +668,49 @@ static func _open_edge(d, axis: int, x: int, z: int, use_arch: bool) -> void:
 		d.set_wall_v(x, z, false)
 
 ## 房间主入口。只朝走廊/门厅开；边界门洞由 open_gate 负责。
+##
+## kit 带 main_doors=true 时（旅馆），主入口做成**真门**：保留墙体，
+## 只把这一格标成门，几何层就会建门垛 + 门框 + 半开的门扇。
+## 之前所有层的主入口都是"把整格墙挖掉"，4 米宽的豁口不像门。
+static func _open_door_edge(d, axis: int, x: int, z: int, kit: Dictionary,
+		st: Array) -> void:
+	var use_arch := str(kit.get("door_kind", "plain")) == "arch" \
+		and _chance(st, float(kit.get("arch_chance", 0.5)))
+	if use_arch:
+		_open_arch(d, axis, x, z)
+		return
+	if not bool(kit.get("main_doors", false)):
+		_open_edge(d, axis, x, z, false)
+		return
+	var style := int(kit.get("door_style", 1))
+	if axis == 0:
+		if d.has_wall_h(x, z):
+			d.set_door_h(x, z, style)
+		else:
+			d.set_wall_h(x, z, false)
+	else:
+		if d.has_wall_v(x, z):
+			d.set_door_v(x, z, style)
+		else:
+			d.set_wall_v(x, z, false)
+
 static func _open_main_doors(d, plan: Dictionary, kit: Dictionary, st: Array,
 		used: Dictionary) -> void:
 	var rooms: Array = plan["rooms"]
 	for room in rooms:
 		var r: Rect2i = room["rect"]
+		# 平面生成器已经算好门在哪：旅馆客房的门必须正对走廊、等距排开。
+		if room.has("door_cell"):
+			var dc: Vector2i = room["door_cell"]
+			var ax := int(room.get("door_axis", 0))
+			var line := int(room.get("door_line", 0))
+			if ax == 0:
+				_open_door_edge(d, 0, dc.x, line, kit, st)
+			else:
+				_open_door_edge(d, 1, line, dc.y, kit, st)
+			used[dc] = true
+			room["connected"] = true
+			continue
 		var sides: Array = []
 		# 北
 		var cand: Array = []
@@ -629,17 +751,15 @@ static func _open_main_doors(d, plan: Dictionary, kit: Dictionary, st: Array,
 			var s: Dictionary = order[k]
 			var cells: Array = s["cells"]
 			var pick: Vector2i = cells[_rnd(st) % cells.size()]
-			var use_arch := str(kit.get("door_kind", "plain")) == "arch" \
-				and _chance(st, float(kit.get("arch_chance", 0.5)))
 			var side := int(s["side"])
 			if side == 0:
-				_open_edge(d, 0, pick.x, r.position.y, use_arch)
+				_open_door_edge(d, 0, pick.x, r.position.y, kit, st)
 			elif side == 2:
-				_open_edge(d, 0, pick.x, r.position.y + r.size.y, use_arch)
+				_open_door_edge(d, 0, pick.x, r.position.y + r.size.y, kit, st)
 			elif side == 3:
-				_open_edge(d, 1, r.position.x, pick.y, use_arch)
+				_open_door_edge(d, 1, r.position.x, pick.y, kit, st)
 			else:
-				_open_edge(d, 1, r.position.x + r.size.x, pick.y, use_arch)
+				_open_door_edge(d, 1, r.position.x + r.size.x, pick.y, kit, st)
 			used[pick] = true
 			opened = true
 		if opened:
@@ -883,10 +1003,10 @@ static func _yaw_for(cell: Vector2i, r: Rect2i, st: Array) -> int:
 	return 4
 
 static func _place_kind_props(d, kind: String, r: Rect2i, kit: Dictionary,
-		st: Array, used: Dictionary, budget: int) -> int:
+		st: Array, used: Dictionary, budget: int, variant := 0) -> int:
 	if budget <= 0:
 		return 0
-	var cfg := _kind_cfg(kind)
+	var cfg := _kind_cfg(kind, variant)
 	if cfg.is_empty():
 		return 0
 	var cells := _room_cells(r, used)
@@ -920,7 +1040,11 @@ static func _place_kind_props(d, kind: String, r: Rect2i, kit: Dictionary,
 				placed += 1
 	return placed
 
-static func _kind_cfg(kind: String) -> Dictionary:
+static func _kind_cfg(kind: String, variant := 0) -> Dictionary:
+	if HOTEL_VARIANTS.has(kind):
+		var list: Array = HOTEL_VARIANTS[kind]
+		if not list.is_empty():
+			return list[variant % list.size()]
 	match kind:
 		"station_generator":
 			return {"props": ["power_box", "utility_box", "prop_barrier", "prop_toolbox_metal"],
@@ -1134,17 +1258,18 @@ static func _add_light(d, cell: Vector2i, kit: Dictionary, st: Array,
 static func _lights(d, plan: Dictionary, kit: Dictionary, st: Array,
 		used: Dictionary) -> void:
 	var count := 0
-	var max_lights := 9
+	var max_lights := int(kit.get("max_lights", 9))
 	var lobby: Rect2i = plan["lobby"]
-	var lc := lobby.position + lobby.size / 2
-	_add_light(d, lc, kit, st, 1.15)
-	count += 1
-	used[lc] = true
-	# 门厅第二盏，偏一侧。
-	if lobby.size.x >= 3 and count < max_lights:
-		var c2 := Vector2i(lobby.position.x + 1, lc.y)
-		_add_light(d, c2, kit, st, 0.95)
-		count += 1
+	# 旅馆的非出生块没有门厅，lobby 是空矩形，跳过门厅灯。
+	if lobby.size.x > 0 and lobby.size.y > 0:
+		var lc := lobby.position + lobby.size / 2
+		# 大堂正中已经有吊灯（lobby_furnish 占掉了这一格），不要再叠一个灯盘。
+		if not used.has(lc):
+			_add_light(d, lc, kit, st, 1.15)
+			count += 1
+			used[lc] = true
+		# 大堂不再补第二盏灯盘。1930 年代旅馆的厅里不会挂两条荧光灯管，
+		# 顶上那盏吊灯 + 四壁壁灯就够了；灯盘只留在走廊。
 	# 走廊每 light_every 格一盏。
 	var every := maxi(2, int(kit.get("light_every", 3)))
 	var rows: Array = plan["rows"]
@@ -1153,6 +1278,10 @@ static func _lights(d, plan: Dictionary, kit: Dictionary, st: Array,
 		var x := 1 + (_rnd(st) % every)
 		while x < Grid.CHUNK_CELLS and count < max_lights:
 			var c := Vector2i(x, int(r))
+			# 走廊穿过大堂的那几格不是走廊，灯盘交给吊灯，别再叠一盏。
+			if lobby.size.x > 0 and lobby.has_point(c):
+				x += every
+				continue
 			if not used.has(c):
 				_add_light(d, c, kit, st)
 				used[c] = true
@@ -1162,6 +1291,9 @@ static func _lights(d, plan: Dictionary, kit: Dictionary, st: Array,
 		var z := 1 + (_rnd(st) % every)
 		while z < Grid.CHUNK_CELLS and count < max_lights:
 			var c2 := Vector2i(int(c0), z)
+			if lobby.size.x > 0 and lobby.has_point(c2):
+				z += every
+				continue
 			if not used.has(c2):
 				_add_light(d, c2, kit, st)
 				used[c2] = true
@@ -1364,6 +1496,14 @@ static func _landmarks(d, plan: Dictionary, kit_name: String, def: Dictionary,
 # 入口
 # ---------------------------------------------------------------------------
 
+static func _ensure_gate(gates: Dictionary, side: int, idx: int) -> void:
+	var gs: PackedInt32Array = gates[side]
+	if gs.has(idx):
+		return
+	gs.append(idx)
+	gs.sort()
+	gates[side] = gs
+
 static func build(def: Dictionary, seed: int, cx: int, cz: int) -> Data:
 	var kit_name := _kit_name(def)
 	var kit: Dictionary = _kit(def)
@@ -1384,6 +1524,17 @@ static func build(def: Dictionary, seed: int, cx: int, cz: int) -> Data:
 		Grid.SIDE_S: Grid.edge_gates(seed, 1, cx, cz),
 		Grid.SIDE_W: Grid.edge_gates(seed, 0, cx - 1, cz),
 	}
+	# 旅馆：主走廊贯穿整层，边界上也对齐开一格，长廊才不会被边界墙截断。
+	# 骨架只看 seed，所以相邻两块算出来是同一条线，不会出现单边门洞。
+	if kit_name == "hotel":
+		var sk := HotelLayout.skeleton(seed)
+		var main_line := int(sk["main_line"])
+		if int(sk["axis"]) == 0:
+			_ensure_gate(gates, Grid.SIDE_N, main_line)
+			_ensure_gate(gates, Grid.SIDE_S, main_line)
+		else:
+			_ensure_gate(gates, Grid.SIDE_E, main_line)
+			_ensure_gate(gates, Grid.SIDE_W, main_line)
 	for side in range(4):
 		var gs: PackedInt32Array = gates[side]
 		d.boundary_gates[side] = gs
@@ -1392,13 +1543,18 @@ static func build(def: Dictionary, seed: int, cx: int, cz: int) -> Data:
 			used[Grid.gate_cell(side, idx)] = true
 
 	# 2) 平面
-	var plan := _plan(kit_name, kit, st)
+	var plan := _plan(kit_name, kit, st, seed, cx, cz)
 	var lobby: Rect2i = plan["lobby"]
 	var spawn_chunk := (cx == 0 and cz == 0)
+	# 旅馆的平面生成器自己就留了门厅，不要再盖一层通用 4×4。
 	if spawn_chunk:
-		# 出生块：中心 4×4 一定是门厅，保证玩家脚下开阔。
-		lobby = Rect2i(2, 2, 4, 4)
-		plan["lobby"] = lobby
+		if kit_name != "hotel":
+			# 出生块：中心 4×4 一定是门厅，保证玩家脚下开阔。
+			lobby = Rect2i(2, 2, 4, 4)
+			plan["lobby"] = lobby
+		# 压进大堂的房间必须剔掉。旅馆的平面生成器会把客房排到贴边，
+		# 和大堂相交的那一间会把床、绿植、行李箱摆进大堂正中，
+		# 玩家出生就撞在一盆一人高的盆栽上。
 		var keep: Array = []
 		for room in plan["rooms"]:
 			var rr: Rect2i = room["rect"]
@@ -1412,20 +1568,37 @@ static func build(def: Dictionary, seed: int, cx: int, cz: int) -> Data:
 	for room in plan["rooms"]:
 		_carve_rect(d, room["rect"])
 	_carve_rect(d, lobby)
+	# 旅馆大堂周围的碎条（见 hotel_layout.plan）：碎条本身挖空，
+	# 再把它与大堂之间那条墙挖开，成为大堂的凹龛。
+	for hole in plan.get("holes", []):
+		_carve_rect(d, hole)
+	for oe in plan.get("open_edges", []):
+		_open_edge(d, int(oe["axis"]), int(oe["x"]), int(oe["z"]), false)
 
 	# 4) 门
 	_open_main_doors(d, plan, kit, st, used)
 	_connect_rooms(d, plan, kit, st, used)
+
 	_secondary_doors(d, plan, kit, st, used)
+
 
 	if spawn_chunk:
 		# 出生门厅额外开两个宽口，避免被某一种平面困住。
+		# 旅馆不用 L0 那种毛坯拱门（两边留砖垛、顶上抹圆），
+		# 改成木套门洞：两侧胡桃木壁柱 + 顶部过梁，是大堂通走廊的做法。
+		var portal := bool(kit.get("main_doors", false))
 		for z in [3, 4]:
-			_open_arch(d, 1, 6, z)
+			if portal:
+				_open_portal(d, 1, 6, z)
+			else:
+				_open_arch(d, 1, 6, z)
 			used[Vector2i(5, z)] = true
 			used[Vector2i(6, z)] = true
 		for x in [3, 4]:
-			_open_arch(d, 0, x, 6)
+			if portal:
+				_open_portal(d, 0, x, 6)
+			else:
+				_open_arch(d, 0, x, 6)
 			used[Vector2i(x, 5)] = true
 			used[Vector2i(x, 6)] = true
 
@@ -1450,9 +1623,18 @@ static func build(def: Dictionary, seed: int, cx: int, cz: int) -> Data:
 					_carve_path(d, gc, lobby_center, st)
 		seen = d.flood_from(Vector2i(4, 4))
 
+
 	# 6) 道具、灯、结构
 	var budget := int(kit.get("max_props", 12))
-	budget -= _decorate_lobby(d, kit_name, lobby, kit, st, used, 4)
+	# 旅馆的家具按房间给，不再整块共用一个小预算：
+	# 一间客房 2×3 格就是 6 个位置，预算卡死会让客房只剩两件家具。
+	if kit_name == "hotel":
+		budget = 96
+	# 旅馆大堂走固定陈设：所有地图构图一致，只有两三处小差别。
+	if kit_name == "hotel" and spawn_chunk:
+		HotelLayout.lobby_furnish(d, lobby, seed, used)
+	else:
+		budget -= _decorate_lobby(d, kit_name, lobby, kit, st, used, 4)
 	# 大房间优先，保证客厅/大厅/发电机房先有陈设。
 	var order: Array = plan["rooms"].duplicate()
 	order.sort_custom(func(a, b):
@@ -1470,7 +1652,8 @@ static func build(def: Dictionary, seed: int, cx: int, cz: int) -> Data:
 			break
 		var r: Rect2i = room["rect"]
 		var kind := str(room.get("kind", ""))
-		var placed := _place_kind_props(d, kind, r, kit, st, used, budget)
+		var placed := _place_kind_props(d, kind, r, kit, st, used, budget,
+			int(room.get("variant", 0)))
 		budget -= placed
 
 	_lights(d, plan, kit, st, used)
@@ -1486,7 +1669,7 @@ static func build(def: Dictionary, seed: int, cx: int, cz: int) -> Data:
 
 	# 8) 出生块：新手补给 + 合成台
 	if spawn_chunk:
-		d.spawn_cell = Vector2i(4, 4)
+		# 落点与朝向由平面生成器决定（旅馆大堂是楼梯脚下），默认 (4,4) 朝北。
 		var spots: Array = [
 			Vector2i(3, 4), Vector2i(4, 5), Vector2i(5, 5), Vector2i(3, 3),
 			Vector2i(4, 3), Vector2i(5, 3), Vector2i(3, 5), Vector2i(5, 4),
@@ -1512,12 +1695,16 @@ static func build(def: Dictionary, seed: int, cx: int, cz: int) -> Data:
 		# 出生点上方保证一盏灯
 		_add_light(d, Vector2i(4, 4), kit, st, 1.35)
 		# 出生小房间的四个角不放柱子/破洞：这里清掉可能落在 3×3 里的结构。
+		# 只清柱子、破洞这类会挡路的东西；地毯、柜台是贴地或贴墙的，
+		# 之前一刀切按格子清，把大堂地毯也删掉了。
 		var keep_st: Array = []
 		for s in d.structures:
-			var sx := int(s.get("x", 0))
-			var sz := int(s.get("z", 0))
-			if sx >= 3 and sx <= 5 and sz >= 3 and sz <= 5:
-				continue
+			var sk := str(s.get("type", ""))
+			if sk == "pillar" or sk == "ceil_hole":
+				var sx := int(s.get("x", 0))
+				var sz := int(s.get("z", 0))
+				if sx >= 3 and sx <= 5 and sz >= 3 and sz <= 5:
+					continue
 			keep_st.append(s)
 		d.structures = keep_st
 

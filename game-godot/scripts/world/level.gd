@@ -80,6 +80,8 @@ var _l5_halluc_interval := 35.0
 var spawn_cell := Vector3.ZERO
 
 var player_spawn := Vector3.ZERO
+## 出生朝向（弧度）。生成器可以指定，比如旅馆让玩家背对大楼梯。
+var spawn_yaw := 0.0
 
 var main_axis := Vector3.RIGHT
 
@@ -401,6 +403,7 @@ func _setup_chunked() -> void:
 	add_child(chunk_mgr)
 	chunk_mgr.setup(self, def, int(rng.seed))
 	player_spawn = chunk_mgr.spawn_point()
+	spawn_yaw = chunk_mgr.spawn_yaw()
 	Game.entry_pos = player_spawn
 	# 灯由各块建好并登记进 lights_all / flickers。这里不能调 _unify_lights()：
 	# 它会按上限 queue_free 掉"多余"的灯，而流式加载随时在增删灯，
@@ -664,8 +667,12 @@ func _wall_material_info() -> Dictionary:
 			# L4 办公米白墙
 			return {"id": "beige_wall_001", "tile_meters": 2.0, "tint": col}
 		"L5":
-			# L5 旅馆暗红复古壁纸
-			return {"id": "decrepit_wallpaper", "tile_meters": 2.0, "tint": col}
+			# L5 旅馆：上墙桃花心木红壁纸，下墙深胡桃木墙裙（见 chunk_streamer 的 wainscot）。
+			# Wikidot 原文：主厅墙面是"桃花心木红 + 金色纹饰"的壁纸，
+			# 奶黄是客房的读法，撑不起大堂。
+			return {"id": "l0_wallpaper", "tile_meters": 1.15,
+				"tint": Color(0.30, 0.075, 0.062), "normal_scale": 0.22,
+				"roughness": 0.92}
 		"L1", "L33", "L810":
 			# 车库混凝土墙
 			return {"id": "concrete_slab_wall_02", "tile_meters": 2.0, "tint": col}
@@ -727,10 +734,10 @@ func _floor_material_info() -> Dictionary:
 			# L3 车站办公区/站台人字纹地毯
 			return {"id": "poly_wool_herringbone", "tile_meters": 2.0, "tint": col, "kind": "carpet_office"}
 		"L5":
-			# L5 旅馆地毯（LOOK3）：dirty_carpet 的线性亮度只有 0.029（sRGB 0.186），
-			# 乘暗红 tint 后地板反照率 ≈0.008，怎么打光都是纯黑。
-			# 换 l0_carpet（线性 0.37）乘深酒红——材质亮了，颜色照样压得住。
-			return {"id": "l0_carpet", "tile_meters": 2.0, "tint": Color(0.42, 0.16, 0.14), "kind": "carpet_hotel"}
+			# L5 旅馆地毯：人字纹羊毛，1930 年代酒店的标配铺装。
+			# 之前用 l0_carpet（办公短绒）染深酒红，暗处是一块均匀的红，
+			# 没有织纹也没有方向感，看起来像刷了漆的水泥。
+			return {"id": "poly_wool_herringbone", "tile_meters": 1.6, "tint": Color(0.46, 0.15, 0.13), "kind": "carpet_hotel"}
 		"L1", "L33", "L810":
 			# 车库拉毛水泥地面
 			return {"id": "brushed_concrete_04", "tile_meters": 2.0, "tint": col, "kind": "concrete_garage"}
@@ -798,7 +805,11 @@ func _ceil_material_info() -> Dictionary:
 	if id == "L232":
 		return {"id": "wood", "tile_meters": 2.0, "tint": col}
 	if id == "L5":
-		return {"id": "beige_wall_001", "tile_meters": 2.0, "tint": col}
+		# 1930 年代旅馆吊顶：奶白色石膏平顶，梁由分块层按格现搭。
+		# 之前借 ceiling_interior（粗糙岩石法线）当吊顶，打出来像洞顶；
+		# 换成涂漆墙贴图 + 极低法线，才是室内石膏面的手感。
+		return {"id": "beige_wall_001", "tile_meters": 3.0, "tint": col,
+			"normal_scale": 0.06, "roughness": 0.90}
 	if id in ["L1", "L33", "L810"]:
 		return {"id": "concrete_slab_wall_02", "tile_meters": 2.0, "tint": col}
 	# 室内矿棉板吊顶。矿棉板本色是灰白，色偏给太黄会像旧报纸。

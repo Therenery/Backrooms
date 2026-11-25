@@ -25,6 +25,7 @@ const BUILD_BUDGET_MS := 2.0
 const LIGHT_INNER_R := 1
 const DOOR_W := 1.10
 const DOOR_H := 2.18
+## 旅馆门更高：4.8 米层高下 2.18 米的门像衣柜门。由 _populate 按层改写。
 const WALL_T := 0.30
 ## L9 郊区车库宽；与 chunk_suburbs.gd 的 GARAGE_W 保持一致。
 const GARAGE_W := 3.0
@@ -72,9 +73,23 @@ func prof_report() -> String:
 var _center := Vector2i(1 << 30, 1 << 30)
 var _pending: Array[Vector2i] = []
 var _mats := {}
+## 墙裙（L5 旅馆专用）：踢脚线到腰线之间那块木饰面。
+## 单独一个 builder 是因为它和踢脚/腰线不是同一种材质。
+var _bsc: Geom.Builder = null
+var _wainscot := false
+## 墙面装饰：画布与壁灯灯罩。只有 L5 会用到。
+var _cvb: Geom.Builder = null
+var _mvb: Geom.Builder = null
+var _door_h := DOOR_H
+var _rail_y := 1.03
+var _glow: Geom.Builder = null
+## 黄铜小件：门把手、门牌、五金。只有 L5 有 brass 材质，别的层留空。
+var _brb: Geom.Builder = null
 ## 水面 PlaneMesh 按块宽缓存；L10 每块 41.6 m，整层只建一次。
 var _water_plane_cache := {}
 var _spawn := Vector3.ZERO
+## 出生朝向。生成器（旅馆）决定：玩家背对大楼梯、面朝大堂。
+var _spawn_yaw := 0.0
 var _tear_nests := {}
 var _frame := 0
 var _points_dirty := false
@@ -221,6 +236,9 @@ func _warmup() -> void:
 
 func spawn_point() -> Vector3:
 	return _spawn
+
+func spawn_yaw() -> float:
+	return _spawn_yaw
 
 func active_count() -> int:
 	return active.size()
@@ -427,6 +445,11 @@ func _build_chunk(c: Vector2i) -> void:
 	info["node"] = holder
 	info["coord"] = c
 	active[c] = info
+	# 出生块的生成器可以指定落点与朝向（旅馆把玩家放在大楼梯脚下）。
+	if c == Vector2i(0, 0) and not data.has_terrain():
+		var sc: Vector2i = data.spawn_cell
+		_spawn = Grid.cell_center(sc, def) + Vector3(0.0, 0.2, 0.0)
+		_spawn_yaw = float(data.spawn_yaw)
 	_points_dirty = true
 	if level != null:
 		level.set_meta("chunk_active", active.size())
@@ -460,6 +483,32 @@ func _populate(holder: Node3D, data) -> Dictionary:
 	holder.add_child(cmi)
 	_mark("ceil")
 
+	# 旅馆井字梁：深胡桃木梁每 8 米一道，压在奶白石膏平顶上。
+	# 平顶 + 一排日光灯盘是办公室的读法，加了梁才是 1930 年代酒店。
+	# 只建到本块倒数第二根：最后一条边界由东/南邻块自己建，
+	# 两边都建会在接缝处叠一层共面梁，走进去是一条闪的缝。
+	if _mats.has("wainscot"):
+		var bmb := Geom.Builder.new()
+		bmb.mat = _mats["wainscot"]
+		bmb.want_tangents = false
+		var ncell := int(round(S / cell))
+		var bw := 0.22
+		var bd := 0.18
+		var bi := 0
+		while bi < ncell:
+			var bpx := float(bi) * cell
+			bmb.box(Vector3(bpx - bw * 0.5, H - bd, 0),
+					Vector3(bpx + bw * 0.5, H, S))
+			var bpz := float(bi) * cell
+			bmb.box(Vector3(0, H - bd, bpz - bw * 0.5),
+					Vector3(S, H, bpz + bw * 0.5))
+			bi += 2
+		# 梁不投影：梁挂在灯盘和吊灯上方，一投影就在平顶上拉出大片
+		# 斜向黑影，远看像天花板自己折了一道。
+		var bmi := _add_builder(holder, bmb)
+		if bmi != null:
+			bmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
 	var body := StaticBody3D.new()
 	body.collision_layer = Geom.LAYER_WORLD
 	body.collision_mask = 0
@@ -472,6 +521,36 @@ func _populate(holder: Node3D, data) -> Dictionary:
 	var tb := Geom.Builder.new()
 	tb.mat = _mats["trim"]
 	tb.want_tangents = false
+	# 墙裙只在有专属材质的层开（目前是 L5）。别的层 _bsc 留空，
+	# _trim_h/_trim_v 里用 _wainscot 短路，不产生任何几何。
+	_wainscot = _mats.has("wainscot")
+	# 1930 年代高级旅馆：门 2.55 米、腰线 1.28 米。普通层沿用 2.18 / 1.03。
+	_door_h = 2.55 if _wainscot else DOOR_H
+	_rail_y = 1.28 if _wainscot else RAIL_Y
+	if _wainscot:
+		_bsc = Geom.Builder.new()
+		_bsc.mat = _mats["wainscot"]
+		_bsc.want_tangents = false
+		_cvb = Geom.Builder.new()
+		_cvb.mat = _mats["canvas"]
+		_cvb.want_tangents = false
+		_mvb = Geom.Builder.new()
+		_mvb.mat = _mats.get("picture_mat", _mats["canvas"])
+		_mvb.want_tangents = false
+		_glow = Geom.Builder.new()
+		_glow.mat = _mats.get("bulb", _mats["fixture"])
+		_glow.want_tangents = false
+	else:
+		_bsc = null
+		_cvb = null
+		_mvb = null
+		_glow = null
+	if _mats.has("brass"):
+		_brb = Geom.Builder.new()
+		_brb.mat = _mats["brass"]
+		_brb.want_tangents = false
+	else:
+		_brb = null
 	var bb := Geom.Builder.new()
 	bb.mat = _mats["beam"]
 	bb.want_tangents = false
@@ -523,12 +602,25 @@ func _populate(holder: Node3D, data) -> Dictionary:
 	var frame_b := Geom.Builder.new()
 	frame_b.mat = _mats["fixture_frame"]
 	frame_b.want_tangents = false
+	# 吊灯铜架单独一个 builder：大堂那盏灯和走廊的荧光灯盘不是一件东西。
+	var ch_b := Geom.Builder.new()
+	ch_b.mat = _mats.get("brass", _mats["trim"])
+	ch_b.want_tangents = false
+	var bulb_b := Geom.Builder.new()
+	bulb_b.mat = _mats.get("bulb", _mats["fixture"])
+	bulb_b.want_tangents = false
 	for ld in data.lights:
 		var lc: Vector2i = ld["cell"]
 		var lp := Grid.local_cell_center(lc, def)
 		# 灯盘跟着这一格的吊顶走：下沉吊顶下面的灯盘要一起压下来，
 		# 否则灯盘会埋进下沉板里，只剩一块看不见的亮斑。
 		lp.y = float(data.ceil_y_at(lc.x, lc.y))
+		if str(ld.get("kind", "")) == "chandelier":
+			_chandelier(ch_b, bulb_b, lp)
+			continue
+		if _wainscot:
+			_hotel_pendant(ch_b, bulb_b, lp)
+			continue
 		# 壳体：1.32×0.68，贴顶
 		bb.box(lp + Vector3(-0.66, -0.055, -0.34), lp + Vector3(0.66, 0.015, 0.34))
 		# 深色铝边框：1.28×0.64，压在壳体下沿
@@ -540,6 +632,21 @@ func _populate(holder: Node3D, data) -> Dictionary:
 					lp + Vector3(0.56, -0.074, tz + 0.105))
 
 	_add_builder(holder, tb)
+	if _wainscot and _bsc != null:
+		_add_builder(holder, _bsc)
+		_add_builder(holder, _cvb)
+		_add_builder(holder, _mvb)
+		_add_builder(holder, _glow)
+	if _brb != null:
+		_add_builder(holder, _brb)
+	# 吊灯/吸顶灯的铜件不投影：光源就贴在灯架里，平方反比下会把
+	# 灯架自己的轮廓投到天花板上，一大块黑影糊在正上方。
+	var chmi := _add_builder(holder, ch_b)
+	if chmi != null:
+		chmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var bmi2 := _add_builder(holder, bulb_b)
+	if bmi2 != null:
+		bmi2.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_add_builder(holder, bb)
 	_add_builder(holder, frame_b)
 	var fx_mi := _add_builder(holder, fx_b)
@@ -566,7 +673,10 @@ func _populate(holder: Node3D, data) -> Dictionary:
 		cs.shape = shape
 		body.add_child(cs)
 	_mark("mesh")
-	_add_stains(holder, data, cell)
+	# 旅馆层不铺污渍。Wikidot 对 L5 的定调是"异常整洁、会自己变干净"，
+	# 满地水渍和油污正好相反。
+	if not _wainscot:
+		_add_stains(holder, data, cell)
 	_mark("stains")
 	_add_props(holder, data, cell)
 	_mark("props")
@@ -584,6 +694,16 @@ func _populate(holder: Node3D, data) -> Dictionary:
 		# 白灯盘和白天花板糊在一起，看过去就是"一块白塑料"。
 		# 挪到房间中段后，天花板和地面各拿到一半照度，灯盘才是天花板上最亮的东西。
 		lp2.y = maxf(H * 0.5, 1.60)
+		# 吊灯的光源放在灯架中段，不是贴顶：否则天花板被平方反比打到过曝，
+		# 而地面还是黑的，正好和"大堂要亮"相反。
+		if str(ld.get("kind", "")) == "chandelier":
+			lp2.y = H - 0.50 * clampf((H - 3.05) / 0.78, 1.0, 2.8)
+		elif _wainscot and str(ld.get("kind", "")) != "sconce":
+			# 旅馆小吊灯：灯球在 H-0.37k 一带，光源跟着下移。
+			lp2.y = H - 0.40 * clampf((H - 2.75) / 0.46, 1.0, 4.0)
+		elif str(ld.get("kind", "")) == "sconce":
+			# 壁灯：光源贴在墙上 1.95 米高，没有天花灯盘几何。
+			lp2.y = float(ld.get("y", 1.95))
 		# 暖白荧光：蓝通道留到 0.82。0.75 时整层被染成单黄，墙纸的
 		# 奶油色被吃掉，天花板的白色矿棉板也发黄，像蒙了一层旧滤镜。
 		var warm := Color(1.0, 0.96, 0.82)
@@ -616,6 +736,8 @@ func _populate(holder: Node3D, data) -> Dictionary:
 		lights.append(l)
 		if level != null:
 			level.lights_all.append(l)
+		if str(ld.get("kind", "")) == "sconce":
+			continue
 		var flick := bool(ld.get("flicker", false))
 		if flick:
 			# 闪烁灯盘：只盖住两根灯管，不能铺一整个 1.12×0.52 的白面。
@@ -4469,26 +4591,217 @@ func _wall_solid(b: Geom.Builder, minb: Vector3, maxb: Vector3,
 ## 墙裙压条的高度和厚度。1.05 米是办公空间的常规做法：踢脚线到腰线一段、
 ## 腰线到吊顶一段，一整面 33 米长的平墙被切成上下两截，近看才有尺度。
 const RAIL_Y := 1.03
+## 旅馆腰线更高（1.28 米）。同样由 _populate 按层改写。
 const RAIL_H := 0.075
 const RAIL_OUT := 0.028
 
 func _trim_h(tb: Geom.Builder, x0: float, x1: float, z: float, H: float) -> void:
 	# 一条踢脚线包住墙的两面（比原来两条薄片省一半顶点）。
 	tb.box(Vector3(x0, 0, z - WALL_T * 0.5 - 0.020), Vector3(x1, 0.12, z + WALL_T * 0.5 + 0.020))
+	# 墙裙：踢脚顶到腰线之间贴一层 1.2 厘米厚的木饰面，两面都贴。
+	if _wainscot and _bsc != null:
+		_bsc.box(Vector3(x0, 0.12, z - WALL_T * 0.5 - 0.012),
+			Vector3(x1, _rail_y, z + WALL_T * 0.5 + 0.012))
+		_hotel_decor_h(x0, x1, z)
 	# 墙裙压条：一条横贯整面墙的细线，上下各留一点阴影
-	tb.box(Vector3(x0, RAIL_Y, z - WALL_T * 0.5 - RAIL_OUT),
-		Vector3(x1, RAIL_Y + RAIL_H, z + WALL_T * 0.5 + RAIL_OUT))
+	tb.box(Vector3(x0, _rail_y, z - WALL_T * 0.5 - RAIL_OUT),
+		Vector3(x1, _rail_y + RAIL_H, z + WALL_T * 0.5 + RAIL_OUT))
+	# 腰线顶压一道黄铜：酒红壁纸配深胡桃木墙裙时，中间那条线是唯一的
+	# 金属高光，整面墙的"华丽"就靠它。
+	if _brb != null:
+		_brb.box(Vector3(x0, _rail_y + RAIL_H, z - WALL_T * 0.5 - RAIL_OUT - 0.005),
+			Vector3(x1, _rail_y + RAIL_H + 0.014, z + WALL_T * 0.5 + RAIL_OUT + 0.005))
 	# 顶角线：墙顶和吊顶之间那道 90° 硬缝是"折角太尖"最明显的一处，
 	# 一条 7 厘米的收边把硬缝变成两级台阶，掠射角下不再是一条刀线。
 	tb.box(Vector3(x0, H - 0.07, z - WALL_T * 0.5 - 0.030),
 		Vector3(x1, H, z + WALL_T * 0.5 + 0.030))
+	if _brb != null:
+		_brb.box(Vector3(x0, H - 0.105, z - WALL_T * 0.5 - 0.034),
+			Vector3(x1, H - 0.07, z + WALL_T * 0.5 + 0.034))
 
 func _trim_v(tb: Geom.Builder, x: float, z0: float, z1: float, H: float) -> void:
 	tb.box(Vector3(x - WALL_T * 0.5 - 0.020, 0, z0), Vector3(x + WALL_T * 0.5 + 0.020, 0.12, z1))
-	tb.box(Vector3(x - WALL_T * 0.5 - RAIL_OUT, RAIL_Y, z0),
-		Vector3(x + WALL_T * 0.5 + RAIL_OUT, RAIL_Y + RAIL_H, z1))
+	if _wainscot and _bsc != null:
+		_bsc.box(Vector3(x - WALL_T * 0.5 - 0.012, 0.12, z0),
+			Vector3(x + WALL_T * 0.5 + 0.012, _rail_y, z1))
+		_hotel_decor_v(x, z0, z1)
+	tb.box(Vector3(x - WALL_T * 0.5 - RAIL_OUT, _rail_y, z0),
+		Vector3(x + WALL_T * 0.5 + RAIL_OUT, _rail_y + RAIL_H, z1))
+	if _brb != null:
+		_brb.box(Vector3(x - WALL_T * 0.5 - RAIL_OUT - 0.005, _rail_y + RAIL_H, z0),
+			Vector3(x + WALL_T * 0.5 + RAIL_OUT + 0.005, _rail_y + RAIL_H + 0.014, z1))
 	tb.box(Vector3(x - WALL_T * 0.5 - 0.030, H - 0.07, z0),
 		Vector3(x + WALL_T * 0.5 + 0.030, H, z1))
+	if _brb != null:
+		_brb.box(Vector3(x - WALL_T * 0.5 - 0.034, H - 0.105, z0),
+			Vector3(x + WALL_T * 0.5 + 0.034, H - 0.07, z1))
+
+## 大堂吊灯：顶盘 + 吊杆 + 两层铜环 + 环上灯球 + 中心吊坠。
+## 走廊的荧光灯盘是 1.32×0.68 的白方块，在 3.2 米层高下还凑合；
+## 大堂要撑起"1930 年代酒店"的印象，顶上得是铜架加一圈灯泡。
+## 最底端离地约 2 米，不会挡到玩家的视线。
+func _chandelier(cb: Geom.Builder, gb: Geom.Builder, top: Vector3) -> void:
+	var y := top.y
+	# 吊杆按层高伸缩：4.8 米层高下，灯体最低点落在 3.05 米，
+	# 玩家抬头能看到整盏灯，而不是一个小铜点挂在天上。
+	var k := clampf((y - 3.05) / 0.78, 1.0, 2.8)
+	# 总垂深 0.76 米。之前吊到 1.30 米，3.1 米的层高一挂，
+	# 最低点正好在玩家眼睛高度 —— 站到大堂正中，整盏灯糊满下半屏。
+	# 顶盘 + 吊杆
+	cb.box(Vector3(top.x - 0.22, y - 0.07, top.z - 0.22),
+		Vector3(top.x + 0.22, y, top.z + 0.22))
+	cb.box(Vector3(top.x - 0.032, y - 0.44 * k, top.z - 0.032),
+		Vector3(top.x + 0.032, y - 0.06, top.z + 0.032))
+	# 两层铜环：12 段短条拼一圈，远看是圆的，近看有分段的金属感
+	for spec in [[0.98, 0.48, 0.080], [0.68, 0.62, 0.062]]:
+		var rad: float = spec[0]
+		var ry: float = y - float(spec[1]) * k
+		var th: float = spec[2]
+		var seg := 12
+		var seg_len := TAU * rad / float(seg) * 1.10
+		for i in range(seg):
+			var a := TAU * float(i) / float(seg)
+			var c := Vector3(top.x + cos(a) * rad, ry, top.z + sin(a) * rad)
+			cb.box_rot(c, Vector3(seg_len, th, 0.05), -a - PI * 0.5)
+		# 环上的灯球：发光方块压在环下沿
+		for i in range(8):
+			var a2 := TAU * float(i) / 8.0
+			var p := Vector3(top.x + cos(a2) * rad, ry - 0.05, top.z + sin(a2) * rad)
+			gb.box(p + Vector3(-0.038, -0.065, -0.038), p + Vector3(0.038, 0.018, 0.038))
+	# 中心吊坠
+	cb.box(Vector3(top.x - 0.05, y - 0.72 * k, top.z - 0.05),
+		Vector3(top.x + 0.05, y - 0.56 * k, top.z + 0.05))
+	gb.box(Vector3(top.x - 0.068, y - 0.78 * k, top.z - 0.068),
+		Vector3(top.x + 0.068, y - 0.70 * k, top.z + 0.068))
+
+## 旅馆走廊吸顶灯：铜底盘 + 短吊杆 + 一圈小铜环 + 四个灯球。
+## 荧光灯盘是办公室的东西；1930 年代旅馆走廊挂的是这种小吊灯。
+func _hotel_pendant(cb: Geom.Builder, gb: Geom.Builder, top: Vector3) -> void:
+	var y := top.y
+	# 吊杆按层高伸缩，灯体最低点落在 2.75 米。
+	var k := clampf((y - 2.75) / 0.46, 1.0, 4.0)
+	cb.box(Vector3(top.x - 0.13, y - 0.05, top.z - 0.13),
+		Vector3(top.x + 0.13, y, top.z + 0.13))
+	cb.box(Vector3(top.x - 0.022, y - 0.30 * k, top.z - 0.022),
+		Vector3(top.x + 0.022, y - 0.05, top.z + 0.022))
+	var rad := 0.24
+	var ry := y - 0.34 * k
+	var seg := 10
+	var seg_len := TAU * rad / float(seg) * 1.10
+	for i in range(seg):
+		var a := TAU * float(i) / float(seg)
+		var c := Vector3(top.x + cos(a) * rad, ry, top.z + sin(a) * rad)
+		cb.box_rot(c, Vector3(seg_len, 0.045, 0.035), -a - PI * 0.5)
+	for i in range(4):
+		var a2 := TAU * float(i) / 4.0 + PI * 0.25
+		var p := Vector3(top.x + cos(a2) * rad, ry - 0.03, top.z + sin(a2) * rad)
+		gb.box(p + Vector3(-0.032, -0.055, -0.032), p + Vector3(0.032, 0.012, 0.032))
+	gb.box(Vector3(top.x - 0.045, ry - 0.12, top.z - 0.045),
+		Vector3(top.x + 0.045, ry - 0.03, top.z + 0.045))
+
+## 旅馆墙面装饰：两扇门之间那截墙（正好是 _trim_h/_trim_v 处理的一个墙段）
+## 挂一幅画或一盏壁灯。门洞是独立墙段，所以不会把画挂到门上。
+## 用墙段中点做哈希，同一个世界位置永远得到同一种装饰。
+func _hotel_decor_h(x0: float, x1: float, z: float) -> void:
+	var span := x1 - x0
+	if span < 1.8:
+		return
+	var count := maxi(1, int(span / 3.6))
+	for i in range(count):
+		var mid := x0 + span * (float(i) + 0.5) / float(count)
+		var pick := int(absf(mid * 3.1 + z * 7.7)) % 5
+		if pick >= 3:
+			continue
+		if pick <= 1:
+			_hotel_picture(Vector3(mid, 0.0, z), 0)
+		else:
+			_hotel_sconce(Vector3(mid, 0.0, z), 0)
+
+func _hotel_decor_v(x: float, z0: float, z1: float) -> void:
+	var span := z1 - z0
+	if span < 1.8:
+		return
+	var count := maxi(1, int(span / 3.6))
+	for i in range(count):
+		var mid := z0 + span * (float(i) + 0.5) / float(count)
+		var pick := int(absf(x * 5.3 + mid * 2.9)) % 5
+		if pick >= 3:
+			continue
+		if pick <= 1:
+			_hotel_picture(Vector3(x, 0.0, mid), 1)
+		else:
+			_hotel_sconce(Vector3(x, 0.0, mid), 1)
+
+## 挂画：深木框 + 亚麻画布，墙的两面各一幅。
+## axis 0 = 横墙（面朝 ±z），1 = 竖墙（面朝 ±x）。
+func _hotel_picture(p: Vector3, axis: int) -> void:
+	var w := 0.78
+	var h := 0.60
+	var cy := 2.05
+	var half := WALL_T * 0.5
+	# 三层：胡桃木框 → 奶白卡纸 → 画面。只有画框加一块深色画面时，
+	# 远处看就是一个空相框；加一层卡纸才读得出"挂了一幅画"。
+	for s in [-1.0, 1.0]:
+		var f0 := minf(s * half, s * (half + 0.024))
+		var f1 := maxf(s * half, s * (half + 0.024))
+		var m0 := minf(s * (half + 0.024), s * (half + 0.030))
+		var m1 := maxf(s * (half + 0.024), s * (half + 0.030))
+		var c0 := minf(s * (half + 0.030), s * (half + 0.036))
+		var c1 := maxf(s * (half + 0.030), s * (half + 0.036))
+		if axis == 0:
+			_bsc.box(Vector3(p.x - w * 0.5, cy - h * 0.5, p.z + f0),
+				Vector3(p.x + w * 0.5, cy + h * 0.5, p.z + f1))
+			_mvb.box(Vector3(p.x - w * 0.435, cy - h * 0.435, p.z + m0),
+				Vector3(p.x + w * 0.435, cy + h * 0.435, p.z + m1))
+			_cvb.box(Vector3(p.x - w * 0.385, cy - h * 0.385, p.z + c0),
+				Vector3(p.x + w * 0.385, cy + h * 0.385, p.z + c1))
+		else:
+			_bsc.box(Vector3(p.x + f0, cy - h * 0.5, p.z - w * 0.5),
+				Vector3(p.x + f1, cy + h * 0.5, p.z + w * 0.5))
+			_mvb.box(Vector3(p.x + m0, cy - h * 0.435, p.z - w * 0.435),
+				Vector3(p.x + m1, cy + h * 0.435, p.z + w * 0.435))
+			_cvb.box(Vector3(p.x + c0, cy - h * 0.385, p.z - w * 0.385),
+				Vector3(p.x + c1, cy + h * 0.385, p.z + w * 0.385))
+
+## 壁灯：铜背板 + 铜托臂 + 铜灯罩，罩口朝上。罩里只留一条细发光缝。
+## 灯罩本身不能上 bulb 材质——unshaded + emission 从任何角度都是纯白方片，
+## 远看像墙上贴了一块白纸。真正的照明由 sconce 光源给。
+func _hotel_sconce(p: Vector3, axis: int) -> void:
+	var bm: Geom.Builder = _brb if _brb != null else _bsc
+	if bm == null:
+		return
+	var half := WALL_T * 0.5
+	for s in [-1.0, 1.0]:
+		var b0 := minf(s * half, s * (half + 0.020))
+		var b1 := maxf(s * half, s * (half + 0.020))
+		var a0 := minf(s * half, s * (half + 0.105))
+		var a1 := maxf(s * half, s * (half + 0.105))
+		var s0 := minf(s * (half + 0.048), s * (half + 0.168))
+		var s1 := maxf(s * (half + 0.048), s * (half + 0.168))
+		var e0 := minf(s * (half + 0.072), s * (half + 0.144))
+		var e1 := maxf(s * (half + 0.072), s * (half + 0.144))
+		if axis == 0:
+			bm.box(Vector3(p.x - 0.048, 2.10, p.z + b0),
+				Vector3(p.x + 0.048, 2.27, p.z + b1))
+			bm.box(Vector3(p.x - 0.015, 2.17, p.z + a0),
+				Vector3(p.x + 0.015, 2.21, p.z + a1))
+			bm.box(Vector3(p.x - 0.055, 2.27, p.z + s0),
+				Vector3(p.x + 0.055, 2.37, p.z + s1))
+			bm.box(Vector3(p.x - 0.078, 2.37, p.z + s0),
+				Vector3(p.x + 0.078, 2.415, p.z + s1))
+			_glow.box(Vector3(p.x - 0.060, 2.416, p.z + e0),
+				Vector3(p.x + 0.060, 2.432, p.z + e1))
+		else:
+			bm.box(Vector3(p.x + b0, 2.10, p.z - 0.048),
+				Vector3(p.x + b1, 2.27, p.z + 0.048))
+			bm.box(Vector3(p.x + a0, 2.17, p.z - 0.015),
+				Vector3(p.x + a1, 2.21, p.z + 0.015))
+			bm.box(Vector3(p.x + s0, 2.27, p.z - 0.055),
+				Vector3(p.x + s1, 2.37, p.z + 0.055))
+			bm.box(Vector3(p.x + s0, 2.37, p.z - 0.078),
+				Vector3(p.x + s1, 2.415, p.z + 0.078))
+			_glow.box(Vector3(p.x + e0, 2.416, p.z - 0.060),
+				Vector3(p.x + e1, 2.432, p.z + 0.060))
 
 func _build_door_h(wb: Geom.Builder, tb: Geom.Builder,
 		holder: Node3D, x: int, z: int, style: int, cell: float, H: float) -> void:
@@ -4501,26 +4814,38 @@ func _build_door_h(wb: Geom.Builder, tb: Geom.Builder,
 	var pier_l_end := Vector3(xc - half, H, zc + WALL_T * 0.5)
 	if pier_l_end.x - pier_l.x > 0.02:
 		wb.box(pier_l, pier_l_end, SIDE_FACES)
+		_trim_h(tb, pier_l.x, pier_l_end.x, zc, H)
 	var pier_r := Vector3(xc + half, 0, zc - WALL_T * 0.5)
 	var pier_r_end := Vector3(x1, H, zc + WALL_T * 0.5)
 	if pier_r_end.x - pier_r.x > 0.02:
 		wb.box(pier_r, pier_r_end, SIDE_FACES)
-	var lint := Vector3(xc - half, DOOR_H, zc - WALL_T * 0.5)
+		_trim_h(tb, pier_r.x, pier_r_end.x, zc, H)
+	var lint := Vector3(xc - half, _door_h, zc - WALL_T * 0.5)
 	var lint_end := Vector3(xc + half, H, zc + WALL_T * 0.5)
 	wb.box(lint, lint_end)
 	# 门框/拱边：深色木条，视觉上把门洞从墙里"抠"出来。
 	tb.box(Vector3(xc - half - 0.055, 0, zc - WALL_T * 0.5 - 0.018),
-		Vector3(xc - half, DOOR_H + 0.05, zc - WALL_T * 0.5))
+		Vector3(xc - half, _door_h + 0.05, zc - WALL_T * 0.5))
 	tb.box(Vector3(xc - half - 0.055, 0, zc + WALL_T * 0.5),
-		Vector3(xc - half, DOOR_H + 0.05, zc + WALL_T * 0.5 + 0.018))
+		Vector3(xc - half, _door_h + 0.05, zc + WALL_T * 0.5 + 0.018))
 	tb.box(Vector3(xc + half, 0, zc - WALL_T * 0.5 - 0.018),
-		Vector3(xc + half + 0.055, DOOR_H + 0.05, zc - WALL_T * 0.5))
+		Vector3(xc + half + 0.055, _door_h + 0.05, zc - WALL_T * 0.5))
 	tb.box(Vector3(xc + half, 0, zc + WALL_T * 0.5),
-		Vector3(xc + half + 0.055, DOOR_H + 0.05, zc + WALL_T * 0.5 + 0.018))
-	tb.box(Vector3(xc - half - 0.055, DOOR_H, zc - WALL_T * 0.5 - 0.018),
-		Vector3(xc + half + 0.055, DOOR_H + 0.06, zc + WALL_T * 0.5 + 0.018))
+		Vector3(xc + half + 0.055, _door_h + 0.05, zc + WALL_T * 0.5 + 0.018))
+	tb.box(Vector3(xc - half - 0.055, _door_h, zc - WALL_T * 0.5 - 0.018),
+		Vector3(xc + half + 0.055, _door_h + 0.06, zc + WALL_T * 0.5 + 0.018))
 	if style == 1:
 		_add_door_leaf(holder, Vector3(xc - half + 0.03, 0, zc), true, 1.0)
+	elif style == 3:
+		# 旅馆客房门：基本关着，只留一条缝。开着的门在大堂里像工地。
+		_add_door_leaf(holder, Vector3(xc - half + 0.03, 0, zc), true, 0.13)
+		if _brb != null:
+			# 门牌：门楣上方一块黄铜小牌，正反两面都挂。
+			for f: float in [-1.0, 1.0]:
+				var z0 := zc + f * WALL_T * 0.5
+				var z1 := z0 + f * 0.014
+				_brb.box(Vector3(xc - 0.135, _door_h + 0.10, minf(z0, z1)),
+						Vector3(xc + 0.135, _door_h + 0.26, maxf(z0, z1)))
 
 func _build_door_v(wb: Geom.Builder, tb: Geom.Builder,
 		holder: Node3D, x: int, z: int, style: int, cell: float, H: float) -> void:
@@ -4533,39 +4858,92 @@ func _build_door_v(wb: Geom.Builder, tb: Geom.Builder,
 	var pier_a_end := Vector3(xc + WALL_T * 0.5, H, zc - half)
 	if pier_a_end.z - pier_a.z > 0.02:
 		wb.box(pier_a, pier_a_end, SIDE_FACES)
+		_trim_v(tb, xc, pier_a.z, pier_a_end.z, H)
 	var pier_b := Vector3(xc - WALL_T * 0.5, 0, zc + half)
 	var pier_b_end := Vector3(xc + WALL_T * 0.5, H, z1)
 	if pier_b_end.z - pier_b.z > 0.02:
 		wb.box(pier_b, pier_b_end, SIDE_FACES)
-	var lint := Vector3(xc - WALL_T * 0.5, DOOR_H, zc - half)
+		_trim_v(tb, xc, pier_b.z, pier_b_end.z, H)
+	var lint := Vector3(xc - WALL_T * 0.5, _door_h, zc - half)
 	var lint_end := Vector3(xc + WALL_T * 0.5, H, zc + half)
 	wb.box(lint, lint_end)
 	tb.box(Vector3(xc - WALL_T * 0.5 - 0.018, 0, zc - half - 0.055),
-		Vector3(xc - WALL_T * 0.5, DOOR_H + 0.05, zc - half))
+		Vector3(xc - WALL_T * 0.5, _door_h + 0.05, zc - half))
 	tb.box(Vector3(xc - WALL_T * 0.5 - 0.018, 0, zc + half),
-		Vector3(xc - WALL_T * 0.5, DOOR_H + 0.05, zc + half + 0.055))
+		Vector3(xc - WALL_T * 0.5, _door_h + 0.05, zc + half + 0.055))
 	tb.box(Vector3(xc + WALL_T * 0.5, 0, zc - half - 0.055),
-		Vector3(xc + WALL_T * 0.5 + 0.018, DOOR_H + 0.05, zc - half))
+		Vector3(xc + WALL_T * 0.5 + 0.018, _door_h + 0.05, zc - half))
 	tb.box(Vector3(xc + WALL_T * 0.5, 0, zc + half),
-		Vector3(xc + WALL_T * 0.5 + 0.018, DOOR_H + 0.05, zc + half + 0.055))
-	tb.box(Vector3(xc - WALL_T * 0.5 - 0.018, DOOR_H, zc - half - 0.055),
-		Vector3(xc + WALL_T * 0.5 + 0.018, DOOR_H + 0.06, zc + half + 0.055))
+		Vector3(xc + WALL_T * 0.5 + 0.018, _door_h + 0.05, zc + half + 0.055))
+	tb.box(Vector3(xc - WALL_T * 0.5 - 0.018, _door_h, zc - half - 0.055),
+		Vector3(xc + WALL_T * 0.5 + 0.018, _door_h + 0.06, zc + half + 0.055))
 	if style == 1:
 		_add_door_leaf(holder, Vector3(xc, 0, zc - half + 0.03), false, 1.0)
+	elif style == 3:
+		_add_door_leaf(holder, Vector3(xc, 0, zc - half + 0.03), false, 0.13)
+		if _brb != null:
+			for f: float in [-1.0, 1.0]:
+				var x0 := xc + f * WALL_T * 0.5
+				var x1 := x0 + f * 0.014
+				_brb.box(Vector3(minf(x0, x1), _door_h + 0.10, zc - 0.135),
+						Vector3(maxf(x0, x1), _door_h + 0.26, zc + 0.135))
 
 func _add_door_leaf(parent: Node3D, hinge: Vector3, along_x: bool, open_ratio: float) -> void:
 	var pivot := Node3D.new()
 	pivot.position = hinge
 	parent.add_child(pivot)
-	var leaf := MeshInstance3D.new()
-	var bm := BoxMesh.new()
-	bm.size = Vector3(DOOR_W - 0.08, DOOR_H - 0.08, 0.035)
-	leaf.mesh = bm
-	leaf.material_override = _mats["door"]
+	var W := DOOR_W - 0.08
+	var Hh := _door_h - 0.08
+	var T := 0.050
+	# 门扇统一在局部坐标里沿 +x 展开、厚度在 z；竖墙上的门把整块
+	# 网格绕 y 转 -90°（+x 映射到 +z）。旧版按墙向分别写尺寸，
+	# 竖墙门扇正面朝走廊，从侧面看只剩一条竖线。
+	var b := Geom.Builder.new()
+	b.mat = _mats["door"]
+	b.want_tangents = false
+	b.box(Vector3(0, 0, -T * 0.5), Vector3(W, Hh, T * 0.5))
+	# 门板线脚：上下两块凸起的矩形框，正反两面都做。
+	# 平板上只有一块深色矩形时，4 米格子里认不出是门板。
+	for f: float in [-1.0, 1.0]:
+		var zf := f * T * 0.5
+		var zp := zf + f * 0.012
+		var zmin := minf(zf, zp)
+		var zmax := maxf(zf, zp)
+		for yr in [[0.055, 0.455], [0.545, 0.935]]:
+			var x0 := W * 0.13
+			var x1 := W * 0.87
+			var y0 := Hh * float(yr[0])
+			var y1 := Hh * float(yr[1])
+			var m := 0.042
+			b.box(Vector3(x0, y0, zmin), Vector3(x1, y0 + m, zmax))
+			b.box(Vector3(x0, y1 - m, zmin), Vector3(x1, y1, zmax))
+			b.box(Vector3(x0, y0 + m, zmin), Vector3(x0 + m, y1 - m, zmax))
+			b.box(Vector3(x1 - m, y0 + m, zmin), Vector3(x1, y1 - m, zmax))
+	var leaf: MeshInstance3D = b.build(b.mat)
 	leaf.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
-	leaf.position = Vector3((DOOR_W - 0.08) * 0.5, (DOOR_H - 0.08) * 0.5, 0)
+	if not along_x:
+		leaf.rotation.y = -PI * 0.5
 	pivot.add_child(leaf)
-	pivot.rotation.y = -1.15 * open_ratio if along_x else -1.15 * open_ratio
+	# 黄铜把手：门锁面板 + 横向握把，两面各一套。
+	if _mats.has("brass"):
+		var kb := Geom.Builder.new()
+		kb.mat = _mats["brass"]
+		kb.want_tangents = false
+		for f2: float in [-1.0, 1.0]:
+			var za := f2 * T * 0.5
+			var zb := f2 * (T * 0.5 + 0.022)
+			kb.box(Vector3(W - 0.215, 0.96, minf(za, zb)),
+					Vector3(W - 0.115, 1.16, maxf(za, zb)))
+			var zc2 := f2 * (T * 0.5 + 0.075)
+			kb.box(Vector3(W - 0.195, 1.025, minf(zb, zc2)),
+					Vector3(W - 0.155, 1.075, maxf(zb, zc2)))
+		var knob: MeshInstance3D = kb.build(kb.mat)
+		knob.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+		if not along_x:
+			knob.rotation.y = -PI * 0.5
+		pivot.add_child(knob)
+	# 开启方向：横墙往 -x 摆，竖墙往 +x 摆，都朝走廊一侧半开。
+	pivot.rotation.y = -1.15 * open_ratio if along_x else 1.15 * open_ratio
 
 func _build_structures(wb: Geom.Builder, tb: Geom.Builder,
 		holder: Node3D, data, cell: float, H: float) -> void:
@@ -4581,6 +4959,11 @@ func _build_structures(wb: Geom.Builder, tb: Geom.Builder,
 	var part := Geom.Builder.new()
 	part.mat = _mats["partition"]
 	part.want_tangents = false
+	# 门洞木套单独一个 builder：用门扇材质，深胡桃木的成品色，
+	# 不用 trim 的原木贴图——3.15 米高的柱子会把地板纹理拉成一块生木板。
+	var pob := Geom.Builder.new()
+	pob.mat = _mats.get("door", _mats["trim"])
+	pob.want_tangents = false
 	var blockers: Array = []
 	for st in data.structures:
 		var kind := str(st.get("type", ""))
@@ -4591,6 +4974,169 @@ func _build_structures(wb: Geom.Builder, tb: Geom.Builder,
 			var maxb := Vector3(px + 0.26, H, pz + 0.26)
 			wb.box(minb, maxb)
 			tb.box(Vector3(px - 0.30, 0, pz - 0.30), Vector3(px + 0.30, 0.14, pz + 0.30))
+			# 旅馆方柱：下段包深色胡桃木饰面，柱腰一圈木线脚。
+			# 光秃秃的水泥方柱放大堂里像地下车库的承重柱。
+			if _bsc != null:
+				_bsc.box(Vector3(px - 0.285, 0.14, pz - 0.285),
+						Vector3(px + 0.285, _rail_y, pz + 0.285))
+				tb.box(Vector3(px - 0.312, _rail_y - 0.035, pz - 0.312),
+						Vector3(px + 0.312, _rail_y + 0.035, pz + 0.312))
+				tb.box(Vector3(px - 0.312, 0.10, pz - 0.312),
+						Vector3(px + 0.312, 0.16, pz + 0.312))
+		elif kind == "stair":
+			# 大堂大楼梯：4 米宽一跑直上，12 级到 2.28 米。
+			# 1930 年代旅馆的大楼梯是浅色石材踏步 + 深胡桃木梯身和裙板 +
+			# 黄铜扶手。侧面必须能看出阶梯，实心一块斜墙就成了地堡。
+			# 顶端高度压在 2.28 米：楼梯顶要接一个够高的黑门洞（2.28~4.8），
+			# 玩家站在最后一级上净高 2.5 米，能直着身子看进洞里。
+			var stx := float(int(st.get("x", 0))) * cell
+			var stw := float(int(st.get("axis", 2))) * cell
+			var stz0 := float(int(st.get("z", 0))) * cell
+			var up := int(st.get("value", 1)) == 1
+			var sdir := 1.0 if up else -1.0
+			# down 时楼梯要从格子的远端起步向墙走，否则整跑会埋进实心墙格。
+			var stz := stz0 if up else stz0 + cell
+			var n := 12
+			var top_h := 2.28
+			var run := cell / float(n)
+			var rh := top_h / float(n)
+			var sw := 4.0
+			var sx0 := stx + (stw - sw) * 0.5
+			var sx1 := sx0 + sw
+			var stm := Geom.Builder.new()
+			# 梯身和墙裙同一种深胡桃木：wood 贴图染浅棕在竖直大面上
+			# 会读成红砖墙，深一号的木色才像木楼梯。
+			stm.mat = _mats.get("wainscot", _mats.get("door", _mats["trim"]))
+			stm.want_tangents = false
+			var trm := Geom.Builder.new()
+			# 踏步面单独一个中性石材材质：复用吊顶的米色壁纸会在吊灯下过曝，
+			# 整段楼梯白成一片，只剩踏面边缘的阴影线。
+			trm.mat = _mats.get("step", _mats["ceil"])
+			trm.want_tangents = false
+			for i in range(n):
+				var q0 := stz + sdir * float(i) * run
+				var q1 := stz + sdir * float(i + 1) * run
+				var qy := float(i + 1) * rh
+				# 梯身：深胡桃木实心
+				stm.box(Vector3(sx0, 0.0, minf(q0, q1)),
+					Vector3(sx1, qy, maxf(q0, q1)))
+				# 踏面：浅色石材，前缘略微出挑，压出阴影线
+				trm.box(Vector3(sx0 - 0.02, qy, minf(q0, q1) - 0.03 * sdir),
+					Vector3(sx1 + 0.02, qy + 0.035, maxf(q0, q1)))
+				# 两侧：踏步侧边收边 + 通透的黄铜栏杆。
+				# 裙板一路堆到 0.94 米会变成两堵夹住楼梯的实心墙，
+				# 大楼梯要的是细杆栏杆，不是砖砌神坛。
+				for sxx: float in [sx0, sx1]:
+					stm.box(Vector3(sxx - 0.035, qy - 0.02, minf(q0, q1)),
+						Vector3(sxx + 0.035, qy + 0.10, maxf(q0, q1)))
+					if _brb != null:
+						# 扶手每级一段、上下重叠一个踢面高度，连成一条斜带。
+						# 高度压在 0.14 米：做到 0.27 米就成了一条斜护墙板。
+						_brb.box(Vector3(sxx - 0.030, qy + 0.88, minf(q0, q1)),
+							Vector3(sxx + 0.030, qy + 0.94 + rh * 0.7, maxf(q0, q1)))
+					# 立柱每四级一根，撑住扶手
+					if i % 4 == 0:
+						stm.box(Vector3(sxx - 0.028, qy,
+								minf(q0, q1) + 0.03 * sdir),
+							Vector3(sxx + 0.028, qy + 0.90,
+								maxf(q0, q1) - 0.03 * sdir))
+			# 起步柱：两根方柱 + 黄铜柱头。0.22 米见方就够，
+			# 0.28 米在大堂里读成两根石墩。
+			for sx3: float in [sx0, sx1]:
+				stm.box(Vector3(sx3 - 0.11, 0.0, stz - 0.03 * sdir),
+					Vector3(sx3 + 0.11, 1.02, stz + 0.26 * sdir))
+				if _brb != null:
+					_brb.box(Vector3(sx3 - 0.135, 1.02, stz - 0.06 * sdir),
+						Vector3(sx3 + 0.135, 1.13, stz + 0.29 * sdir))
+			# 梯井口：楼梯顶端墙上的黑洞，加胡桃木门套。
+			# 3.2 米宽、2.5 米高，读作通往楼上的门洞。
+			var wallz := stz + sdir * cell
+			var hx0 := sx0 + 0.4
+			var hx1 := sx1 - 0.4
+			var hb2 := Geom.Builder.new()
+			hb2.mat = _mats["hole"]
+			hb2.want_tangents = false
+			hb2.box(Vector3(hx0, top_h, wallz - 0.03 * sdir),
+				Vector3(hx1, 4.80, wallz + 0.03 * sdir))
+			_add_builder(holder, hb2)
+			var frm := Geom.Builder.new()
+			frm.mat = _mats.get("wainscot", _mats.get("door", _mats["trim"]))
+			frm.want_tangents = false
+			for fx: float in [hx0, hx1]:
+				frm.box(Vector3(fx - 0.12, top_h, wallz - 0.10 * sdir),
+					Vector3(fx + 0.12, 4.80, wallz + 0.10 * sdir))
+			frm.box(Vector3(hx0 - 0.12, 4.58, wallz - 0.10 * sdir),
+				Vector3(hx1 + 0.12, 4.80, wallz + 0.10 * sdir))
+			_add_builder(holder, frm)
+			_add_builder(holder, stm)
+			_add_builder(holder, trm)
+			# 碰撞：正中一块斜面（30 度在 floor_max_angle 之内），
+			# 两侧各一块竖墙，防止玩家从侧面走进实心梯身。
+			var slen := sqrt(cell * cell + top_h * top_h)
+			var sang := atan2(top_h, cell)
+			blockers.append({
+				"center": Vector3(sx0 + sw * 0.5, top_h * 0.5,
+					stz + sdir * cell * 0.5),
+				"size": Vector3(sw, 0.24, slen),
+				"rot": Vector3(-sang * sdir, 0.0, 0.0),
+			})
+			for sx4: float in [sx0, sx1]:
+				blockers.append({
+					"center": Vector3(sx4, top_h * 0.5, stz + sdir * cell * 0.5),
+					"size": Vector3(0.18, top_h, cell),
+				})
+		elif kind == "portal":
+			# 木套门洞：过梁用墙材、两侧用胡桃木壁柱，柱头柱脚各压一道黄铜。
+			var pax := int(st.get("axis", 0))
+			var px := int(st.get("x", 0))
+			var pz := int(st.get("z", 0))
+			var ph := 3.15
+			var pw := 0.16
+			var pout := 0.026
+			if pax == 0:
+				var pzc := float(pz) * cell
+				var px0 := float(px) * cell
+				var px1 := float(px + 1) * cell
+				wb.box(Vector3(px0, ph, pzc - WALL_T * 0.5),
+					Vector3(px1, H, pzc + WALL_T * 0.5))
+				for ex in [px0, px1]:
+					pob.box(Vector3(ex - pw, 0, pzc - WALL_T * 0.5 - pout),
+						Vector3(ex + pw, ph, pzc + WALL_T * 0.5 + pout))
+					if _brb != null:
+						_brb.box(Vector3(ex - pw - 0.006, ph - 0.10,
+								pzc - WALL_T * 0.5 - pout - 0.006),
+							Vector3(ex + pw + 0.006, ph,
+								pzc + WALL_T * 0.5 + pout + 0.006))
+						_brb.box(Vector3(ex - pw - 0.006, 0.16,
+								pzc - WALL_T * 0.5 - pout - 0.006),
+							Vector3(ex + pw + 0.006, 0.24,
+								pzc + WALL_T * 0.5 + pout + 0.006))
+				pob.box(Vector3(px0, ph, pzc - WALL_T * 0.5 - pout),
+					Vector3(px1, ph + 0.20, pzc + WALL_T * 0.5 + pout))
+				if _brb != null:
+					_brb.box(Vector3(px0, ph + 0.20, pzc - WALL_T * 0.5 - pout - 0.004),
+						Vector3(px1, ph + 0.25, pzc + WALL_T * 0.5 + pout + 0.004))
+			else:
+				var pxc := float(px) * cell
+				var pz0 := float(pz) * cell
+				var pz1 := float(pz + 1) * cell
+				wb.box(Vector3(pxc - WALL_T * 0.5, ph, pz0),
+					Vector3(pxc + WALL_T * 0.5, H, pz1))
+				for ez in [pz0, pz1]:
+					pob.box(Vector3(pxc - WALL_T * 0.5 - pout, 0, ez - pw),
+						Vector3(pxc + WALL_T * 0.5 + pout, ph, ez + pw))
+					if _brb != null:
+						_brb.box(Vector3(pxc - WALL_T * 0.5 - pout - 0.006, ph - 0.10,
+								ez - pw - 0.006),
+							Vector3(pxc + WALL_T * 0.5 + pout + 0.006, ph, ez + pw + 0.006))
+						_brb.box(Vector3(pxc - WALL_T * 0.5 - pout - 0.006, 0.16,
+								ez - pw - 0.006),
+							Vector3(pxc + WALL_T * 0.5 + pout + 0.006, 0.24, ez + pw + 0.006))
+				pob.box(Vector3(pxc - WALL_T * 0.5 - pout, ph, pz0),
+					Vector3(pxc + WALL_T * 0.5 + pout, ph + 0.20, pz1))
+				if _brb != null:
+					_brb.box(Vector3(pxc - WALL_T * 0.5 - pout - 0.004, ph + 0.20, pz0),
+						Vector3(pxc + WALL_T * 0.5 + pout + 0.004, ph + 0.25, pz1))
 		elif kind == "arch":
 			var axis := int(st.get("axis", 0))
 			var ax := int(st.get("x", 0))
@@ -4621,6 +5167,66 @@ func _build_structures(wb: Geom.Builder, tb: Geom.Builder,
 				wb.box(pier_a, pier_a_end, SIDE_FACES)
 				wb.box(pier_b, pier_b_end, SIDE_FACES)
 				wb.box(Vector3(xc - 0.16, 2.32, z0), Vector3(xc + 0.16, 2.52, z1))
+		elif kind == "rug":
+			# 大堂地毯：一块贴地的薄板 + 黄铜压条。0.012 米厚，
+			# 比地面高一点点，不参与碰撞，走过去不会绊。
+			var rgx := float(int(st.get("x", 0))) * cell
+			var rgz := float(int(st.get("z", 0))) * cell
+			var rgw := float(int(st.get("axis", 1))) * cell
+			var rgd := float(int(st.get("value", 1))) * cell
+			if rgw > 0.5 and rgd > 0.5:
+				var rgb := Geom.Builder.new()
+				rgb.mat = _mats.get("rug", _mats["floor"])
+				rgb.want_tangents = false
+				rgb.box(Vector3(rgx, 0.0, rgz), Vector3(rgx + rgw, 0.012, rgz + rgd))
+				_add_builder(holder, rgb)
+				# 深酒红宽边：整块毯子只剩一片墨绿时，远看像铺了块防水布。
+				var bnd := Geom.Builder.new()
+				bnd.mat = _mats.get("rug_band", rgb.mat)
+				bnd.want_tangents = false
+				bnd.box(Vector3(rgx + 0.34, 0.012, rgz + 0.34),
+					Vector3(rgx + rgw - 0.34, 0.015, rgz + rgd - 0.34))
+				_add_builder(holder, bnd)
+				# 场心再压一层墨绿，边框才有宽度
+				var fld := Geom.Builder.new()
+				fld.mat = rgb.mat
+				fld.want_tangents = false
+				fld.box(Vector3(rgx + 1.14, 0.015, rgz + 1.14),
+					Vector3(rgx + rgw - 1.14, 0.018, rgz + rgd - 1.14))
+				_add_builder(holder, fld)
+				if _brb != null:
+					var t := 0.07
+					_brb.box(Vector3(rgx, 0.012, rgz), Vector3(rgx + rgw, 0.020, rgz + t))
+					_brb.box(Vector3(rgx, 0.012, rgz + rgd - t),
+							Vector3(rgx + rgw, 0.020, rgz + rgd))
+					_brb.box(Vector3(rgx, 0.012, rgz + t), Vector3(rgx + t, 0.020, rgz + rgd - t))
+					_brb.box(Vector3(rgx + rgw - t, 0.012, rgz + t),
+							Vector3(rgx + rgw, 0.020, rgz + rgd - t))
+		elif kind == "counter":
+			# 旅馆前台：贴墙一排木柜台，台面压一圈黄铜。x/axis 是横向格数与宽度，
+			# value=1 表示柜台贴在这一行的南沿（大堂在南侧）。
+			var kx0 := float(int(st.get("x", 0))) * cell
+			var kx1 := kx0 + float(int(st.get("axis", 1))) * cell
+			var kz := float(int(st.get("z", 0))) * cell
+			var south := int(st.get("value", 0)) == 1
+			var wz := kz + cell if south else kz
+			var kdir := -1.0 if south else 1.0
+			var kzb := wz + kdir * 0.05
+			var kzf := wz + kdir * 0.90
+			var kzmin := minf(kzb, kzf)
+			var kzmax := maxf(kzb, kzf)
+			var kbb := Geom.Builder.new()
+			kbb.mat = _mats.get("wainscot", _mats["trim"])
+			kbb.want_tangents = false
+			kbb.box(Vector3(kx0 + 0.06, 0.0, kzmin), Vector3(kx1 - 0.06, 1.02, kzmax))
+			_add_builder(holder, kbb)
+			if _brb != null:
+				_brb.box(Vector3(kx0, 1.02, kzmin - 0.05),
+						Vector3(kx1, 1.09, kzmax + 0.05))
+			blockers.append({
+				"center": Vector3((kx0 + kx1) * 0.5, 0.55, (kzmin + kzmax) * 0.5),
+				"size": Vector3(kx1 - kx0, 1.10, kzmax - kzmin),
+			})
 		elif kind == "ceil_hole":
 			var hx := (float(int(st.get("x", 0))) + 0.5) * cell
 			var hz := (float(int(st.get("z", 0))) + 0.5) * cell
@@ -4663,6 +5269,7 @@ func _build_structures(wb: Geom.Builder, tb: Geom.Builder,
 	_add_builder(holder, steel)
 	_add_builder(holder, card)
 	_add_builder(holder, part)
+	_add_builder(holder, pob)
 	_add_builder(holder, pipe)
 	if not blockers.is_empty():
 		var body := StaticBody3D.new()
@@ -4675,6 +5282,7 @@ func _build_structures(wb: Geom.Builder, tb: Geom.Builder,
 			sh.size = b["size"]
 			cs.shape = sh
 			cs.position = b["center"]
+			cs.rotation = b.get("rot", Vector3.ZERO)
 			body.add_child(cs)
 
 ## 下沉吊顶。生成器只记一个矩形（x/z/宽/高），这里补出板面和四周封边。
@@ -4893,6 +5501,10 @@ func _add_props(holder: Node3D, data, cell: float) -> void:
 	for i in range(data.props.size()):
 		var pd: Dictionary = data.props[i]
 		var id := str(pd.get("id", ""))
+		# 旅馆不摆垃圾桶和纸箱：Wikidot 的 L5 是"异常整洁、自己会变干净"，
+		# 锈铁垃圾桶和搬家纸箱是 L0/L1 的破败感。
+		if _wainscot and (id == "prop_trash_can_metal" or id == "prop_box_cardboard"):
+			continue
 		var node: Node3D = null
 		if fixtures:
 			node = _make_fixture(id, bool(pd.get("collide", false)))
@@ -4962,8 +5574,11 @@ func _add_props(holder: Node3D, data, cell: float) -> void:
 	# uid 由这里给：捡走的散落物要和补给一样记进存档，回头不再长出来。
 	var cx := int(data.cx)
 	var cz := int(data.cz)
-	Detail.build(holder, data, cell,
-		func(i: int) -> int: return _clutter_uid(cx, cz, i), _loot_state())
+	# 旅馆层不撒地面杂物：纸片、瓶盖、碎屑是 L0/L1 的破败感，
+	# L5 的大堂和走廊是"擦得发亮"的，地上只该有摆好的东西。
+	if not _wainscot:
+		Detail.build(holder, data, cell,
+			func(i: int) -> int: return _clutter_uid(cx, cz, i), _loot_state())
 
 ## L0/L1 的静态陈设不再只是装饰：办公桌、饮水机、纸箱、货架、配电箱
 ## 都接上 ilabel()/interact()。映射只对这两层生效，其他分块层的 props
@@ -5634,6 +6249,51 @@ func _make_materials() -> void:
 			{"normal_scale": 0.30, "roughness": 0.62, "metallic": 0.0})
 		_mats["door"] = Geom.pbr_texture("wood", 1.4, Color(0.60, 0.42, 0.26),
 			{"normal_scale": 0.6, "roughness": 0.82})
+	# L5 旅馆墙裙：深胡桃木饰面，从踢脚线顶（0.12m）铺到腰线（1.03m）。
+	# 上墙是米色壁纸，下墙是深木，一深一浅才把墙切成两截，走廊近看有尺度。
+	if str(def.get("id", "")) == "L5":
+		# 旅馆吊顶的 T 型龙骨换成深胡桃木：4.8 米层高下浅灰龙骨像一条条裂缝，
+		# 深木格栅才是 1930 年代的井格天花。
+		_mats["beam"] = Geom.pbr_texture("wood", 1.4, Color(0.24, 0.13, 0.08),
+			{"normal_scale": 0.55, "roughness": 0.80})
+		_mats["wainscot"] = Geom.pbr_texture("wood", 1.1, Color(0.36, 0.20, 0.11),
+			{"normal_scale": 0.55, "roughness": 0.48, "metallic": 0.0})
+		# 大楼梯的踏步面：米色石材。不走 plain_material —— 它按名字猜材质族，
+		# "hotel_step" 猜不到就兜底成金属板，踏步会变成一块灰铁。
+		_mats["step"] = Geom.pbr_texture("beige_wall_001", 1.4,
+			Color(0.82, 0.78, 0.70), {"normal_scale": 0.25, "roughness": 0.62})
+		# 踢脚、腰线、顶角线统一换成深胡桃木：浅色踢脚压在深色墙裙底下，
+		# 会像墙裙浮在地上，一条深色收边才把上下两截收住。
+		_mats["trim"] = Geom.pbr_texture("wood", 1.1, Color(0.30, 0.17, 0.10),
+			{"normal_scale": 0.45, "roughness": 0.46, "metallic": 0.0})
+		# 大堂吊灯的铜架：黄铜是 1930 年代酒店的标志金属。
+		# "metal" 映射到 green_metal_rust，染金之后还是发绿；换成中性拉毛金属再染金。
+		# 场景里没有反射探针，metallic 0.8 会把铜架渲染成近黑：
+		# 降金属度、提粗糙度，让漫反射的金色撑起颜色。
+		_mats["brass"] = Geom.pbr_texture("brushed_concrete", 0.45, Color(0.92, 0.70, 0.32),
+			{"normal_scale": 0.30, "roughness": 0.42, "metallic": 0.25})
+		# 挂画的画布：深褐橄榄。米白画布在暖光下就是一块发光的空面板，
+		# 深色才读得出"老油画"。
+		_mats["canvas"] = Geom.plain_material("hotel_canvas", Color(0.56, 0.45, 0.32), 0.88)
+		_mats["picture_mat"] = Geom.plain_material("hotel_picture_mat",
+			Color(0.88, 0.84, 0.72), 0.92)
+		# 边框用暗金：酒红地毯上再压一圈酒红边等于没边，金色才分得开。
+		_mats["rug_band"] = Geom.pbr_texture("poly_wool_herringbone", 0.55,
+			Color(0.62, 0.44, 0.16), {"normal_scale": 0.45, "roughness": 0.86})
+		# 大堂地毯：比满地人字纹更深一号的酒红，边上一圈黄铜压条。
+		# 纹路按 1.0 米一铺，比地面那块 1.6 米的更细，才像单独一块毯子。
+		# 墨绿地毯压酒红满铺：同一色系会和地面糊成一片，读不出"单独一块毯子"。
+		_mats["rug"] = Geom.pbr_texture("poly_wool_herringbone", 0.55,
+			Color(0.13, 0.21, 0.15), {"normal_scale": 0.45, "roughness": 0.93})
+		# 吊灯灯泡：比荧光灯盘暗一档。走廊灯盘是 6.0 的自发光，
+		# 吊灯上 16 个灯球用同样亮度会糊成一圈白块，整盏灯只剩光晕。
+		var bm := StandardMaterial3D.new()
+		bm.albedo_color = Color(0.96, 0.90, 0.76)
+		bm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		bm.emission_enabled = true
+		bm.emission = Color(1.0, 0.86, 0.62)
+		bm.emission_energy_multiplier = 1.5
+		_mats["bulb"] = bm
 	# 黑洞（拱洞深处）必须保持纯黑，不能上贴图。
 	_mats["hole"] = Geom.plain_material("chunk_hole_l0", Color(0.025, 0.022, 0.018), 0.98)
 	_mats["steel"] = Geom.pbr_texture("metal", 1.2, Color(0.62, 0.66, 0.70),
@@ -5654,8 +6314,10 @@ func _make_materials() -> void:
 	_mats["fixture"] = _fixture_material()
 	# 灯盘的深色铝框：白灯盘必须有边框，否则和天花板的白色糊成一片。
 	# 铝框是 2 厘米的窄条，纯色会退化成一条死灰线；金属贴图能留下漆面颗粒。
-	_mats["fixture_frame"] = Geom.pbr_texture("metal", 0.8, Color(0.24, 0.235, 0.23),
-		{"normal_scale": 0.4, "roughness": 0.50, "metallic": 0.35})
+	# 之前用 "metal"（映射到 green_metal_rust），染深之后边框是墨绿色，
+	# 一圈绿框套着白灯盘很扎眼，换成中性拉毛金属。
+	_mats["fixture_frame"] = Geom.pbr_texture("brushed_concrete", 0.8, Color(0.30, 0.29, 0.27),
+		{"normal_scale": 0.4, "roughness": 0.50, "metallic": 0.25})
 	_mats["stain"] = _stain_material()
 	# 内装细节（墙角护条、插座、通风口、线管）用的三种小件材质。
 	# 这些小件尺寸只有几厘米，tile_meters 必须跟着缩小，否则三平面投影

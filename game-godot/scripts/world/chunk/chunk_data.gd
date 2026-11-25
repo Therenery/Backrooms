@@ -102,6 +102,9 @@ var crafting_cell := Vector2i(-1, -1)
 var entity := false
 var entity_cell := Vector2i(-1, -1)
 var spawn_cell := Vector2i(4, 4)
+## 出生朝向（弧度，Godot yaw，0 朝 -Z）。旅馆用它让玩家背对大楼梯、
+## 面朝大堂——Wikidot 写玩家是跟着一段老式楼梯下到 L5 的。
+var spawn_yaw := 0.0
 
 func _init(cx_ := 0, cz_ := 0, seed_ := 0, cell_ := 4.2, height_ := 3.1) -> void:
 	cx = cx_
@@ -245,9 +248,15 @@ func gate_count() -> int:
 func wall_between(a: Vector2i, b: Vector2i) -> bool:
 	if a.x == b.x:
 		var z := maxi(a.y, b.y)
+		# 门洞是可通行的：walls_* 仍然记 1（要建门垛和过梁），
+		# 但人能从门里走过去，洪泛不该把它当墙。
+		if door_h(a.x, z) != 0:
+			return false
 		return has_wall_h(a.x, z)
 	if a.y == b.y:
 		var x := maxi(a.x, b.x)
+		if door_v(x, a.y) != 0:
+			return false
 		return has_wall_v(x, a.y)
 	return true
 

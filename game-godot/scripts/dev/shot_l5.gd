@@ -9,11 +9,13 @@ extends Node
 
 const LEVEL := "L5"
 const SEED := 20240928
+const HotelLayout := preload("res://scripts/world/chunk/gen/hotel_layout.gd")
 
 var _main: Node
 var _stage := 0
 var _t := 0.0
 var _shot_done := false
+var _lobby_flipped := false
 
 ## 换阶段**并重置计时器**。
 ##
@@ -54,6 +56,17 @@ func _process(delta: float) -> void:
 		4:
 			if _t > 1.2:
 				_capture_tagged("shot_L5.png", "L5")
+				_goto(41)
+		41:
+			# 转身再看一眼大堂：前台和沙发组在大堂两端，一张图看不全。
+			if _t > 0.15 and not _lobby_flipped:
+				_lobby_flipped = true
+				var pl0 = get_tree().get_first_node_in_group("player")
+				if pl0 != null:
+					pl0.rotation.y += PI
+					pl0.force_update_transform()
+			elif _t > 0.7:
+				_capture_tagged("shot_L5_lobby.png", "L5 大堂")
 				_goto(42)
 		42:
 			# 先在相机前排好实体（**不截图**），下一阶段再截。
@@ -63,6 +76,42 @@ func _process(delta: float) -> void:
 		43:
 			if _t > 0.25:
 				_capture_tagged("shot_entities.png", "实体外观")
+				_goto(44)
+		44:
+			# 再补一张走廊：旅馆的灵魂是那条两侧全是客房门的长廊。
+			if _t > 0.3:
+				_place_in_corridor()
+				_goto(45)
+		45:
+			if _t > 0.8:
+				_capture_tagged("shot_L5_corridor.png", "L5 走廊")
+				_goto(46)
+		46:
+			# 正对一扇客房门，确认门垛/门框/门扇真的建出来了。
+			if _t > 0.3:
+				_place_facing_door()
+				_goto(47)
+		47:
+			if _t > 0.8:
+				_capture_tagged("shot_L5_door.png", "L5 客房门")
+				_goto(48)
+		48:
+			# 退到墙角看整个大堂：站在正中只能看到吊灯和一片过曝的墙。
+			if _t > 0.3:
+				_place_lobby_corner()
+				_goto(49)
+		49:
+			if _t > 0.9:
+				_capture_tagged("shot_L5_hall.png", "L5 大堂全景")
+				_goto(50)
+		50:
+			# 近距离正对北墙：确认墙裙/壁纸的分界和高度是不是对的。
+			if _t > 0.3:
+				_place_wall_closeup()
+				_goto(51)
+		51:
+			if _t > 0.8:
+				_capture_tagged("shot_L5_wall.png", "L5 墙面特写")
 				_goto(5)
 		5:
 			# **实体图之后**才开暂停菜单（否则暗色遮罩会盖在实体图上）
@@ -171,9 +220,12 @@ func _place_player() -> void:
 	var q := PhysicsRayQueryParameters3D.create(base + Vector3(0, 3.0, 0), base + Vector3(0, -8.0, 0), 1)
 	var hit: Dictionary = pl.get_world_3d().direct_space_state.intersect_ray(q)
 	var floor_y: float = hit["position"].y if not hit.is_empty() else base.y
-	pl.global_position = Vector3(base.x, floor_y + 1.0, base.z)
+	pl.global_position = Vector3(base.x, floor_y + 0.02, base.z)
 	pl.velocity = Vector3.ZERO
-	pl.rotation.y = 0.6
+	# 用游戏内的真实出生朝向，而不是截图工具自己编一个角度：
+	# 验收要看的就是"玩家睁眼第一帧看到什么"。
+	pl.yaw = float(lv.spawn_yaw)
+	pl.rotation.y = pl.yaw
 	pl.force_update_transform()
 	# 打印玩家节点树 + 每个节点的 rotation，搞清楚"俯仰角到底存在哪"。
 	# 上一版设了 Head.rotation.x = 0 但画面没变，说明俯仰不在 Head 上。
@@ -192,6 +244,101 @@ func _dump_tree(n: Node, depth: int, max_depth: int) -> void:
 	print("  ".repeat(depth), "- ", n.name, " (", n.get_class(), ")", r)
 	for c in n.get_children():
 		_dump_tree(c, depth + 1, max_depth)
+
+## 把玩家放到旅馆主走廊里，面朝走廊方向。
+## 走廊位置由 hotel_layout.skeleton(seed) 决定，整层固定，所以能算出来。
+func _place_in_corridor() -> void:
+	var pl = get_tree().get_first_node_in_group("player")
+	var lv = get_tree().get_first_node_in_group("level")
+	if pl == null or lv == null:
+		return
+	# 用分块流式器真正的 seed：关卡 seed 会再叠一层层号哈希，
+	# 跟这里写死的 SEED 不是一个值，算出来的走廊位置会错开。
+	var sseed := SEED
+	var lv_node := get_tree().get_first_node_in_group("level")
+	if lv_node != null:
+		var st_node := lv_node.get_node_or_null("ChunkStreamer")
+		if st_node != null:
+			sseed = int(st_node.get("seed"))
+	var sk: Dictionary = HotelLayout.skeleton(sseed)
+	var line := int(sk["main_line"])
+	var cell := 4.0
+	var base: Vector3
+	if int(sk["axis"]) == 0:
+		# 离开出生块：出生块被大堂并吞了，看不到标准走廊。
+		base = Vector3(40.0, 0.0, (float(line) + 0.5) * cell)
+		pl.rotation.y = -PI * 0.5      # 面朝 +x，顺着走廊
+	else:
+		base = Vector3((float(line) + 0.5) * cell, 0.0, 40.0)
+		pl.rotation.y = PI             # 面朝 +z
+	var q := PhysicsRayQueryParameters3D.create(base + Vector3(0, 3.0, 0),
+		base + Vector3(0, -8.0, 0), 1)
+	var hit: Dictionary = pl.get_world_3d().direct_space_state.intersect_ray(q)
+	var fy: float = hit["position"].y if not hit.is_empty() else 0.0
+	pl.global_position = Vector3(base.x, fy + 0.02, base.z)
+	pl.velocity = Vector3.ZERO
+	var head := pl.get_node_or_null("Head")
+	if head != null:
+		(head as Node3D).rotation.x = 0.0
+	pl.force_update_transform()
+	print("SHOT 走廊 位置=", pl.global_position, " axis=", int(sk["axis"]), " line=", line)
+
+## 站在大堂里正对北墙 3 米，看墙裙、壁纸、挂画的真实比例。
+func _place_wall_closeup() -> void:
+	var pl = get_tree().get_first_node_in_group("player")
+	if pl == null:
+		return
+	var base := Vector3(18.0, 0.0, 11.2)
+	var q := PhysicsRayQueryParameters3D.create(base + Vector3(0, 3.0, 0),
+		base + Vector3(0, -8.0, 0), 1)
+	var hit: Dictionary = pl.get_world_3d().direct_space_state.intersect_ray(q)
+	var fy: float = hit["position"].y if not hit.is_empty() else 0.0
+	pl.global_position = Vector3(base.x, fy + 0.02, base.z)
+	pl.velocity = Vector3.ZERO
+	pl.rotation.y = PI          # 面朝 -z（北墙）
+	var head := pl.get_node_or_null("Head")
+	if head != null:
+		(head as Node3D).rotation.x = 0.0
+	pl.force_update_transform()
+	print("SHOT 墙面 位置=", pl.global_position)
+
+## 大堂西北角往东南看：把吊灯、地毯、沙发组、前台一次框进来。
+func _place_lobby_corner() -> void:
+	var pl = get_tree().get_first_node_in_group("player")
+	if pl == null:
+		return
+	var base := Vector3(9.5, 0.0, 9.5)
+	var q := PhysicsRayQueryParameters3D.create(base + Vector3(0, 3.0, 0),
+		base + Vector3(0, -8.0, 0), 1)
+	var hit: Dictionary = pl.get_world_3d().direct_space_state.intersect_ray(q)
+	var fy: float = hit["position"].y if not hit.is_empty() else 0.0
+	pl.global_position = Vector3(base.x, fy + 0.02, base.z)
+	pl.velocity = Vector3.ZERO
+	pl.rotation.y = -2.356        # 面朝 +x+z（大堂中心）
+	var head := pl.get_node_or_null("Head")
+	if head != null:
+		(head as Node3D).rotation.x = -0.06
+	pl.force_update_transform()
+	print("SHOT 大堂角 位置=", pl.global_position)
+
+## 正对 chunk(1,0) 北侧的一扇客房门：门洞在世界 (46, 16)，站在 z=18 往 -Z 看。
+func _place_facing_door() -> void:
+	var pl = get_tree().get_first_node_in_group("player")
+	if pl == null:
+		return
+	var base := Vector3(46.0, 0.0, 18.0)
+	var q := PhysicsRayQueryParameters3D.create(base + Vector3(0, 3.0, 0),
+		base + Vector3(0, -8.0, 0), 1)
+	var hit: Dictionary = pl.get_world_3d().direct_space_state.intersect_ray(q)
+	var fy: float = hit["position"].y if not hit.is_empty() else 0.0
+	pl.global_position = Vector3(base.x, fy + 0.02, base.z)
+	pl.velocity = Vector3.ZERO
+	pl.rotation.y = 0.0               # Godot 里 yaw=0 朝 -Z
+	var head := pl.get_node_or_null("Head")
+	if head != null:
+		(head as Node3D).rotation.x = 0.0
+	pl.force_update_transform()
+	print("SHOT 客房门 位置=", pl.global_position)
 
 func _capture() -> void:
 	var img := get_viewport().get_texture().get_image()
@@ -215,3 +362,4 @@ func _report_move() -> void:
 		return
 	print("SHOT L5 玩家状态 pos=", pl.global_position, " on_floor=", pl.is_on_floor(),
 		" vel=", pl.velocity, " ui_locked=", pl.ui_locked, " flying=", pl.flying)
+

@@ -292,6 +292,10 @@ static func _add_run(b: Geom.Builder, a: Vector3, c: Vector3, radius: float) -> 
 ## 贴片用 QuadMesh 而不是 Decal：本项目的渲染路径里 Decal 不出图，
 ## 污渍层也一直用贴片。
 static func _peel_patches(holder: Node3D, data, cell: float, H: float, mats: Dictionary) -> void:
+	# 旅馆层（有木墙裙）不做墙纸起翘。这层贴片是为 L0/L1 的霉墙设计的浅色软边，
+	# 贴在 1930 年代酒店的奶黄壁纸上，远看就是一张贴上去的白纸。
+	if mats.has("wainscot"):
+		return
 	var walls_h: PackedByteArray = data.walls_h
 	var doors_h: PackedByteArray = data.doors_h
 	var wall_mat: Material = mats.get("wall")

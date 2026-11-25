@@ -549,6 +549,11 @@ func _load_level(id: String) -> void:
 	Game.enter_level(id)
 	player.global_position = level.get_spawn()
 	player.velocity = Vector3.ZERO
+	# 出生朝向由生成器决定：旅馆把玩家放在大楼梯脚下，背对楼梯面朝大堂。
+	# 读档恢复位置时不覆盖，朝向留给存档里的值。
+	if pending_restore_pos == Vector3.INF:
+		player.yaw = level.spawn_yaw
+		player.rotation.y = player.yaw
 	# 读档恢复：continue_save 先于本函数的异步尾部跑完，直接在它里面摆位置
 	# 会被这里覆盖成出生点（续档后瞬移回出生点的根因）。跟 /tp 一样走挂起恢复。
 	if pending_restore_pos != Vector3.INF:
