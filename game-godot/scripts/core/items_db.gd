@@ -10,7 +10,7 @@ var ITEMS := {
 	# ---- 后室物品（有编号）----
 	"almond": {
 		"name_zh": "杏仁水", "name_en": "Almond Water", "num": "1",
-		"kind": "drink", "shape": "bottle", "color": Color(0.94, 0.88, 0.68),
+		"kind": "drink", "shape": "thermos", "color": Color(0.94, 0.88, 0.68),
 		"stack": 16, "wiki": "object-1",
 		"desc_zh": "Object 1。后室最重要的补给：微甜的杏仁味，能稳住理智、稍微恢复生命。砸出去能逼退实体——爆裂者极怕它。",
 		"desc_en": "Object 1. The Backrooms' staple: faintly sweet, restores sanity and a little health. Thrown, it repels entities — and Bursters fear it.",
@@ -19,7 +19,7 @@ var ITEMS := {
 	},
 	"super_almond": {
 		"name_zh": "超级杏仁水", "name_en": "Super Almond Water", "num": "100",
-		"kind": "drink", "shape": "bottle", "color": Color(1.0, 0.95, 0.55),
+		"kind": "drink", "shape": "thermos", "color": Color(1.0, 0.95, 0.55),
 		"stack": 4, "wiki": "object-100",
 		"desc_zh": "Object 100。极其罕见的加强版：大幅回复并短暂增强体质。砸出去的迸溅对爆裂者是灾难性的。",
 		"desc_en": "Object 100. Extremely rare: full restore plus a short-lived physical buff. Thrown, the splash is catastrophic for Bursters.",
@@ -68,7 +68,7 @@ var ITEMS := {
 	},
 	"obj93": {
 		"name_zh": "便携式计算机", "name_en": "Portable Computer", "num": "93",
-		"kind": "device", "shape": "device", "color": Color(0.3, 0.3, 0.34), "stack": 1,
+		"kind": "device", "shape": "device", "color": Color(0.3, 0.3, 0.34), "stack": 1, "mass": 0.6,
 		"wiki": "object-93", "device_os": "backrom",
 		"desc_zh": "Object 93——“后室第一台便携式计算机！” M.E.G. 配发，内置资料库。",
 		"desc_en": "Object 93 — the first portable Backrooms computer. M.E.G. issue, database onboard.",
@@ -76,7 +76,7 @@ var ITEMS := {
 	"almond_bomb": {
 		"name_zh": "杏仁水炸弹", "name_en": "Almond Water Bomb", "num": "",
 		"kind": "throw", "shape": "can", "color": Color(0.9, 0.85, 0.6),
-		"stack": 8, "custom_badge": ["M.E.G. 野战配方", "M.E.G. field recipe"],
+		"stack": 8, "mass": 0.7, "custom_badge": ["M.E.G. 野战配方", "M.E.G. field recipe"],
 		"desc_zh": "杏仁水 + 雷管/火药/炸药。炸开后迸溅杏仁水：驱散大多数实体，杀死部分实体。",
 		"desc_en": "Almond Water + blasting cap / gunpowder / dynamite. The splash repels most entities and kills some.",
 		"throw": {"bomb": true, "entity_damage": 60, "repel": 14.0, "kill_chance": 0.45, "splash": 5.0},
@@ -112,17 +112,17 @@ var ITEMS := {
 	# ---- 现实物品 ----
 	"blasting_cap": {
 		"name_zh": "雷管", "name_en": "Blasting Cap",
-		"kind": "material", "shape": "can", "color": Color(0.6, 0.2, 0.15), "stack": 16,
+		"kind": "material", "shape": "can", "color": Color(0.6, 0.2, 0.15), "stack": 16, "mass": 0.05,
 		"desc_zh": "工业雷管。小心拿放。", "desc_en": "Industrial blasting cap. Handle with care.",
 	},
 	"gunpowder": {
 		"name_zh": "火药", "name_en": "Gunpowder",
-		"kind": "material", "shape": "box", "color": Color(0.2, 0.2, 0.2), "stack": 32,
+		"kind": "material", "shape": "box", "color": Color(0.2, 0.2, 0.2), "stack": 32, "mass": 0.5,
 		"desc_zh": "黑火药，受潮就点不着。", "desc_en": "Black powder. Useless when wet.",
 	},
 	"dynamite": {
 		"name_zh": "炸药", "name_en": "Dynamite",
-		"kind": "material", "shape": "can", "color": Color(0.75, 0.25, 0.1), "stack": 8,
+		"kind": "material", "shape": "can", "color": Color(0.75, 0.25, 0.1), "stack": 8, "mass": 0.6,
 		"desc_zh": "捆好的炸药棒。", "desc_en": "A bundle of dynamite sticks.",
 	},
 	"alcohol": {
@@ -140,7 +140,7 @@ var ITEMS := {
 	},
 	"sprayer": {
 		"name_zh": "喷雾器", "name_en": "Sprayer",
-		"kind": "tool", "shape": "tool", "color": Color(0.5, 0.7, 0.5), "stack": 1,
+		"kind": "tool", "shape": "tool", "color": Color(0.5, 0.7, 0.5), "stack": 1, "mass": 1.5,
 		"desc_zh": "手持喷壶。装杏仁水驱暗行者，装液态痛苦伤敌，装腰果水……你真要装腰果水？",
 		"desc_en": "A hand sprayer. Load Almond Water to repel Dullers, Liquid Pain to hurt, Cashew Water to… really?",
 		"use_tool": {"spray": 12, "range": 5.0},
@@ -189,19 +189,25 @@ var ITEMS := {
 	},
 	"phone": {
 		"name_zh": "手机", "name_en": "Phone",
-		"kind": "device", "shape": "device", "color": Color(0.1, 0.1, 0.12), "stack": 1,
+		"kind": "device", "shape": "device", "color": Color(0.1, 0.1, 0.12), "stack": 1, "mass": 0.2,
 		"device_os": "pocket", "desc_zh": "还有电。没信号，但自带电筒和备忘录。",
 		"desc_en": "Still charged. No bars, but the flashlight app works.",
 	},
+	"charger": {
+		"name_zh": "充电器", "name_en": "Charger",
+		"kind": "device", "shape": "device", "color": Color(0.90, 0.90, 0.88), "stack": 1, "mass": 0.08,
+		"desc_zh": "手机充电头，线还缠着。这层楼没有插座。",
+		"desc_en": "Phone charger, cable still coiled. There are no sockets down here.",
+	},
 	"tablet": {
 		"name_zh": "平板", "name_en": "Tablet",
-		"kind": "device", "shape": "device", "color": Color(0.25, 0.25, 0.3), "stack": 1,
+		"kind": "device", "shape": "device", "color": Color(0.25, 0.25, 0.3), "stack": 1, "mass": 0.5,
 		"device_os": "pocket", "desc_zh": "屏幕大，看资料舒服。",
 		"desc_en": "Big screen. Comfortable for reading the database.",
 	},
 	"laptop": {
 		"name_zh": "笔记本电脑", "name_en": "Laptop",
-		"kind": "device", "shape": "device", "color": Color(0.3, 0.3, 0.33), "stack": 1,
+		"kind": "device", "shape": "device", "color": Color(0.3, 0.3, 0.33), "stack": 1, "mass": 2.0,
 		"device_os": "free95", "desc_zh": "旧是旧了点，开机没问题。",
 		"desc_en": "Old, but it boots.",
 	},
@@ -219,7 +225,7 @@ var ITEMS := {
 	},
 	"crafting_kit": {
 		"name_zh": "工作台（套件）", "name_en": "Workbench (Kit)",
-		"kind": "misc", "shape": "box", "color": Color(0.6, 0.45, 0.25), "stack": 4,
+		"kind": "misc", "shape": "box", "color": Color(0.6, 0.45, 0.25), "stack": 4, "mass": 11.0,
 		"desc_zh": "可放置在地面上的简易木质工作台，台面散落着手工工具与木屑。",
 		"desc_en": "A placeable wooden worktable with scattered hand tools and shavings.",
 		"placeable": "crafting_table",
@@ -233,7 +239,7 @@ var ITEMS := {
 	},
 	"paint_can": {
 		"name_zh": "油漆罐", "name_en": "Paint Can",
-		"kind": "tool", "shape": "can", "color": Color(0.80, 0.22, 0.14), "stack": 1,
+		"kind": "tool", "shape": "can", "color": Color(0.80, 0.22, 0.14), "stack": 1, "mass": 4.0,
 		"desc_zh": "半罐红漆，盖子被撬开过。倒在脚前的地上留一片，回头能顺着找回来。",
 		"desc_en": "Half a can of red paint, prised open. Pour it at your feet and follow it back later.",
 		"use_tool": {"paint": true},
@@ -398,7 +404,7 @@ var ITEMS := {
 	},
 	"fire_ext": {
 		"name_zh": "灭火器", "name_en": "Fire Extinguisher",
-		"kind": "tool", "shape": "tool", "color": Color(0.85, 0.15, 0.1), "stack": 1,
+		"kind": "tool", "shape": "tool", "color": Color(0.85, 0.15, 0.1), "stack": 1, "mass": 5.0,
 		"desc_zh": "红色手提灭火器，还剩不少压。能扑灭火焰，喷到实体脸上也能逼停它一下。",
 		"desc_en": "A red hand-held extinguisher, pressure mostly intact. Puts out fires; a blast in the face gives entities pause.",
 		"use_tool": {"extinguish": true, "charges": 12},
@@ -412,7 +418,7 @@ var ITEMS := {
 	},
 	"radio": {
 		"name_zh": "非自愿便携收音机", "name_en": "Involuntarily Portable Radio", "num": "77",
-		"kind": "tool", "shape": "tool", "color": Color(0.5, 0.45, 0.35), "stack": 1, "wiki": "object-77",
+		"kind": "tool", "shape": "tool", "color": Color(0.5, 0.45, 0.35), "stack": 1, "mass": 1.2, "wiki": "object-77",
 		"desc_zh": "Object 77。它自己会一直嘀咕。拿着它，身上的信号越是靠近切出点就越是脆。",
 		"desc_en": "Object 77. It mutters to itself constantly. Its crackle grows sharper near no-clipping points.",
 		"use_tool": {"signal_finder": true},
@@ -426,7 +432,7 @@ var ITEMS := {
 	},
 	"fire_axe": {
 		"name_zh": "消防斧", "name_en": "Fire Axe",
-		"kind": "tool", "shape": "tool", "color": Color(0.7, 0.15, 0.1), "stack": 1,
+		"kind": "tool", "shape": "tool", "color": Color(0.7, 0.15, 0.1), "stack": 1, "mass": 3.5,
 		"desc_zh": "购物中心消防柜里来的。比拳头重很多，对着实体抡下去总没错。",
 		"desc_en": "Straight out of a mall fire cabinet. Heavier than fists — swung into an entity, it never disappoints.",
 		"use_tool": {"melee": 30.0, "range": 2.4},
@@ -447,7 +453,7 @@ var ITEMS := {
 	},
 	"gasoline": {
 		"name_zh": "汽油", "name_en": "Gasoline",
-		"kind": "material", "shape": "can", "color": Color(0.78, 0.55, 0.16), "stack": 8,
+		"kind": "material", "shape": "can", "color": Color(0.78, 0.55, 0.16), "stack": 8, "mass": 8.0,
 		"desc_zh": "铁皮桶里的汽油，给载具加油用。",
 		"desc_en": "Gasoline in a jerry can. Fuel for vehicles.",
 		"fuel": true,
@@ -461,21 +467,21 @@ var ITEMS := {
 	},
 	"satchel": {
 		"name_zh": "挎包", "name_en": "Satchel",
-		"kind": "container", "shape": "box", "color": Color(0.45, 0.35, 0.24), "stack": 1,
+		"kind": "container", "shape": "box", "color": Color(0.45, 0.35, 0.24), "stack": 1, "mass": 0.7,
 		"slot": "satchel", "capacity": 3,
 		"desc_zh": "斜挎在身侧的小包，能塞下三样小东西。左右各背一个。",
 		"desc_en": "A small shoulder bag for three odds and ends. Wear one on each side.",
 	},
 	"waist_bag": {
 		"name_zh": "腰包", "name_en": "Waist Bag",
-		"kind": "container", "shape": "box", "color": Color(0.30, 0.32, 0.28), "stack": 1,
+		"kind": "container", "shape": "box", "color": Color(0.30, 0.32, 0.28), "stack": 1, "mass": 0.4,
 		"slot": "waist", "capacity": 4,
 		"desc_zh": "系在腰上的方包，四格，拿取比背包顺手。",
 		"desc_en": "A square bag strapped at the waist. Four slots, handier than a backpack.",
 	},
 	"suitcase": {
 		"name_zh": "拉杆箱", "name_en": "Suitcase",
-		"kind": "container", "shape": "box", "color": Color(0.25, 0.28, 0.34), "stack": 1,
+		"kind": "container", "shape": "box", "color": Color(0.25, 0.28, 0.34), "stack": 1, "mass": 3.5,
 		"slot": "towed", "capacity": 12,
 		"desc_zh": "带轮子的硬壳拉杆箱，能装不少东西，但拖着它就跑不起来了。",
 		"desc_en": "A hard-shell suitcase on wheels. Hauls a lot, but you can't run while dragging it.",
@@ -484,7 +490,7 @@ var ITEMS := {
 	# ---- 前厅随身物品：玩家是刚从现实切进来的普通人，身上带着什么纯看运气 ----
 	"backpack": {
 		"name_zh": "双肩包", "name_en": "Backpack",
-		"kind": "container", "shape": "box", "color": Color(0.22, 0.26, 0.32), "stack": 1,
+		"kind": "container", "shape": "box", "color": Color(0.22, 0.26, 0.32), "stack": 1, "mass": 0.9,
 		"slot": "back", "capacity": 8,
 		"desc_zh": "从前厅背过来的双肩包，拉链有点卡。能装八格；背上一个，胸前再挂一个会明显拖慢脚步。",
 		"desc_en": "The backpack you carried in from the Frontrooms. The zipper sticks. Holds eight slots; wear a second one across your chest and the weight will slow you down.",
@@ -509,6 +515,25 @@ var ITEMS := {
 		"desc_en": "The Bath Room's Shame. Stuck to your foot. Peel it off and it comes back. Some communities treat it as a rite of passage.",
 	},
 }
+
+## 按外形给的默认单件质量（kg）。数字按现实里同类物件估：
+## 一瓶 500ml 饮料连瓶 0.55、一个空易拉罐 0.03（但没开的 0.35）、
+## 一把美工刀 0.25、一枚硬币 0.01。特例在物品定义里写 "mass" 覆盖。
+## 只做量级区分——玩家要感觉到"桶比瓶子重"，不需要精确到克。
+const MASS_BY_SHAPE := {
+	"bottle": 0.55, "thermos": 0.75, "can": 0.35, "spray": 0.45,
+	"box": 0.40, "flat": 0.12, "paper": 0.05, "news": 0.08,
+	"tool": 0.90, "knife": 0.25, "pen": 0.02, "key": 0.03,
+	"device": 0.45, "clock": 0.55, "battery": 0.05,
+	"coin": 0.01, "butt": 0.005,
+}
+
+## 单件质量（kg）。没写 "mass" 的按外形查默认表。
+func mass_of(id: String) -> float:
+	var d: Dictionary = ITEMS.get(id, {})
+	if d.has("mass"):
+		return float(d["mass"])
+	return float(MASS_BY_SHAPE.get(str(d.get("shape", "")), 0.4))
 
 func has(id: String) -> bool:
 	return ITEMS.has(id)

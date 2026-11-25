@@ -1,75 +1,355 @@
 extends CanvasLayer
-## 设置：通用（语言/亮度-伽马/灵敏度/FOV/音量/阴影）+ 按键绑定。
-## 视觉走 menu_style.gd（和主菜单/暂停菜单同一套设计令牌）。
+## 系统设置：SYSTEM_CONFIG.CPL
+##
+## 视觉按参考图复刻 Win95 属性页：深蓝标题栏 + 四个标签页 + 蚀刻分组框 +
+## 底部 APPLY / RESET / CLOSE。所有控件来自 w95_kit.gd，不再走旧的暗色主题。
+##
+## 内容按本作实际有的设置项分组：
+##   DISPLAY  —— 画质档位、伽马、FOV、阴影、后处理、低理智特效
+##   AUDIO    —— 主音量 / 音乐 / 音效 / 环境 / 界面
+##   CONTROLS —— 鼠标灵敏度 + 全部按键绑定
+##   LANGUAGE —— 语言、教程提示、字幕
 
 const MenuStyle := preload("res://scripts/ui/menu_style.gd")
-## 图标总表
+const Kit := preload("res://scripts/ui/w95_kit.gd")
 const Icons := preload("res://scripts/ui/ui_icons.gd")
 
+const WIN_W := 900.0
+const WIN_H := 620.0
+
 var panel: Control
+var win_ref: Control
+var body_ref: Control
+var page_ref: Control
 var capture_action := ""
 var capture_btn: Button
 var from_where := "menu"
-var binds_box: VBoxContainer
-var box_ref: VBoxContainer
+var tab := 0
+var bind_buttons := {}
 
 func _ready() -> void:
 	add_to_group("ui_settings")
 	layer = 110
 	visible = false
-	# 外壳（遮罩/滚动区/内容容器）在 scenes/ui/settings_ui.tscn 里（可视化编辑）；
-	# 里面的设置行是 SETTINGS 表驱动的**动态内容**，仍由 _rebuild() 生成。
-	if get_node_or_null("Panel/Scroll") != null:
-		_bind_scene()
-	else:
-		_build()
-	_add_close_button()
-	_rebuild(box_ref)
+	panel = get_node_or_null("Panel")
+	if panel == null:
+		panel = Control.new()
+		panel.name = "Panel"
+		panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		add_child(panel)
+	# 场景里烘焙的是旧外壳，这里整块清掉重建成 Win95 窗口
+	for c in panel.get_children():
+		c.queue_free()
+	_build_shell()
 
-## 引用 scenes/ui/settings_ui.tscn 里已有的外壳节点
-func _bind_scene() -> void:
-	panel = $Panel
-	box_ref = $Panel/Scroll/Box
-	# 磨砂档案底板：设置内容直接压在菜单画面上会花，垫一层冷黑玻璃
-	var card := PanelContainer.new()
-	card.name = "Card"
-	card.position = Vector2(280, 44)
-	card.size = Vector2(720, 632)
-	card.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	MenuStyle.apply_panel(card)
-	var sb := card.get_theme_stylebox("panel") as StyleBoxFlat
-	if sb != null:
-		sb.bg_color = Color(0.030, 0.038, 0.037, 0.86)
-		sb.border_color = Color(MenuStyle.LINE.r, MenuStyle.LINE.g, MenuStyle.LINE.b, 0.40)
-		sb.shadow_size = 22
-		sb.shadow_color = Color(0, 0, 0, 0.55)
-	panel.add_child(card)
-	panel.move_child(card, 1)
-	MenuStyle.add_frost(card, 0.6)
-	MenuStyle.apply_scroll($Panel/Scroll)
-	# 扫描线压在最上面，像终端屏幕；不挡输入
-	MenuStyle.add_scanlines(panel, 0.16)
-
-func _build() -> void:
-	panel = Control.new()
-	panel.name = "Panel"
-	panel.set_anchors_preset(Control.PRESET_FULL_RECT)
-	add_child(panel)
+func _build_shell() -> void:
 	var bg := ColorRect.new()
 	bg.name = "Bg"
-	bg.color = Color(0, 0, 0, 0.9)
-	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	bg.color = Color(0, 0, 0, 0.72)
+	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	bg.mouse_filter = Control.MOUSE_FILTER_STOP
 	panel.add_child(bg)
+
+	var wrap := Control.new()
+	wrap.name = "Center"
+	wrap.set_anchors_preset(Control.PRESET_CENTER)
+	wrap.offset_left = -WIN_W * 0.5
+	wrap.offset_top = -WIN_H * 0.5
+	wrap.offset_right = WIN_W * 0.5
+	wrap.offset_bottom = WIN_H * 0.5
+	panel.add_child(wrap)
+
+	var w := Kit.window(WIN_W, WIN_H, "SYSTEM_CONFIG.CPL", func():
+		Audio.play_ui("back")
+		close_settings())
+	win_ref = w["win"]
+	body_ref = w["body"]
+	wrap.add_child(win_ref)
+
+	var tabs := Kit.tabs([
+		L.t("cfg_tab_display"), L.t("cfg_tab_audio"),
+		L.t("cfg_tab_controls"), L.t("cfg_tab_language"),
+	])
+	tabs.name = "Tabs"
+	tabs.position = Vector2(12, 8)
+	tabs.on_pick = func(i):
+		tab = i
+		Audio.play_ui("switch")
+		_rebuild()
+	body_ref.add_child(tabs)
+
+	page_ref = Control.new()
+	page_ref.name = "Page"
+	page_ref.position = Vector2(8, 34)
+	page_ref.size = Vector2(WIN_W - 22, WIN_H - 100)
+	body_ref.add_child(page_ref)
+
+	# 底部按钮排：右下角 APPLY / RESET / CLOSE
+	var by := WIN_H - 70.0
+	var close_b := Kit.button(L.t("cfg_close"), 100)
+	close_b.name = "Close"
+	close_b.position = Vector2(WIN_W - 26 - 100, by)
+	close_b.pressed.connect(func():
+		Audio.play_ui("close")
+		close_settings())
+	body_ref.add_child(close_b)
+
+	var reset_b := Kit.button(L.t("cfg_reset"), 100)
+	reset_b.name = "Reset"
+	reset_b.position = Vector2(WIN_W - 26 - 100 - 108, by)
+	reset_b.pressed.connect(func():
+		Audio.play_ui("switch")
+		Settings.reset_binds()
+		Settings.save_cfg()
+		_rebuild())
+	body_ref.add_child(reset_b)
+
+	var apply_b := Kit.button(L.t("cfg_apply"), 100)
+	apply_b.name = "Apply"
+	apply_b.position = Vector2(WIN_W - 26 - 100 - 216, by)
+	apply_b.pressed.connect(func():
+		Audio.play_ui("open")
+		Settings.save_cfg())
+	body_ref.add_child(apply_b)
+
+	# 状态条：底部一条凹槽，左侧一行说明
+	var status := Panel.new()
+	status.name = "Status"
+	status.position = Vector2(12, WIN_H - 30)
+	status.size = Vector2(WIN_W - 24, 22)
+	status.add_theme_stylebox_override("panel", Kit.sunken(Kit.FACE))
+	status.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	body_ref.add_child(status)
+	var sl := Kit.label("STATUS: NOMINAL  //  M.E.G. FIELD TERMINAL v1.4", 12, Kit.BLACK)
+	sl.name = "StatusText"
+	sl.position = Vector2(6, 2)
+	status.add_child(sl)
+
+func _rebuild() -> void:
+	if page_ref == null:
+		return
+	for c in page_ref.get_children():
+		c.queue_free()
+	bind_buttons.clear()
+	match tab:
+		0: _page_display()
+		1: _page_audio()
+		2: _page_controls()
+		_: _page_language()
+
+## ---------------- 分组与行的积木 ----------------
+
+## 建一个分组框，返回里面可放行的 VBox。
+func _group(x: float, y: float, w: float, h: float, title: String) -> VBoxContainer:
+	var g := Kit.group(title, w, h)
+	g.position = Vector2(x, y)
+	page_ref.add_child(g)
+	var v := VBoxContainer.new()
+	v.name = "Rows"
+	v.position = Vector2(10, 20)
+	v.size = Vector2(w - 20, h - 28)
+	v.add_theme_constant_override("separation", 7)
+	g.add_child(v)
+	return v
+
+func _row_label(parent: Control, text: String, w := 150.0) -> Label:
+	var l := Kit.label(text, 12, Kit.BLACK)
+	l.custom_minimum_size = Vector2(w, 18)
+	parent.add_child(l)
+	return l
+
+## 下拉行：左标签 + 右下拉框
+func _row_option(parent: Control, text: String, items: Array, sel: int, cb: Callable) -> OptionButton:
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 8)
+	_row_label(h, text)
+	var o := Kit.option(items, sel)
+	o.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	o.custom_minimum_size = Vector2(180, 22)
+	o.item_selected.connect(cb)
+	h.add_child(o)
+	parent.add_child(h)
+	return o
+
+## 滑条行：标题 + 右侧 [ 80% ]，下面一整条滑槽
+func _row_slider(parent: Control, text: String, vmin: float, vmax: float, val: float, fmt: String, cb: Callable) -> void:
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 8)
+	var l := Kit.label(text, 12, Kit.BLACK)
+	l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	h.add_child(l)
+	var v := Kit.label(fmt % _pct(val, vmin, vmax), 12, Kit.BLACK)
+	v.custom_minimum_size = Vector2(56, 18)
+	v.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	h.add_child(v)
+	parent.add_child(h)
+	var s := Kit.slider(vmin, vmax, val)
+	s.custom_minimum_size = Vector2(0, 20)
+	s.value_changed.connect(func(x):
+		v.text = fmt % _pct(x, vmin, vmax)
+		cb.call(x))
+	parent.add_child(s)
+
+func _pct(x: float, lo: float, hi: float) -> float:
+	if hi - lo < 0.0001:
+		return x
+	return (x - lo) / (hi - lo) * 100.0
+
+func _row_check(parent: Control, text: String, on: bool, cb: Callable) -> void:
+	var c := Kit.check(text, on)
+	c.toggled.connect(func(v):
+		Audio.play_ui("switch")
+		cb.call(v))
+	parent.add_child(c)
+
+## ---------------- 四个页面 ----------------
+
+func _page_display() -> void:
+	var left := _group(6, 6, 432, 170, "VIDEO")
+	_row_option(left, L.t("set_quality"), [
+		L.t("set_quality_0"), L.t("set_quality_1"), L.t("set_quality_2"), L.t("set_quality_3"),
+	], clampi(Settings.quality, 0, 3), func(i):
+		Audio.play_ui("switch")
+		Settings.set_val("quality", i))
+	_row_slider(left, L.t("set_gamma"), 0.6, 1.7, Settings.gamma, "[ %.0f%% ]", func(x):
+		Settings.set_val("gamma", x))
+	_row_check(left, L.t("set_fullscreen"), Settings.fullscreen, func(on):
+		Settings.set_val("fullscreen", on)
+		Settings.apply_window())
+
+	var params := _group(6, 184, 432, 420, "PARAMETERS")
+	_row_check(params, L.t("set_shadows"), Settings.shadows, func(on):
+		Settings.set_val("shadows", on))
+	_row_check(params, L.t("set_post_fx"), Settings.post_fx, func(on):
+		Settings.set_val("post_fx", on))
+	_row_check(params, L.t("set_view_bob"), Settings.view_bob, func(on):
+		Settings.set_val("view_bob", on))
+	_row_check(params, L.t("set_item_highlight"), Settings.item_highlight, func(on):
+		Settings.set_val("item_highlight", on))
+	_row_check(params, L.t("set_item_names"), Settings.item_names, func(on):
+		Settings.set_val("item_names", on))
+	_row_check(params, L.t("set_sanity_fx"), _sanity_fx_enabled(), func(on):
+		_set_sanity_fx(on))
+
+	# 界面配色：四套调色板，控件结构不变。改完重启生效，这里给一行说明。
+	var theme_keys := ["win95", "slate", "amber", "green"]
+	var theme_names: Array = []
+	for k in theme_keys:
+		theme_names.append(L.t("set_theme_" + k))
+	var cur_theme := theme_keys.find(Settings.ui_theme)
+	if cur_theme < 0:
+		cur_theme = 0
+	_row_option(params, L.t("set_theme"), theme_names, cur_theme, func(i):
+		Audio.play_ui("switch")
+		Settings.set_val("ui_theme", theme_keys[i])
+		Settings.save_cfg())
+	var th := Kit.label(L.t("set_theme_hint"), 12, Kit.MID_DARK)
+	th.autowrap_mode = TextServer.AUTOWRAP_WORD
+	th.custom_minimum_size = Vector2(396, 0)
+	params.add_child(th)
+
+	var right := _group(446, 6, 432, 170, "VIEW")
+	_row_slider(right, L.t("set_fov"), 60.0, 110.0, Settings.fov, "[ %.0f ]", func(x):
+		Settings.set_val("fov", x)
+		var p = get_tree().get_first_node_in_group("player")
+		if p:
+			p.cam.fov = x)
+	# 显示坐标：只有探测器（观察者）模式能勾，普通游玩时置灰
+	var cc := Kit.check(L.t("set_coords"), Settings.show_coords)
+	cc.disabled = not Game.is_spectator()
+	if cc.disabled:
+		cc.modulate = Color(1, 1, 1, 0.5)
+	cc.toggled.connect(func(on):
+		Audio.play_ui("switch")
+		Settings.set_val("show_coords", on))
+	right.add_child(cc)
+	var ch := Kit.label(L.t("set_coords_hint"), 12, Kit.MID_DARK)
+	ch.autowrap_mode = TextServer.AUTOWRAP_WORD
+	ch.custom_minimum_size = Vector2(396, 0)
+	right.add_child(ch)
+
+	var sys := _group(446, 184, 432, 336, "SYSTEM")
+	var qname := L.t("set_quality_" + str(clampi(Settings.quality, 0, 3)))
+	var info := Kit.label(L.t("cfg_sysinfo") % qname, 12, Kit.BLACK)
+	info.autowrap_mode = TextServer.AUTOWRAP_WORD
+	info.custom_minimum_size = Vector2(396, 0)
+	sys.add_child(info)
+
+func _page_audio() -> void:
+	var g := _group(6, 6, 872, 514, "MIXER")
+	_row_slider(g, L.t("set_volume"), 0.0, 1.0, Settings.volume, "[ %.0f%% ]", func(x):
+		Settings.set_val("volume", x)
+		Audio.set_bus_db("Master", linear_to_db(maxf(x, 0.0001))))
+	_row_slider(g, L.t("set_vol_music"), 0.0, 1.0, Settings.volume_music, "[ %.0f%% ]", func(x):
+		Settings.set_val("volume_music", x)
+		Audio.set_bus_db("Music", linear_to_db(maxf(x, 0.0001))))
+	_row_slider(g, L.t("set_vol_sfx"), 0.0, 1.0, Settings.volume_sfx, "[ %.0f%% ]", func(x):
+		Settings.set_val("volume_sfx", x)
+		Audio.set_bus_db("SFX", linear_to_db(maxf(x, 0.0001))))
+	_row_slider(g, L.t("set_vol_amb"), 0.0, 1.0, Settings.volume_ambience, "[ %.0f%% ]", func(x):
+		Settings.set_val("volume_ambience", x)
+		Audio.set_bus_db("Ambience", linear_to_db(maxf(x, 0.0001))))
+	_row_slider(g, L.t("set_vol_ui"), 0.0, 1.0, Settings.volume_ui, "[ %.0f%% ]", func(x):
+		Settings.set_val("volume_ui", x)
+		Audio.set_bus_db("UI", linear_to_db(maxf(x, 0.0001))))
+
+func _page_controls() -> void:
+	var g := _group(6, 6, 872, 108, "MOUSE")
+	_row_slider(g, L.t("set_sens"), 0.2, 3.0, Settings.sensitivity, "[ %.1f ]", func(x):
+		Settings.set_val("sensitivity", x))
+
+	var kb := _group(6, 122, 872, 398, "KEY BINDINGS")
+	var hint := Kit.label(L.t("set_binds_hint"), 12, Kit.MID_DARK)
+	kb.add_child(hint)
 	var scroll := ScrollContainer.new()
-	scroll.name = "Scroll"
-	scroll.position = Vector2(310, 80)
-	scroll.size = Vector2(660, 560)
-	panel.add_child(scroll)
-	box_ref = VBoxContainer.new()
-	box_ref.name = "Box"
-	box_ref.custom_minimum_size = Vector2(620, 0)
-	box_ref.add_theme_constant_override("separation", 10)
-	scroll.add_child(box_ref)
+	scroll.custom_minimum_size = Vector2(832, 316)
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	var vb := VBoxContainer.new()
+	vb.custom_minimum_size = Vector2(806, 0)
+	vb.add_theme_constant_override("separation", 3)
+	scroll.add_child(vb)
+	kb.add_child(scroll)
+	for a in Settings.ACTIONS.keys():
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 8)
+		var l := Kit.label(L.t("act_" + a), 12, Kit.BLACK)
+		l.custom_minimum_size = Vector2(300, 20)
+		row.add_child(l)
+		var b := Kit.button(Settings.bind_text(a), 150, 22)
+		b.name = "Bind_" + str(a)
+		b.pressed.connect(func():
+			capture_action = str(a)
+			capture_btn = b
+			b.text = L.t("set_press_key"))
+		row.add_child(b)
+		bind_buttons[str(a)] = b
+		vb.add_child(row)
+
+func _page_language() -> void:
+	var g := _group(6, 6, 432, 118, "LOCALE")
+	_row_option(g, L.t("set_language"), [L.t("ui_lang_zh"), "English"],
+		0 if Settings.language == "zh" else 1, func(i):
+			Settings.set_val("language", "zh" if i == 0 else "en")
+			L.set_language(Settings.language)
+			_rebuild())
+
+	var text := _group(6, 132, 432, 388, "TEXT")
+	_row_check(text, L.t("set_tutorial"), Settings.tutorial, func(on):
+		Settings.set_val("tutorial", on))
+	_row_check(text, L.t("set_subtitles"), Settings.subtitles, func(on):
+		Settings.set_val("subtitles", on))
+	var note := Kit.label(L.t("set_subtitles_hint"), 12, Kit.MID_DARK)
+	note.autowrap_mode = TextServer.AUTOWRAP_WORD
+	note.custom_minimum_size = Vector2(396, 0)
+	text.add_child(note)
+
+	var info := _group(446, 6, 432, 514, "ABOUT")
+	var t := Kit.label(L.t("cfg_about"), 12, Kit.BLACK)
+	t.autowrap_mode = TextServer.AUTOWRAP_WORD
+	t.custom_minimum_size = Vector2(400, 0)
+	info.add_child(t)
+
+## ---------------- 对外接口 ----------------
 
 func open_settings(from2 := "menu") -> void:
 	from_where = from2
@@ -77,288 +357,7 @@ func open_settings(from2 := "menu") -> void:
 	Audio.play_ui("open")
 	panel.visible = true
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-	_rebuild(box_ref)
-
-## 右上角关闭（×）。设置页是固定坐标布局，所以按钮位置也固定。
-func _add_close_button() -> void:
-	if panel == null or panel.get_node_or_null("CloseBtn") != null:
-		return
-	var b := Button.new()
-	b.name = "CloseBtn"
-	b.flat = true
-	b.text = ""
-	b.custom_minimum_size = Vector2(30, 30)
-	b.size = Vector2(30, 30)
-	b.position = Vector2(932, 42)
-	b.tooltip_text = L.t("close")
-	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	Icons.apply_button_icon(b, "cross", 16, MenuStyle.GOLD_DIM)
-	b.pressed.connect(func():
-		Audio.play_ui("back")
-		close_settings())
-	panel.add_child(b)
-
-func _sec(t: String) -> Label:
-	# 与暂停菜单的分节标一致：小号大写、字距拉开、暗金
-	var l := MenuStyle.make_eyebrow(t)
-	return l
-
-func _slider_row(label: String, vmin: float, vmax: float, val: float, cb: Callable, fmt := "%.2f") -> HBoxContainer:
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 12)
-	var l := Label.new()
-	l.text = label
-	l.custom_minimum_size = Vector2(200, 0)
-	l.add_theme_font_size_override("font_size", 13)
-	l.add_theme_color_override("font_color", MenuStyle.BODY)
-	row.add_child(l)
-	var s := HSlider.new()
-	s.min_value = vmin
-	s.max_value = vmax
-	s.step = 0.01
-	s.value = val
-	s.custom_minimum_size = Vector2(280, 18)
-	# 滑条三件套：slider=整条槽、grabber_area=已选段、grabber_area_highlight=拖动时。
-	# 关键点是 content_margin：StyleBoxFlat 的最小高度由内容边距决定，
-	# 不设边距时槽高度是 0，界面上只剩一个孤零零的白色把手（旧版就是这样，
-	# 八行滑条看起来像八个悬空的点）。这里上下各 3px，槽高 6px，把手 14px 压在上面。
-	var track := StyleBoxFlat.new()
-	track.bg_color = Color(1, 1, 1, 0.10)
-	track.set_corner_radius_all(3)
-	track.content_margin_top = 3
-	track.content_margin_bottom = 3
-	var fill := StyleBoxFlat.new()
-	fill.bg_color = Color(MenuStyle.GOLD.r, MenuStyle.GOLD.g, MenuStyle.GOLD.b, 0.85)
-	fill.set_corner_radius_all(3)
-	fill.content_margin_top = 3
-	fill.content_margin_bottom = 3
-	s.add_theme_stylebox_override("slider", track)
-	s.add_theme_stylebox_override("grabber_area", fill)
-	s.add_theme_stylebox_override("grabber_area_highlight", fill)
-	row.add_child(s)
-	var v := Label.new()
-	v.text = fmt % val
-	v.custom_minimum_size = Vector2(70, 0)
-	v.add_theme_font_size_override("font_size", 13)
-	v.add_theme_color_override("font_color", Color(0.93, 0.91, 0.85))
-	row.add_child(v)
-	s.value_changed.connect(func(x):
-		v.text = fmt % x
-		cb.call(x))
-	return row
-
-func _rebuild(box: VBoxContainer) -> void:
-	for c in box.get_children():
-		c.queue_free()
-	# 页眉：终端编号 + 大标题 + 发丝线
-	box.add_child(MenuStyle.make_eyebrow("M.E.G. FIELD TERMINAL  ·  CONFIG"))
-	var head := MenuStyle.make_title(L.t("menu_settings"), 32)
-	head.name = "Head"
-	box.add_child(head)
-	box.add_child(MenuStyle.make_rule(600))
-	box.add_child(_sec(L.t("set_general")))
-
-	# 语言
-	var lang_row := HBoxContainer.new()
-	var ll := Label.new()
-	ll.text = L.t("set_language")
-	ll.custom_minimum_size = Vector2(200, 0)
-	lang_row.add_child(ll)
-	var lang := OptionButton.new()
-	MenuStyle.apply_option(lang)
-	lang.add_item(L.t("ui_lang_zh"))
-	lang.add_item("English")
-	lang.selected = 0 if Settings.language == "zh" else 1
-	lang.item_selected.connect(func(i):
-		Settings.set_val("language", "zh" if i == 0 else "en")
-		L.set_language(Settings.language)
-		_rebuild(box))
-	lang_row.add_child(lang)
-	box.add_child(lang_row)
-
-	# 画质档位：低/中/高/极高。改的是渲染缩放、MSAA、SSAO/SSIL/SSR、
-	# 体积雾、Glow 与色调映射；低档专门给集显/笔记本保 60fps。
-	var q_row := HBoxContainer.new()
-	var ql := Label.new()
-	ql.text = L.t("set_quality")
-	ql.custom_minimum_size = Vector2(200, 0)
-	q_row.add_child(ql)
-	var q := OptionButton.new()
-	for i in range(4):
-		q.add_item(L.t("set_quality_" + str(i)))
-	q.selected = clampi(Settings.quality, 0, 3)
-	q.item_selected.connect(func(i):
-		Audio.play_ui("switch")
-		Settings.set_val("quality", i))
-	q_row.add_child(q)
-	box.add_child(q_row)
-
-	# 伽马
-	box.add_child(_slider_row(L.t("set_gamma"), 0.6, 1.7, Settings.gamma, func(x):
-		Settings.set_val("gamma", x)))
-	# 灵敏度
-	box.add_child(_slider_row(L.t("set_sens"), 0.2, 3.0, Settings.sensitivity, func(x):
-		Settings.set_val("sensitivity", x), "%.1f"))
-	# FOV
-	var fov_row := _slider_row(L.t("set_fov"), 60.0, 110.0, Settings.fov, func(x):
-		Settings.set_val("fov", x)
-		var p = get_tree().get_first_node_in_group("player")
-		if p:
-			p.cam.fov = x, "%.0f")
-	box.add_child(fov_row)
-	# 主音量 / 音乐 / 音效 / 环境 / 界面
-	box.add_child(_slider_row(L.t("set_volume"), 0.0, 1.0, Settings.volume, func(x):
-		Settings.set_val("volume", x)
-		Audio.set_bus_db("Master", linear_to_db(maxf(x, 0.0001)))))
-	box.add_child(_slider_row(L.t("set_vol_music"), 0.0, 1.0, Settings.volume_music, func(x):
-		Settings.set_val("volume_music", x)
-		Audio.set_bus_db("Music", linear_to_db(maxf(x, 0.0001)))))
-	box.add_child(_slider_row(L.t("set_vol_sfx"), 0.0, 1.0, Settings.volume_sfx, func(x):
-		Settings.set_val("volume_sfx", x)
-		Audio.set_bus_db("SFX", linear_to_db(maxf(x, 0.0001)))))
-	box.add_child(_slider_row(L.t("set_vol_amb"), 0.0, 1.0, Settings.volume_ambience, func(x):
-		Settings.set_val("volume_ambience", x)
-		Audio.set_bus_db("Ambience", linear_to_db(maxf(x, 0.0001)))))
-	box.add_child(_slider_row(L.t("set_vol_ui"), 0.0, 1.0, Settings.volume_ui, func(x):
-		Settings.set_val("volume_ui", x)
-		Audio.set_bus_db("UI", linear_to_db(maxf(x, 0.0001)))))
-	# 阴影
-	var sh := CheckBox.new()
-	MenuStyle.apply_check(sh)
-	sh.text = L.t("set_shadows")
-	sh.button_pressed = Settings.shadows
-	sh.toggled.connect(func(on):
-		Audio.play_ui("switch")
-		Settings.set_val("shadows", on))
-	box.add_child(sh)
-	# 后处理（颗粒 + 暗角）。默认开，关掉只是画面更干净，帧率几乎不变。
-	var pf := CheckBox.new()
-	MenuStyle.apply_check(pf)
-	pf.text = L.t("set_post_fx")
-	pf.button_pressed = Settings.post_fx
-	pf.toggled.connect(func(on):
-		Audio.play_ui("switch")
-		Settings.set_val("post_fx", on))
-	box.add_child(pf)
-	# 低理智屏幕特效（UV 波动/色差/暗角脉动）。跟 post_fx 分开两个开关：
-	# post_fx 管画面质感（颗粒/暗角），这个管理智反馈，怕晕的人单独关它。
-	# 持久化在 user://fx.cfg，由 sanity_fx 节点自己管——settings.gd 的
-	# save_cfg 是整文件重写，这里不往 settings.cfg 里塞自建 key。
-	var sf := CheckBox.new()
-	MenuStyle.apply_check(sf)
-	sf.text = L.t("set_sanity_fx")
-	sf.button_pressed = _sanity_fx_enabled()
-	sf.toggled.connect(func(on):
-		Audio.play_ui("switch")
-		var node = get_tree().get_first_node_in_group("sanity_fx")
-		if node != null:
-			node.set_enabled(on)
-			return
-		# 主菜单里还没有 sanity_fx 节点：直接落盘，进游戏后 _ready 会读到。
-		var c := ConfigFile.new()
-		c.load("user://fx.cfg")
-		c.set_value("fx", "sanity_fx", on)
-		c.save("user://fx.cfg"))
-	box.add_child(sf)
-	# 新手引导：关掉以后不再弹三段式引导
-	var tu := CheckBox.new()
-	MenuStyle.apply_check(tu)
-	tu.text = L.t("set_tutorial")
-	tu.button_pressed = Settings.tutorial
-	tu.toggled.connect(func(on):
-		Audio.play_ui("switch")
-		Settings.set_val("tutorial", on))
-	box.add_child(tu)
-	# 字幕（无障碍）：默认关；关闭时 SubtitleFeed 不建任何节点
-	var sub := CheckBox.new()
-	MenuStyle.apply_check(sub)
-	sub.text = L.t("set_subtitles")
-	sub.button_pressed = Settings.subtitles
-	sub.tooltip_text = L.t("set_subtitles_hint")
-	sub.toggled.connect(func(on):
-		Audio.play_ui("switch")
-		Settings.set_val("subtitles", on))
-	box.add_child(sub)
-
-	# 键位
-	box.add_child(_sec(L.t("set_controls")))
-	box.add_child(_small(L.t("set_binds_hint")))
-	binds_box = VBoxContainer.new()
-	box.add_child(binds_box)
-	for a in Settings.ACTIONS.keys():
-		var row := HBoxContainer.new()
-		var l2 := Label.new()
-		l2.text = L.t("act_" + a)
-		l2.custom_minimum_size = Vector2(280, 0)
-		l2.add_theme_font_size_override("font_size", 13)
-		l2.add_theme_color_override("font_color", MenuStyle.BODY)
-		row.add_child(l2)
-		var b := Button.new()
-		b.text = Settings.bind_text(a)
-		b.custom_minimum_size = Vector2(200, 30)
-		MenuStyle.apply_button(b)
-		b.pressed.connect(func():
-			capture_action = a
-			capture_btn = b
-			b.text = L.t("set_press_key"))
-		row.add_child(b)
-		binds_box.add_child(row)
-	var reset := Button.new()
-	reset.text = L.t("set_binds_reset")
-	reset.custom_minimum_size = Vector2(150, 34)
-	MenuStyle.apply_button(reset)
-	Icons.apply_button_icon(reset, "warning", 16)
-	reset.pressed.connect(func():
-		Settings.reset_binds()
-		_rebuild(box))
-	box.add_child(reset)
-	box.add_child(_small(L.t("ui_binds_default_hint")))
-
-	var back := Button.new()
-	back.text = L.t("back")
-	back.custom_minimum_size = Vector2(220, 38)
-	MenuStyle.apply_button(back, true)
-	Icons.apply_button_icon(back, "arrow_left", 16)
-	back.pressed.connect(func():
-		Audio.play_ui("back")
-		close_settings())
-	box.add_child(back)
-	Audio.hook_buttons(box)
-
-func _small(t: String) -> Label:
-	var l := Label.new()
-	l.text = t
-	l.add_theme_font_size_override("font_size", 11)
-	l.add_theme_color_override("font_color", MenuStyle.MUTED)
-	l.autowrap_mode = TextServer.AUTOWRAP_WORD
-	return l
-
-## 读 user://fx.cfg 里 sanity_fx 的开关状态。跟 sanity_fx.gd 的
-## _load_enabled 同一份文件，主菜单（还没有 sanity_fx 节点）靠它显示初值。
-func _sanity_fx_enabled() -> bool:
-	var c := ConfigFile.new()
-	if c.load("user://fx.cfg") == OK:
-		return bool(c.get_value("fx", "sanity_fx", true))
-	return true
-
-func _unhandled_input(event: InputEvent) -> void:
-	if capture_action == "":
-		return
-	if event is InputEventKey and event.pressed:
-		var kc: int = event.physical_keycode
-		if kc == KEY_ESCAPE:
-			capture_action = ""
-			if capture_btn:
-				capture_btn.text = "-"
-			_rebuild(_find_box())
-			return
-		Settings.set_bind(capture_action, kc)
-		capture_action = ""
-		_rebuild(_find_box())
-		get_viewport().set_input_as_handled()
-
-func _find_box() -> VBoxContainer:
-	return box_ref
+	_rebuild()
 
 func close_settings() -> void:
 	Audio.play_ui("close")
@@ -368,9 +367,51 @@ func close_settings() -> void:
 	if from_where == "pause":
 		get_tree().call_group("game", "resume")
 
-## 强制收起，不触发"回游戏"也不存档。
-## 给 menus.hide_all() / 死亡 / 鸣谢用：这几处要把所有面板一起关掉，
-## 如果这里还留着一层设置，死亡界面就会被整块盖住，按键全落在设置页上。
 func dismiss() -> void:
 	visible = false
 	capture_action = ""
+
+## 低理智屏幕特效开关：跟 sanity_fx 节点同一份 user://fx.cfg。
+func _set_sanity_fx(on: bool) -> void:
+	var node = get_tree().get_first_node_in_group("sanity_fx")
+	if node != null:
+		node.set_enabled(on)
+		return
+	var c := ConfigFile.new()
+	c.load("user://fx.cfg")
+	c.set_value("fx", "sanity_fx", on)
+	c.save("user://fx.cfg")
+
+func _sanity_fx_enabled() -> bool:
+	var c := ConfigFile.new()
+	if c.load("user://fx.cfg") == OK:
+		return bool(c.get_value("fx", "sanity_fx", true))
+	return true
+
+## 改键捕获用 _input：设置页的全屏遮罩会吞鼠标键，_unhandled_input 收不到右键。
+func _input(event: InputEvent) -> void:
+	if not visible or capture_action == "":
+		return
+	if event is InputEventKey and event.pressed:
+		var kc: int = event.physical_keycode
+		if kc == KEY_ESCAPE:
+			capture_action = ""
+			_refresh_binds()
+			get_viewport().set_input_as_handled()
+			return
+		Settings.set_bind(capture_action, kc)
+		capture_action = ""
+		_refresh_binds()
+		get_viewport().set_input_as_handled()
+		return
+	if event is InputEventMouseButton and event.pressed:
+		Settings.set_bind(capture_action, event.button_index)
+		capture_action = ""
+		_refresh_binds()
+		get_viewport().set_input_as_handled()
+
+func _refresh_binds() -> void:
+	for a in bind_buttons.keys():
+		var b = bind_buttons[a]
+		if b != null and is_instance_valid(b):
+			b.text = Settings.bind_text(a)

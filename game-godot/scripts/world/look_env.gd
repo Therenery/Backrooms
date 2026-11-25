@@ -26,7 +26,7 @@ const LOOK := {
 	# 同时让近墙的纸纹和污渍留在动态范围里。
 	# 体积雾 0.011 → 0.030：二十米外透射只剩 0.55，走廊尽头自然化进黄雾里。
 	"L0": {"exp": 0.92, "contrast": 1.03, "sat": 1.00, "tint": Color(1.00, 1.01, 0.97),
-		"fog_tint": Color(0.98, 0.92, 0.76), "ssao": 1.40, "vol": 0.022,
+		"fog_tint": Color(0.98, 0.92, 0.76), "ssao": 1.55, "ssao_r": 0.55, "vol": 0.022,
 		"vol_len": 64.0, "vol_aniso": 0.25, "vol_amb": 0.15,
 		"depth_fog": true, "depth_fog_d": 0.006,
 		"amb_mult": 0.44, "glow": 0.65, "glow_thr": 1.05,

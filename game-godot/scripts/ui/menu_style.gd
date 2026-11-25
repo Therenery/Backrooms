@@ -19,26 +19,108 @@ extends RefCounted
 ##   MenuStyle.apply_panel(p)
 
 ## ---- 基础色 ----
-const INK := Color(0.035, 0.043, 0.043)            # 近黑底
-const INK_SOFT := Color(0.052, 0.062, 0.061, 0.90) # 半透明磨砂底板
-const BONE := Color(0.788, 0.804, 0.776)           # 旧纸白正文
-const BODY := BONE
-const MUTED := Color(0.502, 0.541, 0.522)          # 弱化文字
-const SIGNAL := Color(0.760, 0.870, 0.804)         # 冷磷光主色
-const SIGNAL_DIM := Color(0.451, 0.549, 0.502)     # 暗信号色
-const REC_RED := Color(0.800, 0.231, 0.192)        # 磁带红
-const LINE := Color(0.620, 0.690, 0.647, 0.30)     # 1px 发丝线
-const LINE_FAINT := Color(0.620, 0.690, 0.647, 0.13)
+## 四套配色跟 w95_kit 的主题共用同一个 key，主菜单、HUD、电脑终端一起换。
+## 默认这套是原来的 VHS 冷磷光，另外三套是深色钢板 / 琥珀显像管 / 绿磷光。
+const THEME_PALETTES := {
+	"win95": {
+		"ink": Color(0.035, 0.043, 0.043),
+		"ink_soft": Color(0.052, 0.062, 0.061, 0.90),
+		"bone": Color(0.788, 0.804, 0.776),
+		"muted": Color(0.502, 0.541, 0.522),
+		"signal": Color(0.760, 0.870, 0.804),
+		"signal_dim": Color(0.451, 0.549, 0.502),
+		"alert": Color(0.800, 0.231, 0.192),
+		"title_main": Color(0.902, 0.918, 0.890),
+		"title_tail": Color(0.596, 0.663, 0.627),
+		"ghost": Color(0.560, 0.780, 0.850),
+	},
+	"slate": {
+		"ink": Color(0.043, 0.051, 0.062),
+		"ink_soft": Color(0.067, 0.078, 0.090, 0.90),
+		"bone": Color(0.847, 0.871, 0.894),
+		"muted": Color(0.541, 0.592, 0.647),
+		"signal": Color(0.498, 0.702, 0.878),
+		"signal_dim": Color(0.318, 0.451, 0.573),
+		"alert": Color(0.878, 0.376, 0.318),
+		"title_main": Color(0.929, 0.949, 0.965),
+		"title_tail": Color(0.616, 0.678, 0.733),
+		"ghost": Color(0.639, 0.812, 0.925),
+	},
+	"amber": {
+		"ink": Color(0.031, 0.024, 0.0),
+		"ink_soft": Color(0.055, 0.043, 0.0, 0.92),
+		"bone": Color(1.0, 0.690, 0.0),
+		"muted": Color(0.620, 0.443, 0.078),
+		"signal": Color(1.0, 0.800, 0.302),
+		"signal_dim": Color(0.647, 0.494, 0.125),
+		"alert": Color(1.0, 0.353, 0.157),
+		"title_main": Color(1.0, 0.831, 0.400),
+		"title_tail": Color(0.729, 0.573, 0.235),
+		"ghost": Color(1.0, 0.890, 0.600),
+	},
+	"green": {
+		"ink": Color(0.008, 0.031, 0.008),
+		"ink_soft": Color(0.016, 0.055, 0.016, 0.92),
+		"bone": Color(0.200, 1.0, 0.400),
+		"muted": Color(0.180, 0.541, 0.278),
+		"signal": Color(0.478, 1.0, 0.612),
+		"signal_dim": Color(0.235, 0.647, 0.353),
+		"alert": Color(1.0, 0.412, 0.235),
+		"title_main": Color(0.600, 1.0, 0.700),
+		"title_tail": Color(0.302, 0.702, 0.412),
+		"ghost": Color(0.700, 1.0, 0.800),
+	},
+}
+
+static var INK := Color(0.035, 0.043, 0.043)            # 近黑底
+static var INK_SOFT := Color(0.052, 0.062, 0.061, 0.90) # 半透明磨砂底板
+static var BONE := Color(0.788, 0.804, 0.776)           # 旧纸白正文
+static var BODY := BONE
+static var MUTED := Color(0.502, 0.541, 0.522)          # 弱化文字
+static var SIGNAL := Color(0.760, 0.870, 0.804)         # 冷磷光主色
+static var SIGNAL_DIM := Color(0.451, 0.549, 0.502)     # 暗信号色
+static var REC_RED := Color(0.800, 0.231, 0.192)        # 磁带红
+static var LINE := Color(0.620, 0.690, 0.647, 0.30)     # 1px 发丝线
+static var LINE_FAINT := Color(0.620, 0.690, 0.647, 0.13)
 
 ## ---- 兼容别名：老代码里到处在用 GOLD / GOLD_DIM ----
-const GOLD := SIGNAL
-const GOLD_DIM := SIGNAL_DIM
-const GOLD_FAINT := Color(0.760, 0.870, 0.804, 0.16)
-const TITLE_MAIN := Color(0.902, 0.918, 0.890)
-const TITLE_TAIL := Color(0.596, 0.663, 0.627)
-const EYEBROW_GOLD := Color(0.612, 0.702, 0.647)
-const GHOST_CYAN := Color(0.560, 0.780, 0.850)
-const GHOST_RUST := REC_RED
+static var GOLD := SIGNAL
+static var GOLD_DIM := SIGNAL_DIM
+static var GOLD_FAINT := Color(0.760, 0.870, 0.804, 0.16)
+static var TITLE_MAIN := Color(0.902, 0.918, 0.890)
+static var TITLE_TAIL := Color(0.596, 0.663, 0.627)
+static var EYEBROW_GOLD := Color(0.612, 0.702, 0.647)
+static var GHOST_CYAN := Color(0.560, 0.780, 0.850)
+static var GHOST_RUST := REC_RED
+
+static var _theme_key := "win95"
+
+## 换配色。和 w95_kit.apply_theme 用同一个 key，main 启动时两处一起调。
+static func apply_theme(key: String) -> void:
+	if not THEME_PALETTES.has(key):
+		key = "win95"
+	if key == _theme_key:
+		return
+	_theme_key = key
+	var t: Dictionary = THEME_PALETTES[key]
+	INK = t["ink"]
+	INK_SOFT = t["ink_soft"]
+	BONE = t["bone"]
+	BODY = BONE
+	MUTED = t["muted"]
+	SIGNAL = t["signal"]
+	SIGNAL_DIM = t["signal_dim"]
+	REC_RED = t["alert"]
+	LINE = Color(SIGNAL.r, SIGNAL.g, SIGNAL.b, 0.30)
+	LINE_FAINT = Color(SIGNAL.r, SIGNAL.g, SIGNAL.b, 0.13)
+	GOLD = SIGNAL
+	GOLD_DIM = SIGNAL_DIM
+	GOLD_FAINT = Color(SIGNAL.r, SIGNAL.g, SIGNAL.b, 0.16)
+	TITLE_MAIN = t["title_main"]
+	TITLE_TAIL = t["title_tail"]
+	EYEBROW_GOLD = t["signal_dim"]
+	GHOST_CYAN = t["ghost"]
+	GHOST_RUST = REC_RED
 
 ## Big Shoulders Display 的可变字体默认实例是 Thin(100)，而 Godot 4.7 mono
 ## 不应用 variation_opentype 的 wght 轴——直接 load 可变字体，大标题永远是一根发丝。
@@ -54,6 +136,9 @@ const _MONO_FONT_PATH := "res://assets/fonts/JetBrainsMono.ttf"
 ## 一旦 variation 没生效，整个界面都会变成细体，风险太大。
 const _CJK_REG_PATH := "res://assets/fonts/NotoSansSC-Regular.otf"
 const _CJK_BOLD_PATH := "res://assets/fonts/NotoSansSC-Bold.otf"
+## 像素点阵字体（方舟像素 12px 等宽，OFL）。全局主字体。
+## 只能按 12 的倍数取字号，否则点阵轮廓会被重采样糊掉。
+const _UI_FONT_PATH := "res://assets/fonts/ui_font.tres"
 
 static var _display_files: Dictionary = {}
 static var _mono_font_file: FontFile = null
@@ -62,10 +147,48 @@ static var _mono_font_cache: Dictionary = {}
 static var _system_font_cache: Dictionary = {}
 static var _cjk_reg: FontFile = null
 static var _cjk_bold: FontFile = null
+static var _ui_font: Font = null
+static var _text_font: Font = null
 static var _frost_tex: ImageTexture = null
 static var _scan_tex: ImageTexture = null
 
+## 全局像素字体。符号和 emoji 的兜底配在 ui_font.tres 里。
+static func pixel_font() -> Font:
+	if _ui_font == null and ResourceLoader.exists(_UI_FONT_PATH):
+		_ui_font = load(_UI_FONT_PATH) as Font
+	return _ui_font
+
+## 游戏内文字（HUD、提示、字幕、拾取浮动字）用的混合字体：等宽拉丁 + 中文黑体。
+##
+## 像素字体只在整数倍放大下干净。HUD 字号 9~15px，画布又被拉伸 1.25~2.25 倍，
+## 一个点阵像素要摊到 1~3 个屏幕像素上，中文的密集笔画会糊成一团噪点
+## （"翻找储物柜"这种五字连排最明显）。矢量字体任何缩放下都是平滑的，
+## 拉丁仍走等宽保留终端感，中文由 Noto 兜底。
+##
+## 菜单不换：那里是 Win95 的整块面板，像素字是风格的一部分。
+static func text_font() -> Font:
+	if _text_font != null:
+		return _text_font
+	var mono: FontFile = null
+	if ResourceLoader.exists(_MONO_FONT_PATH):
+		mono = load(_MONO_FONT_PATH) as FontFile
+	var cjk: FontFile = null
+	if ResourceLoader.exists(_CJK_REG_PATH):
+		cjk = load(_CJK_REG_PATH) as FontFile
+	if mono == null:
+		_text_font = cjk
+		return _text_font
+	var fv := FontVariation.new()
+	fv.base_font = mono
+	if cjk != null:
+		fv.fallbacks = [cjk]
+	_text_font = fv
+	return _text_font
+
 static func display_font(w: int) -> Font:
+	var pf := pixel_font()
+	if pf != null:
+		return pf
 	if _display_font_cache.has(w):
 		return _display_font_cache[w]
 	# 只有三个静态字重，按最近的取。
@@ -85,6 +208,9 @@ static func display_font(w: int) -> Font:
 	return f
 
 static func mono_font(w: int) -> Font:
+	var pf := pixel_font()
+	if pf != null:
+		return pf
 	if _mono_font_cache.has(w):
 		return _mono_font_cache[w]
 	if _mono_font_file == null:
@@ -99,6 +225,9 @@ static func mono_font(w: int) -> Font:
 	return fv
 
 static func system_font(w: int = 900) -> Font:
+	var pf := pixel_font()
+	if pf != null:
+		return pf
 	if _system_font_cache.has(w):
 		return _system_font_cache[w]
 	var bold := w >= 600
@@ -900,3 +1029,130 @@ static func make_index_row(index: String, title: String, state := "") -> HBoxCon
 			s.add_theme_font_override("font", mono)
 		h.add_child(s)
 	return h
+
+## ---------------- Win95 / 参考图配色 ----------------
+## 主菜单按参考图复刻：浅灰面板、深蓝标题栏、深蓝选中条。
+## 这套只给主菜单和暂停菜单用，游戏内 HUD 仍走上面那套冷磷光色。
+## 主菜单那扇 Win95 窗口的配色。数据源在 w95_kit 的 THEMES，
+## 由 W95Kit.apply_theme 反过来写进这里（w95_kit preload 本文件，不能反向依赖）。
+static var W95_FACE := Color(0.753, 0.753, 0.753)
+static var W95_WHITE := Color(1.0, 1.0, 1.0)
+static var W95_MID_LIGHT := Color(0.871, 0.871, 0.871)
+static var W95_MID_DARK := Color(0.502, 0.502, 0.502)
+static var W95_BLACK := Color(0.0, 0.0, 0.0)
+static var W95_TITLE_A := Color(0.0, 0.0, 0.502)
+static var W95_TITLE_B := Color(0.063, 0.239, 0.565)
+static var W95_SEL := Color(0.0, 0.0, 0.502)
+## 选中项上的文字色。不能复用 W95_WHITE：暗色/单色主题里 WHITE 是"凹陷底色"，
+## 拿它当悬停文字会糊在选中条上看不见。
+static var W95_HILITE := Color(1.0, 1.0, 1.0)
+
+static func set_w95_palette(face: Color, white: Color, mid_light: Color,
+		mid_dark: Color, ink: Color, title_a: Color, sel: Color, hilite: Color) -> void:
+	W95_FACE = face
+	W95_WHITE = white
+	W95_MID_LIGHT = mid_light
+	W95_MID_DARK = mid_dark
+	W95_BLACK = ink
+	W95_TITLE_A = title_a
+	W95_TITLE_B = title_a.lightened(0.18)
+	W95_SEL = sel
+	W95_HILITE = hilite
+
+## Win95 菜单项：无边框，悬停或获得焦点时深蓝底白字，左侧露一个 ▶。
+## 文本前缀在两个状态间切换，宽字符会让文字跳一点——Win95 原版也这样。
+static func w95_menu_item(text: String, cb: Callable, w := 300) -> Button:
+	var b := Button.new()
+	b.text = "   " + text
+	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	b.custom_minimum_size = Vector2(w, 24)
+	b.focus_mode = Control.FOCUS_ALL
+	var f := display_font(400)
+	if f != null:
+		b.add_theme_font_override("font", f)
+	b.add_theme_font_size_override("font_size", 12)
+	b.add_theme_color_override("font_color", W95_BLACK)
+	b.add_theme_color_override("font_hover_color", W95_HILITE)
+	b.add_theme_color_override("font_focus_color", W95_HILITE)
+	b.add_theme_color_override("font_pressed_color", W95_HILITE)
+	b.add_theme_color_override("font_hover_pressed_color", W95_HILITE)
+	var flat := StyleBoxEmpty.new()
+	var sel := StyleBoxFlat.new()
+	sel.bg_color = W95_SEL
+	sel.content_margin_left = 4.0
+	sel.content_margin_right = 4.0
+	b.add_theme_stylebox_override("normal", flat)
+	b.add_theme_stylebox_override("disabled", flat)
+	b.add_theme_stylebox_override("hover", sel)
+	b.add_theme_stylebox_override("pressed", sel)
+	b.add_theme_stylebox_override("focus", sel)
+	b.mouse_entered.connect(func(): b.text = "▶ " + text)
+	b.mouse_exited.connect(func(): b.text = "   " + text)
+	b.focus_entered.connect(func(): b.text = "▶ " + text)
+	b.focus_exited.connect(func(): b.text = "   " + text)
+	b.pressed.connect(cb)
+	return b
+
+## Win95 标题栏的关闭叉：程序化生成的 px×px 像素图标（透明底，1px 对角十字）。
+## 不走字体字形：像素字体缺 × 时会回退到系统符号字体，字形尺寸不受控，
+## 12px 字号也能画到 16px 按钮之外。
+static func w95_cross_tex(px := 9, col := W95_BLACK) -> ImageTexture:
+	var img := Image.create(px, px, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0, 0, 0, 0))
+	for i in range(px):
+		img.set_pixel(i, i, col)
+		img.set_pixel(px - 1 - i, i, col)
+	return ImageTexture.create_from_image(img)
+
+## Win95 小方块按钮（标题栏的 X、对话框的确定/取消）。
+## text == "×" 时清空文字，改用 w95_cross_tex() 的像素叉。
+static func w95_square_btn(text: String, cb: Callable, side := 16) -> Button:
+	var is_cross := text == "×"
+	var b := Button.new()
+	b.text = "" if is_cross else text
+	b.custom_minimum_size = Vector2(side, side)
+	b.focus_mode = Control.FOCUS_NONE
+	var f := display_font(400)
+	if f != null:
+		b.add_theme_font_override("font", f)
+	b.add_theme_font_size_override("font_size", 12)
+	b.add_theme_color_override("font_color", W95_BLACK)
+	b.add_theme_color_override("font_hover_color", W95_BLACK)
+	b.add_theme_color_override("font_pressed_color", W95_BLACK)
+	for st in ["normal", "hover", "pressed"]:
+		# _btn_box 的 20px 左右边距是给宽按钮留的，方块按钮必须清零，
+		# 否则最小宽度会被撑到 49px，叉就顶出 16px 的边框。
+		var sb := _btn_box(W95_FACE, W95_BLACK, 1, st == "pressed")
+		sb.content_margin_left = 0
+		sb.content_margin_right = 0
+		sb.content_margin_top = 0
+		sb.content_margin_bottom = 0
+		b.add_theme_stylebox_override(st, sb)
+	if is_cross:
+		b.icon = w95_cross_tex()
+		b.expand_icon = false
+		b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		# 画布按 1.25 倍拉伸时线性过滤会把 1px 线糊成 2px，像素叉用最近邻。
+		b.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	b.pressed.connect(cb)
+	return b
+
+## Win95 按钮：浅灰底、深灰边、黑字。按下时反过来。
+static func w95_button(text: String, cb: Callable, w := 120, h := 26) -> Button:
+	var b := Button.new()
+	b.text = text
+	b.custom_minimum_size = Vector2(w, h)
+	var f := display_font(400)
+	if f != null:
+		b.add_theme_font_override("font", f)
+	b.add_theme_font_size_override("font_size", 12)
+	b.add_theme_color_override("font_color", W95_BLACK)
+	b.add_theme_color_override("font_hover_color", W95_BLACK)
+	b.add_theme_color_override("font_pressed_color", W95_BLACK)
+	b.add_theme_color_override("font_focus_color", W95_BLACK)
+	b.add_theme_stylebox_override("normal", _btn_box(W95_FACE, W95_MID_DARK, 1, false))
+	b.add_theme_stylebox_override("hover", _btn_box(W95_MID_LIGHT, W95_MID_DARK, 1, false))
+	b.add_theme_stylebox_override("pressed", _btn_box(W95_MID_LIGHT, W95_BLACK, 1, true))
+	b.add_theme_stylebox_override("focus", _btn_box(W95_FACE, W95_MID_DARK, 1, false))
+	b.pressed.connect(cb)
+	return b

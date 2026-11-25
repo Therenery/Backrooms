@@ -1,7 +1,16 @@
 # UI 图标清单与署名
 
-本目录两组图标来源不同，许可也不同。**game_icons/ 是 CC BY 3.0，必须署名**；
-ui/ 是 Kenney 的 CC0，不强制署名。
+本目录三组图标来源不同，许可也不同。**game_icons/ 是 CC BY 3.0，必须署名**；
+ui/ 是 Kenney 的 CC0，不强制署名；realistic/ 是本项目自己渲染的，无第三方授权要求。
+
+## realistic/ —— 本项目渲染的写实物品图标
+
+- 来源：`tools/render_item_icons.gd` 用 Godot 4.7 离线渲染的程序化 3D 模型
+- 许可：随本项目管理，无第三方素材
+- 规格：512×512 渲染、MSAA 4x，降采样到 256×256，透明底
+- 用途：物品栏、快捷栏、拖放预览；全彩，不再按物品色 modulate
+- 重新生成（Windows 侧 Godot，不能用 headless）：
+  `Godot_v4.7.2-stable_mono_win64_console.exe --path <项目> --script res://tools/render_item_icons.gd`
 
 ## game_icons/ —— game-icons.net
 

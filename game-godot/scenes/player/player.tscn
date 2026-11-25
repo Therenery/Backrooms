@@ -35,7 +35,7 @@ spot_angle = 38.0
 spot_angle_attenuation = 1.4
 
 [node name="ItemMount" type="Node3D" parent="Head/Camera" unique_id=1055761155]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.32, -0.28, -0.5)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.30, -0.18, -0.40)
 
 [node name="HandLight" type="OmniLight3D" parent="Head" unique_id=1855482023]
 light_color = Color(1, 0.8, 0.55, 1)

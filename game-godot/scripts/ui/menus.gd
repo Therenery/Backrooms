@@ -65,6 +65,14 @@ func _make_vhs() -> void:
 		return
 	vhs = VhsOverlay.new()
 	vhs.name = "VhsOverlay"
+	# 参考图的主菜单带扫描线和色差。游戏内 HUD 那份仍然关着——
+	# 用户要求过游戏画面要清晰，低保真只留在菜单这一层。
+	vhs.enabled = true
+	vhs.show_rec = true
+	vhs.show_meta = true
+	vhs.show_footer = false
+	vhs.show_roll = false
+	vhs.scanline_alpha = 0.10
 	root.add_child(vhs)
 	root.move_child(vhs, root.get_child_count() - 1)
 	_vhs_state("menu")
@@ -151,6 +159,11 @@ func _bind_scene() -> void:
 	for c in [dim, root, pause_panel]:
 		if c != null:
 			(c as Control).set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	# 满屏的 Root 只是菜单面板的容器，自己不能吃鼠标：它在 layer 100，
+	# 只要 STOP 就会把下面所有界面（背包 95、聊天 96、电脑 98）的点击和
+	# tooltip 全挡掉。IGNORE 只影响 Root 自己，里面的按钮照常能点。
+	if root != null:
+		root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	# 按钮逻辑在场景里是**节点**，所以回调要在这里接回去。
 	# （放在 _build_pause() 里接不行：场景路径不会执行那个函数，
 	#  结果就是按钮看得见、按下去没反应。）
@@ -185,7 +198,50 @@ func _bind_scene() -> void:
 		if pf != null:
 			pt.add_theme_font_override("font", pf)
 			pt.add_theme_font_size_override("font_size", 46)
-	_add_card(pause_panel, 366.0, 252.0, "Card")
+	# 暂停面板：Win95 窗口替代原来的磨砂卡
+	var pwin := W95Panel.new()
+	pwin.name = "Card"
+	pwin.set_anchors_preset(Control.PRESET_CENTER)
+	pwin.position = Vector2(-366.0, -252.0)
+	pwin.size = Vector2(732.0, 504.0)
+	pause_panel.add_child(pwin)
+	# 插到 Bg 之后、内容之前，否则浅灰底会盖住标题和按键表
+	pause_panel.move_child(pwin, 1)
+
+	var pbar := ColorRect.new()
+	pbar.name = "TitleBar"
+	pbar.color = MenuStyle.W95_TITLE_A
+	pbar.position = Vector2(3.0, 3.0)
+	pbar.size = Vector2(726.0, 20.0)
+	pwin.add_child(pbar)
+
+	var pttl := Label.new()
+	pttl.name = "WinTitle"
+	pttl.text = L.t("pause_title")
+	pttl.add_theme_font_size_override("font_size", 12)
+	pttl.add_theme_color_override("font_color", MenuStyle.W95_WHITE)
+	var ptf := MenuStyle.display_font(400)
+	if ptf != null:
+		pttl.add_theme_font_override("font", ptf)
+	pttl.position = Vector2(7.0, 5.0)
+	pttl.size = Vector2(600.0, 16.0)
+	pwin.add_child(pttl)
+
+	# 场景里烘焙的文字是浅色（暗色玻璃卡那套），放到浅灰面板上要改成黑字。
+	# 只改说明文字，不碰按键帽：帽底是深色，黑字会看不见。
+	var pbox := pause_panel.get_node_or_null("Box")
+	if pbox != null:
+		for nm in ["Eyebrow", "Title", "SeedLbl"]:
+			var l0 := pbox.get_node_or_null(nm)
+			if l0 is Label:
+				(l0 as Label).add_theme_color_override("font_color", MenuStyle.W95_BLACK)
+		var keys0 := pbox.get_node_or_null("Keys")
+		if keys0 != null:
+			for col in keys0.get_children():
+				for row in col.get_children():
+					var tx := row.get_node_or_null("Text")
+					if tx is Label:
+						(tx as Label).add_theme_color_override("font_color", MenuStyle.W95_BLACK)
 	_add_pause_close()
 
 func _icon_btn(b: Node, key: String, px := 16) -> void:
@@ -204,16 +260,20 @@ func _add_pause_close() -> void:
 	b.size = Vector2(30, 30)
 	b.tooltip_text = L.t("close")
 	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	Icons.apply_button_icon(b, "cross", 16, MenuStyle.GOLD_DIM)
+	# 与主菜单同一个 9px 像素叉：标题栏是深蓝，叉用白色。
+	b.icon = MenuStyle.w95_cross_tex(9, MenuStyle.W95_WHITE)
+	b.expand_icon = false
+	b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	b.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	b.pressed.connect(func(): get_tree().call_group("game", "resume"))
 	pause_panel.add_child(b)
 	# 注意：Control.position 是相对父节点左上角的绝对坐标，设了锚点也会被反算，
 	# 所以这里用 anchors + offsets 定位（锚在屏幕中心，再往右上偏）。
 	b.set_anchors_preset(Control.PRESET_CENTER)
-	b.offset_left = 298
-	b.offset_top = -206
-	b.offset_right = 328
-	b.offset_bottom = -176
+	b.offset_left = 338
+	b.offset_top = -248
+	b.offset_right = 360
+	b.offset_bottom = -226
 
 func _connect_btn(b: Node, cb: Callable) -> void:
 	if b == null or not (b is Button):
@@ -235,6 +295,8 @@ func _build() -> void:
 	root = Control.new()
 	root.name = "Root"
 	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	# 同上：Root 只当容器，不参与命中测试，否则会挡住下层所有 UI。
+	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(root)
 	_build_pause()
 
@@ -325,203 +387,157 @@ func show_main_menu() -> void:
 	_clear(main_panel)
 	_vhs_state("menu")
 
-	# ---------- 背景：一条真的一定点透视走廊（3D，跑在 SubViewport 里）----------
-	# 鼠标一动相机就横移/俯仰：近处墙面位移大、远处几乎不动，纵深感来自透视本身；
-	# 灯是真的 OmniLight，所以"光和影跟着动"也是真的，没有叠动画。
-	# 冷启动优化：延后一帧再建。菜单文字先画出来，走廊在下一帧补上——
-	# 肉眼是"先见菜单再亮背景"，可操作性提前了一帧的构建时间（~几十 ms）。
+	# 背景：一条真的一定点透视走廊（3D，跑在 SubViewport 里）
 	if backdrop == null or not is_instance_valid(backdrop):
 		_make_backdrop.call_deferred()
 
-	var ml := clampf(float(get_viewport().get_visible_rect().size.x) * 0.058, 40.0, 130.0)
-	# 宽度不能写死。1028x738 这种窄窗口下（ml≈59.6）：
-	#   · 底栏 left 的右边缘 = ml + 780 = 839.6
-	#   · 遥测栏 tel 的左边缘 = W - ml - 300 = 668.4
-	# 两栏横向叠了 171px，而 KeyHint 是 VBox 的子节点、rect 铺满整列 780 宽，
-	# 它的 bounding box（y 644..676）就会和右下 EyeHint（y 661..676, x 668 起）
-	# 相交 —— 探针报的那 1 对文本重叠就是它。
-	# 同理标题盒 ml + 660 = 719.6 会顶到右上版本号的 608。
-	# 所以两处宽度都按"给邻居留一条 gutter"反算，1280 以上仍是原来的 660 / 780。
 	var vw := float(get_viewport().get_visible_rect().size.x)
 	var vh := float(get_viewport().get_visible_rect().size.y)
-	var title_w := maxf(240.0, minf(660.0, vw - ml - 440.0))   # 版本号 420 宽 + 20 的缝
-	var left_w := maxf(360.0, minf(780.0, vw - ml * 2.0 - 324.0))  # 遥测栏 300 宽 + 24 的缝
+	var ml := clampf(vw * 0.060, 40.0, 104.0)
+	var tf := MenuStyle.display_font(900)
 
-	# ---------- 冷色压光 ----------
-	# 走廊本身是暖黄墙纸，菜单文字压上去会发灰。先盖一层低饱和冷色，
-	# 把背景压到"监视器里的旧录像"那个色温，再让档案卡浮在上面。
-	var shade := ColorRect.new()
-	shade.name = "CoolShade"
-	shade.color = Color(0.030, 0.050, 0.055, 0.46)
-	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	main_panel.add_child(shade)
+	# ---------- 左上：标题（两行）+ 横线 + 副标题 ----------
+	# 参考图的比例：标题占屏高约 18%，横线在标题下方一小段，副标题紧随其后。
+	var title := Label.new()
+	title.name = "BigTitle"
+	# 参考图的标题是两行：把第一个空格换成换行，中英都一样。
+	var tt := L.t("game_title")
+	var sp := tt.find(" ")
+	if sp > 0:
+		tt = tt.substr(0, sp) + "\n" + tt.substr(sp + 1)
+	title.text = tt
+	title.add_theme_font_size_override("font_size", 60)
+	title.add_theme_color_override("font_color", MenuStyle.W95_WHITE)
+	title.add_theme_constant_override("line_spacing", -8)
+	if tf != null:
+		title.add_theme_font_override("font", tf)
+	title.position = Vector2(ml, 30.0)
+	title.size = Vector2(minf(vw * 0.64, 760.0), 190.0)
+	main_panel.add_child(title)
 
-	# ---------- 左上：标题 ----------
-	var title_box := VBoxContainer.new()
-	title_box.name = "TitleBox"
-	title_box.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
-	title_box.offset_left = ml
-	title_box.offset_right = ml + title_w
-	title_box.offset_top = 40.0
-	title_box.offset_bottom = 330.0
-	title_box.add_theme_constant_override("separation", 6)
-	main_panel.add_child(title_box)
-	var eyebrow := MenuStyle.make_eyebrow("NOCLIP PROTOCOL")
-	eyebrow.name = "Eyebrow"
-	title_box.add_child(eyebrow)
-	var title_base := 152
-	var big := MenuStyle.make_big_title(L.t("game_title"), title_base)
-	# BigTitle 的最小宽度是按字号现量的：vw<1280 时它会超过 title_w，
-	# 把 title_box 顶到右上版本号底下（探针实测 Eyebrow×Version 重叠 71.6x16 px）。
-	# 这里按“版本号左缘 - 8px 缝”反算可用宽度，超了就逐步降字号重建；
-	# 宽窗口（vw>=1280）可用宽度更大，循环不触发，观感不变。
-	var title_avail := (vw - 420.0) - ml - 8.0
-	while big.custom_minimum_size.x > title_avail and title_base > 88:
-		title_base -= 8
-		big.free()
-		big = MenuStyle.make_big_title(L.t("game_title"), title_base)
-	big.name = "BigTitle"
-	title_box.add_child(big)
-	# 副标题用接近纸白的中性色：暗金压在黄墙上对比太低，几乎看不见。
-	var sub := MenuStyle.make_body(L.t("game_sub"), 15, Color(0.74, 0.80, 0.76))
+	var rule := ColorRect.new()
+	rule.name = "TitleRule"
+	rule.color = MenuStyle.W95_WHITE
+	rule.position = Vector2(ml, 222.0)
+	rule.size = Vector2(minf(vw * 0.44, 580.0), 2.0)
+	main_panel.add_child(rule)
+
+	var sub := Label.new()
 	sub.name = "SubTitle"
-	title_box.add_child(sub)
-	# 标题卡按标题实际宽度撑开：字号会随窗口缩放，卡不能写死
-	var title_card_w := maxf(big.custom_minimum_size.x, 380.0) + 54.0
-	_menu_card("TitleCard", ml - 26.0, ml + title_card_w, 22.0, 358.0, title_box)
+	sub.text = L.t("game_sub")
+	sub.add_theme_font_size_override("font_size", 24)
+	sub.add_theme_color_override("font_color", MenuStyle.W95_WHITE)
+	if tf != null:
+		sub.add_theme_font_override("font", tf)
+	sub.position = Vector2(ml, 232.0)
+	sub.size = Vector2(minf(vw * 0.60, 700.0), 32.0)
+	main_panel.add_child(sub)
 
-	# ---------- 左下：主操作 ----------
-	var left := VBoxContainer.new()
-	left.name = "BottomLeft"
-	left.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
-	left.offset_left = ml
-	# 宽度见上面的 left_w：窄窗口下收到遥测栏左边，保证 KeyHint 的 rect
-	# 永远够不到 Telemetry 那一列（PrimaryRow 至少要 190+160+150+20=520，
-	# 1028 宽时可用 584.8，仍然放得下）。
-	left.offset_right = ml + left_w
-	left.offset_top = -248.0
-	left.offset_bottom = -62.0
-	left.alignment = BoxContainer.ALIGNMENT_END
-	left.add_theme_constant_override("separation", 10)
-	main_panel.add_child(left)
+	# ---------- 右上：PLAY ----------
+	var play := Button.new()
+	play.name = "PlayBtn"
+	play.text = L.t("menu_play") + "  ▶"
+	play.focus_mode = Control.FOCUS_NONE
+	play.alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	play.add_theme_font_size_override("font_size", 24)
+	play.add_theme_color_override("font_color", MenuStyle.W95_WHITE)
+	play.add_theme_color_override("font_hover_color", MenuStyle.W95_MID_LIGHT)
+	play.add_theme_color_override("font_pressed_color", MenuStyle.W95_MID_LIGHT)
+	if tf != null:
+		play.add_theme_font_override("font", tf)
+	for st in ["normal", "hover", "pressed", "focus"]:
+		play.add_theme_stylebox_override(st, StyleBoxEmpty.new())
+	play.pressed.connect(_show_new_game)
+	play.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	play.offset_left = -ml - 260.0
+	play.offset_right = -ml
+	play.offset_top = 34.0
+	play.offset_bottom = 70.0
+	main_panel.add_child(play)
 
-	var primary := HBoxContainer.new()
-	primary.name = "PrimaryRow"
-	primary.add_theme_constant_override("separation", 10)
-	left.add_child(primary)
-	var b1 := _btn(L.t("menu_single"), _show_new_game, 190)
-	b1.name = "SingleBtn"
-	b1.custom_minimum_size = Vector2(190, 54)
-	MenuStyle.apply_button(b1, true)
-	primary.add_child(b1)
-	# 继续游戏：直接接着最近那一局。多存档的选择在"单人游戏"里。
+	# ---------- 左侧：Win95 窗口 ----------
+	# 宽度 392 是 12px 网格的整数倍附近：368 的项宽 + 两侧 12 的边距。
+	var win := W95Panel.new()
+	win.name = "MainMenuWindow"
+	win.position = Vector2(ml, vh * 0.42)
+	win.size = Vector2(392.0, 200.0)
+	main_panel.add_child(win)
+
+	var bar := ColorRect.new()
+	bar.name = "TitleBar"
+	bar.color = MenuStyle.W95_TITLE_A
+	bar.position = Vector2(3.0, 3.0)
+	bar.size = Vector2(386.0, 20.0)
+	win.add_child(bar)
+
+	var ttl := Label.new()
+	ttl.text = "Main Menu"
+	ttl.add_theme_font_size_override("font_size", 12)
+	ttl.add_theme_color_override("font_color", MenuStyle.W95_WHITE)
+	if tf != null:
+		ttl.add_theme_font_override("font", tf)
+	ttl.position = Vector2(7.0, 5.0)
+	ttl.size = Vector2(300.0, 16.0)
+	win.add_child(ttl)
+
+	# 叉号用 ×（U+00D7）而不是 ✕（U+2715）：方舟像素字体没有后者的字形，
+	# 回退到 NotoSansSymbols 之后字形比按钮还大，会顶出边框。
+	var xb := MenuStyle.w95_square_btn("×", func(): get_tree().quit(), 16)
+	xb.position = Vector2(392.0 - 3.0 - 16.0, 4.0)
+	win.add_child(xb)
+
+	var list := VBoxContainer.new()
+	list.name = "Items"
+	list.position = Vector2(12.0, 30.0)
+	list.size = Vector2(368.0, 160.0)
+	list.add_theme_constant_override("separation", 2)
+	win.add_child(list)
+
 	var latest := Saves.latest_save()
+	var first: Button = null
 	if latest != "":
-		var cb := _btn(L.t("menu_continue"), func():
-			get_tree().call_group("game", "continue_save", latest), 160)
+		var cb := MenuStyle.w95_menu_item(L.t("menu_continue"), func():
+			get_tree().call_group("game", "continue_save", latest), 368)
 		cb.name = "ContinueBtn"
-		cb.custom_minimum_size = Vector2(160, 54)
-		MenuStyle.apply_button(cb)
-		primary.add_child(cb)
-	var b2 := _btn(L.t("menu_multi"), _show_multiplayer, 150)
-	b2.name = "MultiBtn"
-	b2.custom_minimum_size = Vector2(150, 54)
-	MenuStyle.apply_button(b2)
-	primary.add_child(b2)
-
-	var second := HBoxContainer.new()
-	second.name = "SecondaryRow"
-	second.add_theme_constant_override("separation", 10)
-	left.add_child(second)
-	var b3 := _btn(L.t("menu_settings"), func(): _show_settings_from("menu"), 110)
-	b3.name = "SettingsBtn"
-	b3.custom_minimum_size = Vector2(110, 34)
-	MenuStyle.apply_button(b3)
-	Icons.apply_button_icon(b3, "gear", 14)
-	second.add_child(b3)
-	# 鸣谢：CC-BY 素材必须在游戏内可见署名
-	var bc := _btn(L.t("menu_credits"), _show_credits, 110, "information")
+		list.add_child(cb)
+		first = cb
+	var bn := MenuStyle.w95_menu_item(L.t("menu_single"), _show_new_game, 368)
+	bn.name = "SingleBtn"
+	list.add_child(bn)
+	if first == null:
+		first = bn
+	var bm := MenuStyle.w95_menu_item(L.t("menu_multi"), _show_multiplayer, 368)
+	bm.name = "MultiBtn"
+	list.add_child(bm)
+	var bs := MenuStyle.w95_menu_item(L.t("menu_settings"), func(): _show_settings_from("menu"), 368)
+	bs.name = "SettingsBtn"
+	list.add_child(bs)
+	var bc := MenuStyle.w95_menu_item(L.t("menu_credits"), _show_credits, 368)
 	bc.name = "CreditsBtn"
-	bc.custom_minimum_size = Vector2(110, 34)
-	MenuStyle.apply_button(bc)
-	second.add_child(bc)
-	var b4 := _btn(L.t("menu_quit"), func(): get_tree().quit(), 100)
-	b4.name = "QuitBtn"
-	b4.custom_minimum_size = Vector2(100, 34)
-	MenuStyle.apply_button(b4)
-	second.add_child(b4)
+	list.add_child(bc)
+	var bq := MenuStyle.w95_menu_item(L.t("menu_quit"), func(): get_tree().quit(), 368)
+	bq.name = "QuitBtn"
+	list.add_child(bq)
 
-	var hint_text := "WASD %s · SHIFT %s · SPACE %s\nT %s · E %s · TAB %s" % [
-		L.t("key_move"), L.t("key_sprint"), L.t("key_jump"),
-		L.t("key_torch"), L.t("key_interact"), L.t("key_inventory")]
-	var hint := MenuStyle.make_body(hint_text, 11, Color(0.54, 0.61, 0.57))
-	hint.name = "KeyHint"
-	left.add_child(hint)
-	# 操作区单独一张卡：按钮、按键说明贴在同一块底板上，和标题区分开
-	_menu_card("ActionsCard", ml - 26.0, ml + 596.0, vh - 300.0, vh - 26.0, left)
+	# 窗口高度按实际项数收：VBox 的最小尺寸是引擎算的，比手数 24 更准
+	var lh := list.get_combined_minimum_size().y
+	list.size = Vector2(368.0, lh)
+	win.size = Vector2(392.0, 30.0 + lh + 10.0)
+	bar.size = Vector2(386.0, 20.0)
 
-	# ---------- 右下：读数（网页原型那种细条比例尺）----------
-	var tel := VBoxContainer.new()
-	tel.name = "Telemetry"
-	tel.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
-	tel.offset_left = -ml - 300.0
-	tel.offset_right = -ml
-	tel.offset_top = -248.0
-	tel.offset_bottom = -62.0
-	tel.alignment = BoxContainer.ALIGNMENT_END
-	tel.add_theme_constant_override("separation", 11)
-	main_panel.add_child(tel)
-	var tel_rule := ColorRect.new()
-	tel_rule.color = Color(0.30, 0.37, 0.34, 0.55)
-	tel_rule.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
-	tel_rule.offset_left = -ml - 314.0
-	tel_rule.offset_right = -ml - 313.0
-	tel_rule.offset_top = -246.0
-	tel_rule.offset_bottom = -70.0
-	main_panel.add_child(tel_rule)
-	tel.add_child(MenuStyle.make_stat_bar("hum", "60.0 Hz", 0.62))
-	tel.add_child(MenuStyle.make_stat_bar("soft walls", "6", 0.75))
-	tel.add_child(MenuStyle.make_stat_bar("lamps lit", "7/9", 0.78))
-	tel.add_child(MenuStyle.make_stat_bar("depth", "L0 — L3", 0.45))
-	var eye := MenuStyle.make_body(L.t("menu_eye_hint"), 10, Color(0.47, 0.54, 0.50))
-	eye.name = "EyeHint"
-	tel.add_child(eye)
-
-	# ---------- 底部：层级跑马灯 ----------
-	var strip_names: Array = []
-	for lid in ["L0", "L1", "L2", "L3", "L4", "L5", "L6"]:
-		var d: Dictionary = Levels.get_def(lid) if Levels != null else {}
-		if d.is_empty():
-			continue
-		strip_names.append("LEVEL %s  %s" % [str(d.get("num", "")), str(d.get("title_zh" if L.current == "zh" else "title_en", lid))])
-	if not strip_names.is_empty():
-		var mq := MenuStyle.make_marquee(strip_names)
-		mq.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
-		mq.offset_left = 150.0
-		mq.offset_right = -150.0
-		mq.offset_top = -30.0
-		mq.offset_bottom = -8.0
-		main_panel.add_child(mq)
-		var mq_rule := ColorRect.new()
-		mq_rule.color = Color(0.26, 0.32, 0.29, 0.55)
-		mq_rule.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
-		mq_rule.offset_left = 150.0
-		mq_rule.offset_right = -150.0
-		mq_rule.offset_top = -31.0
-		mq_rule.offset_bottom = -30.0
-		main_panel.add_child(mq_rule)
-		MenuStyle.start_marquee(mq)
-
-	# ---------- 右上：版本号 ----------
-	var ver := MenuStyle.make_eyebrow("WIKIDOT ENGLISH CANON  ·  GODOT 4")
+	# ---------- 左下：版本 ----------
+	var ver := Label.new()
 	ver.name = "Version"
-	ver.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	ver.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
-	ver.offset_left = -420.0
-	ver.offset_top = 40.0
-	ver.offset_right = -ml
-	ver.offset_bottom = 60.0
+	ver.text = "The Backrooms v0.1.0\n© 1996-2026 Dreamscape Interactive"
+	ver.add_theme_font_size_override("font_size", 12)
+	ver.add_theme_color_override("font_color", MenuStyle.W95_WHITE)
+	if tf != null:
+		ver.add_theme_font_override("font", tf)
+	ver.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+	ver.offset_left = ml
+	ver.offset_right = ml + 520.0
+	ver.offset_top = -54.0
+	ver.offset_bottom = -16.0
 	main_panel.add_child(ver)
 
 	main_panel.visible = true
@@ -530,6 +546,9 @@ func show_main_menu() -> void:
 	death_panel.visible = false
 	if credits_panel != null and is_instance_valid(credits_panel):
 		credits_panel.visible = false
+
+	if first != null:
+		first.grab_focus()
 
 func _show_new_game() -> void:
 	main_panel.visible = false
@@ -568,6 +587,18 @@ func _show_new_game() -> void:
 
 	var seed_edit := _line(L.t("seed_label"), "")
 	box.add_child(seed_edit)
+
+	# 开局背包：类比 Minecraft 的奖励箱。只在新世界发放，读档不补。
+	var kit := CheckBox.new()
+	kit.name = "StarterKit"
+	kit.text = L.t("starter_kit")
+	kit.button_pressed = Settings.starter_kit
+	MenuStyle.apply_check(kit)
+	kit.toggled.connect(func(on: bool):
+		Settings.starter_kit = on
+		Settings.save_cfg())
+	box.add_child(kit)
+	box.add_child(_small(L.t("starter_kit_desc")))
 
 	var start := _btn(L.t("start") + "  →", func():
 		var sd := seed_edit.text.hash() if seed_edit.text != "" else randi()
@@ -709,7 +740,33 @@ func _build_pause() -> void:
 	bg.color = Color(0, 0, 0, 0.62)
 	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
 	pause_panel.add_child(bg)
-	_add_card(pause_panel, 366.0, 252.0, "Card")
+	# Win95 窗口替代原来的磨砂卡：浅灰面板 + 深蓝标题栏
+	var win := W95Panel.new()
+	win.name = "Card"
+	win.set_anchors_preset(Control.PRESET_CENTER)
+	win.position = Vector2(-366.0, -252.0)
+	win.size = Vector2(732.0, 504.0)
+	pause_panel.add_child(win)
+
+	var wbar := ColorRect.new()
+	wbar.name = "TitleBar"
+	wbar.color = MenuStyle.W95_TITLE_A
+	wbar.position = Vector2(3.0, 3.0)
+	wbar.size = Vector2(726.0, 20.0)
+	win.add_child(wbar)
+
+	var wttl := Label.new()
+	wttl.name = "WinTitle"
+	wttl.text = L.t("pause_title")
+	wttl.add_theme_font_size_override("font_size", 12)
+	wttl.add_theme_color_override("font_color", MenuStyle.W95_WHITE)
+	var wtf := MenuStyle.display_font(400)
+	if wtf != null:
+		wttl.add_theme_font_override("font", wtf)
+	wttl.position = Vector2(7.0, 5.0)
+	wttl.size = Vector2(600.0, 16.0)
+	win.add_child(wttl)
+
 	var box := VBoxContainer.new()
 	box.name = "Box"
 	box.set_anchors_preset(Control.PRESET_CENTER)
@@ -722,11 +779,13 @@ func _build_pause() -> void:
 	# --- 眉标：小号大写、字距拉开（参考图的 "PAUSED · 暂停"）---
 	var eyebrow := MenuStyle.make_eyebrow(L.t("pause_eyebrow") + "  ·  " + L.t("pause_title"))
 	eyebrow.name = "Eyebrow"
+	eyebrow.add_theme_color_override("font_color", MenuStyle.W95_BLACK)
 	box.add_child(eyebrow)
 
 	# --- 大标题：暖金大号（参考图的 BACKROOMS）---
-	var t := MenuStyle.make_big_title(L.t("game_title"), 96)
+	var t := MenuStyle.make_big_title(L.t("game_title"), 48)
 	t.name = "Title"
+	t.add_theme_color_override("font_color", MenuStyle.W95_BLACK)
 	box.add_child(t)
 
 	# --- 三栏按键表 ---
@@ -738,7 +797,7 @@ func _build_pause() -> void:
 	var cols := [
 		[["WASD", "key_move"], ["MOUSE", "key_mouse"], ["SHIFT", "key_sprint"]],
 		[["C", "key_crouch"], ["SPACE", "key_jump"], [L.t("menu_key_interact"), "key_interact"]],
-		[["T", "key_torch"], ["TAB", "key_inventory"], [L.t("menu_key_hotbar"), "key_hotbar"]],
+		[["Z", "key_torch"], [Settings.bind_text("inventory"), "key_inventory"], [L.t("menu_key_hotbar"), "key_hotbar"]],
 	]
 	var ci := 0
 	for col in cols:
@@ -770,21 +829,21 @@ func _build_pause() -> void:
 
 	# 注意：回调必须写成**常量 lambda**（只捕获 self），这样场景烘焙时
 	# 才能把信号连接序列化进 .tscn。如果捕获了局部变量，连接会丢。
-	var b1 := _btn(L.t("pause_resume"), func(): get_tree().call_group("game", "resume"), 150)
+	var b1 := MenuStyle.w95_button(L.t("pause_resume"), func(): get_tree().call_group("game", "resume"), 150)
 	b1.name = "ResumeBtn"
 	MenuStyle.apply_button(b1, true)
 	Icons.apply_button_icon(b1, "checkmark", 16)
 	btns.add_child(b1)
-	var b2 := _btn(L.t("menu_settings"), func(): _show_settings_from("pause"), 110)
+	var b2 := MenuStyle.w95_button(L.t("menu_settings"), func(): _show_settings_from("pause"), 110)
 	b2.name = "SettingsBtn"
 	MenuStyle.apply_button(b2)
 	Icons.apply_button_icon(b2, "gear", 16)
 	btns.add_child(b2)
-	var b3 := _btn(L.t("mp_open_lan"), _show_open_lan, 110)
+	var b3 := MenuStyle.w95_button(L.t("mp_open_lan"), _show_open_lan, 110)
 	b3.name = "LanBtn"
 	MenuStyle.apply_button(b3)
 	btns.add_child(b3)
-	var b4 := _btn(L.t("pause_save_quit"), func(): get_tree().call_group("game", "quit_to_menu", true), 200)
+	var b4 := MenuStyle.w95_button(L.t("pause_save_quit"), func(): get_tree().call_group("game", "quit_to_menu", true), 200)
 	b4.name = "QuitBtn"
 	MenuStyle.apply_button(b4)
 	Icons.apply_button_icon(b4, "save", 16)
@@ -826,7 +885,7 @@ func _refresh_pause_texts() -> void:
 	var cols := [
 		[["WASD", "key_move"], ["MOUSE", "key_mouse"], ["SHIFT", "key_sprint"]],
 		[["C", "key_crouch"], ["SPACE", "key_jump"], [L.t("menu_key_interact"), "key_interact"]],
-		[["T", "key_torch"], ["TAB", "key_inventory"], [L.t("menu_key_hotbar"), "key_hotbar"]],
+		[["Z", "key_torch"], [Settings.bind_text("inventory"), "key_inventory"], [L.t("menu_key_hotbar"), "key_hotbar"]],
 	]
 	for ci in range(cols.size()):
 		var col: Array = cols[ci]

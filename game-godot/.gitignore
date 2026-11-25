@@ -19,3 +19,7 @@ build/
 # Godot 4.4+ 自动生成的脚本 UID。本工程的 .tscn 都用 path= 引用，
 # 不依赖 UID，重新导入会重建，所以不入库。
 *.uid
+
+# 临时截图/冒烟脚本，不入库
+tools/_smoke_*.gd
+scenes/_smoke_*.tscn

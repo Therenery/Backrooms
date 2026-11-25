@@ -109,6 +109,11 @@ func _demote(r: Dictionary, g: Vector3) -> void:
 	var n = r["node"]
 	if n == null or not is_instance_valid(n):
 		return
+	# 被玩家碰倒过、被风吹动过的都不降回 MultiMesh：批量实例里存的是原来
+	# 站着的姿态和位置，塞回去等于让倒下的瓶子自己站起来、被吹走的纸团自己飞回去。
+	# 留在世界里当普通掉落物就行。
+	if bool(n.get("knocked")) or bool(n.get("moved")):
+		return
 	if int(n.count) != 1 or n.global_position.distance_to(g) > DEMOTE_SLACK:
 		return
 	n.queue_free()

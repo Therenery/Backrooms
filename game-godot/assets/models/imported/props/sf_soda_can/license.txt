@@ -1,0 +1,11 @@
+Model Information:
+* title:	Generic Beverage Can
+* source:	https://sketchfab.com/3d-models/generic-beverage-can-3d0c9c38f10b4e739db811893dbac786
+* author:	Kuimi3d.com (https://sketchfab.com/kuimi3d)
+
+Model License:
+* license type:	CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)
+* requirements:	Author must be credited. Commercial use is allowed.
+
+If you use this 3D model in your project be sure to copy paste this credit wherever you share it:
+This work is based on "Generic Beverage Can" (https://sketchfab.com/3d-models/generic-beverage-can-3d0c9c38f10b4e739db811893dbac786) by Kuimi3d.com (https://sketchfab.com/kuimi3d) licensed under CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)

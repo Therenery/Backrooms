@@ -34,6 +34,17 @@ const BREATH_MAX := 1800.0
 ## 快捷栏格数（HUD 底部 9 格）。扁平物品数组的前 INV_HOT 格就是快捷栏。
 const INV_HOT := 9
 
+## 空身负重（kg）。身上的衣服、口袋里的零碎不算，超过这个数才开始变慢。
+## 8kg 大约是十瓶水，或者一个灭火器加几件杂物——轻装探索不该有任何惩罚。
+const FREE_MASS := 8.0
+## 超重减速：每多 1kg 掉 2% 速度，最低压到 ×0.55。
+## 20kg 掉到 0.76，30kg 掉到 0.56，再往上就到底了。
+const MASS_SLOW := 0.020
+const MASS_SLOW_MIN := 0.55
+## 超重耐力惩罚：每公斤额外多烧 0.22/s。跑起来 14/s 是基准，
+## 背 40kg 时接近 23/s，满条体力只能冲刺 4 秒半。
+const MASS_STAMINA := 0.22
+
 ## 穿戴槽位固定顺序；get_inventory() 按这个顺序拼扁平数组。
 const SLOT_ORDER := [
 	"hand_l", "hand_r",
@@ -61,6 +72,10 @@ var dead := false
 var yaw := 0.0
 var pitch := 0.0
 var crouched := false
+## 躲藏：正缩在哪个柜子里。非空时移动锁死、实体感知不到（见 entity._nearest_player）。
+var hidden_in: Node3D = null
+var _hide_return := Vector3.ZERO
+var _hide_yaw := 0.0
 var speed2d := 0.0
 var punch_cd := 0.0
 var light_charge := 0.0      # 手持光源剩余时间（打火机/荧光棒）
@@ -178,7 +193,7 @@ func _build_nodes() -> void:
 
 	var im := Node3D.new()
 	im.name = "ItemMount"
-	im.position = Vector3(0.32, -0.28, -0.5)
+	im.position = Vector3(0.34, -0.30, -0.50)
 	cm.add_child(im)
 
 	var hl := OmniLight3D.new()
@@ -212,8 +227,16 @@ func slot_capacity(slot: String) -> int:
 	return 1 if slot in FIXED_SLOTS else 0
 
 ## 往槽位里装容器（双肩包/挎包/腰包/拉杆箱）。槽位类型不匹配或已占用则失败。
-func equip_container(slot: String, id: String) -> bool:
+## carry_items：从手里这件容器物品里带过来的内容物。卸下时装进 meta，
+## 重新背上时原样放回格子——东西不会因为摘包掉一地。
+func equip_container(slot: String, id: String, carry_items: Array = []) -> bool:
 	var ok := _equip_container_raw(slot, id)
+	if ok and not carry_items.is_empty():
+		var cells: Array = inv[slot].get("items", [])
+		for i in range(mini(carry_items.size(), cells.size())):
+			var it = carry_items[i]
+			if it is Dictionary and not (it as Dictionary).is_empty():
+				cells[i] = it
 	if ok:
 		inv_updated()
 	return ok
@@ -311,6 +334,10 @@ func give(id: String, n := 1, meta := {}) -> int:
 
 func _give_impl(id: String, n := 1, meta := {}) -> int:
 	# 返回放不进去的数量
+	# 搬不动的直接拒收：沙发、冰箱这类东西捡起来会跟着人飘，比捡不到还怪。
+	if ItemVisual.grip_for_hand(id, 0, _packed_mass(meta)) == ItemVisual.Grip.NONE:
+		Game.msg(L.t("too_heavy"), Color(1, 0.8, 0.6))
+		return n
 	var stack := Items.stack_of(id)
 	# 1) 先和已有同类堆叠（所有槽位，包括容器里的）
 	for slot in SLOT_ORDER:
@@ -509,9 +536,28 @@ func _unhandled_input(event: InputEvent) -> void:
 		if not event.pressed:
 			if event.button_index == MOUSE_BUTTON_RIGHT:
 				_sweeping = false
+			var inter_up: PackedInt32Array = Settings.binds.get("interact", PackedInt32Array([MOUSE_BUTTON_RIGHT]))
+			if _charging and event.button_index in inter_up:
+				_finish_charge()
 			return
 		if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
+			# 窗口刚获得焦点时鼠标还没被捕获。捕获它，并继续处理这次点击——
+			# 原来这里直接 return，玩家要点两下才能互动，第一下像是没反应。
 			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+		# 互动键（默认右键）：瞄到可交互目标就互动；没瞄到东西不立刻动作，
+		# 手里是投掷物时进入蓄力，按住再松开才扔。
+		var inter: PackedInt32Array = Settings.binds.get("interact", PackedInt32Array([MOUSE_BUTTON_RIGHT]))
+		if event.button_index in inter:
+			var t = interact_target(true)
+			if t != null and t.has_method("interact"):
+				t.interact(self)
+				# 从地上东西起手的这一下之后按住不放，就接着扫脚边一圈——
+				# 地上撒着上百件零碎，一件一件瞄太累了。
+				if t.is_in_group("pickups"):
+					_sweeping = true
+					_sweep_cd = SWEEP_INTERVAL
+				return
+			_start_charge()
 			return
 		if event.button_index == MOUSE_BUTTON_WHEEL_UP:
 			hot = (hot + INV_HOT - 1) % INV_HOT
@@ -521,17 +567,6 @@ func _unhandled_input(event: InputEvent) -> void:
 			inv_updated()
 		elif event.button_index == MOUSE_BUTTON_LEFT:
 			use_held(false)
-		elif event.button_index == MOUSE_BUTTON_RIGHT:
-			# 右键优先拾取瞄着的地上物品；没瞄到东西才是"投掷手持物"。
-			# 从地上东西起手的这一下之后按住不放，就接着扫脚边一圈——
-			# 地上撒着上百件零碎，一件一件瞄太累了。
-			var t = interact_target(true)
-			if t != null and t.is_in_group("pickups") and t.has_method("interact"):
-				t.interact(self)
-				_sweeping = true
-				_sweep_cd = SWEEP_INTERVAL
-			else:
-				use_held(true)
 	# 数字键
 	for i in range(INV_HOT):
 		if event is InputEventKey and event.pressed and not event.echo:
@@ -541,16 +576,18 @@ func _unhandled_input(event: InputEvent) -> void:
 
 func _process(delta: float) -> void:
 	punch_cd = maxf(0.0, punch_cd - delta)
+	_sleep_cd = maxf(0.0, _sleep_cd - delta)
 	# 准星线框：跟着目标呼吸；锁界面/死亡时立刻收掉，免得留在画面里
 	_hl_phase += delta
 	_hl_tick -= delta
 	if _it_hl != null and _it_hl.visible:
-		if ui_locked or dead or _it_hl_target == null or not is_instance_valid(_it_hl_target):
+		if ui_locked or dead or not Settings.item_highlight \
+				or _it_hl_target == null or not is_instance_valid(_it_hl_target):
 			_it_hl.visible = false
 		elif _it_hl_mat != null:
 			_it_hl_mat.albedo_color.a = 0.55 + 0.22 * sin(_hl_phase * 5.0)
 			if _hl_tick <= 0.0:
-				_hl_tick = 0.1
+				_hl_tick = 0.05
 				_update_hl_box()
 	if _sweeping:
 		_sweep_cd -= delta
@@ -559,6 +596,17 @@ func _process(delta: float) -> void:
 			# 脚边扫干净了就别一直扫，等下一次按键
 			if _sweep_pickups() <= 0:
 				_sweeping = false
+	# 蓄力：界面打开、死亡或换了手持物就取消，避免松开时扔错东西
+	if _charging:
+		if dead or ui_locked or Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
+			_charging = false
+		else:
+			var s := current_slot()
+			if s.is_empty() or str(s["id"]) != _charge_item:
+				_charging = false
+			else:
+				_charge_t = minf(_charge_t + delta, CHARGE_MAX)
+	_animate_held(delta)
 	var no_flash_here := _no_flash_here()
 	# L6 等"光源失效"层：不把任何手持光源算作亮着，HUD 也不显示手电图标。
 	set_meta("flash_on", not no_flash_here and ((flash and flash.visible) or light_charge > 0.0 or phone_light))
@@ -589,7 +637,22 @@ func _process(delta: float) -> void:
 				pass
 			else:
 				flash.visible = not flash.visible
-		if Input.is_action_just_pressed("use_item"):
+		# F 在左右手之间来回切。使用物品已经绑在鼠标左键上，这里用 elif：
+		# 老配置里 use_item 还留着 F，两个动作会同时触发，切手优先。
+		# 对着可躲藏的柜子时，F 先当"躲进去/出来"——同一个键按上下文分流，
+		# 玩家不用再记一个键；旁边没有柜子时才轮到切手。
+		if Input.is_action_just_pressed("swap_hand"):
+			if not try_hide():
+				# 当前这只手已经要两只手抱的东西（灭火器、拉杆箱、消防斧），
+				# 切手只是换个主导手，另一只手还是腾不出来，没意义。
+				var cur := current_slot()
+				var cur_side := -1 if hot == 0 else 1
+				if not cur.is_empty() and ItemVisual.grip_for_hand(str(cur["id"]), cur_side, _packed_mass(cur.get("meta", {}))) == ItemVisual.Grip.TWO:
+					Game.msg(L.t("grip_two_hint"), Color(1, 0.8, 0.6))
+				else:
+					hot = 1 if hot == 0 else 0
+					inv_updated()
+		elif Input.is_action_just_pressed("use_item"):
 			use_held(false)
 		if Input.is_action_just_pressed("throw_item"):
 			use_held(true)
@@ -646,6 +709,15 @@ func _physics_process(delta: float) -> void:
 		set_meta("spectator", false)
 		if cap.disabled:
 			cap.disabled = false
+
+	if hidden_in != null:
+		# 躲着的时候只能看和等，不能动。理智/体力照常结算，
+		# 脚步声与碰撞全停——实体在外面听不到你。
+		velocity = Vector3.ZERO
+		_tick_stats(delta)
+		_head_bob(delta)
+		_tick_camera_feel(delta)
+		return
 
 	if flying or spectator:
 		_fly_move(delta)
@@ -705,26 +777,88 @@ func _input_dir() -> Vector3:
 		d += transform.basis.x
 	return d
 
-## 载重减速：背和胸同时有包 ×0.85；拖着拉杆箱 ×0.75，并且不能跑。
-func carry_speed_mult() -> float:
-	var m := 1.0
+## 全身负重（kg）：两只手、口袋、挎包、背包、胸挂、拖箱里的东西全算。
+## 容器本身的空重也计入——背包在 inv 的 container 字段里，不在 items 里。
+func carry_mass() -> float:
+	var m := 0.0
+	for slot in inv:
+		var s: Dictionary = inv[slot]
+		var cid := str(s.get("container", ""))
+		if cid != "":
+			m += Items.mass_of(cid)
+		for it in s.get("items", []):
+			m += item_mass(it)
+	return m
+
+## 单件物品的总重：本体 + 它装着的东西。
+## 背包从背上卸下来时会带着内容物一起变成一件物品，重量必须算进去，
+## 否则装满东西的包拿在手里和空包一样轻。
+func item_mass(it) -> float:
+	if not (it is Dictionary) or (it as Dictionary).is_empty():
+		return 0.0
+	var d: Dictionary = it
+	var id := str(d.get("id", ""))
+	if id == "":
+		return 0.0
+	var m := Items.mass_of(id) * float(d.get("n", 1))
+	m += _packed_mass(d.get("meta", {}))
+	return m
+
+## 容器 meta 里内容物的总重。
+func _packed_mass(meta) -> float:
+	if not (meta is Dictionary):
+		return 0.0
+	var m := 0.0
+	for sub in (meta as Dictionary).get("items", []):
+		if sub is Dictionary and not (sub as Dictionary).is_empty():
+			m += Items.mass_of(str(sub.get("id", ""))) * float(sub.get("n", 1))
+	return m
+
+## 全身负重状态。走路速度、冲刺消耗、脚步、FOV、界面都从这里取，
+## 同一件事只算一套，不在各处各写一遍。
+##   mass           全身重量（含容器空重与内容物）
+##   over           超出空身负重的部分
+##   speed_mult     移动速度倍率（超重 × 双包 × 拖箱）
+##   can_sprint     能否冲刺（拖着拉杆箱时不能）
+##   stamina_drain  冲刺时每秒体力消耗
+func carry_state() -> Dictionary:
+	var mass := carry_mass()
+	var over := maxf(mass - FREE_MASS, 0.0)
+	var mult := clampf(1.0 - over * MASS_SLOW, MASS_SLOW_MIN, 1.0)
 	var back: Dictionary = inv.get("back", {})
 	var chest: Dictionary = inv.get("chest", {})
 	if str(back.get("container", "")) != "" and str(chest.get("container", "")) != "":
-		m *= 0.85
-	if str(inv.get("towed", {}).get("container", "")) != "":
-		m *= 0.75
-	return m
+		mult *= 0.95
+	var towed := str(inv.get("towed", {}).get("container", "")) != ""
+	if towed:
+		mult *= 0.75
+	return {
+		"mass": mass,
+		"over": over,
+		"speed_mult": mult,
+		"can_sprint": not towed,
+		"stamina_drain": 14.0 + mass * MASS_STAMINA,
+	}
+
+## 载重减速。三档叠乘：
+##   1) 超过 FREE_MASS 的部分线性减速，最低 ×0.55；
+##   2) 背+胸同时有包 ×0.95 —— 两个包主要是累赘，重量已经在第 1 档算过；
+##   3) 拖着拉杆箱 ×0.75，并且不能跑。
+func carry_speed_mult() -> float:
+	return float(carry_state()["speed_mult"])
 
 func can_sprint() -> bool:
-	return str(inv.get("towed", {}).get("container", "")) == ""
+	return bool(carry_state()["can_sprint"])
 
 func _walk_move(delta: float) -> void:
 	swimming = false
 	var dir := _input_dir()
-	var want_run := Input.is_action_pressed("sprint") and Game.stamina > 1.0 and can_sprint()
-	crouched = Input.is_action_pressed("crouch")
-	var speed := (CROUCH_SPEED if crouched else (RUN_SPEED if want_run else WALK_SPEED)) * carry_speed_mult()
+	# 一帧只取一次负重状态：速度、冲刺、体力消耗用同一份数据。
+	var st := carry_state()
+	var locked := ui_locked
+	var want_run := not locked and Input.is_action_pressed("sprint") and Game.stamina > 1.0 and bool(st["can_sprint"])
+	crouched = not locked and Input.is_action_pressed("crouch")
+	var speed := (CROUCH_SPEED if crouched else (RUN_SPEED if want_run else WALK_SPEED)) * float(st["speed_mult"])
 	# 水中减速
 	if get_meta("in_water", false):
 		speed *= 0.45
@@ -733,7 +867,9 @@ func _walk_move(delta: float) -> void:
 		velocity.x = move_toward(velocity.x, dir.x * speed, 40.0 * delta)
 		velocity.z = move_toward(velocity.z, dir.z * speed, 40.0 * delta)
 		if want_run and not crouched:
-			Game.add_stat("stamina", -14.0 * delta)
+			# 负重直接加在冲刺消耗上：背 40kg 时从 14/s 涨到 23/s，
+			# 同样的体力条只能跑一半距离。轻装冲刺的节奏不变。
+			Game.add_stat("stamina", -float(st["stamina_drain"]) * delta)
 		else:
 			Game.add_stat("stamina", 9.0 * delta)
 	else:
@@ -758,9 +894,10 @@ func _fly_move(delta: float) -> void:
 	swimming = false
 	var dir := _input_dir().normalized()
 	var up := 0.0
-	if Input.is_action_pressed("jump"):
+	# 打字时空格不能带着人往上飞：聊天框开着就锁住升降。
+	if Input.is_action_pressed("jump") and not ui_locked:
 		up += 1.0
-	if Input.is_action_pressed("crouch"):
+	if Input.is_action_pressed("crouch") and not ui_locked:
 		up -= 1.0
 	velocity = dir * FLY_SPEED * (2.0 if Input.is_action_pressed("sprint") else 1.0)
 	velocity.y += up * FLY_SPEED
@@ -801,8 +938,7 @@ func _swim_move(delta: float) -> void:
 	swimming = true
 	crouched = false
 	var dir := _input_dir()
-	var want_run := Input.is_action_pressed("sprint") and Game.stamina > 1.0 \
-		and not ui_locked and can_sprint()
+	var want_run := not ui_locked and Input.is_action_pressed("sprint") and Game.stamina > 1.0 and can_sprint()
 	var speed := SWIM_RUN if want_run else SWIM_SPEED
 	if dir.length() > 0.01 and not ui_locked:
 		dir = dir.normalized()
@@ -814,9 +950,11 @@ func _swim_move(delta: float) -> void:
 		velocity.z = move_toward(velocity.z, 0.0, 2.2 * delta)
 		Game.add_stat("stamina", 8.0 * delta)
 	var vy_target := 0.45
-	if Input.is_action_pressed("jump"):
+	if ui_locked:
+		vy_target = 0.0
+	elif Input.is_action_pressed("jump"):
 		vy_target = SWIM_UP
-	if Input.is_action_pressed("crouch"):
+	elif Input.is_action_pressed("crouch"):
 		vy_target = -SWIM_DOWN
 	velocity.y = move_toward(velocity.y, vy_target, 4.5 * delta)
 	# 浮力上限：脚最多升到水面下 1.12 m，头肩留在水面上换气。
@@ -1022,12 +1160,26 @@ func _default_surface_by_level(lid: String, bld: String) -> String:
 		_:
 			return "concrete"
 func _head_bob(delta: float) -> void:
+	if not Settings.view_bob:
+		# 关掉摇晃后把上一次的偏移收回去，别让相机停在半空。
+		var ease_off: float = clampf(delta * 8.0, 0.0, 1.0)
+		cam.position = cam.position.lerp(Vector3.ZERO, ease_off)
+		head.rotation.z = lerpf(head.rotation.z, 0.0, ease_off)
+		return
 	if flying or Game.is_spectator() or not is_on_floor():
+		# 离地/飞行时把上一次的偏移收回去，别让头一直歪着。
+		var back: float = clampf(delta * 8.0, 0.0, 1.0)
+		cam.position = cam.position.lerp(Vector3.ZERO, back)
+		head.rotation.z = lerpf(head.rotation.z, 0.0, back)
 		return
 	var sp := speed2d
 	_bob_t += delta * sp * 1.6
-	cam.position.y = sin(_bob_t * 2.0) * 0.028 * minf(sp / WALK_SPEED, 1.2)
-	cam.position.x = cos(_bob_t) * 0.02 * minf(sp / WALK_SPEED, 1.2)
+	var k: float = minf(sp / WALK_SPEED, 1.2)
+	# 每一步上下 4.5cm、左右 2.6cm，再加不到 1° 的左右倾斜。
+	# 之前只有 2.8/2.0cm 且没有倾斜，走起来几乎察觉不到。
+	cam.position.y = sin(_bob_t * 2.0) * 0.045 * k
+	cam.position.x = cos(_bob_t) * 0.026 * k
+	head.rotation.z = cos(_bob_t) * 0.010 * k
 
 # ---- LOOK2 相机手感 ----
 # 手持晃动 / 奔跑 FOV / 急停回弹。三条都刻意调小：追求"手拿着设备"的真实感，
@@ -1136,6 +1288,18 @@ const SWEEP_INTERVAL := 0.22
 var _sweeping := false
 var _sweep_cd := 0.0
 
+## 蓄力投掷：右键没瞄到东西时按住蓄力，松开才扔。
+## 轻点（< CHARGE_MIN）不触发任何动作；满蓄力约 1.1 秒，力度 0.55~1.75 倍。
+const CHARGE_MIN := 0.22
+const CHARGE_MAX := 1.10
+const CHARGE_POWER_MIN := 0.55
+const CHARGE_POWER_MAX := 1.75
+var _charging := false
+var _charge_t := 0.0
+var _charge_item := ""
+## 当前挂在 ItemMount 下的手持 rig，蓄力动画逐帧改它们的 transform
+var _held_rigs: Array = []
+
 ## 交互射线的容错：单一中心射线太苛刻——准星偏开物品几厘米、或者物品本身
 ## 很矮（易拉罐、地上的纸），明明压在上面也拿不到。这里做三层：
 ##   1. 中心射线（最准，3m）
@@ -1150,6 +1314,8 @@ const INTERACT_PROBE_R := 1.5
 ## 70ms 内复用上一次结果，按下交互键时强制刷新。
 var _it_target: Object = null
 var _it_stamp := -1.0
+var _it_yaw := 0.0
+var _it_pitch := 0.0
 ## 准星高亮：目标包围盒的线框，跟着准星走，告诉玩家"现在按有反应"
 var _it_hl: MeshInstance3D = null
 var _it_hl_mat: StandardMaterial3D = null
@@ -1178,6 +1344,44 @@ func _ray_interact(from: Vector3, dir: Vector3, dist: float) -> Dictionary:
 	q.collide_with_areas = true
 	return space.intersect_ray(q)
 
+## 瞄到带隔板的柜子时，穿过柜体再打一条，看是不是正对着里面摆的东西。
+## 柜子的交互盒比柜体大一圈、柜体本身还有 WORLD 碰撞，两条都会把射线
+## 停在柜门外——不排除的话隔板上的物品永远选不中。排除整棵碰撞子树后
+## 只认"确实属于这个柜子"的物品，避免穿柜打到后面的别的东西。
+func _ray_inside_fixture(fix, from: Vector3, fwd: Vector3) -> Object:
+	if fix == null or not (fix is Node3D) or not fix.has_method("shelf_cap"):
+		return null
+	if int(fix.call("shelf_cap")) <= 0:
+		return null
+	var space := get_world_3d().direct_space_state
+	if space == null:
+		return null
+	var ex: Array[RID] = [get_rid()]
+	# 柜子自己的交互盒也要排除：它比柜体大一圈，不排掉射线就停在柜门外。
+	if fix is CollisionObject3D:
+		ex.append((fix as CollisionObject3D).get_rid())
+	var st: Array = [fix]
+	while not st.is_empty():
+		var nn = st.pop_back()
+		for cc in nn.get_children():
+			# 隔板上的物品是柜子的子节点，但它们是我们要打中的目标，
+			# 不能跟着柜体一起排除，否则穿柜射线永远打空。
+			if cc.has_meta("in_fixture"):
+				continue
+			st.append(cc)
+			if cc is CollisionObject3D:
+				ex.append((cc as CollisionObject3D).get_rid())
+	var q := PhysicsRayQueryParameters3D.create(from, from + fwd * INTERACT_R,
+		Geom.LAYER_WORLD | Geom.LAYER_INTERACT | Geom.LAYER_ENTITY | Geom.LAYER_PICKUP, ex)
+	q.collide_with_areas = true
+	var h := space.intersect_ray(q)
+	if h.is_empty():
+		return null
+	var c = _node_interactable(h.get("collider"))
+	if c == null or not (c is Node3D):
+		return null
+	return c if (c.has_meta("in_fixture") and c.get_meta("in_fixture") == fix) else null
+
 func _find_interact_target() -> Object:
 	if ui_locked or dead:
 		return null
@@ -1193,6 +1397,11 @@ func _find_interact_target() -> Object:
 	if not hit.is_empty():
 		var c0 = _node_interactable(hit.get("collider"))
 		if c0 != null:
+			# 柜子有隔板且正对着里面的东西 —— 那件东西优先，
+			# 不然站在柜前永远是"放/搜柜子"，拿不出自己摆进去的物品。
+			var inner = _ray_inside_fixture(c0, from, fwd)
+			if inner != null:
+				return inner
 			return c0
 	# 辅助射线：距离越远，同样的角度偏得越多，正好补上"远处物品看起来很小"
 	var best: Object = null
@@ -1231,8 +1440,34 @@ func _find_interact_target() -> Object:
 			continue
 		if to.normalized().dot(fwd) < INTERACT_CONE_DOT:
 			continue
-		# 遮挡检查：从相机到物体中心，世界层有东西挡着就不算
-		var occ := PhysicsRayQueryParameters3D.create(from, center, Geom.LAYER_WORLD, [self])
+		# 遮挡检查：从相机到物体中心，世界层有东西挡着就不算。
+		# 目标自己的实体碰撞盒要排除：柜子、桌子这些带 WORLD 碰撞的家具，
+		# 不排除的话射线永远先打中它自己，站在跟前也选不中。
+		var ex: Array[RID] = [get_rid()]
+		var st3: Array = [c3]
+		while not st3.is_empty():
+			var nn = st3.pop_back()
+			for cc in nn.get_children():
+				st3.append(cc)
+				if cc is CollisionObject3D:
+					ex.append((cc as CollisionObject3D).get_rid())
+		if c3 is CollisionObject3D:
+			ex.append((c3 as CollisionObject3D).get_rid())
+		# 柜子里的物品：柜体自己的碰撞盒会把射线挡在门外，站在柜前
+		# 永远选不中隔板上的东西。把所属柜子的整棵碰撞子树一起排除，
+		# 射线才能穿进去打到物品。
+		var in_fix = c3.get_meta("in_fixture") if c3.has_meta("in_fixture") else null
+		if in_fix != null and is_instance_valid(in_fix):
+			var st4: Array = [in_fix]
+			while not st4.is_empty():
+				var nn4 = st4.pop_back()
+				for cc4 in nn4.get_children():
+					st4.append(cc4)
+					if cc4 is CollisionObject3D:
+						ex.append((cc4 as CollisionObject3D).get_rid())
+			if in_fix is CollisionObject3D:
+				ex.append((in_fix as CollisionObject3D).get_rid())
+		var occ := PhysicsRayQueryParameters3D.create(from, center, Geom.LAYER_WORLD, ex)
 		if not space.intersect_ray(occ).is_empty():
 			continue
 		var dd := to.length()
@@ -1246,6 +1481,11 @@ func _interact_center(c: Object) -> Vector3:
 	var n := c as Node3D
 	if n == null:
 		return Vector3.ZERO
+	# 抽屉把手这类"节点本身没有网格"的目标自己报包围盒。
+	if c.has_method("hl_aabb"):
+		var hb: AABB = c.call("hl_aabb")
+		if hb.size.length() > 0.01:
+			return hb.get_center()
 	var box := _target_aabb(n)
 	if box.size.length() > 0.01:
 		return box.get_center()
@@ -1273,13 +1513,19 @@ func _target_aabb(n: Node3D) -> AABB:
 
 func interact_target(force := false) -> Object:
 	var now := Time.get_ticks_msec() / 1000.0
+	# 视角动了就立刻重测。70ms 的纯时间缓存，在转头扫过一排东西时
+	# 就是"准星已经压上下一件、线框还留在上一件"的错位感。
+	var turned := absf(angle_difference(yaw, _it_yaw)) > 0.02 \
+			or absf(pitch - _it_pitch) > 0.02
 	# 缓存里也要包括"没瞄到东西"：否则玩家走在走廊里时，每一帧都会打
 	# 9 条辅助射线 + 一次球形查询，白白吃掉物理线程。
-	if not force and now - _it_stamp < 0.07:
+	if not force and not turned and now - _it_stamp < 0.07:
 		if _it_target != null and not is_instance_valid(_it_target):
 			_it_target = null
 			_on_focus_changed(null)
 		return _it_target
+	_it_yaw = yaw
+	_it_pitch = pitch
 	_it_stamp = now
 	var t := _find_interact_target()
 	if t != _it_target:
@@ -1296,8 +1542,13 @@ func _on_focus_changed(t: Object) -> void:
 		return
 	if _it_hl == null:
 		return
-	_update_hl_box()
-	_it_hl.visible = true
+	# 高亮可以在设置里关掉。关掉时线框一直藏着，但下面那声"对上了"
+	# 的提示音保留——没有线框时它是唯一能确认准星咬住目标的反馈。
+	if Settings.item_highlight:
+		_update_hl_box()
+		_it_hl.visible = true
+	else:
+		_it_hl.visible = false
 	var now := Time.get_ticks_msec() / 1000.0
 	if now - _focus_snd > 0.3:
 		_focus_snd = now
@@ -1309,7 +1560,11 @@ func _update_hl_box() -> void:
 	if _it_hl == null or _it_hl_target == null or not is_instance_valid(_it_hl_target) \
 			or not (_it_hl_target is Node3D):
 		return
-	var box := _target_aabb(_it_hl_target as Node3D)
+	var box: AABB
+	if _it_hl_target.has_method("hl_aabb"):
+		box = _it_hl_target.call("hl_aabb")
+	else:
+		box = _target_aabb(_it_hl_target as Node3D)
 	if box.size.length() < 0.02:
 		box = AABB((_it_hl_target as Node3D).global_position - Vector3(0.25, 0.25, 0.25),
 			Vector3(0.5, 0.5, 0.5))
@@ -1358,6 +1613,78 @@ func try_interact() -> void:
 	if t and t.has_method("interact"):
 		t.interact(self)
 
+## 右键没瞄到东西时：手里是投掷物才开始蓄力，否则什么都不做。
+func _start_charge() -> void:
+	var s := current_slot()
+	if s.is_empty():
+		return
+	var id := str(s["id"])
+	var th: Dictionary = Items.get_def(id).get("throw", {})
+	if th.is_empty():
+		return
+	if th.get("needs_lighter", false) and count_item("lighter") <= 0:
+		Game.msg(L.t("lighter_need"), Color(1, 0.7, 0.5))
+		return
+	_charging = true
+	_charge_t = 0.0
+	_charge_item = id
+
+## 松开右键：按住时间不够就当没按过；够长就按蓄力比例扔出去。
+func _finish_charge() -> void:
+	var held := _charge_t
+	_charging = false
+	_charge_t = 0.0
+	if held < CHARGE_MIN:
+		return
+	var s := current_slot()
+	if s.is_empty() or str(s["id"]) != _charge_item:
+		return
+	var ratio := clampf(inverse_lerp(CHARGE_MIN, CHARGE_MAX, held), 0.0, 1.0)
+	_throw(s, lerpf(CHARGE_POWER_MIN, CHARGE_POWER_MAX, ratio))
+
+## 给 HUD 用：没在蓄力返回 -1，蓄力中返回 0..1。
+func charge_ratio() -> float:
+	if not _charging:
+		return -1.0
+	return clampf(_charge_t / CHARGE_MAX, 0.0, 1.0)
+
+## F 键：对着可躲藏的柜子时躲进去；已经在柜子里就出来。
+## 返回 true 表示这次按键被躲藏逻辑吃掉了，调用方不再去使用手持物品。
+func try_hide() -> bool:
+	if hidden_in != null:
+		exit_hide()
+		return true
+	var t = interact_target(true)
+	if t == null or not bool(t.get("can_hide")):
+		return false
+	enter_hide(t)
+	return true
+
+func enter_hide(fixture: Node3D) -> void:
+	_hide_return = global_position
+	_hide_yaw = yaw
+	hidden_in = fixture
+	set_meta("hidden", true)
+	# 站进柜子中心并关掉碰撞：柜子自己的碰撞盒把玩家挡在外面，
+	# 不关的话 move_and_slide 会把人挤出来。
+	cap.disabled = true
+	velocity = Vector3.ZERO
+	var p: Vector3 = fixture.global_position
+	global_position = Vector3(p.x, p.y + 0.1, p.z)
+	# 朝柜门看：fixture 的正面是它自身 -Z 转 rotation.y 之后的方向
+	yaw = fixture.rotation.y
+	Game.msg(L.t("hide_enter"), Color(0.75, 0.85, 0.75))
+
+func exit_hide() -> void:
+	if hidden_in == null:
+		return
+	hidden_in = null
+	set_meta("hidden", false)
+	cap.disabled = false
+	global_position = _hide_return
+	yaw = _hide_yaw
+	Game.msg(L.t("hide_exit"), Color(0.85, 0.9, 0.85))
+
 func interact_label() -> String:
 	var t = interact_target()
 	if t and t.has_method("ilabel"):
@@ -1405,12 +1732,8 @@ func interact_info() -> Dictionary:
 	if t and t.has_method("ilabel"):
 		var s: String = t.ilabel(self)
 		if s != "":
-			var info := {"text": s, "icon": Icons.prompt_icon(t, s)}
-			# 地上的东西默认右键捡：左键是"使用手里那件"，右键在没瞄到东西时才是投掷。
-			# 键帽跟着换，否则提示写着 E、实际按右键，等于骗人。
-			if t.is_in_group("pickups"):
-				info["key"] = L.t("mouse_right")
-			return info
+			# 键帽交给 HUD 按"互动"动作的绑定画，拾取和开门保持一致。
+			return {"text": s, "icon": Icons.prompt_icon(t, s)}
 	return {}
 
 # ---- 物品使用 ----
@@ -1758,7 +2081,7 @@ func _melee(dmg: float) -> void:
 	if e:
 		e.hurt(dmg + (1.5 if Game.buff_time > 0.0 else 0.0), self)
 
-func _throw(s: Dictionary) -> void:
+func _throw(s: Dictionary, power := 1.0) -> void:
 	var id: String = s["id"]
 	var d := Items.get_def(id)
 	var th: Dictionary = d.get("throw", {})
@@ -1769,8 +2092,8 @@ func _throw(s: Dictionary) -> void:
 		return
 	take_at(hot, 1)
 	Audio.play_at_player("player/throw")
-	# 投掷物：简单抛物线 -> 命中点在准星方向 6m 处
-	get_tree().call_group("level", "throw_projectile", self, id, th, cam.global_position, -cam.global_transform.basis.z)
+	# 投掷物：简单抛物线，power 由蓄力时长决定（0.55~1.75 倍）
+	get_tree().call_group("level", "throw_projectile", self, id, th, cam.global_position, -cam.global_transform.basis.z, power)
 
 func _apply_use(use: Dictionary) -> void:
 	if use.has("hp"): Game.add_stat("hp", float(use["hp"]))
@@ -1806,7 +2129,6 @@ func _pour_paint() -> void:
 	m.cull_mode = BaseMaterial3D.CULL_DISABLED
 	m.roughness = 0.55
 	mi.material_override = m
-	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	mi.position = hit.position + Vector3(0, 0.012, 0)
 	mi.rotation = Vector3(-PI * 0.5, randf() * TAU, 0)
 	var parent := get_parent()
@@ -1907,51 +2229,143 @@ func drop_held() -> void:
 func _update_held() -> void:
 	for c in item_mount.get_children():
 		c.queue_free()
-	var s := current_slot()
-	if s.is_empty():
+	_held_rigs.clear()
+	# 两只手各画各的：左手槽在画面左下，右手槽在右下。
+	# 双手物品占满两只手，单独摆到画面中下，这时另一只手什么都不拿。
+	var act := current_slot()
+	# 按物品实际所在的那只手判定：同样一件 12kg 的工具箱，
+	# 右手能单手提，左手只能双手抱。
+	var act_side := -1 if hot == 0 else 1
+	if not act.is_empty() and ItemVisual.grip_for_hand(str(act["id"]), act_side, _packed_mass(act.get("meta", {}))) == ItemVisual.Grip.TWO:
+		var m0 := _held_body(act, true, 0)
+		if m0 != null:
+			item_mount.add_child(m0)
 		return
-	var d := Items.get_def(s["id"])
-	var mi := MeshInstance3D.new()
-	var shape := str(d.get("shape", "box"))
-	match shape:
-		"flat":
-			var m := BoxMesh.new()
-			m.size = Vector3(0.11, 0.008, 0.15)
-			mi.mesh = m
-		"bottle":
-			var m := CylinderMesh.new()
-			m.top_radius = 0.03; m.bottom_radius = 0.035; m.height = 0.16
-			mi.mesh = m
-		"can", "coin":
-			var m := CylinderMesh.new()
-			m.top_radius = 0.04; m.bottom_radius = 0.04; m.height = 0.06
-			mi.mesh = m
-		"key":
-			var m := BoxMesh.new()
-			m.size = Vector3(0.02, 0.1, 0.01)
-			mi.mesh = m
-		"device":
-			var m := BoxMesh.new()
-			m.size = Vector3(0.09, 0.16, 0.012)
-			mi.mesh = m
+	var lh := _hand_item("hand_l")
+	if not lh.is_empty():
+		var m1 := _held_body(lh, hot == 0, -1)
+		if m1 != null:
+			item_mount.add_child(m1)
+	var rh := _hand_item("hand_r")
+	if not rh.is_empty():
+		var m2 := _held_body(rh, hot == 1, 1)
+		if m2 != null:
+			item_mount.add_child(m2)
+
+## 手槽里的第一格（手只有一格）。
+func _hand_item(slot: String) -> Dictionary:
+	var arr := slot_items(slot)
+	if arr.is_empty():
+		return {}
+	return arr[0]
+
+## 造一只手（或双手）连同它抓着的物品。side：-1 左手、1 右手、0 双手居中。
+## 物品用 ItemVisual 的网格/材质（真模型优先），手用 HandVisual 的程序化模型。
+## 返回的 rig 挂在 ItemMount 下，蓄力动画改 rig 的 position/rotation。
+func _held_body(it: Dictionary, active: bool, side: int) -> Node3D:
+	var id := str(it.get("id", ""))
+	var item: Node3D = ItemVisual.make_body(id)
+	var grip := ItemVisual.grip_for_hand(id, side, _packed_mass(it.get("meta", {})))
+	# 搬不动的东西不该出现在手里；存档里万一有，直接不画。
+	if grip == ItemVisual.Grip.NONE:
+		return null
+	var bb: AABB = item.get_meta("aabb", AABB(Vector3.ZERO, Vector3.ONE * 0.2))
+	var longest: float = maxf(bb.size.x, maxf(bb.size.y, bb.size.z))
+	var two := grip == ItemVisual.Grip.TWO
+	# 手持物按真实尺寸放，不再按画面适配统一压到 16cm。
+	# 只给大件设上限：单手 34cm、双手 55cm，超过才缩，避免顶穿镜头。
+	var cap: float = 0.55 if two else 0.34
+	var sc: float = minf(1.0, cap / maxf(longest, 0.001))
+	# 非激活手小一圈，玩家一眼能看出哪只手动得了
+	if not active and side != 0:
+		sc *= 0.92
+	item.scale = Vector3.ONE * sc
+	# 物品在 rig 里的位置：往手心上方抬一点，让手抓在它的下半截
+	match side:
+		-1:
+			item.position = Vector3(-0.02, 0.02, 0.0)
+		0:
+			item.position = Vector3(0.0, 0.05, 0.0)
 		_:
-			var m := BoxMesh.new()
-			m.size = Vector3(0.1, 0.06, 0.1)
-			mi.mesh = m
-	var mat := StandardMaterial3D.new()
-	# 手持物离相机和 HandLight 只有半米，物品色本身又很亮（杏仁水 0.94/0.88/0.68），
-	# 原色 + 场景 tonemap 会直接烧成一片白。压暗反照率、拉高粗糙度、压低高光，
-	# 让它看起来像塑料/玻璃瓶，压掉自发光感。
-	var base: Color = d.get("color", Color(0.8, 0.8, 0.8))
-	var dim := 0.55
-	mat.albedo_color = Color(base.r * dim, base.g * dim, base.b * dim, 1.0)
-	mat.roughness = 0.95
-	mat.metallic = 0.0
-	mat.metallic_specular = 0.15
-	mat.emission_enabled = false
-	mi.material_override = mat
-	mi.rotation_degrees = Vector3(15, 25, 0)
-	item_mount.add_child(mi)
+			item.position = Vector3(0.02, 0.02, 0.0)
+	# 按 id 先摆正"正面"：袋子、箱包不把正面翻上来就只能看见一个顶面
+	var rot := Vector3(12, -20, 8)
+	match id:
+		"firesalt", "gunpowder", "royal":
+			rot = Vector3(34, -26, 6)
+		"cloth", "bandage", "toilet_paper":
+			rot = Vector3(22, -52, 4)
+		"suitcase", "backpack", "satchel", "waist_bag":
+			rot = Vector3(18, -34, 4)
+		"wallet", "ration":
+			rot = Vector3(48, -30, 4)
+	# 再按形状兜底覆盖：刀、手机、纸片的朝向比 id 更可靠。
+	# 真模型和程序化网格的原始朝向不同，所以分两套。
+	var real_model := item.has_meta("real_model")
+	match str(Items.get_def(id).get("shape", "box")):
+		"knife":
+			rot = Vector3(8, -14, 10) if real_model else Vector3(-6, -96, 18)
+		"device":
+			rot = Vector3(6, -14, 4)
+		"flat":
+			rot = Vector3(16, -26, 0) if real_model else Vector3(62, -20, 0)
+	# 左手镜像：绕 Y / Z 反向，长条物在两侧朝内，不是两根平行筷子
+	if side < 0:
+		rot.y = -rot.y
+		rot.z = -rot.z
+	item.rotation_degrees = rot
+
+	# 暂时只画物品，不画手：程序手太丑，等以后接人物模型的真手。
+	# 物品悬浮在画面左下/右下，靠缩放和位置区分左右手。
+	var rig := Node3D.new()
+	rig.name = "HeldRig"
+	rig.add_child(item)
+	# 大件往下沉：按真实尺寸拿，背包/行李箱会挡住准星。
+	# 越长沉得越多，小件（钥匙、打火机）不动。
+	var drop := clampf((longest * sc - 0.16) * 0.55, 0.0, 0.14)
+	match side:
+		-1:
+			rig.position = Vector3(-0.64, 0.01 - drop, 0.02)
+		0:
+			rig.position = Vector3(-0.30, -0.03 - drop, 0.03)
+		_:
+			rig.position = Vector3(0.0, 0.04 - drop, 0.02)
+	rig.set_meta("base_pos", rig.position)
+	rig.set_meta("active", active)
+	rig.set_meta("side", side)
+	_held_rigs.append(rig)
+	return rig
+
+## 蓄力动画：往后拉、往下沉、枪口上抬，满蓄力时轻微发抖。
+## 松开或取消后自动回到基准位，不靠重建节点。
+func _animate_held(delta: float) -> void:
+	if _held_rigs.is_empty():
+		return
+	var t := charge_ratio()
+	var k: float = clampf(delta * 16.0, 0.0, 1.0)
+	# 手持物跟着步伐轻晃，相位和头部摇晃一致。静止时为 0。
+	var bob_k: float = 0.0
+	if Settings.view_bob and not flying and not Game.is_spectator() and is_on_floor():
+		bob_k = minf(speed2d / WALK_SPEED, 1.2)
+	for r in _held_rigs:
+		if r == null or not is_instance_valid(r):
+			continue
+		var base: Vector3 = r.get_meta("base_pos", Vector3.ZERO)
+		var want := base
+		var want_rot := Vector3.ZERO
+		if bob_k > 0.0:
+			want += Vector3(cos(_bob_t) * 0.010, sin(_bob_t * 2.0) * 0.016, 0.0) * bob_k
+		if t >= 0.0 and bool(r.get_meta("active", false)):
+			var e := t * t
+			want += Vector3(0.018, -0.032, 0.070) * e
+			want_rot = Vector3(-24.0 * e, 7.0 * e, -5.0 * e)
+			if t > 0.65:
+				var amp: float = (t - 0.65) / 0.35 * 0.0035
+				var ms := float(Time.get_ticks_msec())
+				want.x += sin(ms * 0.045) * amp
+				want.y += cos(ms * 0.061) * amp
+		(r as Node3D).position = (r as Node3D).position.lerp(want, k)
+		(r as Node3D).rotation_degrees = (r as Node3D).rotation_degrees.lerp(want_rot, k)
 
 # ---- 供外部查询 ----
 
@@ -1977,3 +2391,43 @@ func set_ui_locked(v: bool) -> void:
 
 func close_all_ui() -> void:
 	get_tree().call_group("ui", "close_all")
+
+## 睡觉：理智够高才睡得着。低理智时神经一直绷着，躺下也只会越躺越清醒。
+## 睡一觉回理智、体力，顺带消耗一点饥饿；同一张床短时间内不能反复睡。
+## 联机不跳时间，只做黑屏过场和状态恢复，不会让两端的世界时间对不上。
+var _sleeping := false
+var _sleep_cd := 0.0
+
+func try_sleep() -> bool:
+	if _sleeping or dead:
+		return false
+	if float(Game.sanity) < 60.0:
+		Game.msg(L.t("sleep_cant"), Color(1.0, 0.72, 0.55))
+		var an0 := get_node_or_null("/root/Audio")
+		if an0 != null:
+			an0.call("play_ui", "ui/error")
+		return false
+	if _sleep_cd > 0.0:
+		Game.msg(L.t("sleep_rested"), Color(0.86, 0.88, 0.94))
+		return false
+	_sleeping = true
+	_sleep_cd = 150.0
+	close_all_ui()
+	ui_locked = true
+	var hud = get_tree().get_first_node_in_group("hud")
+	if hud != null and hud.has_method("fade_out"):
+		hud.call("fade_out", func(): _sleep_restore(hud), 1.5)
+	else:
+		_sleep_restore(null)
+	return true
+
+func _sleep_restore(hud) -> void:
+	Game.add_stat("sanity", 45.0)
+	Game.add_stat("stamina", 100.0)
+	Game.add_stat("hp", 12.0)
+	Game.add_stat("hunger", -10.0)
+	if hud != null and hud.has_method("fade_in"):
+		hud.call("fade_in")
+	await get_tree().create_timer(0.6).timeout
+	_sleeping = false
+	ui_locked = false

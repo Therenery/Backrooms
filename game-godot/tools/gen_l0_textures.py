@@ -100,12 +100,13 @@ def save_set(folder: str, name: str, diff: np.ndarray, height: np.ndarray,
 # ---------------------------------------------------------------- 墙纸
 def make_wallpaper(size: int) -> None:
     rng = np.random.default_rng(1001)
-    # 单黄色底：目标 albedo ≈ #C9AC5B（乘材质 tint 后落在病态单黄）
-    base = np.array([0.795, 0.690, 0.395])
+    # 后室原图那种淡黄墙纸：不是饱和的芥末黄，是发灰的奶油黄。
+    # 之前底色压到 0.795/0.690/0.395 再乘一支很黄的 tint，出来像刷了层脏油漆。
+    base = np.array([0.855, 0.800, 0.610])
 
-    # 1) 大尺度涂胶不匀（±3.5%），尺度约 1/4 幅面 -> 2 米里两个起伏，不会成迷彩
+    # 1) 大尺度涂胶不匀（±1.8%）：只留一点点起伏，太强会变成迷彩
     mottle = fbm(size, 2, 3, rng) - 0.5
-    shade = 1.0 + mottle * 0.07
+    shade = 1.0 + mottle * 0.035
 
     # 2) 木屑纸的碎屑：几千个 1~3px 的椭圆，亮度 ±7%
     chips = np.zeros((size, size))
@@ -134,12 +135,13 @@ def make_wallpaper(size: int) -> None:
     diff[:, 1, :] *= 0.95
     diff[:, 2, :] *= 1.03
 
-    # 6) 渗漏水痕：从上方挂下来的竖向湿痕，边缘柔和、越往下越淡。
+    # 6) 渗漏水痕：从上方挂下来的竖向湿痕。原图里的黄墙是干净的，
+    #    水痕只留两道极淡的，负责"有人来过"的暗示，不该把墙染成脏污。
     #    只沿 x 周期化，平铺时左右接缝处不会断成两截。
     ys = np.arange(size)[:, None]
     fade = np.clip(1.0 - ys / float(size), 0.0, 1.0) ** 1.6
     streak = np.zeros((size, size))
-    for _ in range(5):
+    for _ in range(2):
         cx = int(rng.integers(0, size))
         w = rng.uniform(size * 0.018, size * 0.055)
         d = np.minimum((xs - cx) % size, (cx - xs) % size).astype(np.float64)
@@ -149,9 +151,10 @@ def make_wallpaper(size: int) -> None:
         streak += prof[None, :] * fade * rng.uniform(0.35, 0.9) * wob
     streak = np.clip(streak, 0.0, 1.0)
 
-    # 7) 霉斑：成簇的深绿褐斑点，偏爱纸卷拼缝与贴图下缘（潮气先从那两处起）
+    # 7) 霉斑：只留两三粒贴地的浅色斑点。原来是八团深绿褐，
+    #    在 2 米一铺的墙上就是一片一片的脏，正是"脏污黄墙"的来源。
     mold = np.zeros((size, size))
-    for _ in range(8):
+    for _ in range(2):
         cx = int(rng.integers(0, size))
         cy = int(rng.integers(0, size))
         r = rng.uniform(size * 0.008, size * 0.028)
@@ -179,15 +182,15 @@ def make_wallpaper(size: int) -> None:
                   rng.uniform(0.02, 0.06), soft=0.4)
     scuff = np.clip(scuff, 0.0, 1.0)
 
-    # --- 合成：先水痕压暗去饱和，再叠霉斑（偏绿褐），最后擦痕提亮 ---
-    diff *= (1.0 - streak[..., None] * 0.17)
-    diff[..., 2] *= (1.0 - streak * 0.06)
-    diff[..., 0] *= (1.0 - mold * 0.30)
-    diff[..., 1] *= (1.0 - mold * 0.20)
-    diff[..., 2] *= (1.0 - mold * 0.44)
-    diff += (mold * 0.010)[..., None]          # 霉斑带一点黄褐的脏色
-    diff *= (1.0 - wear[..., None])
-    diff += (scuff * 0.10)[..., None]
+    # --- 合成：水痕和霉斑都只留痕迹级的强度，墙面主体必须是均匀的淡黄 ---
+    diff *= (1.0 - streak[..., None] * 0.05)
+    diff[..., 2] *= (1.0 - streak * 0.02)
+    diff[..., 0] *= (1.0 - mold * 0.08)
+    diff[..., 1] *= (1.0 - mold * 0.06)
+    diff[..., 2] *= (1.0 - mold * 0.12)
+    diff += (mold * 0.003)[..., None]          # 霉斑带一点黄褐的脏色
+    diff *= (1.0 - wear[..., None] * 0.45)
+    diff += (scuff * 0.06)[..., None]
 
     # 高度场：碎屑 + 纤维 + 拼缝凹槽；霉斑与起翘处再压一点
     h = chips * 1.4 + fiber * 3.0 + mottle * 0.35
@@ -224,63 +227,23 @@ def make_carpet(size: int) -> None:
     fdir = np.repeat(fdir, 1, axis=0)
     fdir = (fdir + np.roll(fdir, 1, axis=1) + np.roll(fdir, 2, axis=1)) / 3.0
 
-    # 3) 踩踏磨损：低频大块，幅度 ±5%
-    wear = fbm(size, 3, 3, rng) - 0.5
+    # 3) 踩踏磨损：只留极淡的细碎明暗。原来是大块低频，
+    #    0.8 米一循环等于每 0.8 米出现一次同样的大色块，地毯一眼看出重复。
+    wear = fbm(size, 6, 3, rng) - 0.5
 
-    # 4) 潮湿水渍：几块大而软的区域，压暗 + 去饱和，边缘留一圈"水痕"
-    damp = np.zeros((size, size))
-    for _ in range(5):
-        cx = int(rng.integers(0, size))
-        cy = int(rng.integers(0, size))
-        r = rng.uniform(size * 0.10, size * 0.22)
-        stamp(damp, cx, cy, r, rng.uniform(0.55, 0.9), soft=1.6)
-    damp = np.clip(damp, 0.0, 1.0)
-    damp = np.clip(damp * 0.85 + (fbm(size, 8, 2, rng) - 0.5) * 0.12, 0.0, 1.0)
-    rim = np.clip(damp - np.roll(np.roll(damp, 3, axis=0), 3, axis=1), 0, 1)
+    # 水渍、踩踏走道、霉斑全部不进贴图：它们都是大而固定的形状，
+    # 铺贴周期一短就成了"每隔 0.8 米一块同样的污渍"。要污渍由关卡往地上
+    # 贴 decal，位置随机，不跟着铺贴周期走。
 
-    # 5) 踩踏走道：两条被踩实的暗带，上面再叠高频绒面噪声，避免变成均匀灰条
-    xx = np.arange(size)[None, :].astype(np.float64)
-    yy = np.arange(size)[:, None].astype(np.float64)
-    # lane 必须先是完整的 size×size 数组：xx 只有 (1,size)、yy 只有 (size,1)，
-    # 直接拿 xx 的广播结果做 += 会得到 (1,size)，和 yy 那一项广播失败。
-    lane = np.zeros((size, size), dtype=np.float64)
-    lane += np.exp(-((xx - size * 0.46) ** 2) / (2.0 * (size * 0.10) ** 2))
-    lane += np.exp(-((yy - size * 0.58) ** 2) / (2.0 * (size * 0.085) ** 2)) * 0.8
-    lane *= 0.55 + (fbm(size, 24, 2, rng) - 0.5) * 0.9
-    lane = np.clip(lane, 0.0, 1.0)
-
-    # 6) 霉斑：潮气积在走道和墙脚，霉点只长在水渍边缘与走道里
-    mold = np.zeros((size, size))
-    for _ in range(8):
-        cx = int(rng.integers(0, size))
-        cy = int(rng.integers(0, size))
-        r = rng.uniform(size * 0.010, size * 0.040)
-        stamp(mold, cx, cy, r, rng.uniform(0.25, 0.80), soft=1.25)
-    mold = np.clip(mold * (0.75 + (fbm(size, 160, 2, rng) - 0.5) * 1.2), 0.0, 1.0)
-    mold *= np.clip(damp * 0.85 + lane * 0.35 + 0.15, 0.0, 1.0)
-    mold = np.clip(mold, 0.0, 1.0)
-
-    lum = 1.0 + pile * 0.55 + fdir * 0.22 + wear * 0.10
-    lum *= (1.0 - lane * 0.10)
+    lum = 1.0 + pile * 0.55 + fdir * 0.22 + wear * 0.05
     diff = base[None, None, :] * lum[:, :, None]
-    # 水渍：暗、偏冷、边缘更深
-    diff *= (1.0 - damp[..., None] * 0.34)
-    diff[..., 2] *= (1.0 - damp * 0.10)
-    diff *= (1.0 - rim[..., None] * 0.22)
-    # 霉斑：偏墨绿，红通道压得最狠
-    diff[..., 0] *= (1.0 - mold * 0.36)
-    diff[..., 1] *= (1.0 - mold * 0.24)
-    diff[..., 2] *= (1.0 - mold * 0.46)
 
     h = pile * 0.9 + fdir * 0.6
     h = h - h.min()
     h = h / max(h.max(), 1e-6)
-    h = h * (1.0 - damp * 0.55 - lane * 0.18 - mold * 0.10)
 
-    # 湿地毯：水渍处粗糙度掉到 0.55，干处 0.95；霉斑表面是哑的
-    rough = 0.95 - damp * 0.40 + mold * 0.05
     save_set("carpet", "l0_carpet", diff, np.clip(h, 0.0, 1.0),
-             np.clip(rough, 0.0, 1.0), 3.6)
+             np.full((size, size), 0.95), 3.6)
 
 
 # ---------------------------------------------------------------- 纸张

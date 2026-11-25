@@ -44,16 +44,19 @@ const PROP_COLLIDE := {
 const FIXTURE_SETS := [
 	["l0_desk", "l0_office_chair"],
 	["l0_cabinet"],
+	["pp_locker_metal"],
 	["l0_ext"],
 	["l0_mop"],
 ]
 ## 新陈设用到的真实模型，进场时一并预热，避免第一次走到时卡一帧。
 const FIXTURE_MODEL_IDS := [
 	"prop_desk_metal", "prop_office_chair", "prop_cabinet", "prop_extinguisher_kr",
+	"pp_locker_metal",
 ]
 const FIXTURE_COLLIDE := {
 	"l0_desk": true,
 	"l0_cabinet": true,
+	"pp_locker_metal": true,
 }
 
 ## 局部随机流。状态是 [seed, cx, cz, salt, counter]。
@@ -234,6 +237,35 @@ static func _free_neighbor(st: Array, c: Vector2i, used: Dictionary,
 			continue
 		return n
 	return Vector2i(-1, -1)
+
+## 靠墙摆放的道具：柜子、货架、桌子、饮水机这类东西的背面就是墙。
+## 全部摆在格中心会像展厅陈列，全部随机朝向会背对墙或斜插在走廊里。
+const WALL_ITEMS := {
+	"prop_shelf_metal": true, "l0_cabinet": true, "l0_desk": true,
+	"pp_locker_metal": true,
+	"prop_water_cooler": true, "prop_trash_can_metal": true, "plant": true,
+	"l1_locker": true, "l1_shelf": true, "l1_bed": true, "l1_table": true,
+}
+
+## 找这一格哪条边有实墙，返回 [{off, yaw}]：off 是相对格中心的偏移，
+## yaw 是 0~15 档的朝向，取"背面贴墙、正面朝房间"。
+## 四面都通（十字路口中间）时返回空数组，由调用方决定怎么办。
+static func _wall_spots(d, c: Vector2i, cell: float) -> Array:
+	var push := cell * 0.39
+	var out: Array = []
+	# has_wall_h(x, z) 是沿 x 的墙，位于 z 格线上；has_wall_v 同理沿 z。
+	# 门洞在数据层仍然是 walls_* = 1，洞本身记在 doors_* 里。不排除的话
+	# 柜子会被推进门框正中间——背后是空的，看起来像立在走廊当中，
+	# 而且刚好把门堵死。只有 doors_* 为 0 的整段墙才算靠墙位。
+	if d.has_wall_h(c.x, c.y) and d.door_h(c.x, c.y) == 0:
+		out.append({"off": Vector3(0, 0, -push), "yaw": 8})     # 北墙，正面朝南
+	if d.has_wall_h(c.x, c.y + 1) and d.door_h(c.x, c.y + 1) == 0:
+		out.append({"off": Vector3(0, 0, push), "yaw": 0})      # 南墙，正面朝北
+	if d.has_wall_v(c.x, c.y) and d.door_v(c.x, c.y) == 0:
+		out.append({"off": Vector3(-push, 0, 0), "yaw": 12})    # 西墙，正面朝东
+	if d.has_wall_v(c.x + 1, c.y) and d.door_v(c.x + 1, c.y) == 0:
+		out.append({"off": Vector3(push, 0, 0), "yaw": 4})      # 东墙，正面朝西
+	return out
 
 static func _add_loot(d, id: String, cell: Vector2i, count: int, ox: int, oz: int) -> void:
 	if id == "":
@@ -434,11 +466,28 @@ static func build(def: Dictionary, seed: int, cx: int, cz: int) -> Data:
 			_:
 				if x0 > 0:
 					_add_arch(d, 1, x0, z0 + _rangei(st, 0, h - 1))
-		# 大房间加一根柱子，制造遮挡与纵深。
-		if w >= 3 and h >= 3 and _randf(st) < 0.55:
-			var px := x0 + 1 + _rangei(st, 0, w - 3)
-			var pz := z0 + 1 + _rangei(st, 0, h - 3)
-			d.structures.append({"type": "pillar", "axis": 0, "x": px, "z": pz, "value": 0})
+		# 大房间的支撑柱：一根孤柱看起来像展厅，2 根沿对角线排才像真实的
+		# 办公空间（柱距 8 米左右）。柱子同时是躲视线用的遮挡物。
+		if w >= 3 and h >= 3 and _randf(st) < 0.60:
+			var n_p := 2 if (w >= 4 or h >= 4) else 1
+			for k in range(n_p):
+				var px := x0 + int(float(w) * float(k + 1) / float(n_p + 1))
+				var pz := z0 + int(float(h) * float(k + 1) / float(n_p + 1))
+				px = clampi(px, x0, x0 + w - 1)
+				pz = clampi(pz, z0, z0 + h - 1)
+				d.structures.append({"type": "pillar", "axis": 0, "x": px, "z": pz, "value": 0})
+
+		# 房间里的半截隔断：办公隔断或储物间的分隔墙，高 1.85~2.1 米。
+		# 隔断只占 3 米、偏一侧，留出两米通行口，不会把数据层连通的房间堵死。
+		# 玩家可以绕过去，也能贴在隔断后面躲实体。
+		if (w >= 3 or h >= 3) and _randf(st) < 0.45:
+			var pax := 1 if w >= h else 0
+			var pgx := x0 + _rangei(st, 0, w - 1)
+			var pgz := z0 + _rangei(st, 0, h - 1)
+			d.structures.append({
+				"type": "partition", "axis": pax, "x": pgx, "z": pgz,
+				"value": _rnd(st) % 2,
+			})
 
 	# 4.5) 房间层高差。最大的一间做下沉吊顶：走廊还是 3.1 米，走进房间
 	#      头顶压到 2.68 米，同一个块里就有了两个净高。只改吊顶，不动墙，
@@ -567,12 +616,21 @@ static func build(def: Dictionary, seed: int, cx: int, cz: int) -> Data:
 	for _i in range(prop_n):
 		var pc := _choose_free(st, used, avoid)
 		var pid: String = str(_pick(st, PROP_IDS))
-		d.props.append({
+		var pd := {
 			"id": pid,
 			"cell": pc,
 			"yaw": _rangei(st, 0, 15),
 			"collide": bool(PROP_COLLIDE.get(pid, false)),
-		})
+		}
+		if bool(WALL_ITEMS.get(pid, false)):
+			var spots := _wall_spots(d, pc, Grid.cell_size(def))
+			if spots.is_empty():
+				# 四面都通的格子上不放靠墙家具：柜子孤零零立在空地中间最出戏
+				continue
+			var sp: Dictionary = spots[_rnd(st) % spots.size()]
+			pd["off"] = sp["off"]
+			pd["yaw"] = int(sp["yaw"])
+		d.props.append(pd)
 		used[pc] = true
 
 	# 10.5) 办公/保洁陈设。L0 是废弃办公空间，桌柜、饮水机、灭火器和
@@ -591,12 +649,29 @@ static func build(def: Dictionary, seed: int, cx: int, cz: int) -> Data:
 			if fcell.x < 0:
 				continue
 			var fid := str(set_ids[j])
-			d.props.append({
+			var fd := {
 				"id": fid,
 				"cell": fcell,
 				"yaw": _rangei(st, 0, 15),
 				"collide": bool(FIXTURE_COLLIDE.get(fid, false)),
-			})
+			}
+			if bool(WALL_ITEMS.get(fid, false)):
+				var fspots := _wall_spots(d, fcell, Grid.cell_size(def))
+				if fspots.is_empty():
+					# 选到房间中间的格（四面都通）就往相邻格挪一步再试，
+					# 挪不到有墙的格才放弃——空地中间立个柜子最出戏
+					var alt := _free_neighbor(st, fcell, used, avoid)
+					if alt.x >= 0:
+						var aspots := _wall_spots(d, alt, Grid.cell_size(def))
+						if not aspots.is_empty():
+							fcell = alt
+							fspots = aspots
+				if fspots.is_empty():
+					continue
+				var fsp: Dictionary = fspots[_rnd(st) % fspots.size()]
+				fd["off"] = fsp["off"]
+				fd["yaw"] = int(fsp["yaw"])
+			d.props.append(fd)
 			used[fcell] = true
 
 	# 11) 普通块的低概率补给。地标块已经给了更多。

@@ -70,7 +70,7 @@ func _ready() -> void:
 	_text_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_text_lbl.add_theme_font_size_override("font_size", 10)
 	_text_lbl.add_theme_color_override("font_color", Color(0.80, 0.88, 0.83, 0.75))
-	var mono := MS.mono_font(500)
+	var mono := MS.text_font()
 	if mono != null:
 		_text_lbl.add_theme_font_override("font", mono)
 	_text_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE

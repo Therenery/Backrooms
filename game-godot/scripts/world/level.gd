@@ -610,6 +610,8 @@ func _b(role: String) -> Geom.Builder:
 			var wextra := {}
 			if winfo.has("normal_scale"):
 				wextra["normal_scale"] = winfo["normal_scale"]
+			if bool(winfo.get("tint_raw", false)):
+				wextra["tint_raw"] = true
 			b.mat = _pbr(winfo["id"], winfo["tile_meters"], winfo["tint"], wextra)
 		"floor":
 			var finfo := _floor_material_info()
@@ -648,11 +650,13 @@ func _wall_material_info() -> Dictionary:
 		"L974":
 			return {"id": "beige_wall_001", "tile_meters": 2.0, "tint": col}
 		"L0":
-			# L0 黄墙纸（LOOK5）：程序化木屑纸，2 米一循环（4.2 米一面墙 → 2 次，
-			# 3.1 米墙高 → 1.5 次），贴图 x=0 带一条纸卷拼缝。
-			# 旧版用 ambientCG 的霉斑壁纸，2 米一铺把大块霉斑叠成了迷彩；
-			# 新贴图本身已经是单黄，tint 只做极轻的暖化，避免二次上色发橙。
-			return {"id": "l0_wallpaper", "tile_meters": 2.0, "tint": Color(1.00, 0.97, 0.86), "normal_scale": 1.0}
+			# L0 黄墙纸。官网对 Level 0 的描写只有"病态的黄色墙纸 + 发霉地毯"，
+			# 没有花纹——原图就是淡黄底 + 一层极细的竖条纹。
+			# 之前用的 decrepit_wallpaper 是剥落旧壁纸扫描件，染黄之后竖纹变成
+			# 一道道深沟，远看像树皮。这里换回带细竖纹的黄色墙纸，
+			# 1.2 米一循环，条纹密度接近原图。
+			return {"id": "yellow_wallpaper", "tile_meters": 1.2, "tint": Color(1.00, 0.99, 0.94),
+				"normal_scale": 0.8}
 		"LEX":
 			# 废弃层才用真的破墙纸
 			return {"id": "decrepit_wallpaper", "tile_meters": 2.0, "tint": col}
@@ -710,11 +714,11 @@ func _floor_material_info() -> Dictionary:
 		"L974":
 			return {"id": "caban", "tile_meters": 2.0, "tint": col, "kind": "carpet_pink"}
 		"L0", "L26":
-			# L0 潮湿地毯（LOOK5）：程序化圈绒，2 米一循环（纤维约 3~6 毫米）。
-			# 旧版 Carpet011 在 2 米平铺下只剩均匀金色噪点，像砂纸；
-			# 新贴图带绒圈起伏、踩踏磨损和几块局部更深的水渍，
-			# ARM 通道里水渍处粗糙度 0.55、干处 0.95，湿面才有反光。
-			return {"id": "l0_carpet", "tile_meters": 2.0, "tint": Color(1.00, 0.98, 0.90),
+			# L0 潮湿地毯：照片裁的圈绒纹理。贴图里一颗绒圈约 8~12 像素，
+			# 2 米一循环时每颗放大到 1.5~2.3 厘米，像一地粗砂砾；
+			# 收到 0.8 米一循环（1280 像素/米）后绒圈回到 6~9 毫米，接近真实圈绒。
+			# 贴图左右/上下边缘差 0.008，和邻列基线 0.006 差不多，密铺看不出接缝。
+			return {"id": "l0_carpet", "tile_meters": 0.8, "tint": Color(1.00, 0.98, 0.90),
 				"kind": "carpet_l0", "normal_scale": 1.0}
 		"L4":
 			# L4 办公地毯（灰蓝调，靠 tint 压成冷灰）
@@ -1063,34 +1067,55 @@ func _placeholder_light() -> OmniLight3D:
 	_dummy_light.omni_range = 1.0
 	return _dummy_light
 
-## 只给离出生点最近的几盏灯开实时阴影。
+## 只给离玩家最近的几盏灯开实时阴影。
 ## 接触阴影在近处最容易被看见，远处的灯开阴影只是白烧 GPU；
 ## 一盏全向阴影要渲染六个面，露天层这么干会多出上百万个三角形。
 const SHADOW_LIGHT_MAX := 2
 
+## 当前开着阴影的灯。换位置时先关掉上一批，不然走过的灯会一直留着阴影。
+var _shadow_on: Array = []
+
 func _tune_shadows() -> void:
 	if not Settings.shadows or lights_all.is_empty():
 		return
+	for l in _shadow_on:
+		if is_instance_valid(l):
+			l.shadow_enabled = false
+	_shadow_on.clear()
 	# 露天层的几何量太大，一盏灯的六个阴影面就能把整座城重画一遍。
-	# 室内的 2 盏只影响出生点附近，成本可控。
+	# 室内的 2 盏只影响玩家附近，成本可控。
 	if bool(def.get("outdoor", false)):
 		return
+	# 跟着玩家走：原来固定在出生点，走出十几米后脚下就没有接触阴影了。
+	var ref := player_spawn
+	var p = get_tree().get_first_node_in_group("player")
+	if p != null and is_instance_valid(p):
+		ref = (p as Node3D).global_position
 	var near: Array = []
 	for l in lights_all:
-		if is_instance_valid(l):
+		if is_instance_valid(l) and l.visible:
 			near.append(l)
 	near.sort_custom(func(a, b):
-		return a.position.distance_to(player_spawn) < b.position.distance_to(player_spawn))
+		return a.global_position.distance_to(ref) < b.global_position.distance_to(ref))
 	var n := 0
 	for l in near:
-		if not l.visible:
-			continue
-		if n >= SHADOW_LIGHT_MAX or l.position.distance_to(player_spawn) > 14.0:
+		if n >= SHADOW_LIGHT_MAX or l.global_position.distance_to(ref) > 14.0:
 			break
 		l.shadow_enabled = true
 		l.shadow_bias = 0.05
 		l.shadow_normal_bias = 1.4
+		_shadow_on.append(l)
 		n += 1
+
+## 每 0.5 秒重新挑一次最近灯。开关阴影本身很便宜，但不能每帧做。
+var _shadow_tick := 0.0
+
+func _tick_shadows(delta: float) -> void:
+	_shadow_tick -= delta
+	if _shadow_tick > 0.0:
+		return
+	_shadow_tick = 0.5
+	_tune_shadows()
 
 ## 统一灯光：色温、能量、数量。
 ##
@@ -1780,8 +1805,8 @@ func extinguish_stagger(from: Vector3, fwd: Vector3, range_d := 3.5) -> void:
 func ext_puff(pos: Vector3, fwd: Vector3) -> void:
 	Mod_place.ext_puff(self, pos, fwd)
 
-func throw_projectile(_player_threw: Node3D, id2: String, th: Dictionary, from: Vector3, dir: Vector3) -> void:
-	Mod_place.throw_projectile(self, _player_threw, id2, th, from, dir)
+func throw_projectile(_player_threw: Node3D, id2: String, th: Dictionary, from: Vector3, dir: Vector3, power := 1.0) -> void:
+	Mod_place.throw_projectile(self, _player_threw, id2, th, from, dir, power)
 
 func _explode(pr: Dictionary) -> void:
 	Mod_place._explode(self, pr)

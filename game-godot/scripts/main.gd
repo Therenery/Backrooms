@@ -9,6 +9,7 @@ extends Node3D
 
 var player = null
 var level = null
+var air = null
 # 玩家场景按需加载：主菜单用不到它，预加载会把 player.tscn 及其依赖
 # 全部拖进冷启动路径（实测约 1 秒级）。
 var _player_scene: PackedScene
@@ -25,7 +26,7 @@ var computer_ui
 var trade_ui
 var writer_ui
 var sanity_fx
-var tutorial
+var level_picker = null
 
 var craft_grids := {"small": [{}, {}, {}, {}], "table": [{}, {}, {}, {}, {}, {}, {}, {}, {}]}
 var paused := false
@@ -60,6 +61,15 @@ var hum_cfg := {"freq": 108.0, "wave": 1, "gain": 0.03, "noise": 0.012}
 func _ready() -> void:
 	add_to_group("game")
 	randomize()
+	# 命令行 --ui-theme=xxx 优先：截图探针要在不碰玩家配置的前提下试四套配色
+	var __theme := ""
+	for __a in OS.get_cmdline_user_args():
+		if __a.begins_with("--ui-theme="):
+			__theme = __a.substr(11)
+	__theme = __theme if __theme != "" else Settings.ui_theme
+	W95Kit.apply_theme(__theme)
+	# 主菜单/HUD/电脑终端那套 VHS 皮肤用同一份 key，一起换
+	W95Kit.MenuStyle.apply_theme(__theme)
 	# main 自己必须 ALWAYS：ESC 恢复游戏、暂停管理都在这里，
 	# 树停了也得能收到输入。
 	process_mode = Node.PROCESS_MODE_ALWAYS
@@ -105,6 +115,9 @@ func _handle_cmdline() -> void:
 
 # ---- 累计死亡次数：独立小文件，跟存档解耦（换存档也记得死过几回）----
 const RUN_STATS_PATH := "user://run_stats.cfg"
+
+# 界面配色：必须在建任何 UI 之前套上，控件颜色是构建时逐节点写死的。
+const W95Kit := preload("res://scripts/ui/w95_kit.gd")
 
 func _load_death_stats() -> void:
 	var c := ConfigFile.new()
@@ -216,6 +229,7 @@ func _make_ui() -> void:
 	add_child(sanity_fx)
 	if __prof: print("[BOOT]   ui sanity_fx %.0fms" % ((Time.get_ticks_usec() - __t2) / 1000.0))
 
+
 	# 进游戏才会碰到的 5 个界面延后建：主菜单已可操作，
 	# 这 ~590ms 的场景加载不挡冷启动。先让菜单渲染出第一帧再补。
 	_defer_rest_ui = later
@@ -261,16 +275,13 @@ func _build_rest_ui() -> void:
 			"writer": writer_ui = node
 	_defer_rest_ui = {}
 
-	# 三段式新手引导：层 12，压在 HUD 之上、菜单之下
-	tutorial = (load("res://scripts/ui/tutorial.gd") as GDScript).new()
-	tutorial.process_mode = Node.PROCESS_MODE_ALWAYS
-	add_child(tutorial)
-
 func _make_audio() -> void:
 	Settings.apply_audio_buses()
 
 ## 延迟构建的 UI 是否有打开的（未构建 = 都没开）
 func _any_deferred_ui_open() -> bool:
+	if level_picker != null and level_picker.is_open():
+		return true
 	if inventory_ui != null and inventory_ui.is_open():
 		return true
 	if computer_ui != null and computer_ui.is_open():
@@ -312,6 +323,68 @@ func continue_save(wname: String) -> void:
 	if pos != null and pos.size() == 3:
 		pending_restore_pos = Vector3(pos[0], pos[1], pos[2])
 
+## 开局背包（类比 Minecraft 的奖励箱）。
+##
+## 双肩包本身是容器：先装到背部和胸前两个槽（各 8 格），再把东西按类别
+## 往背包格子里塞。不走 give()——那样东西会先落在左右手，背包反而空着，
+## 玩家一进游戏手里拎着笔记本、背上没包，不像是整理好的。
+func _give_starter_kit() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.randomize()
+	player.equip_container("back", "backpack")
+	player.equip_container("chest", "backpack")
+
+	# 顺序就是背包里的排列顺序：文具 → 饮水 → 电子 → 零碎 → 补给。
+	var kit: Array = [
+		["pen", 1],
+		["marker", 1],
+		["notebook_item", 1],
+		["paper_note", 2],
+		["thermos", 1],
+		["water_bottle", 1],
+		["phone", 1],
+	]
+	if rng.randf() < 0.55:
+		kit.append(["laptop", 1])
+	if rng.randf() < 0.45:
+		kit.append(["tablet", 1])
+	if rng.randf() < 0.70:
+		kit.append(["wallet", 1])
+	if rng.randf() < 0.70:
+		kit.append(["house_keys", 1])
+	if rng.randf() < 0.55:
+		kit.append(["battery_aa", 2])
+	# 刚切进后室的人是带着前厅的东西掉下来的：充电器、钥匙、钱包都还在。
+	# 杏仁水是后室才有的东西，开局不该有。
+	kit.append(["charger", 1])
+	kit.append(["bandage", 2])
+
+	for pair in kit:
+		_give_into_bags(str(pair[0]), int(pair[1]))
+	player.inv_updated()
+
+## 只往背包类容器槽里塞；全部塞满才退回 give()（落到手上/口袋里）。
+func _give_into_bags(id: String, n: int) -> void:
+	var stack := Items.stack_of(id)
+	for slot in ["back", "chest", "satchel_l", "satchel_r", "waist", "towed"]:
+		var items: Array = player.slot_items(slot)
+		for i in range(items.size()):
+			var s: Dictionary = items[i]
+			if s.is_empty():
+				var take: int = mini(n, stack)
+				items[i] = {"id": id, "n": take, "meta": {}}
+				n -= take
+				if n <= 0:
+					return
+			elif str(s.get("id", "")) == id and int(s.get("n", 0)) < stack:
+				var take2: int = mini(n, stack - int(s["n"]))
+				s["n"] = int(s["n"]) + take2
+				n -= take2
+				if n <= 0:
+					return
+	if n > 0:
+		player.give(id, n)
+
 func _enter_game(level_id: String) -> void:
 	_ensure_rest_ui()
 	menus.hide_all()
@@ -322,8 +395,6 @@ func _enter_game(level_id: String) -> void:
 	_apply_mode_to_player()
 	# 进入游戏就必须接管鼠标，否则转不了头（原来只在点鼠标时才捕获）
 	capture_mouse()
-	# 首次游玩的三段式引导（内部自带 user:// 标记与设置开关，只出现一次）
-	tutorial.try_start(self)
 	# 开一局新的"本次运行"：时长、层数、收集数都从头记
 	run_time = 0.0
 	run_levels = {Game.level_id: true}
@@ -367,7 +438,6 @@ func _on_net_ok() -> void:
 	_load_level(Game.level_id)
 	Game.in_game = true
 	capture_mouse()
-	tutorial.try_start(self)
 	run_time = 0.0
 	run_levels = {Game.level_id: true}
 	run_collected = 0
@@ -408,6 +478,10 @@ func _give_starting_items() -> void:
 		return
 	Game.starting_items_given = true
 	if Game.is_spectator():
+		return
+	# 勾了「初始背包」就不再抽随机：保证有一套整理好的前厅随身物品。
+	if Settings.starter_kit:
+		_give_starter_kit()
 		return
 
 	var rng := RandomNumberGenerator.new()
@@ -455,6 +529,15 @@ func _load_level(id: String) -> void:
 	var def := Levels.get_def(id)
 	level.setup(def, Game.world_seed)
 	add_child(level)
+	# 空气层（浮尘 + 风）跟换层一起重建：每层的风强度由 def["wind"] 决定
+	if air != null and is_instance_valid(air):
+		air.queue_free()
+	air = (load("res://scripts/world/air.gd") as GDScript).new()
+	add_child(air)
+	var cam: Node3D = null
+	if player != null:
+		cam = player.cam
+	air.setup(def, cam)
 	# 出生点清障：等物理空间注册完本层碰撞体后，把压在道具里的出生点挪开
 	await get_tree().physics_frame
 	level.ensure_spawn_clear()
@@ -482,6 +565,32 @@ func _load_level(id: String) -> void:
 	if chat_ui != null:
 		chat_ui.apply_pending_tp()
 	get_tree().call_group("hud", "hide_loading")
+
+## 探测者模式的层级跳跃面板。第一次打开才建，普通模式永远不建。
+func open_level_picker() -> void:
+	if not Game.is_spectator():
+		return
+	if level_picker == null:
+		level_picker = (load("res://scripts/ui/level_picker.gd") as GDScript).new()
+		add_child(level_picker)
+	release_mouse()
+	if player != null:
+		player.set_ui_locked(true)
+	level_picker.open()
+
+func close_level_picker() -> void:
+	if level_picker != null and level_picker.is_open():
+		level_picker.close()
+	if player != null:
+		player.set_ui_locked(false)
+	if not paused:
+		capture_mouse()
+
+## 面板里点了某一层。method 用 spectator：它不在出口表里，
+## request_travel 会原样保留目标，不会被"可能通往"的概率改写。
+func travel_from_picker(id: String) -> void:
+	close_level_picker()
+	request_travel(id, "spectator")
 
 func request_travel(target: String, method := "noclip") -> void:
 	if travel_lock or target == "":
@@ -683,6 +792,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		var kc: int = event.physical_keycode
 		if kc == KEY_ESCAPE:
 			# 延迟构建的 UI 可能还没就位（启动头一两秒），null 按未打开处理
+			if level_picker != null and level_picker.is_open():
+				close_level_picker()
+				return
 			if writer_ui != null and writer_ui.is_open():
 				writer_ui.close_all()
 				return
@@ -701,6 +813,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			paused = not paused
 			menus.show_pause(paused)
 			if paused:
+				# 暂停时锁住玩家：否则鼠标被重新捕获，视角会在菜单后面偷偷转
+				player.set_ui_locked(true)
 				release_mouse()
 			else:
 				capture_mouse()
@@ -708,9 +822,14 @@ func _unhandled_input(event: InputEvent) -> void:
 		if paused:
 			return
 		if _any_deferred_ui_open():
-			var inv_open_keys: PackedInt32Array = Settings.binds.get("inventory", PackedInt32Array([KEY_TAB]))
+			var inv_open_keys: PackedInt32Array = Settings.binds.get("inventory", PackedInt32Array([KEY_E]))
 			if inventory_ui != null and inventory_ui.is_open() and kc in inv_open_keys:
 				inventory_ui.close()
+			return
+		# 探测者模式：Tab 直接选层。背包已经改成 E，Tab 空出来了；
+		# 普通模式下这个键什么都不做——去哪一层该靠走，不是靠列表。
+		if Game.is_spectator() and kc == KEY_TAB:
+			open_level_picker()
 			return
 		var chat_key: int = Settings.primary_bind("chat", KEY_T)
 		# 聊天键（默认 T），另外 **/** 也开聊天并预填斜杠 —— 这是通用习惯，
@@ -722,15 +841,16 @@ func _unhandled_input(event: InputEvent) -> void:
 			if kc == KEY_SLASH:
 				chat_ui.prefill("/")
 			return
-		var inv_keys: PackedInt32Array = Settings.binds.get("inventory", PackedInt32Array([KEY_TAB]))
+		# 互动默认是右键（鼠标键由 player 自己处理）；玩家把互动改到键盘上时在这里兜住。
+		var inter_keys: PackedInt32Array = Settings.binds.get("interact", PackedInt32Array([MOUSE_BUTTON_RIGHT]))
+		if kc in inter_keys:
+			player.try_interact()
+			return
+		var inv_keys: PackedInt32Array = Settings.binds.get("inventory", PackedInt32Array([KEY_E]))
 		if kc in inv_keys:
 			_ensure_rest_ui()
 			release_mouse()
 			inventory_ui.open(false)
-			return
-		var inter_keys: PackedInt32Array = Settings.binds.get("interact", PackedInt32Array([KEY_E]))
-		if kc in inter_keys:
-			player.try_interact()
 			return
 		var mark_keys: PackedInt32Array = Settings.binds.get("mark_symbol", PackedInt32Array([KEY_R]))
 		if kc in mark_keys:

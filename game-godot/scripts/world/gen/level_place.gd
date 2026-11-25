@@ -16,6 +16,8 @@ const ModelsDB := preload("res://scripts/world/models.gd")
 
 const PropBatch := preload("res://scripts/world/prop_batch.gd")
 
+const Mirror := preload("res://scripts/world/mirror.gd")
+
 const FURN_PLAN := {
 	"L1": [["table", 3], ["bench", 4], ["stool", 2], ["chair", 2]],
 	"L2": [["bench", 2]],
@@ -253,6 +255,12 @@ static func _place_wall_mounted(lv) -> void:
 ## yaw 传 NAN 表示随机朝向；传具体角度就按那个角度摆。
 
 static func _spawn_model(lv, name: String, pos: Vector3, collide := true, yaw := NAN) -> Node3D:
+	# 镜子单独走平面反射节点，不能和别的模型一起批量合并。
+	if name == "prop_mirror":
+		var m := Mirror.create(name, pos, yaw)
+		if m != null:
+			lv.add_child(m)
+		return m
 	var info: Dictionary = ModelsDB.spawn_grounded(name, collide)
 	if info["node"] == null:
 		return null
@@ -756,7 +764,7 @@ static func ext_puff(lv, pos: Vector3, fwd: Vector3) -> void:
 		tw.parallel().tween_property(m, "albedo_color:a", 0.0, 0.7)
 		tw.tween_callback(puff.queue_free)
 
-static func throw_projectile(lv, _player_threw: Node3D, id2: String, th: Dictionary, from: Vector3, dir: Vector3) -> void:
+static func throw_projectile(lv, _player_threw: Node3D, id2: String, th: Dictionary, from: Vector3, dir: Vector3, power := 1.0) -> void:
 	var node = MeshInstance3D.new()
 	var q = SphereMesh.new()
 	q.radius = 0.09
@@ -766,7 +774,14 @@ static func throw_projectile(lv, _player_threw: Node3D, id2: String, th: Diction
 	node.material_override = m
 	node.position = from + dir * 0.5
 	lv.add_child(node)
-	lv._projectiles.append({"node": node, "vel": dir * 12.0 + Vector3(0, 2.5, 0), "t": 0.0,
+	# 投掷初速按物品质量算：0.5kg 的瓶子 12 m/s，是基准手感。
+	# 质量指数取 0.30 而不是 0.5：纯物理会让 5kg 的灭火器只飞 1 米，
+	# 手感上像扔在脚边；0.30 让重物落在 3~4 米，仍然是"砸"的距离。
+	# power 是蓄力倍率，在质量速度之上再乘一道；上抛跟着水平速度微调，
+	# 保证重物不会又慢又飘。
+	var mass: float = maxf(Items.mass_of(id2), 0.02)
+	var v: float = clampf(12.0 * pow(0.5 / mass, 0.30), 5.0, 15.0) * power
+	lv._projectiles.append({"node": node, "vel": dir * v + Vector3(0, 2.5 * power + v * 0.05, 0), "t": 0.0,
 		"th": th, "id": id2})
 
 static func _explode(lv, pr: Dictionary) -> void:
@@ -774,13 +789,10 @@ static func _explode(lv, pr: Dictionary) -> void:
 	var th: Dictionary = pr["th"]
 	var splash = float(th.get("splash", 2.0))
 	var pid: String = str(pr.get("id", ""))
-	var pshape: String = str(Items.get_def(pid).get("shape", ""))
-	if pshape == "bottle":
-		Audio.play_world("impact/glass_1", pos)
-	elif pshape == "can" or th.get("bomb", false):
-		Audio.play_world("impact/metal_1", pos)
-	else:
-		Audio.play_world("impact/soft_1", pos)
+	# 落地/砸碎的声响按材质走 ItemVisual 那张表：杏仁水是不锈钢保温杯，
+	# 摔在地上是金属声；玻璃瓶才叮。按 shape 在这里另判一遍迟早会跟外观表走散。
+	var snd := ItemVisual.impact_sound(pid)
+	Audio.play_world(snd, pos, ItemVisual.impact_db(pid))
 	# 光闪
 	var fl = OmniLight3D.new()
 	fl.light_color = Color(1, 0.7, 0.3)
@@ -791,6 +803,18 @@ static func _explode(lv, pr: Dictionary) -> void:
 	var tw = lv.create_tween()
 	tw.tween_property(fl, "light_energy", 0.0, 0.5)
 	tw.tween_callback(fl.queue_free)
+	# 冲击波：附近的东西按质量被推开，1/r 衰减就是爆炸超压的经验曲线。
+	# 一次性脉冲，不是持续力场——否则东西会被一路吹到墙上贴住。
+	var blast := ForceField3D.new()
+	blast.mode = ForceField3D.Mode.RADIAL
+	blast.shape = ForceField3D.Shape.SPHERE
+	blast.extents = Vector3(splash + 1.5, 0.0, 0.0)
+	blast.max_distance = splash + 1.5
+	blast.radial_strength = 90.0
+	lv.add_child(blast)
+	blast.global_position = pos
+	blast.pulse(0.06)
+	blast.queue_free()
 	# 效果
 	for e_raw in lv.get_tree().get_nodes_in_group("damageable"):
 		var e = e_raw

@@ -373,6 +373,9 @@ func _relayout() -> void:
 
 func open() -> void:
 	open_state = true
+	# 打字时把玩家输入接管掉：不接管的话空格会跳、WASD 会走、
+	# 鼠标右键还会去互动。世界照常运行，人站着不动。
+	_lock_player(true)
 	# 关闭态整块根容器是隐藏的（见 close()），打开时要先放出来
 	box.visible = true
 	input.placeholder_text = L.t("chat_hint_mc")
@@ -388,6 +391,7 @@ func open() -> void:
 
 func close() -> void:
 	open_state = false
+	_lock_player(false)
 	input_row.visible = false
 	input.visible = false
 	input.text = ""
@@ -399,6 +403,13 @@ func close() -> void:
 	# 会留下一条 660×12 的半透明黑条浮在屏幕左下（截图里那条黑横杠）。
 	box.visible = false
 	_relayout()
+
+## 聊天打开时锁住玩家输入。其他阻塞界面（背包、电脑）也走同一个开关，
+## 所以这里只负责聊天自己的开关，不去抢鼠标。
+func _lock_player(v: bool) -> void:
+	var p := get_tree().get_first_node_in_group("player")
+	if p != null and p.has_method("set_ui_locked"):
+		p.call("set_ui_locked", v)
 
 func is_chat_open() -> bool:
 	return open_state

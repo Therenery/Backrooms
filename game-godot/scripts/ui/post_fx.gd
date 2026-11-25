@@ -36,7 +36,9 @@ func apply_grade(g: Dictionary) -> void:
 	mat.set_shader_parameter("lift", float(g.get("lift", 0.01)))
 	mat.set_shader_parameter("saturation", float(g.get("sat", 0.95)))
 	mat.set_shader_parameter("contrast", float(g.get("contrast", 1.04)))
-	mat.set_shader_parameter("grain", float(g.get("grain", 0.018)))
-	mat.set_shader_parameter("vignette", float(g.get("vig", 0.14)))
-	# 色差：高/极高档由 look_env 注入 >0，低档 0（关）。默认 0.6。
-	mat.set_shader_parameter("ca", float(g.get("ca", 0.6)))
+	# 颗粒 / 暗角 / 色差是一整套"低画质录像"的观感，跟"相机要清晰"是反的。
+	# 用户要求相片级写实：颗粒与色差直接归零，暗角只留一丝（真实镜头也有）。
+	# 分级（色偏 / 对比 / 饱和）保留——那是调色，不会把墙面纹理和地上的纸团糊掉。
+	mat.set_shader_parameter("grain", 0.0)
+	mat.set_shader_parameter("vignette", float(g.get("vig", 0.14)) * 0.10)
+	mat.set_shader_parameter("ca", 0.0)

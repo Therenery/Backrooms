@@ -115,8 +115,37 @@
 | pp_vent_register | 通风口格栅 | J-Toastie | https://poly.pizza/m/GD2xyqUesu |
 | pp_bathroom_sink | 洗手盆 | CreativeTrio | https://poly.pizza/m/7yXd2z5Kvp |
 | pp_toilet | 马桶 | Poly by Google | https://poly.pizza/m/1Xudt9ErVxm |
+| pp_locker_metal | 单门金属储物柜（可躲藏） | J-Toastie | https://poly.pizza/m/aGmZ4jQD2y |
+| pp_file_cabinet | 四抽屉文件柜 | J-Toastie | https://poly.pizza/m/9732ObD3OY |
 
 > 注：pp_bathroom_sink 在 poly.pizza 上标注为 CC0，这里按来源页的 CC-BY 3.0 一并署名，避免漏署。
+
+### Sketchfab（10 个，**CC-BY 4.0，必须署名**）
+
+2026-11-24 接入，放在 `imported/props/sf_*/`，每个文件夹里保留了 Sketchfab 导出的
+`license.txt`。模型原始单位不统一，缩放系数见 `scripts/world/models.gd` 的 SCALE_FIX。
+
+- 许可：CC-BY 4.0（https://creativecommons.org/licenses/by/4.0/）
+- 要求：必须署名作者，允许商用与修改
+
+| 文件 | 用途 | 作者 | 链接 |
+|---|---|---|---|
+| sf_locker | 单门金属储物柜（门可开） | Ropez3D | https://sketchfab.com/3d-models/metal-locker-game-ready-pbr-08e3957589cd4d219854de3651f6ec21 |
+| sf_water_bottle | 透明塑料水瓶 | Jeremy E. Grayson | https://sketchfab.com/3d-models/plastic-water-bottle-efa1c4c1f2a947659ded2e61e20eff31 |
+| sf_soda_can | 易拉罐 | CGoutset | https://sketchfab.com/3d-models/generic-beverage-can-3d0c9c38f10b4e739db811893dbac786 |
+| sf_keys | 钥匙串 | imparity | https://sketchfab.com/3d-models/keys-aaccd2b9848d4e9d938cdc9d5293c7b3 |
+| sf_walkie | 对讲机 | barism09 | https://sketchfab.com/3d-models/walkie-talkie-5d57f97915a844f584157cb86a474eba |
+| sf_glowstick | 荧光棒 | SpaceCat | https://sketchfab.com/3d-models/glowstick-free-e16724523aad4940947413d31550c489 |
+| sf_tablet | 平板 | jQueary | https://sketchfab.com/3d-models/tablet-774782cf1069483196ede65274ba69d8 |
+| sf_bandage | 绷带卷 | Tactical_Beard | https://sketchfab.com/3d-models/bandage-roll-dd33fad87aec468daeb0398ea4a6389f |
+| sf_backpack | 大号露营背包 | Sebastian Webster | https://sketchfab.com/3d-models/large-camping-backpack-freegameready-a7086b50dae84706b81bb3ce14ad9094 |
+| sf_cardboard | 低模纸箱 | PolyProps3D | https://sketchfab.com/3d-models/lowpoly-cardboard-box-f2b1e7d7d4cc4a699a969a3e0fe8d211 |
+
+> 署名文案（游戏内 Credits 可用）：
+> 本作品使用了以下 Sketchfab 模型，作者分别为 Ropez3D、Jeremy E. Grayson、CGoutset、
+> imparity、barism09、SpaceCat、jQueary、Tactical_Beard、Sebastian Webster、PolyProps3D，
+> 均以 CC-BY 4.0 许可使用。
+
 ## UI 图标（2026-10-22 添加）
 
 ### game-icons.net（**CC BY 3.0，必须署名**）
@@ -137,3 +166,29 @@ Icons by game-icons.net (Lorc, Delapouite, Skoll, Sbed, Zeromancer) — CC BY 3.
 - 包：UI Pack 2.0 / Game Icons / UI Pack RPG Expansion
 - 许可：CC0 1.0（无需署名，游戏内仍致谢）
 - 位置：`assets/ui/icons/ui/`，共 28 个（24 个界面图标 + 4 个血条九宫格切片）
+
+## 材质贴图（2026-11-24 补充）
+
+材质贴图来自 Poly Haven（CC0）与 ambientCG（CC0），均为 1K JPG，放在 `assets/textures/` 根目录。
+
+| 素材 ID | 来源 | 用途 |
+|---|---|---|
+| weathered_pvc_tank | Poly Haven | 塑料：塑料桶、塑料箱、塑料板 |
+| cardboard_001 | ambientCG | 纸板 / 瓦楞纸：纸箱、纸板箱 |
+| rubber_tiles | Poly Haven | 橡胶：轮胎、胶皮、电缆外皮 |
+| porcelain_001 | ambientCG | 陶瓷 / 搪瓷：洗手池、马桶、杯子 |
+| hessian_380 | Poly Haven | 帆布 / 麻袋：沙袋、帐篷、麻袋 |
+| brick_wall_001 | Poly Haven | 砖墙 |
+| ribbed_block_wall | Poly Haven | 空心砖 / 水泥砌块墙 |
+
+- Poly Haven：https://polyhaven.com ，许可 CC0 1.0
+- ambientCG：https://ambientcg.com ，许可 CC0 1.0
+
+## 单个模型（2026-11-25 补充）
+
+| 文件 | 模型 | 作者 | 许可 |
+|---|---|---|---|
+| `assets/models/imported/crumpled_paper/crumpled_paper.glb` | [Crumpled Paper](https://sketchfab.com/3d-models/74e788457d6f4536a0dfaa40564d600a) | osamamon | CC BY 4.0 |
+
+- 用途：地面纸团 `paper_ball`，加载时缩放到直径 9.2cm，材质改用项目内的 `l0_paper` 纸张 PBR
+- 加载失败时退回程序化的 `_paper_ball_proc()`，不会因为资源缺失变方块

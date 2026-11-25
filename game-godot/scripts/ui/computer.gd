@@ -1206,7 +1206,7 @@ func _make_window(title: String, size2: Vector2) -> PanelContainer:
 	# 三个标题按钮：最小化 / 最大化 / 关闭
 	var bm := _title_button("—", L.t("pc_minimize"), classic)
 	var bmax := _title_button("□", L.t("pc_maximize"), classic)
-	var bx := _title_button("✕", L.t("pc_close"), classic)
+	var bx := _title_button("×", L.t("pc_close"), classic)
 	if classic:
 		bx.add_theme_color_override("font_color", Color(0.66, 0.08, 0.05))
 		bx.add_theme_color_override("font_hover_color", Color(0.82, 0.10, 0.06))
@@ -1548,7 +1548,7 @@ func _open_files_app() -> void:
 	top.add_child(new_folder_btn)
 
 	var del_btn := Button.new()
-	del_btn.text = "✕ " + L.t("pc_delete")
+	del_btn.text = "× " + L.t("pc_delete")
 	del_btn.disabled = true
 	top.add_child(del_btn)
 

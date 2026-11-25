@@ -7,13 +7,44 @@ extends RefCounted
 ##   - 加载过的 Texture2D 缓存住，HUD 每帧刷新也不会反复读盘。
 ##
 ## 素材许可：
+##   realistic/ 是本项目用 Godot 渲染的程序化 3D 图标，无第三方授权要求。
 ##   game_icons/ 来自 game-icons.net，CC BY 3.0，必须署名（见 assets/ui/icons/MANIFEST.md）。
 ##   ui/ 来自 Kenney，CC0，不强制署名。
 
 const GAME_DIR := "res://assets/ui/icons/game_icons/"
+const REAL_DIR := "res://assets/ui/icons/realistic/"
 const UI_DIR := "res://assets/ui/icons/ui/"
 
-## game-icons.net：白色单色图，直接用 modulate 上色
+## 写实图标：物品栏、快捷栏、拖放预览用这一套（透明底、全彩，不再染色）。
+## 键与 GAME 里的物品键一致；找不到时自动退回 game_icons 的单色图。
+const REAL := {
+	"water": "item_water.png",
+	"food": "item_food.png",
+	"bandage": "item_bandage.png",
+	"pills": "item_pills.png",
+	"flashlight": "item_flashlight.png",
+	"battery": "item_battery.png",
+	"key": "item_key.png",
+	"gas_mask": "item_gas_mask.png",
+	"rope": "item_rope.png",
+	"crowbar": "item_crowbar.png",
+	"extinguisher": "item_extinguisher.png",
+	"paper": "item_paper.png",
+	"camera": "item_camera.png",
+	"walkie_talkie": "item_walkie_talkie.png",
+	"toxic_gas": "item_toxic_gas.png",
+	"steel_door": "item_steel_door.png",
+	"skull": "item_skull.png",
+	"materials": "item_materials.png",
+	"cloth": "item_cloth.png",
+	"knife": "item_knife.png",
+	"clock": "item_clock.png",
+	"backpack": "item_backpack.png",
+	"coin": "item_coin.png",
+	"almond": "item_almond.png",
+}
+
+## game-icons.net：白色单色图，直接用 modulate 上色（交互提示、HUD 状态图标）
 const GAME := {
 	"status_life": "status_life.png",
 	"status_hunger": "status_hunger.png",
@@ -71,27 +102,41 @@ const BAR_RED_LEFT := UI_DIR + "rpg_barRed_horizontalLeft.png"
 const BAR_RED_MID := UI_DIR + "rpg_barRed_horizontalMid.png"
 const BAR_RED_RIGHT := UI_DIR + "rpg_barRed_horizontalRight.png"
 
-## 物品 id -> game_icons 键。只写"跟 kind 默认值不一样"或需要精确对应的条目。
+## 物品 id -> 图标键。只写"跟 kind 默认值不一样"或需要精确对应的条目。
 const ITEM_ICONS := {
 	# 饮品
-	"almond": "water", "super_almond": "water", "cashew": "water",
+	"almond": "almond", "super_almond": "almond", "thermos_almond": "almond", "thermos": "almond",
+	"cashew": "water",
 	"liquid_pain": "toxic_gas", "lucky_soy": "water", "water_bottle": "water",
-	"alcohol": "toxic_gas",
+	"huoxiang": "water",
+	"bottle_empty": "water", "alcohol": "water",
 	# 食物 / 医疗
-	"bandage": "bandage", "royal": "status_hunger", "ration": "status_hunger",
-	"warpberries": "status_hunger",
+	"bandage": "bandage", "royal": "food", "ration": "food",
+	"warpberries": "food", "fruit": "food", "can_empty": "food",
 	# 工具 / 照明
 	"flashlight": "flashlight", "glowstick": "flashlight", "lighter": "flashlight",
-	"fire_ext": "extinguisher", "fire_axe": "crowbar", "sprayer": "extinguisher",
-	"smiler_spray": "toxic_gas", "squirt": "water", "radio": "walkie_talkie",
-	"chalk": "paper", "marker": "paper", "paper_pen": "paper",
+	"fire_ext": "extinguisher", "fire_axe": "crowbar", "knife": "knife",
+	"sprayer": "extinguisher", "smiler_spray": "toxic_gas", "squirt": "water",
+	"radio": "walkie_talkie", "paint_can": "food",
+	"spray_red": "extinguisher", "spray_blue": "extinguisher",
+	"alarm_clock": "clock", "alarm_clock_battery": "clock",
+	"chalk": "paper", "marker": "paper", "paper_pen": "paper", "pen": "paper",
 	"paper_note": "paper", "sticky_note": "paper", "notebook_item": "paper",
+	"paper_crane": "paper", "paper_ball": "paper", "news_old": "paper",
+	"toilet_paper": "paper", "cig_butt": "paper", "crafting_kit": "materials",
 	# 钥匙 / 电子
-	"level_key": "key", "phone": "camera", "tablet": "camera",
-	"laptop": "camera", "obj93": "camera", "backos": "camera",
-	# 危险品
+	"level_key": "key", "house_keys": "key",
+	"phone": "camera", "tablet": "camera", "laptop": "camera",
+	"obj93": "camera", "backos": "camera", "battery_aa": "battery",
+	# 危险品 / 材料
 	"firesalt": "toxic_gas", "gunpowder": "toxic_gas", "dynamite": "toxic_gas",
-	"blasting_cap": "toxic_gas", "almond_bomb": "toxic_gas",
+	"blasting_cap": "toxic_gas", "almond_bomb": "toxic_gas", "gasoline": "toxic_gas",
+	"ink": "materials",
+	"cloth": "cloth", "plastic": "materials", "electronics": "materials",
+	"wood": "materials", "nails": "materials",
+	# 容器 / 杂物
+	"satchel": "backpack", "waist_bag": "backpack", "suitcase": "backpack",
+	"backpack": "backpack", "wallet": "backpack", "presses": "coin",
 	# 其它明确对应
 	"gas_mask": "gas_mask", "pills": "pills", "rope": "rope",
 	"skull": "skull", "battery": "battery",
@@ -100,11 +145,14 @@ const ITEM_ICONS := {
 ## kind -> 图标键（物品没在 ITEM_ICONS 里时用）
 const KIND_ICONS := {
 	"drink": "water",
-	"food": "status_hunger",
+	"food": "food",
 	"key": "key",
 	"device": "camera",
 	"throw": "toxic_gas",
 	"tool": "flashlight",
+	"material": "materials",
+	"misc": "paper",
+	"container": "backpack",
 }
 
 ## shape -> 图标键（kind 也没命中时的兜底；空字符串表示"没有图标，用色块"）
@@ -113,6 +161,18 @@ const SHAPE_ICONS := {
 	"key": "key",
 	"device": "camera",
 	"tool": "flashlight",
+	"can": "food",
+	"flat": "paper",
+	"paper": "paper",
+	"news": "paper",
+	"box": "materials",
+	"coin": "coin",
+	"knife": "knife",
+	"clock": "clock",
+	"spray": "extinguisher",
+	"thermos": "water",
+	"battery": "battery",
+	"pen": "paper",
 }
 
 ## 交互目标的 label_key -> UI 图标键。props.gd 的通用道具都带 label_key，
@@ -177,6 +237,10 @@ static func game_path(key: String) -> String:
 	var f := str(GAME.get(key, ""))
 	return GAME_DIR + f if f != "" else ""
 
+static func real_path(key: String) -> String:
+	var f := str(REAL.get(key, ""))
+	return REAL_DIR + f if f != "" else ""
+
 static func ui_path(key: String) -> String:
 	var f := str(UI.get(key, ""))
 	return UI_DIR + f if f != "" else ""
@@ -195,6 +259,9 @@ static func tex(path: String) -> Texture2D:
 
 static func game_tex(key: String) -> Texture2D:
 	return tex(game_path(key))
+
+static func real_tex(key: String) -> Texture2D:
+	return tex(real_path(key))
 
 static func ui_tex(key: String) -> Texture2D:
 	return tex(ui_path(key))
@@ -268,7 +335,9 @@ static func item_key(id: String) -> String:
 	return str(SHAPE_ICONS.get(str(d.get("shape", "")), ""))
 
 static func item_tex(id: String) -> Texture2D:
-	return game_tex(item_key(id))
+	var k := item_key(id)
+	var t := real_tex(k)
+	return t if t != null else game_tex(k)
 
 ## 格子里的短名：超过 6 个字就截断，避免小格子里的长名字压到隔壁。
 static func short_name(id: String, limit := 6) -> String:
@@ -277,8 +346,10 @@ static func short_name(id: String, limit := 6) -> String:
 		return s.substr(0, limit - 1) + "…"
 	return s
 
-## 单色图标要染成物品色；太暗的颜色提亮，否则在暗底 HUD 上糊成一团。
+## 写实图标是全彩的，不能染色；只有退回单色图标的物品才按物品色上色。
 static func item_color(id: String) -> Color:
+	if REAL.has(item_key(id)):
+		return Color.WHITE
 	var c: Color = Items.get_def(id).get("color", Color(0.82, 0.82, 0.82))
 	var m := maxf(c.r, maxf(c.g, c.b))
 	if m < 0.72:

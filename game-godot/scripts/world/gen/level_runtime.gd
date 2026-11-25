@@ -5,6 +5,8 @@ extends RefCounted
 
 # ---- 与 level.gd 同源的常量 ----
 const EntityScene := preload("res://scripts/entities/entity.gd")
+const Grid := preload("res://scripts/world/chunk/chunk_grid.gd")
+const Geom := preload("res://scripts/world/geom.gd")
 
 static func _process(lv, delta: float) -> void:
 	# **拼贴副本只提供几何，绝不能跑游戏逻辑。**
@@ -19,7 +21,10 @@ static func _process(lv, delta: float) -> void:
 	# 无限延伸：玩家跨过一整块时，把拼贴网格重新对位
 	lv._process_infinite()
 	_tick_flicker(lv, delta)
+	# 接触阴影跟着玩家走：每 0.5 秒把最近两盏灯的阴影挪到脚下。
+	lv._tick_shadows(delta)
 	_tick_sanity(lv, delta)
+	_tick_sanity_halluc(lv, delta)
 	_tick_water_state(lv)
 	_tick_tar_pits(lv, delta)
 	# L6 的幻觉由 l6_audio.gd 每帧自己调度（声音 + 3D 定位）。
@@ -80,6 +85,21 @@ static func _tick_blackout(lv, delta: float) -> void:
 			lv.blackout_t = maxf(lv.blackout_t, 4.0)
 			return
 	lv.blackout_t -= delta
+	if lv.blackout:
+		# 停电期间玩家还在走，新流入的块会带新灯。逐帧压住，
+		# 否则走到下一段走廊，那边的灯是亮的。
+		for l in lv.lights_all:
+			if is_instance_valid(l) and l.visible:
+				l.visible = false
+		if lv.blackout_t > 0.0:
+			return
+		lv.blackout = false
+		lv.blackout_t = lv.rng.randf_range(45.0, 90.0)
+		for l in lv.lights_all:
+			if is_instance_valid(l):
+				l.visible = true
+		_apply_blackout_env(lv, false)
+		return
 	if lv.blackout_t > 0.0:
 		return
 	if not lv.blackout:
@@ -88,6 +108,7 @@ static func _tick_blackout(lv, delta: float) -> void:
 		for l in lv.lights_all:
 			if is_instance_valid(l):
 				l.visible = false
+		_apply_blackout_env(lv, true)
 		# 黑暗中会有东西趁乱出来——但只来一只，且要过总数与事件预算两道闸
 		var p = lv.get_tree().get_first_node_in_group("player")
 		if p:
@@ -102,12 +123,55 @@ static func _tick_blackout(lv, delta: float) -> void:
 					e.set_meta("event_spawn", true)
 					lv.add_child(e)
 					lv.entities.append(e)
+
+## 停电时把画面压到真正的全黑。
+##
+## 只关灯不够：环境光、背景色、雾、辉光、SSIL/SSR 反弹、亮度校正，
+## 以及灯管自己的自发光面罩，都会在纯黑画面上留下亮度。这里全部压掉，
+## 保存原值，来电时原样还原。手电是直接光，不受影响。
+static func _apply_blackout_env(lv, dark: bool) -> void:
+	var env: Environment = lv.get("env")
+	if env == null:
+		return
+	if dark:
+		lv.set_meta("blackout_env", {
+			"amb": env.ambient_light_energy,
+			"bg": env.background_color,
+			"fog": env.fog_enabled,
+			"vfog": env.volumetric_fog_enabled,
+			"glow": env.glow_enabled,
+			"ssil": env.ssil_enabled,
+			"ssr": env.ssr_enabled,
+			"adj": env.adjustment_enabled,
+			"exp": env.tonemap_exposure,
+		})
+		# 环境光压到真正的 0：0.008 在 ACES + 亮度校正下仍然能看见轮廓。
+		env.ambient_light_energy = 0.0
+		env.background_color = Color(0, 0, 0, 1)
+		env.fog_enabled = false
+		env.volumetric_fog_enabled = false
+		env.glow_enabled = false
+		env.ssil_enabled = false
+		env.ssr_enabled = false
+		# 亮度/对比度校正会把黑抬起来，停电期间整段关掉。
+		env.adjustment_enabled = false
+		# 灯管自发光面罩也一起熄掉（只关 OmniLight 不够）。
+		lv.get_tree().call_group("light_diffusers", "set_visible", false)
 	else:
-		lv.blackout = false
-		lv.blackout_t = lv.rng.randf_range(45.0, 90.0)
-		for l in lv.lights_all:
-			if is_instance_valid(l):
-				l.visible = true
+		var s: Dictionary = lv.get_meta("blackout_env", {})
+		if s.is_empty():
+			return
+		env.ambient_light_energy = float(s["amb"])
+		env.background_color = s["bg"]
+		env.fog_enabled = bool(s["fog"])
+		env.volumetric_fog_enabled = bool(s["vfog"])
+		env.glow_enabled = bool(s["glow"])
+		env.ssil_enabled = bool(s["ssil"])
+		env.ssr_enabled = bool(s["ssr"])
+		env.adjustment_enabled = bool(s["adj"])
+		env.tonemap_exposure = float(s["exp"])
+		lv.get_tree().call_group("light_diffusers", "set_visible", true)
+		lv.remove_meta("blackout_env")
 
 ## 事件型实体的并发预算：停电笑魇、Level ! 潮怪这类"事件刷的"加起来
 ## 全层同时最多 2 只。普通 chance 刷怪不受此限（仍受 7 只总上限管）。
@@ -160,8 +224,17 @@ static func _tick_flicker(lv, _delta: float) -> void:
 		# 偶发暗闪从 12 秒一次降到平均三十几秒一次、只掉到 82%。
 		var n = sin(t * 4.4 + f["seed"]) * 0.7 + sin(t * 11.7 + f["seed"] * 2.3) * 0.3
 		var dip = 1.0
-		if fk > 0.0 and randf() < fk * 0.0015:
-			dip = 0.82
+		# 偶发暗闪改为无状态哈希，不再消耗全局 randf()（docs/CHUNK.md §10）。
+		# 全局 RNG 被 audio/entity/game 等共用；原来每帧对每盏灯取一次，
+		# 帧率不同则一秒内消耗次数不同，联机两端后续随机序列就此分叉。
+		# 这里用「灯的固定 seed + 时间片」做哈希，同种子同时间片结果恒定，
+		# 且不占用任何共享 RNG 流。时间片取 0.5 秒，维持原来约三十几秒一次的
+		# 暗闪频率（0.0015/帧 × 60 帧 × 0.5 秒 = 0.045）。
+		if fk > 0.0:
+			var slot := int(t / 0.5)
+			var roll := Grid.hash01(int(f["seed"] * 1000.0), slot, 0x5EEDF10C, 0)
+			if roll < fk * 0.045:
+				dip = 0.82
 		var e = f["base"] * (1.0 + 0.05 * n * (0.4 + fk)) * dip
 		l.light_energy = e
 		var fx = f.get("fx")
@@ -206,7 +279,246 @@ static func _tick_sanity(lv, delta: float) -> void:
 	if drain < 0.0:
 		Game.add_stat("sanity", -drain * 0.75)
 		return
-	Game.add_stat("sanity", -drain * dark_factor * 0.5 * 0.55 * Game.diff_scale_sanity())
+	# 0.34：原来 0.55 时黑暗里约 4 分钟见底，探索一层根本不够用；
+	# 现在约 7 分钟，配合补给和灯光能撑完一层。
+	Game.add_stat("sanity", -drain * dark_factor * 0.5 * 0.34 * Game.diff_scale_sanity())
+
+## 幻觉用独立的随机源。共享的 lv.rng 被刷怪、补给、停电等所有系统共用，
+## 幻觉的触发时机取决于玩家理智和帧率，掺进去会让联机两端后续随机序列分叉。
+static func _halluc_rng(lv) -> RandomNumberGenerator:
+	var r = lv.get_meta("halluc_rng") if lv.has_meta("halluc_rng") else null
+	if r == null:
+		r = RandomNumberGenerator.new()
+		r.randomize()
+		lv.set_meta("halluc_rng", r)
+	return r
+
+## ---- 低理智幻觉：影子站在视野边缘，脚步响在身后 ----
+##
+## 幻视是一个"只有本人能看见的实体"：节点只在本地生成，不进 lv.entities，
+## 不进联机广播，所以别的玩家看不到；它也没有碰撞，撞不到、打不到。
+## 理智低于 35 起效，越低越频繁；创造/旁观模式完全不跑，
+## 设置里的"理智特效"关掉时也一并停。
+static func _tick_sanity_halluc(lv, delta: float) -> void:
+	if not Game.in_game or Game.is_creative() or Game.is_spectator():
+		return
+	var p = lv.get_tree().get_first_node_in_group("player")
+	if p == null or p.cam == null:
+		return
+	if bool(p.get("dead")) or float(Game.sanity) >= 35.0:
+		_drop_halluc_figure(lv)
+		return
+	var fx = lv.get_tree().get_first_node_in_group("sanity_fx")
+	if fx != null and not bool(fx.get("enabled")):
+		return
+	# 0 = 刚过 35，1 = 理智归零
+	var k := clampf((35.0 - float(Game.sanity)) / 35.0, 0.0, 1.0)
+	var at := float(lv.get_meta("halluc_aud_t", 4.0)) - delta
+	if at <= 0.0:
+		at = lerpf(9.0, 2.2, k) * _halluc_rng(lv).randf_range(0.7, 1.3)
+		_halluc_sound(lv, p, k)
+	lv.set_meta("halluc_aud_t", at)
+	var vt := float(lv.get_meta("halluc_vis_t", 7.0)) - delta
+	if vt <= 0.0:
+		vt = lerpf(16.0, 5.0, k) * _halluc_rng(lv).randf_range(0.7, 1.3)
+		_halluc_figure(lv, p)
+	lv.set_meta("halluc_vis_t", vt)
+
+## 幻听：脚步为主，偶尔耳语、开门、贴脸呼吸，极少情况远处有人喊。
+static func _halluc_sound(lv, p, k: float) -> void:
+	var rng := _halluc_rng(lv)
+	var fwd: Vector3 = -p.cam.global_transform.basis.z
+	var right: Vector3 = p.cam.global_transform.basis.x
+	var ang := rng.randf_range(-PI, PI)
+	var dist := rng.randf_range(2.5, 9.0)
+	var dir := (fwd * cos(ang) + right * sin(ang))
+	dir.y = 0.0
+	if dir.length() < 0.01:
+		dir = Vector3.FORWARD
+	var pos: Vector3 = p.global_position + dir.normalized() * dist
+	pos.y = p.global_position.y + 0.05
+	var roll := rng.randf()
+	var an = lv.get_node_or_null("/root/Audio")
+	if an == null:
+		return
+	if roll < 0.52:
+		# 脚步：两三声，由远及近或原地踱步。间距按人走路速度。
+		var n := rng.randi_range(2, 4)
+		var gap := rng.randf_range(0.40, 0.58)
+		for i in range(n):
+			var nm := "footstep/concrete_%d" % rng.randi_range(0, 5)
+			if rng.randf() < 0.35:
+				nm = "footstep/carpet_%d" % rng.randi_range(0, 5)
+			var delay := float(i) * gap
+			var vv := -9.0 - 5.0 * (1.0 - k)
+			lv.get_tree().create_timer(delay).timeout.connect(func():
+				# 排队中的脚步：切到作弊模式后不再补放。
+				if Game.is_creative() or Game.is_spectator():
+					return
+				an.play_world(nm, pos, vv, rng.randf_range(0.92, 1.05)))
+	elif roll < 0.74:
+		# 耳语：贴着后脑勺，音量压得很低，听不清内容才吓人。
+		var back: Vector3 = p.global_position - fwd * 1.4
+		an.play_world("world/whisper_1" if rng.randf() < 0.5 else "l6/whisper_1",
+			back, -12.0, rng.randf_range(0.9, 1.1))
+	elif roll < 0.86:
+		# 隔壁的门自己开了/关了。
+		var dn := "door/open_%d" % rng.randi_range(1, 4) if rng.randf() < 0.5 \
+			else "door/close_%d" % rng.randi_range(1, 4)
+		var far: Vector3 = p.global_position + dir.normalized() * rng.randf_range(7.0, 13.0)
+		an.play_world(dn, far, -10.0, rng.randf_range(0.85, 1.0))
+	elif roll < 0.96:
+		# 贴脸呼吸：就在耳后，极轻。
+		an.play_world("breath/in_%d" % rng.randi_range(1, 3),
+			p.global_position - fwd * 0.6, -16.0, rng.randf_range(0.85, 1.0))
+	else:
+		# 极少数：远处电话铃、哭声、什么东西踩过碎石。
+		var rare := ["event/phone_1", "event/cry_1", "entity/step_1"]
+		var rn: String = rare[rng.randi() % rare.size()]
+		an.play_world(rn, p.global_position + dir.normalized() * rng.randf_range(9.0, 16.0),
+			-14.0, rng.randf_range(0.8, 0.95))
+
+## 幻视实体：一个纯黑的人影，站一两秒就淡掉。
+##
+## **只存在于本地**：节点挂在当前客户端自己的 level 下，不进 lv.entities，
+## 不进 _net_broadcast，也不带任何碰撞体。别的玩家那边根本没有这个节点，
+## 所以联机时看不见、碰不到；创造/旁观或理智回升时直接撤掉。
+static func _halluc_figure(lv, p) -> void:
+	var old = lv.get_meta("halluc_figure") if lv.has_meta("halluc_figure") else null
+	if old != null and is_instance_valid(old):
+		return
+	var spot := _halluc_spot(lv, p)
+	if spot == Vector3.INF:
+		return
+	var rng := _halluc_rng(lv)
+	var fig := Node3D.new()
+	fig.name = "HallucFigure"
+	fig.set_meta("hallucination", true)
+	fig.position = spot
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.albedo_color = Color(0.008, 0.008, 0.010, 0.0)
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	# 躯干：略前倾的胶囊，肩窄一点，远看像人而不是柱子。
+	var body := MeshInstance3D.new()
+	var cap := CapsuleMesh.new()
+	cap.radius = 0.155
+	cap.height = 0.80
+	body.mesh = cap
+	body.position.y = 1.07
+	body.material_override = mat
+	body.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	# 两条腿：细胶囊，把"瓶子"变成"站着的人"。
+	for sx in [-0.085, 0.085]:
+		var leg := MeshInstance3D.new()
+		var lc := CapsuleMesh.new()
+		lc.radius = 0.072
+		lc.height = 0.84
+		leg.mesh = lc
+		leg.position = Vector3(sx, 0.42, 0.0)
+		leg.material_override = mat
+		leg.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		fig.add_child(leg)
+	# 脖子：细柱，接上躯干和头
+	var neck := MeshInstance3D.new()
+	var nc := CylinderMesh.new()
+	nc.top_radius = 0.048
+	nc.bottom_radius = 0.058
+	nc.height = 0.14
+	neck.mesh = nc
+	neck.position.y = 1.50
+	neck.material_override = mat
+	neck.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var headm := MeshInstance3D.new()
+	var sph := SphereMesh.new()
+	sph.radius = 0.105
+	sph.height = 0.21
+	headm.mesh = sph
+	headm.position.y = 1.62
+	headm.material_override = mat
+	headm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	# 肩：一块横向扁盒，把胶囊的圆肩压成人形。
+	var sh := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = Vector3(0.38, 0.13, 0.19)
+	sh.mesh = bm
+	sh.position.y = 1.38
+	sh.material_override = mat
+	sh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	fig.add_child(body)
+	fig.add_child(neck)
+	fig.add_child(sh)
+	fig.add_child(headm)
+	# 面朝玩家：影子是"注意到你了"，不是路过的路人。
+	fig.look_at(Vector3(p.global_position.x, spot.y, p.global_position.z), Vector3.UP)
+	lv.add_child(fig)
+	lv.set_meta("halluc_figure", fig)
+	var hold := rng.randf_range(0.5, 1.5)
+	var tw: Tween = lv.create_tween()
+	tw.tween_property(mat, "albedo_color:a", 0.90, 0.18)
+	tw.tween_interval(hold)
+	tw.tween_property(mat, "albedo_color:a", 0.0, 0.30)
+	tw.finished.connect(func():
+		if is_instance_valid(fig):
+			fig.queue_free()
+		if lv.has_meta("halluc_figure") and lv.get_meta("halluc_figure") == fig:
+			lv.remove_meta("halluc_figure"))
+
+static func _drop_halluc_figure(lv) -> void:
+	var f = lv.get_meta("halluc_figure") if lv.has_meta("halluc_figure") else null
+	if f != null and is_instance_valid(f):
+		f.queue_free()
+		lv.remove_meta("halluc_figure")
+
+## 选一个"看得见但不在正前方"的落脚点。
+## 先从走格点里抽；分块层的点很稀（L0 实测最近的点也在 20m 外），
+## 抽不到就改成以玩家为圆心的环带采样，向下打射线找地面。
+## 两轮都失败就这轮不出现。
+static func _halluc_spot(lv, p) -> Vector3:
+	var rng := _halluc_rng(lv)
+	var eye: Vector3 = p.cam.global_position
+	var fwd: Vector3 = -p.cam.global_transform.basis.z
+	fwd.y = 0.0
+	if fwd.length() < 0.01:
+		return Vector3.INF
+	fwd = fwd.normalized()
+	var space: PhysicsDirectSpaceState3D = lv.get_world_3d().direct_space_state
+	var pts: Array = lv.walk_pts
+	for _i in range(18):
+		if pts.is_empty():
+			break
+		var cand: Vector3 = pts[rng.randi() % pts.size()]
+		if _halluc_spot_ok(space, p, eye, fwd, cand):
+			return cand
+	for _i in range(30):
+		var a := rng.randf_range(-PI, PI)
+		var r := rng.randf_range(4.0, 12.0)
+		var base: Vector3 = p.global_position + Vector3(cos(a), 0.0, sin(a)) * r
+		var q := PhysicsRayQueryParameters3D.create(
+			base + Vector3(0.0, 3.0, 0.0), base + Vector3(0.0, -2.0, 0.0), Geom.LAYER_WORLD)
+		var hit := space.intersect_ray(q)
+		if hit.is_empty():
+			continue
+		var ground: Vector3 = hit["position"]
+		# 必须和玩家站在同一层地面，避免落到天花板或家具顶上
+		if absf(ground.y - p.global_position.y) > 0.7:
+			continue
+		if _halluc_spot_ok(space, p, eye, fwd, ground):
+			return ground
+	return Vector3.INF
+
+## 距离、方位、视线三道检查。侧后方 20~110 度：正前方像真怪，背后看不见。
+static func _halluc_spot_ok(space: PhysicsDirectSpaceState3D, p, eye: Vector3, fwd: Vector3, cand: Vector3) -> bool:
+	var flat := Vector3(cand.x - p.global_position.x, 0.0, cand.z - p.global_position.z)
+	var d := flat.length()
+	if d < 3.0 or d > 22.0:
+		return false
+	var dot := fwd.dot(flat / d)
+	if dot < -0.35 or dot > 0.92:
+		return false
+	var q := PhysicsRayQueryParameters3D.create(eye, cand + Vector3(0.0, 1.2, 0.0), Geom.LAYER_WORLD)
+	return space.intersect_ray(q).is_empty()
 
 static func _tick_water_state(lv) -> void:
 	if not lv.has_meta("water_y"):

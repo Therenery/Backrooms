@@ -72,7 +72,14 @@ const SCALE_FIX := {
 	# 没列出的就是实测已经符合真实比例，按 1.0 用。
 	"prop_desk_metal": 0.952,     # 0.788m -> 0.75m（办公桌标准高）
 	"prop_cabinet": 0.957,        # 1.881m -> 1.80m（文件柜）
+	"pp_locker_metal": 2.25,      # 0.80m -> 1.80m（单门金属储物柜，可躲藏）
+	"pp_file_cabinet": 0.95,      # 1.55m -> 1.47m（四抽屉文件柜）
 	"cabinet": 0.957,             # 和 prop_cabinet 同一个抽屉柜，1.881m -> 1.80m
+	# 瓶罐类实测高度 -> 目标高度
+	"plastic_bottle_gallon": 0.80,    # 0.274m -> 0.22m（500ml 水瓶）
+	"wine_bottles_01": 0.85,          # 0.331m -> 0.28m（葡萄酒瓶）
+	"can_rusted": 0.76,               # 0.151m -> 0.115m（易拉罐）
+	"russian_food_cans_01": 1.30,     # 0.085m -> 0.11m（罐头）
 	"prop_office_chair": 0.02214, # 45.17 单位 -> 1.00m（poly.pizza 按厘米导出）
 	"prop_arm_chair": 0.880,      # 1.023m -> 0.90m
 	"prop_sofa": 0.760,           # 1.118m -> 0.85m（沙发靠背高）
@@ -111,6 +118,20 @@ const SCALE_FIX := {
 	# 是标准手电钻的机身长度。弹药箱 0.258 长，1.4 倍后 0.36 米，接近 M2A1 铁箱。
 	"prop_drill": 1.5,
 	"prop_ammo_box": 1.4,
+	# ---- Sketchfab 写实道具（imported/props/sf_*，2026-11-24 接入）----
+	# 系数 = 目标尺寸 / 实测尺寸，实测值来自 tools/audit_models.gd。
+	# 这批模型的原始单位不统一：locker / soda_can 是米，water_bottle / keys /
+	# backpack 是厘米，walkie / tablet 是毫米级，cardboard 是无单位立方体。
+	"sf_locker": 0.9443,          # 1.906m -> 1.80m（单门金属储物柜，门是独立节点）
+	"sf_water_bottle": 0.007546,  # 29.15cm -> 0.22m（500ml 水瓶）
+	"sf_soda_can": 0.6753,        # 0.170m -> 0.115m（易拉罐）
+	"sf_keys": 0.0213,            # 4.226 -> 0.09m（钥匙串）
+	"sf_walkie": 0.0002846,       # 456.8 -> 0.13m（对讲机，含天线总高）
+	"sf_glowstick": 0.002283,     # 65.72cm -> 0.15m（荧光棒）
+	"sf_tablet": 0.0006067,       # 395.6 宽 -> 0.24m（平板）
+	"sf_bandage": 0.0375,         # 直径 1.60 -> 0.06m（绷带卷）
+	"sf_backpack": 0.003425,      # 145.97cm -> 0.50m（大背包，含背带总高）
+	"sf_cardboard": 0.1,          # 2.0 -> 0.20m（纸箱，单个）
 }
 
 ## 取模型的缩放系数
@@ -126,6 +147,13 @@ static func get_scale(name: String) -> float:
 ## 这里改的是模型自身的旋转，get_aabb() 会跟着重算，所以碰撞盒和贴地偏移都是对的。
 const ROT_FIX := {
 	"prop_bolt_cutters": Vector3(-90.0, 0.0, 0.0),
+	# 储物柜模型的门朝 +X，其余道具一律按 -Z 当正面。转 90° 让门朝 -Z，
+	# 靠墙生成时 yaw 才能把柜门转向房间，而不是转过去对着墙。
+	"pp_locker_metal": Vector3(0.0, 90.0, 0.0),
+	# Sketchfab 的储物柜也是门朝 +X（门板在 x=+0.25 面），同一套约定转 90°。
+	# 注意：门节点 Locker_Door 的父节点 Locker_Body 带着 FBX 的 -90° X 轴修正，
+	# 所以门在自己的局部空间里绕 Z 转才是"绕竖轴开合"，绕局部 Y 会变成翻盖。
+	"sf_locker": Vector3(0.0, 90.0, 0.0),
 }
 
 static func get_rot(name: String) -> Vector3:
@@ -192,6 +220,13 @@ const CATALOG := {
 	"sofa": "furniture/sofa_02/sofa_02_1k",
 	"ottoman": "furniture/Ottoman_01/Ottoman_01_1k",
 	# ---- 道具（Poly Haven）----
+	# 瓶罐类：物品手持和掉落都直接吃这些真模型，不再用程序化圆柱。
+	"plastic_bottle_gallon": "imported/polyhaven/plastic_bottle_gallon/plastic_bottle_gallon_1k",
+	"wine_bottles_01": "imported/polyhaven/wine_bottles_01/wine_bottles_01_1k",
+	"can_rusted": "imported/polyhaven/can_rusted/can_rusted_1k",
+	"russian_food_cans_01": "imported/polyhaven/russian_food_cans_01/russian_food_cans_01_1k",
+	"medical_box": "imported/polyhaven/medical_box/medical_box_1k",
+	"spray_paint_bottles_02": "imported/polyhaven/spray_paint_bottles_02/spray_paint_bottles_02_1k",
 	"trashcan": "props/metal_trash_can/metal_trash_can_1k",
 	"trashbag": "props/trashbag/trashbag_1k",
 	"box": "props/cardboard_box_01/cardboard_box_01_1k",
@@ -329,6 +364,8 @@ const CATALOG := {
 	# 用途对照表：assets/models/imported/props/MANIFEST_models.md
 	"prop_desk_metal": "imported/props/metal_office_desk/metal_office_desk_1k",
 	"prop_cabinet": "imported/props/drawer_cabinet/drawer_cabinet_1k",
+	"pp_locker_metal": "imported/props/locker_metal/pp_locker_metal",
+	"pp_file_cabinet": "imported/props/file_cabinet_4d/pp_file_cabinet",
 	"prop_office_chair": "imported/props/pp_office_chair",
 	"prop_arm_chair": "imported/props/modern_arm_chair_01/modern_arm_chair_01_1k",
 	"prop_sofa": "imported/props/sofa_03/sofa_03_1k",
@@ -361,6 +398,8 @@ const CATALOG := {
 	"prop_hydrant": "imported/props/fire_hydrant/fire_hydrant_1k",
 	"prop_door_pp": "imported/props/pp_door",
 	"prop_airduct": "imported/props/modular_airduct_rectangular_01/modular_airduct_rectangular_01_1k",
+	# 复古保温瓶 0.31 米，真实比例不用缩放。杏仁水按 Wiki 设定就装在这种瓶子里。
+	"prop_thermos": "imported/props/modified_thermos/modified_thermos_1k",
 
 	# ---- 第三批：五金 / 保洁 / 化验 / 食物杂物（Poly Haven 1K，CC0）----
 	# 2026-10-28 实测（tools/probe_polyhaven.gd）：这批全是真实比例，
@@ -397,6 +436,19 @@ const CATALOG := {
 	# namaqualand_boulder_02 就是 blend_boulder 指向的那个石头文件，名字本来就是它。
 	"cabinet": "imported/props/drawer_cabinet/drawer_cabinet_1k",
 	"namaqualand_boulder_02": "imported/namaqualand_boulder_02_4k/namaqualand_boulder_02_4k",
+	# ---- Sketchfab 写实道具（CC-BY 4.0，必须署名，见 assets/models/CREDITS.md）----
+	# 2026-11-24 接入。每个模型一个文件夹：gltf + bin + textures/，贴图走相对路径。
+	# 缩放系数见 SCALE_FIX，实测数据见 tools/audit_models.gd 的输出。
+	"sf_locker": "imported/props/sf_locker/sf_locker",
+	"sf_water_bottle": "imported/props/sf_water_bottle/sf_water_bottle",
+	"sf_soda_can": "imported/props/sf_soda_can/sf_soda_can",
+	"sf_keys": "imported/props/sf_keys/sf_keys",
+	"sf_walkie": "imported/props/sf_walkie/sf_walkie",
+	"sf_glowstick": "imported/props/sf_glowstick/sf_glowstick",
+	"sf_tablet": "imported/props/sf_tablet/sf_tablet",
+	"sf_bandage": "imported/props/sf_bandage/sf_bandage",
+	"sf_backpack": "imported/props/sf_backpack/sf_backpack",
+	"sf_cardboard": "imported/props/sf_cardboard/sf_cardboard",
 }
 
 static var _scenes := {}
@@ -630,6 +682,29 @@ static func spawn_with_collision(name: String) -> Dictionary:
 ## 调用方只要把容器放到目标点就行，不用再自己算偏移。
 ##
 ## collide=true 时附带一个 AABB 盒碰撞（大型家具用，小杂物不要）。
+## 节点当前变换下的真实包围盒。手动累积变换，不依赖节点是否已进场景树。
+## 和 get_aabb() 的区别：get_aabb 是把原始 AABB 绕原点转一次，
+## 对带 ROT_FIX 的模型，这个结果的中心和模型实际占的位置差一次旋转
+## （尺寸对、位置错）。摆家具、算隔板必须用这个。
+static func real_aabb(root: Node) -> AABB:
+	var out := AABB()
+	var first := true
+	var stack: Array = [[root, Transform3D()]]
+	while not stack.is_empty():
+		var pair: Array = stack.pop_back()
+		var n: Node = pair[0]
+		var xf: Transform3D = pair[1]
+		var t: Transform3D = xf
+		if n is Node3D:
+			t = xf * (n as Node3D).transform
+		if n is MeshInstance3D and (n as MeshInstance3D).mesh != null:
+			var b: AABB = t * (n as MeshInstance3D).get_aabb()
+			out = b if first else out.merge(b)
+			first = false
+		for c in n.get_children():
+			stack.append([c, t])
+	return out
+
 static func spawn_grounded(name: String, collide := false) -> Dictionary:
 	var info := spawn(name)
 	if info["node"] == null:
@@ -637,8 +712,16 @@ static func spawn_grounded(name: String, collide := false) -> Dictionary:
 	var box: AABB = info["aabb"]
 	var holder := Node3D.new()
 	var model: Node3D = info["node"]
+	# 居中用实测包围盒。get_aabb 对带 ROT_FIX 的模型给的是"转过的 AABB"，
+	# 中心差一次旋转，照它平移柜子会偏出半个身位，隔板就戳到柜体外面。
+	var real := real_aabb(model)
+	var off := Vector3.ZERO
+	if real.size.length() > 0.001:
+		off = Vector3(-real.get_center().x, -real.position.y, -real.get_center().z)
+	else:
+		off = Vector3(-box.get_center().x, -box.position.y, -box.get_center().z)
 	# 把模型摆到"脚底在原点、水平居中"的位置
-	model.position = Vector3(-box.get_center().x, -box.position.y, -box.get_center().z)
+	model.position = off
 	holder.add_child(model)
 	if collide:
 		var body := StaticBody3D.new()

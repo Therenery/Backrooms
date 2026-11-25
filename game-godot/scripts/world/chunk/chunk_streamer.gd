@@ -135,8 +135,10 @@ func setup(lv: Node3D, def_in: Dictionary, seed_in: int) -> void:
 	_refresh_points()
 	_refresh_light_visibility()
 	_make_outdoor_extras(kit)
-	if kit == "" and bool(def.get("dust", false)):
-		_make_dust()
+	# 扬尘先关掉：现在是悬浮粒子，不像真的浮灰。要的是"会落到地上"的灰，
+	# 不是贴在空气里的光点。等重做成有重力的灰再打开。
+	# if kit == "" and bool(def.get("dust", false)):
+	#	_make_dust()
 	_warmup()
 	print("[chunk] initial 3x3 built: chunks=%d nodes=%d" % [active.size(), node_count()])
 
@@ -540,7 +542,16 @@ func _populate(holder: Node3D, data) -> Dictionary:
 	_add_builder(holder, tb)
 	_add_builder(holder, bb)
 	_add_builder(holder, frame_b)
-	_add_builder(holder, fx_b)
+	var fx_mi := _add_builder(holder, fx_b)
+	if fx_mi != null:
+		# 停电时灯管面罩必须一起灭：只关 OmniLight 的话，漫射罩是 unshaded
+		# 自发光，画面里仍然是一排亮白条。分块层的灯不归 DetailBuilder 管，
+		# 得在这里自己进组。
+		fx_mi.add_to_group("light_diffusers")
+		# 停电期间才流入的块，灯盘一出生就得是灭的，否则走到下一段走廊
+		# 又是亮的；此时停电开始那一刻的整组隐藏已经过去，没人会再关它。
+		if level != null and bool(level.get("blackout")):
+			fx_mi.visible = false
 	# 墙碰撞：整块合成一个三角网格形状，省掉每段墙一个 BoxShape3D。
 	# 一段墙一个盒子时，一块要建 40 多个 CollisionShape3D，光节点创建
 	# 就吃掉 0.6ms；合并成一个 ConcavePolygonShape3D 后基本归零。
@@ -573,7 +584,9 @@ func _populate(holder: Node3D, data) -> Dictionary:
 		# 白灯盘和白天花板糊在一起，看过去就是"一块白塑料"。
 		# 挪到房间中段后，天花板和地面各拿到一半照度，灯盘才是天花板上最亮的东西。
 		lp2.y = maxf(H * 0.5, 1.60)
-		var warm := Color(1.0, 0.95, 0.75)
+		# 暖白荧光：蓝通道留到 0.82。0.75 时整层被染成单黄，墙纸的
+		# 奶油色被吃掉，天花板的白色矿棉板也发黄，像蒙了一层旧滤镜。
+		var warm := Color(1.0, 0.96, 0.82)
 		# L1 的顶灯是冷白荧光灯管；其它分块层继续沿用原来的暖色默认值。
 		if str(def.get("id", "")) == "L1":
 			warm = def.get("light_col", warm)
@@ -621,6 +634,9 @@ func _populate(holder: Node3D, data) -> Dictionary:
 			fmi2.position = Vector3(lp2.x,
 				float(data.ceil_y_at(lc2.x, lc2.y)) - 0.102, lp2.z)
 			fmi2.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			fmi2.add_to_group("light_diffusers")
+			if level != null and bool(level.get("blackout")):
+				fmi2.visible = false
 			holder.add_child(fmi2)
 			flickers.append({"l": l, "base": l.light_energy,
 				"seed": Grid.hash01(seed, data.cx, data.cz, 0x51F15EED) * 100.0, "fx": fmi2,
@@ -4354,7 +4370,10 @@ func _build_wall_rows(wb: Geom.Builder, tb: Geom.Builder,
 				x2 += 1
 			var minb := Vector3(float(x) * cell, 0, float(z) * cell - WALL_T * 0.5)
 			var maxb := Vector3(float(x2 + 1) * cell, H, float(z) * cell + WALL_T * 0.5)
-			wb.box(minb, maxb, SIDE_FACES)
+			# 自由端倒角，接竖墙的那一端保持直角——L 角两边都倒的话，
+			# 两个倒角面接不上，墙角会露出一个两厘米的洞。
+			_wall_solid(wb, minb, maxb,
+				not _wall_v_at(data, x, z), not _wall_v_at(data, x2 + 1, z), true, true)
 			_trim_h(tb, float(x) * cell, float(x2 + 1) * cell, float(z) * cell, H)
 			x = x2 + 1
 
@@ -4381,18 +4400,95 @@ func _build_wall_cols(wb: Geom.Builder, tb: Geom.Builder,
 				z2 += 1
 			var minb := Vector3(float(x) * cell - WALL_T * 0.5, 0, float(z) * cell)
 			var maxb := Vector3(float(x) * cell + WALL_T * 0.5, H, float(z2 + 1) * cell)
-			wb.box(minb, maxb, SIDE_FACES)
+			_wall_solid(wb, minb, maxb, true, true,
+				not _wall_h_at(data, x, z), not _wall_h_at(data, x, z2 + 1))
 			_trim_v(tb, float(x) * cell, float(z) * cell, float(z2 + 1) * cell, H)
 			z = z2 + 1
 
+## 墙角的倒角宽度。真实墙角的抹灰是有一点圆的，纯 90° 直角在灯下会拉出
+## 一条刀切一样的明暗分界，整面墙看起来像纸板拼的。2.4 厘米够让高光在
+## 转角处铺开一条窄带，又不至于把 30 厘米厚的墙削成一根柱子。
+const WALL_CHAMFER := 0.024
+
+## 这一段墙的某一端有没有竖墙。有就是 L/T 接，不能倒角。
+func _wall_v_at(data, x: int, z: int) -> bool:
+	if x < 0 or x > Grid.CHUNK_CELLS or z < 0 or z >= Grid.CHUNK_CELLS:
+		return true
+	return data.walls_v[x * Grid.CHUNK_CELLS + z] != 0
+
+## 这一段墙的某一端有没有横墙。
+func _wall_h_at(data, x: int, z: int) -> bool:
+	if x < 0 or x >= Grid.CHUNK_CELLS or z < 0 or z > Grid.CHUNK_CELLS:
+		return true
+	return data.walls_h[z * Grid.CHUNK_CELLS + x] != 0
+
+## 一段墙：四面 + 四条竖直棱上的 45° 倒角（顶底面不建，墙顶压在吊顶下面）。
+## chx0/chx1 是 x 两端要不要倒角，chz0/chz1 是 z 两端。横墙给 (ch0, ch1, true, true)，
+## 竖墙给 (true, true, ch0, ch1)——端面那两条棱永远要倒，沿墙方向那两端看接不接墙。
+func _wall_solid(b: Geom.Builder, minb: Vector3, maxb: Vector3,
+		chx0: bool, chx1: bool, chz0: bool, chz1: bool) -> void:
+	var x0 := minb.x
+	var y0 := minb.y
+	var z0 := minb.z
+	var x1 := maxb.x
+	var y1 := maxb.y
+	var z1 := maxb.z
+	var c := WALL_CHAMFER
+	var ax0 := x0 + (c if chx0 else 0.0)
+	var ax1 := x1 - (c if chx1 else 0.0)
+	var az0 := z0 + (c if chz0 else 0.0)
+	var az1 := z1 - (c if chz1 else 0.0)
+	# 四个大面，倒了角的边各缩进一个倒角宽
+	b.quad(Vector3(ax0, y0, z0), Vector3(ax1, y0, z0),
+		Vector3(ax1, y1, z0), Vector3(ax0, y1, z0), Vector3(0, 0, -1))
+	b.quad(Vector3(ax1, y0, z1), Vector3(ax0, y0, z1),
+		Vector3(ax0, y1, z1), Vector3(ax1, y1, z1), Vector3(0, 0, 1))
+	b.quad(Vector3(x0, y0, az1), Vector3(x0, y0, az0),
+		Vector3(x0, y1, az0), Vector3(x0, y1, az1), Vector3(-1, 0, 0))
+	b.quad(Vector3(x1, y0, az0), Vector3(x1, y0, az1),
+		Vector3(x1, y1, az1), Vector3(x1, y1, az0), Vector3(1, 0, 0))
+	# 四条竖直棱的斜面。法线是 45°，光照在转角上会有一条窄窄的过渡，
+	# 而不是从一个面直接跳到另一个面。
+	if chx0 and chz0:
+		b.quad(Vector3(x0, y0, z0 + c), Vector3(x0 + c, y0, z0),
+			Vector3(x0 + c, y1, z0), Vector3(x0, y1, z0 + c),
+			Vector3(-1, 0, -1).normalized())
+	if chx0 and chz1:
+		b.quad(Vector3(x0 + c, y0, z1), Vector3(x0, y0, z1 - c),
+			Vector3(x0, y1, z1 - c), Vector3(x0 + c, y1, z1),
+			Vector3(-1, 0, 1).normalized())
+	if chx1 and chz0:
+		b.quad(Vector3(x1 - c, y0, z0), Vector3(x1, y0, z0 + c),
+			Vector3(x1, y1, z0 + c), Vector3(x1 - c, y1, z0),
+			Vector3(1, 0, -1).normalized())
+	if chx1 and chz1:
+		b.quad(Vector3(x1, y0, z1 - c), Vector3(x1 - c, y0, z1),
+			Vector3(x1 - c, y1, z1), Vector3(x1, y1, z1 - c),
+			Vector3(1, 0, 1).normalized())
+
+## 墙裙压条的高度和厚度。1.05 米是办公空间的常规做法：踢脚线到腰线一段、
+## 腰线到吊顶一段，一整面 33 米长的平墙被切成上下两截，近看才有尺度。
+const RAIL_Y := 1.03
+const RAIL_H := 0.075
+const RAIL_OUT := 0.028
+
 func _trim_h(tb: Geom.Builder, x0: float, x1: float, z: float, H: float) -> void:
 	# 一条踢脚线包住墙的两面（比原来两条薄片省一半顶点）。
-	# 顶角线不建：吊顶 T 型龙骨就在 H-0.035，3.1 米层高下那条线几乎看不见，
-	# 却要占掉每块近一半的 trim 顶点。
 	tb.box(Vector3(x0, 0, z - WALL_T * 0.5 - 0.020), Vector3(x1, 0.12, z + WALL_T * 0.5 + 0.020))
+	# 墙裙压条：一条横贯整面墙的细线，上下各留一点阴影
+	tb.box(Vector3(x0, RAIL_Y, z - WALL_T * 0.5 - RAIL_OUT),
+		Vector3(x1, RAIL_Y + RAIL_H, z + WALL_T * 0.5 + RAIL_OUT))
+	# 顶角线：墙顶和吊顶之间那道 90° 硬缝是"折角太尖"最明显的一处，
+	# 一条 7 厘米的收边把硬缝变成两级台阶，掠射角下不再是一条刀线。
+	tb.box(Vector3(x0, H - 0.07, z - WALL_T * 0.5 - 0.030),
+		Vector3(x1, H, z + WALL_T * 0.5 + 0.030))
 
 func _trim_v(tb: Geom.Builder, x: float, z0: float, z1: float, H: float) -> void:
 	tb.box(Vector3(x - WALL_T * 0.5 - 0.020, 0, z0), Vector3(x + WALL_T * 0.5 + 0.020, 0.12, z1))
+	tb.box(Vector3(x - WALL_T * 0.5 - RAIL_OUT, RAIL_Y, z0),
+		Vector3(x + WALL_T * 0.5 + RAIL_OUT, RAIL_Y + RAIL_H, z1))
+	tb.box(Vector3(x - WALL_T * 0.5 - 0.030, H - 0.07, z0),
+		Vector3(x + WALL_T * 0.5 + 0.030, H, z1))
 
 func _build_door_h(wb: Geom.Builder, tb: Geom.Builder,
 		holder: Node3D, x: int, z: int, style: int, cell: float, H: float) -> void:
@@ -4802,17 +4898,45 @@ func _add_props(holder: Node3D, data, cell: float) -> void:
 			node = _make_fixture(id, bool(pd.get("collide", false)))
 			# 容器搜刮过就保持空壳；拿走整件（灭火器）的直接不再生成。
 			# 否则走出卸载半径再回来，柜子会凭空补满。
-			if node != null and bool(node.get("once")):
+			# 有隔板的柜子不管 once 都要挂 uid：柜内物品也要跟着存档走，
+			# 不然放进去的东西走远就没了。
+			if node != null:
+				var shelves_v: Array = node.get("shelves") if node.get("shelves") != null else []
+				var drawers_v := bool(node.get("drawers_enabled"))
+				var phys_v := drawers_v or bool(node.get("lid_enabled")) \
+					or bool(node.get("surface_loot"))
+				var keep_uid := bool(node.get("once")) or not shelves_v.is_empty() or phys_v
 				var fuid := _chunk_uid(int(data.cx), int(data.cz), i)
+				var restored_v := false
+				if keep_uid:
+					node.set_meta("fixture_uid", fuid)
 				if used_fixtures.has(fuid):
+					var st = used_fixtures[fuid]
 					if bool(node.get("remove_on_take")):
 						node.free()
 						continue
-					node.set("used", true)
-					node.set("enabled", false)
-				else:
-					node.set_meta("fixture_uid", fuid)
+					# 老存档里存的是 true，新格式是 {used, items}
+					if st is Dictionary:
+						var was_used := bool(st.get("used", false))
+						node.set("used", was_used)
+						if was_used:
+							node.set("enabled", false)
+						var items: Array = st.get("items", [])
+						if not items.is_empty() and node.has_method("restore_shelf_items"):
+							node.call("restore_shelf_items", items)
+							restored_v = true
+					else:
+						node.set("used", true)
+						node.set("enabled", false)
+				if bool(node.get("once")):
 					node.connect("searched", Callable(self, "_on_fixture_searched"))
+				if not shelves_v.is_empty() or phys_v:
+					node.connect("stored_changed", Callable(self, "_on_fixture_stored"))
+				# 开放货架没有"打开"这一步，东西得在第一次进视野时摆上。
+				# 存档里有货（哪怕全被拿空、只剩一排 null）就不补；
+				# 空数组说明这条 uid 只是老存档的"搜过了"标记，按新规则重新摆。
+				if bool(node.get("open_shelf")) and not restored_v:
+					node.call("fill_open_shelf")
 		if node == null:
 			if not ModelsDB.has(id):
 				continue
@@ -4827,6 +4951,9 @@ func _add_props(holder: Node3D, data, cell: float) -> void:
 			node.position = Vector3(pp.x, float(pd.get("y", pp.y)), pp.z)
 		else:
 			node.position = Grid.local_cell_center(pc, def)
+			# 靠墙道具由生成器给格内偏移：柜子、桌子的背面贴墙，正面朝房间。
+			var off: Vector3 = pd.get("off", Vector3.ZERO)
+			node.position += off
 			# 室内道具默认贴地；室外的高度场道具由生成器写 y。
 			node.position.y = float(pd.get("y", 0.0))
 		node.rotation.y = float(int(pd.get("yaw", 0))) * TAU / 16.0
@@ -4857,8 +4984,14 @@ func _make_fixture(id: String, data_collide: bool) -> Node3D:
 			f.box = Vector3(0.96, 2.00, 0.32)
 			f.label_key = "interact_shelf"
 			f.loot = ["cloth", "plastic", "paper_pen"]
-			f.once = true
 			f.sound = "world/creak_2"
+			# 敞开式货架：东西直接摆在模型自己的层板上，右键就拿。
+			# 层板高度按模型实测（Shelf_01，缩到 2.0 米后的板面）。
+			f.open_shelf = true
+			f.shelves = [0.385, 0.625, 0.913, 1.154, 1.442, 1.731, 1.99]
+			f.shelf_slots = 3
+			f.shelf_x_step = 0.26
+			f.shelf_z = 0.0
 		"prop_crate_wood":
 			f.model = id
 			f.box = Vector3(0.80, 0.70, 0.80)
@@ -4866,6 +4999,8 @@ func _make_fixture(id: String, data_collide: bool) -> Node3D:
 			f.loot = ["wood", "nails", "wood", "nails", "cloth"]
 			f.once = true
 			f.sound = "world/creak_3"
+			# 木箱有独立盖子：掀开，东西在箱子里。
+			f.lid_enabled = true
 		"prop_box_cardboard":
 			f.model = id
 			f.box = Vector3(0.50, 0.50, 0.50)
@@ -4901,6 +5036,8 @@ func _make_fixture(id: String, data_collide: bool) -> Node3D:
 			f.once = true
 			f.collide = true
 			f.sound = "world/creak_2"
+			# 办公桌两列共六个抽屉，各拉各的。
+			f.drawers_enabled = true
 		"l0_office_chair":
 			f.model = "prop_office_chair"
 			f.box = Vector3(0.62, 1.00, 0.62)
@@ -4913,6 +5050,8 @@ func _make_fixture(id: String, data_collide: bool) -> Node3D:
 			f.once = true
 			f.collide = true
 			f.sound = "world/creak_3"
+			# 四个抽屉各拉各的，东西躺在抽屉里，自己伸手拿。
+			f.drawers_enabled = true
 		"l0_ext":
 			f.model = "prop_extinguisher_kr"
 			f.box = Vector3(0.30, 0.62, 0.30)
@@ -4935,8 +5074,13 @@ func _make_fixture(id: String, data_collide: bool) -> Node3D:
 			f.label_key = "interact_shelf"
 			f.msg_key = "l1_search_shelf"
 			f.loot = ["cloth", "plastic", "paper_pen", "wood"]
-			f.once = true
 			f.sound = "world/creak_2"
+			# 五层钢架同样敞开：层板高度按 steel_frame_shelves_01 实测。
+			f.open_shelf = true
+			f.shelves = [0.13, 0.60, 1.07, 1.54, 1.99]
+			f.shelf_slots = 3
+			f.shelf_x_step = 0.28
+			f.shelf_z = 0.0
 		"l1_locker":
 			f.model = "prop_cabinet"
 			f.box = Vector3(0.82, 1.82, 0.64)
@@ -4945,12 +5089,33 @@ func _make_fixture(id: String, data_collide: bool) -> Node3D:
 			f.loot = ["cloth", "paper_pen", "plastic"]
 			f.once = true
 			f.sound = "world/creak_3"
+			f.drawers_enabled = true
+		"pp_locker_metal":
+			# 单门金属储物柜。一人多高、内部是空的，可以钻进去躲实体；
+			# 门是独立节点，模型自带半开的门缝，躲在里面能看见外面一条缝。
+			f.model = id
+			f.box = Vector3(0.55, 1.80, 0.50)
+			f.label_key = "interact_locker"
+			f.loot = ["cloth", "paper_pen", "plastic"]
+			f.once = true
+			f.can_hide = true
+			# 不能给整只柜子一个实心碰撞盒：里面的东西会被挤出来。
+			# 柜壁、顶底、隔板各建薄碰撞（见 Fixture._build_shell），
+			# 正面留空，东西才落得住，人也才钻得进去。
+			f.collide = false
+			f.sound = "world/creak_3"
+			# 两层隔板，每层 3 个位置：柜子里能真摆 6 件东西。
+			# 高度按柜内净空 1.79m 分：0.60 和 1.20 各一块，
+			# 下层放瓶子罐子，上层放纸箱杂物，中间留 0.6m 够拿。
+			f.shelves = [0.60, 1.20]
+			f.shelf_slots = 3
 		"l1_bed":
 			f.model = "prop_bed"
 			f.box = Vector3(1.00, 0.62, 2.00)
-			f.label_key = "interact_bed_look"
-			f.msg_key = "l1_look_bed"
+			f.label_key = "interact_sleep"
 			f.sound = "world/creak_2"
+			# 床不是翻找容器：躺下睡觉，理智够高才睡得着。
+			f.sleep_bed = true
 		"l1_table":
 			f.model = "prop_table_wood"
 			f.box = Vector3(1.30, 0.76, 0.85)
@@ -4959,6 +5124,8 @@ func _make_fixture(id: String, data_collide: bool) -> Node3D:
 			f.loot = ["paper_pen", "sticky_note", "cloth"]
 			f.once = true
 			f.sound = "world/page"
+			# 桌上的东西直接摆在台面上，看得见就拿，不用翻找。
+			f.surface_loot = true
 		"l1_notice":
 			f.model = "prop_whiteboard"
 			f.box = Vector3(1.20, 1.20, 0.16)
@@ -4989,6 +5156,8 @@ func _make_fixture(id: String, data_collide: bool) -> Node3D:
 			f.loot = ["nails", "wood", "plastic"]
 			f.once = true
 			f.sound = "world/drop"
+			# 工具箱有独立盖子：掀开自己拿，不弹搜刮提示。
+			f.lid_enabled = true
 		"l7_debris":
 			f.shape = "debris"
 			f.box = Vector3(1.05, 0.42, 0.85)
@@ -5034,9 +5203,13 @@ func _make_fixture(id: String, data_collide: bool) -> Node3D:
 			f.box = Vector3(0.96, 2.00, 0.32)
 			f.label_key = "interact_bookcase"
 			f.loot = ["paper_pen", "cloth"]
-			f.once = true
 			f.collide = true
 			f.sound = "world/creak_2"
+			f.open_shelf = true
+			f.shelves = [0.385, 0.625, 0.913, 1.154, 1.442, 1.731, 1.99]
+			f.shelf_slots = 3
+			f.shelf_x_step = 0.26
+			f.shelf_z = 0.0
 		"l7_table":
 			f.model = "prop_table_wood"
 			f.box = Vector3(1.30, 0.76, 0.85)
@@ -5044,6 +5217,7 @@ func _make_fixture(id: String, data_collide: bool) -> Node3D:
 			f.loot = ["almond", "cloth"]
 			f.once = true
 			f.sound = "world/page"
+			f.surface_loot = true
 		"l7_chair":
 			f.model = "prop_office_chair"
 			f.box = Vector3(0.62, 1.00, 0.62)
@@ -5280,10 +5454,31 @@ func mark_loot_taken(uid: int) -> void:
 func mark_fixture_used(uid: int) -> void:
 	if uid < CHUNK_UID_BASE:
 		return
-	_fixture_state()[uid] = true
+	var tbl := _fixture_state()
+	var prev = tbl.get(uid)
+	# 已经存成字典的（柜子里有东西）只翻 used 位，不能整条覆盖成 true，
+	# 否则搜一次柜子就把里面摆的东西从存档里抹掉了。
+	if prev is Dictionary:
+		prev["used"] = true
+	else:
+		tbl[uid] = true
 
 func _on_fixture_searched(uid: int) -> void:
 	mark_fixture_used(uid)
+
+## 柜内物品变动：整份写回 {used, items}。used 位沿用上一次的值，
+## 放东西不该让柜子变成"已搜过"，也不该把搜过的柜子变回没搜过。
+func _on_fixture_stored(uid: int, items: Array) -> void:
+	if uid < CHUNK_UID_BASE:
+		return
+	var tbl := _fixture_state()
+	var prev = tbl.get(uid)
+	var was_used := false
+	if prev is Dictionary:
+		was_used = bool(prev.get("used", false))
+	elif prev != null:
+		was_used = true
+	tbl[uid] = {"used": was_used, "items": items.duplicate(true)}
 
 func _add_loot(holder: Node3D, data, cell: float) -> void:
 	var taken := _loot_state()
@@ -5402,7 +5597,7 @@ func _pick_tear_target() -> String:
 func _make_materials() -> void:
 	# 默认值只给没有 level 钩子的极端兜底；正常走 level._*_material_info()。
 	var wi := {"id": "l0_wallpaper", "tile_meters": 2.0, "tint": Color(1.00, 0.97, 0.86), "normal_scale": 1.0}
-	var fi := {"id": "l0_carpet", "tile_meters": 2.0, "tint": Color(1.00, 0.98, 0.90), "normal_scale": 1.0}
+	var fi := {"id": "l0_carpet", "tile_meters": 0.8, "tint": Color(1.00, 0.98, 0.90), "normal_scale": 1.0}
 	var ci := {"id": "l0_ceiling", "tile_meters": 2.4, "tint": Color(1.0, 0.98, 0.90)}
 	if level != null and level.has_method("_wall_material_info"):
 		wi = level._wall_material_info()
@@ -5451,8 +5646,11 @@ func _make_materials() -> void:
 	# 用锈 metal 贴图加正常凹凸，暗处也有金属高光，不再是死灰塑料管。
 	_mats["pipe"] = Geom.pbr_texture("metal", 1.1, Color(0.52, 0.55, 0.58),
 		{"normal_scale": 0.7, "roughness": 0.70})
-	_mats["partition"] = Geom.pbr_texture("plaster", 1.6, Color(0.82, 0.76, 0.60),
-		{"normal_scale": 0.55, "roughness": 0.90})
+	# 隔断：办公室半高隔墙，木饰面。原来用 beige_wall_001（光滑涂漆墙照片，
+	# 几乎纯色）染深棕，远看就是一块纯色板；木纹贴图在 1.6 米平铺下
+	# 有板材纹理和色差，近距离才像一堵真的隔断。
+	_mats["partition"] = Geom.pbr_texture("wood", 1.6, Color(0.74, 0.62, 0.46),
+		{"normal_scale": 0.65, "roughness": 0.86})
 	_mats["fixture"] = _fixture_material()
 	# 灯盘的深色铝框：白灯盘必须有边框，否则和天花板的白色糊成一片。
 	# 铝框是 2 厘米的窄条，纯色会退化成一条死灰线；金属贴图能留下漆面颗粒。
@@ -5476,6 +5674,8 @@ func _pbr(info: Dictionary) -> Material:
 		extra["normal_scale"] = info["normal_scale"]
 	if info.has("roughness"):
 		extra["roughness"] = info["roughness"]
+	if bool(info.get("tint_raw", false)):
+		extra["tint_raw"] = true
 	var tint: Color = info.get("tint", Color.WHITE)
 	return Geom.pbr_texture(str(info.get("id", "concrete_slab_wall_02")),
 		float(info.get("tile_meters", 2.0)), tint, extra)
