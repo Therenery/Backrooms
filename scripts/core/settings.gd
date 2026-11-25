@@ -25,6 +25,9 @@ var shadows := true
 ##   · post_fx.gdshader —— 色差 / 颗粒倍率（全屏后处理）
 var quality := 2
 var post_fx := true      # 胶片颗粒 + 暗角；关掉画面更"干净"，帧率基本不变
+## 走路摇晃：相机随步伐上下起伏、左右轻摆。默认开，容易晕的人可以关掉。
+## 关掉后相机回到固定高度，手持物也不再跟着步伐晃。
+var view_bob := true
 ## 瞄准目标时的线框。默认开：没有它，玩家分不清准星到底对着哪件东西。
 var item_highlight := true
 ## 瞄准物品时在它上方浮出的名字。默认关：地上撒着上百件零碎，
@@ -114,6 +117,7 @@ func load_cfg() -> void:
 	shadows = c.get_value("general", "shadows", true)
 	quality = clampi(int(c.get_value("general", "quality", 2)), 0, 3)
 	post_fx = c.get_value("general", "post_fx", true)
+	view_bob = c.get_value("general", "view_bob", true)
 	item_highlight = c.get_value("general", "item_highlight", true)
 	item_names = c.get_value("general", "item_names", false)
 	tutorial = c.get_value("general", "tutorial", true)
@@ -210,6 +214,7 @@ func save_cfg() -> void:
 	c.set_value("general", "shadows", shadows)
 	c.set_value("general", "quality", quality)
 	c.set_value("general", "post_fx", post_fx)
+	c.set_value("general", "view_bob", view_bob)
 	c.set_value("general", "item_highlight", item_highlight)
 	c.set_value("general", "item_names", item_names)
 	c.set_value("general", "tutorial", tutorial)

@@ -137,6 +137,7 @@ const STRINGS := {
 	"set_quality_2": ["高", "High"],
 	"set_quality_3": ["极高", "Ultra"],
 	"set_post_fx": ["胶片颗粒与暗角", "Film Grain & Vignette"],
+	"set_view_bob": ["走路摇晃", "Walk Bobbing"],
 	"set_item_highlight": ["选中物品高亮", "Target Highlight"],
 	"set_item_highlight_hint": ["瞄准物品或可互动物时描一圈线框",
 		"Draw a wireframe box around the object you aim at"],

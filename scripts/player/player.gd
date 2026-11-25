@@ -641,10 +641,11 @@ func _process(delta: float) -> void:
 		# 玩家不用再记一个键；旁边没有柜子时才轮到切手。
 		if Input.is_action_just_pressed("swap_hand"):
 			if not try_hide():
-				# 双手拿着的东西（灭火器、拉杆箱、消防斧）另一只手也占着，
-				# 切过去只会凭空多出一只手，先放下再切。
+				# 当前这只手已经要两只手抱的东西（灭火器、拉杆箱、消防斧），
+				# 切手只是换个主导手，另一只手还是腾不出来，没意义。
 				var cur := current_slot()
-				if not cur.is_empty() and ItemVisual.grip_for_hand(str(cur["id"]), 0, _packed_mass(cur.get("meta", {}))) == ItemVisual.Grip.TWO:
+				var cur_side := -1 if hot == 0 else 1
+				if not cur.is_empty() and ItemVisual.grip_for_hand(str(cur["id"]), cur_side, _packed_mass(cur.get("meta", {}))) == ItemVisual.Grip.TWO:
 					Game.msg(L.t("grip_two_hint"), Color(1, 0.8, 0.6))
 				else:
 					hot = 1 if hot == 0 else 0
@@ -811,30 +812,50 @@ func _packed_mass(meta) -> float:
 			m += Items.mass_of(str(sub.get("id", ""))) * float(sub.get("n", 1))
 	return m
 
+## 全身负重状态。走路速度、冲刺消耗、脚步、FOV、界面都从这里取，
+## 同一件事只算一套，不在各处各写一遍。
+##   mass           全身重量（含容器空重与内容物）
+##   over           超出空身负重的部分
+##   speed_mult     移动速度倍率（超重 × 双包 × 拖箱）
+##   can_sprint     能否冲刺（拖着拉杆箱时不能）
+##   stamina_drain  冲刺时每秒体力消耗
+func carry_state() -> Dictionary:
+	var mass := carry_mass()
+	var over := maxf(mass - FREE_MASS, 0.0)
+	var mult := clampf(1.0 - over * MASS_SLOW, MASS_SLOW_MIN, 1.0)
+	var back: Dictionary = inv.get("back", {})
+	var chest: Dictionary = inv.get("chest", {})
+	if str(back.get("container", "")) != "" and str(chest.get("container", "")) != "":
+		mult *= 0.95
+	var towed := str(inv.get("towed", {}).get("container", "")) != ""
+	if towed:
+		mult *= 0.75
+	return {
+		"mass": mass,
+		"over": over,
+		"speed_mult": mult,
+		"can_sprint": not towed,
+		"stamina_drain": 14.0 + mass * MASS_STAMINA,
+	}
+
 ## 载重减速。三档叠乘：
 ##   1) 超过 FREE_MASS 的部分线性减速，最低 ×0.55；
 ##   2) 背+胸同时有包 ×0.95 —— 两个包主要是累赘，重量已经在第 1 档算过；
 ##   3) 拖着拉杆箱 ×0.75，并且不能跑。
 func carry_speed_mult() -> float:
-	var over := maxf(carry_mass() - FREE_MASS, 0.0)
-	var m := clampf(1.0 - over * MASS_SLOW, MASS_SLOW_MIN, 1.0)
-	var back: Dictionary = inv.get("back", {})
-	var chest: Dictionary = inv.get("chest", {})
-	if str(back.get("container", "")) != "" and str(chest.get("container", "")) != "":
-		m *= 0.95
-	if str(inv.get("towed", {}).get("container", "")) != "":
-		m *= 0.75
-	return m
+	return float(carry_state()["speed_mult"])
 
 func can_sprint() -> bool:
-	return str(inv.get("towed", {}).get("container", "")) == ""
+	return bool(carry_state()["can_sprint"])
 
 func _walk_move(delta: float) -> void:
 	swimming = false
 	var dir := _input_dir()
-	var want_run := Input.is_action_pressed("sprint") and Game.stamina > 1.0 and can_sprint()
+	# 一帧只取一次负重状态：速度、冲刺、体力消耗用同一份数据。
+	var st := carry_state()
+	var want_run := Input.is_action_pressed("sprint") and Game.stamina > 1.0 and bool(st["can_sprint"])
 	crouched = Input.is_action_pressed("crouch")
-	var speed := (CROUCH_SPEED if crouched else (RUN_SPEED if want_run else WALK_SPEED)) * carry_speed_mult()
+	var speed := (CROUCH_SPEED if crouched else (RUN_SPEED if want_run else WALK_SPEED)) * float(st["speed_mult"])
 	# 水中减速
 	if get_meta("in_water", false):
 		speed *= 0.45
@@ -845,7 +866,7 @@ func _walk_move(delta: float) -> void:
 		if want_run and not crouched:
 			# 负重直接加在冲刺消耗上：背 40kg 时从 14/s 涨到 23/s，
 			# 同样的体力条只能跑一半距离。轻装冲刺的节奏不变。
-			Game.add_stat("stamina", -(14.0 + carry_mass() * MASS_STAMINA) * delta)
+			Game.add_stat("stamina", -float(st["stamina_drain"]) * delta)
 		else:
 			Game.add_stat("stamina", 9.0 * delta)
 	else:
@@ -1134,6 +1155,12 @@ func _default_surface_by_level(lid: String, bld: String) -> String:
 		_:
 			return "concrete"
 func _head_bob(delta: float) -> void:
+	if not Settings.view_bob:
+		# 关掉摇晃后把上一次的偏移收回去，别让相机停在半空。
+		var ease_off: float = clampf(delta * 8.0, 0.0, 1.0)
+		cam.position = cam.position.lerp(Vector3.ZERO, ease_off)
+		head.rotation.z = lerpf(head.rotation.z, 0.0, ease_off)
+		return
 	if flying or Game.is_spectator() or not is_on_floor():
 		# 离地/飞行时把上一次的偏移收回去，别让头一直歪着。
 		var back: float = clampf(delta * 8.0, 0.0, 1.0)
@@ -2304,7 +2331,7 @@ func _animate_held(delta: float) -> void:
 	var k: float = clampf(delta * 16.0, 0.0, 1.0)
 	# 手持物跟着步伐轻晃，相位和头部摇晃一致。静止时为 0。
 	var bob_k: float = 0.0
-	if not flying and not Game.is_spectator() and is_on_floor():
+	if Settings.view_bob and not flying and not Game.is_spectator() and is_on_floor():
 		bob_k = minf(speed2d / WALK_SPEED, 1.2)
 	for r in _held_rigs:
 		if r == null or not is_instance_valid(r):

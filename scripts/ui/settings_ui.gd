@@ -222,6 +222,8 @@ func _page_display() -> void:
 		Settings.set_val("shadows", on))
 	_row_check(params, L.t("set_post_fx"), Settings.post_fx, func(on):
 		Settings.set_val("post_fx", on))
+	_row_check(params, L.t("set_view_bob"), Settings.view_bob, func(on):
+		Settings.set_val("view_bob", on))
 	_row_check(params, L.t("set_item_highlight"), Settings.item_highlight, func(on):
 		Settings.set_val("item_highlight", on))
 	_row_check(params, L.t("set_item_names"), Settings.item_names, func(on):

@@ -17,47 +17,36 @@ const PP := preload("res://scripts/core/phys_props.gd")
 ## 以后加新物品只要在 PhysProps 里填了质量，这里自动跟着走。
 enum Grip { ONE, TWO, NONE }
 
-## 单手能稳拿的上限：3 kg、最长边 45 cm。
-## 参考：1.5L 水瓶 1.5kg、厚书 2kg、斧头 2kg 都在单手范围内；
-## 拉杆箱 4kg、灭火器 5kg 提久了手会抖，算双手。
-const GRIP_ONE_MASS := 3.0
+## 单手能稳拿的长度上限：45 cm。再长就转不开身，得两只手。
 const GRIP_ONE_LEN := 0.45
-## 双手能抱动的上限：16 kg、最长边 90 cm。
-## 超过就是沙发、冰箱、整排货架——后室里搬不动，只能绕开。
-const GRIP_TWO_MASS := 16.0
-const GRIP_TWO_LEN := 0.90
-
 ## 左右手各自的力量上限（kg）。惯用手比非惯用手强一档。
 ## 13kg 大约是满满一桶 12L 水；9kg 是一整箱罐头。
-## 差值只影响"单手还是双手"，不影响能不能捡：超过 GRIP_TWO_MASS 才彻底拿不动。
+## 同一件东西可能右手能单手提、左手只能双手抱——差的是手，不是东西。
 const HAND_ONE_MASS_L := 9.0
 const HAND_ONE_MASS_R := 13.0
+## 双手抱的上限：两只手一起发力，按单手力量之和再打九折——
+## 抱在胸前腰背吃不上力，比两手各拎一件要弱一点。约 19.8kg。
+## 超过这个重量就只能背着、拖着，或者绕开。
+const GRIP_TWO_MASS := (HAND_ONE_MASS_L + HAND_ONE_MASS_R) * 0.9
+const GRIP_TWO_LEN := 0.90
 
-## 这件东西要用几只手。质量或尺寸任一超限就升一档。
+## 这件东西用某只手拿要几只手。side：-1 左手、1 右手、0 取较强的那只手。
+## extra_mass 是容器里内容物的重量：装满东西的背包会从单手升到双手，
+## 再重就只能背在身上。
+##
+## 质量取 Items.mass_of，和负重减速用同一份数据。PhysProps 里的质量是
+## 刚体物理参数（掉落、堆叠手感），和"这件东西多重"不是一回事。
 ##
 ## 尺寸用**程序化网格**的 AABB，不用真模型：真模型里有"一整摞便签本"
 ## （notepads 1.10m）、"摊开的活页本"这类不是单件尺寸的东西，按它们算
 ## 会把一张便签判成搬不动。程序化网格本来就是按单件真实尺寸设计的。
-static func grip(id: String) -> int:
-	var m := float(PP.mass(id))
-	var s: Vector3 = mesh_for(id).get_aabb().size
-	var l := maxf(s.x, maxf(s.y, s.z))
-	if m > GRIP_TWO_MASS or l > GRIP_TWO_LEN:
-		return Grip.NONE
-	if m > GRIP_ONE_MASS or l > GRIP_ONE_LEN:
-		return Grip.TWO
-	return Grip.ONE
-
-## 按某只手的力量判定。side：-1 左手、1 右手、0 不分（取两手之间）。
-## extra_mass 是容器里内容物的重量：装满东西的背包会从单手升到双手，
-## 再重就只能背在身上。
 static func grip_for_hand(id: String, side: int, extra_mass := 0.0) -> int:
-	var m := float(PP.mass(id)) + extra_mass
+	var m := Items.mass_of(id) + extra_mass
 	var s: Vector3 = mesh_for(id).get_aabb().size
 	var l := maxf(s.x, maxf(s.y, s.z))
 	if m > GRIP_TWO_MASS or l > GRIP_TWO_LEN:
 		return Grip.NONE
-	var one := HAND_ONE_MASS_R if side > 0 else (HAND_ONE_MASS_L if side < 0 else GRIP_ONE_MASS)
+	var one := HAND_ONE_MASS_L if side < 0 else HAND_ONE_MASS_R
 	if m > one or l > GRIP_ONE_LEN:
 		return Grip.TWO
 	return Grip.ONE

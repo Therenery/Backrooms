@@ -1188,6 +1188,8 @@ static func _gen_bathroom(lv) -> void:
 	var stall_h = 2.0
 	# 隔间里的马桶、墙上的洗手台和镜子：全用真模型，整批合并
 	var bath_pb = PropBatch.new()
+	# 真镜子（SubViewport 平面反射）成本高，一间浴室只放一面，其余走批量模型。
+	var mirror_spots: Array = []
 	for i in range(1, lv.W - 2, 3):
 		for j in range(1, lv.H - 2, 3):
 			var c = lv._cell(i, j)
@@ -1206,11 +1208,16 @@ static func _gen_bathroom(lv) -> void:
 		bath_pb.add("prop_sink", Vector3(sx, 0.55, th - 0.3), PI, false)
 		# 每三个洗手台配一面镜子（镜子模型面数高，不铺满）
 		if sink_n % 3 == 0:
-			bath_pb.add("prop_mirror", Vector3(sx, 1.15, 0.06), 0.0, false)
-			bath_pb.add("prop_mirror", Vector3(sx, 1.15, th - 0.06), PI, false)
+			for mz in [[0.06, 0.0], [th - 0.06, PI]]:
+				if mirror_spots.size() < 1:
+					mirror_spots.append([Vector3(sx, 1.15, mz[0]), mz[1]])
+				else:
+					bath_pb.add("prop_mirror", Vector3(sx, 1.15, mz[0]), mz[1], false)
 		sink_n += 1
 		sx += sink_step
 	bath_pb.flush(lv)
+	for ms in mirror_spots:
+		lv._spawn_model("prop_mirror", ms[0], false, ms[1])
 	lv._commit_boxes(stalls)
 	lv._commit_boxes(wb)
 

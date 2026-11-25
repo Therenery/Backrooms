@@ -16,6 +16,8 @@ const ModelsDB := preload("res://scripts/world/models.gd")
 
 const PropBatch := preload("res://scripts/world/prop_batch.gd")
 
+const Mirror := preload("res://scripts/world/mirror.gd")
+
 const FURN_PLAN := {
 	"L1": [["table", 3], ["bench", 4], ["stool", 2], ["chair", 2]],
 	"L2": [["bench", 2]],
@@ -253,6 +255,12 @@ static func _place_wall_mounted(lv) -> void:
 ## yaw 传 NAN 表示随机朝向；传具体角度就按那个角度摆。
 
 static func _spawn_model(lv, name: String, pos: Vector3, collide := true, yaw := NAN) -> Node3D:
+	# 镜子单独走平面反射节点，不能和别的模型一起批量合并。
+	if name == "prop_mirror":
+		var m := Mirror.create(name, pos, yaw)
+		if m != null:
+			lv.add_child(m)
+		return m
 	var info: Dictionary = ModelsDB.spawn_grounded(name, collide)
 	if info["node"] == null:
 		return null
