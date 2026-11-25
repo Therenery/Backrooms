@@ -2,3 +2,7 @@ node_modules/
 dist/
 *.local
 .DS_Store
+
+# 打包与临时文件
+backrooms-game-development-inquiry.zip
+*.tmp

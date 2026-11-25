@@ -14,10 +14,8 @@ Godot 4.7 主工程在 [game-godot/](game-godot)。浏览器原型存档在 [gam
 1. 装 **Godot 4.7**（mono 版）
 2. 用编辑器打开 `game-godot/project.godot`，按 F5
 
-> **注意：仓库里没有 `game-godot/assets/models/` 和 `game-godot/assets/textures/`。**
-> 这两目录合计约 640MB，因为 GitHub 单文件 100MB 限制没有入库。缺失时的表现是：
-> 模型类陈设退化成纯色方块，贴图回退成运行时生成的噪声。
-> 只做代码审查不受影响；要实际跑画面需要自备资源，或等后续接 Git LFS。
+> 模型与贴图已入库：`game-godot/assets/models/` 与 `game-godot/assets/textures/` 合计约 790MB，
+> 仓库整体约 1GB，克隆会比较慢。只想看代码可以用 `git clone --depth 1`。
 
 ## 目录
 
@@ -27,7 +25,7 @@ Godot 4.7 主工程在 [game-godot/](game-godot)。浏览器原型存档在 [gam
 | `game-godot/scripts/world/chunk/` | 分块生成核心：坐标哈希、块数据、流式器、各层生成器 |
 | `game-godot/docs/` | 架构与实测文档，见下 |
 | `game-godot/tools/` | 无头探针与截图脚本 |
-| `game/` | 旧的 Three.js 浏览器原型，不再维护 |
+| `game/` | React + Vite 浏览器原型（Arena 一轮生成），存档保留，不再维护 |
 
 ## 文档
 
@@ -62,6 +60,5 @@ Godot 4.7 主工程在 [game-godot/](game-godot)。浏览器原型存档在 [gam
 
 ## 已知缺失
 
-- `assets/models`、`assets/textures` 未入库
 - 剩余 18 层未接分块（多数是有限层或单体场景）
 - 联机：后加入的客户端拿不到历史拾取集合，容器搜刮状态不广播
