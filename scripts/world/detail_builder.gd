@@ -1021,6 +1021,9 @@ static func _build_light_fixtures(level: Node3D, def: Dictionary, wall_h: float,
 	if not emit_b.is_empty():
 		var emi := emit_b.build(emit_mat)
 		emi.name = "DetailLightDiffusers"
+		# 停电时连灯管的自发光面罩一起压掉：只关 OmniLight 的话，
+		# 一排排灯管自己还在发亮，走廊照样看得见。
+		emi.add_to_group("light_diffusers")
 		level.add_child(emi)
 
 	stats["light_fixtures"] = fixture_count

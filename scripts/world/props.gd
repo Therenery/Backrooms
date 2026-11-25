@@ -496,6 +496,44 @@ class WindowEntity extends Prop:
 ## 轻量场景陈设：可查看、可翻找，外观优先用模型库里的真模型。
 ## L0 的办公桌椅、饮水机、纸箱、灭火器等都走这一条，避免每个小物件
 ## 都单独写一个内部类。loot 非空时只能翻一次；拿到的物品由 HUD 拾取提示反馈。
+## 抽屉把手：柜子里每个抽屉一个独立可交互体，瞄哪个开哪个。
+## 直接挂在抽屉网格下面，抽屉被拉出时它跟着走，高亮框也按抽屉整体算。
+class DrawerHandle extends StaticBody3D:
+	var fix: Node = null
+	var idx := 0
+
+	func interact(p) -> void:
+		if fix != null and is_instance_valid(fix):
+			fix.call("interact_drawer", idx, p)
+
+	func ilabel(p) -> String:
+		if fix != null and is_instance_valid(fix):
+			return str(fix.call("drawer_label", idx, p))
+		return ""
+
+	func hl_aabb() -> AABB:
+		if fix != null and is_instance_valid(fix):
+			return fix.call("drawer_aabb", idx)
+		return AABB()
+
+## 箱盖把手：掀盖式箱子的交互体，挂在盖子下面，跟着盖子转。
+class LidHandle extends StaticBody3D:
+	var fix: Node = null
+
+	func interact(p) -> void:
+		if fix != null and is_instance_valid(fix):
+			fix.call("interact_lid", p)
+
+	func ilabel(p) -> String:
+		if fix != null and is_instance_valid(fix):
+			return str(fix.call("lid_label", p))
+		return ""
+
+	func hl_aabb() -> AABB:
+		if fix != null and is_instance_valid(fix):
+			return fix.call("lid_aabb")
+		return AABB()
+
 class Fixture extends Prop:
 	## 搜刮成功后把固定件自己的 uid 报出去，分块层据此把「已搜过」写进存档；
 	## 只对 once 的容器发，非 once 的可以反复翻，不该被记住。
@@ -521,6 +559,47 @@ class Fixture extends Prop:
 	var shelves: Array = []
 	## 每层隔板能放几件。
 	var shelf_slots := 3
+	## 格位横向间距与进深位置（柜子局部坐标）。开放货架比柜内格位宽得多，
+	## 各模型按自己的宽度覆盖。
+	var shelf_x_step := 0.145
+	var shelf_z := 0.03
+	## 开放式货架：模型本身就是敞开的层板架，没有门也没有盖子。	## 东西直接摆在模型自己的层板上，看得见、右键就拿，不用按一下开柜。
+	## 此时 shelves 里存的是层板顶面高度（局部坐标），只用来摆物品和建碰撞。
+	var open_shelf := false
+	## 床：交互不是翻找，而是睡觉。理智够高才睡得着，低理智只会干躺。
+	var sleep_bed := false
+	## 抽屉柜：模型里的抽屉是独立网格，能一个一个拉出来，东西真的躺在
+	## 抽屉里（实体 Pickup），不是点一下把战利品直接塞进背包。
+	## 打开后按网格名里的 "_drawer_" 自动收集，从上到下编号。
+	var drawers_enabled := false
+	## 每个抽屉能放几件。
+	var drawer_slots := 3
+	## 一个柜子总共最多抽几件东西。抽屉多不等于战利品多。
+	var drawer_loot_max := 3
+	## 运行时抽屉表：[{mesh, base, open, items, picks, tween}]，下标 0 是最上层。
+	var drawers: Array = []
+	## 抽屉拉出的距离（米）。
+	const DRAWER_OUT := 0.32
+	## 是否已经抽过东西。抽过或读档灌过之后不再重抽。
+	var _drawers_filled := false
+	## 台面摆放：桌子这类平面家具，东西直接摆在台面上，看得见、伸手就拿。
+	## 打开后不再有"翻找"这一步，台面上没有东西就是没有。
+	var surface_loot := false
+	## 台面高度（柜子局部坐标）。0 = 按模型包围盒顶面自动算。
+	var surface_y := 0.0
+	## 台面上的东西，空位留 null，下标即格位。
+	var surface_items: Array = []
+	var _surface_picks: Array = []
+	## 开盖：箱子这类模型的盖子是一个独立网格，能掀开，东西在箱子里。
+	var lid_enabled := false
+	var _lid_mesh: MeshInstance3D = null
+	var _lid_pivot: Node3D = null
+	var lid_open := false
+	var _lid_items: Array = []
+	var _lid_picks: Array = []
+	var _lid_filled := false
+	## 箱体包围盒（柜子局部坐标），高亮框与内部落点都用它。
+	var _shell_aabb := AABB()
 	## 已放进柜子的东西：[{id, n}]，下标就是隔板格位编号。
 	## 空位留 null，不压缩数组——拿走中间一件时，别的物品不该跳到
 	## 另一层隔板上。读档时由分块流式器灌回来，再按格位重建 Pickup。
@@ -558,7 +637,11 @@ class Fixture extends Prop:
 			return
 		var attached := false
 		if model != "" and ModelsDB.has(model):
-			var r: Dictionary = ModelsDB.spawn_grounded(model, collide)
+			# 抽屉柜不整块封死：整块 WORLD 盒会挡在抽屉前面，射线打不到把手。
+			# 箱盖柜同理：实心盒会把里面的东西顶出来。
+			# 改成自己建往里缩的柜身 / 空心箱壁（见 _build_drawers、_build_model_shell）。
+			var r: Dictionary = ModelsDB.spawn_grounded(model,
+				collide and not drawers_enabled and not lid_enabled and not open_shelf)
 			if r.get("node") != null:
 				add_child(r["node"])
 				attached = true
@@ -691,15 +774,28 @@ class Fixture extends Prop:
 		return out
 
 	func _finish_build() -> void:
-		var cs := CollisionShape3D.new()
-		cs.shape = _box_shared(box + Vector3(0.18, 0.12, 0.18))
-		cs.position = Vector3(0, box.y * 0.5, 0)
-		add_child(cs)
 		collision_layer = Geom.LAYER_INTERACT
 		collision_mask = 0
 		monitoring = false
 		monitorable = true
-		if not shelves.is_empty():
+		if drawers_enabled:
+			_build_drawers()
+		if lid_enabled:
+			_build_lid()
+		if surface_loot:
+			_build_surface_loot()
+		if open_shelf:
+			_build_open_shelf()
+		# 抽屉、箱盖、台面各有自己的交互体。整柜再罩一个大盒子的话，
+		# 盒子比它们更靠外，射线永远先打中柜子，具体那一格就选不中了。
+		# 开放货架同理：整块盒子会挡在层板前面，里面的东西点不到。
+		if drawers.is_empty() and _lid_mesh == null and surface_items.is_empty() \
+				and not open_shelf:
+			var cs := CollisionShape3D.new()
+			cs.shape = _box_shared(box + Vector3(0.18, 0.12, 0.18))
+			cs.position = Vector3(0, box.y * 0.5, 0)
+			add_child(cs)
+		if not shelves.is_empty() and not open_shelf:
 			_build_shelves()
 		if solid:
 			var sb := StaticBody3D.new()
@@ -743,8 +839,67 @@ class Fixture extends Prop:
 		var si := clampi(idx / per, 0, shelves.size() - 1)
 		var slot := idx % per
 		var y := float(shelves[si])
-		var x := (float(slot) - float(per - 1) * 0.5) * 0.145
-		return Vector3(x, y + 0.02, 0.03)
+		var x := (float(slot) - float(per - 1) * 0.5) * shelf_x_step
+		return Vector3(x, y + 0.02, shelf_z)
+
+	## 开放货架：模型自己带层板，这里只补碰撞（每层一块薄 WORLD 板），
+	## 让物品真的落在板上；不再建柜门、外壳和可见隔板。
+	func _build_open_shelf() -> void:
+		if shelves.is_empty():
+			open_shelf = false
+			return
+		var ab := _model_aabb_self()
+		var w := ab.size.x - 0.06
+		var d := ab.size.z - 0.06
+		if w < 0.12:
+			w = box.x - 0.06
+		if d < 0.10:
+			d = box.z - 0.06
+		var zc := ab.get_center().z if ab.size.length() > 0.001 else 0.0
+		for y in shelves:
+			var sb := StaticBody3D.new()
+			sb.collision_layer = Geom.LAYER_WORLD
+			sb.collision_mask = 0
+			var cs := CollisionShape3D.new()
+			var bs := BoxShape3D.new()
+			bs.size = Vector3(w, 0.04, d)
+			cs.shape = bs
+			sb.add_child(cs)
+			# 板顶面正好落在 shelves 记录的高度上：物品生成点再抬 2cm，
+			# 落下来刚好贴板，不会半截埋进去。
+			sb.position = Vector3(0, float(y) - 0.02, zc)
+			add_child(sb)
+
+	## 第一次看见这排货架时把东西摆上去。固定件 uid 播种：没被动过的
+	## 货架每次进来摆的东西一致；拿走的写进存档，不再补货。
+	func fill_open_shelf() -> void:
+		if not open_shelf or not shelf_items.is_empty():
+			return
+		# 分块层在把固定件挂进场景树之前就调这里；Pickup 的 configure()
+		# 要读 global_position 摆名牌，不在树里会报错并算错位置。
+		if not is_inside_tree():
+			call_deferred("fill_open_shelf")
+			return
+		var rng := RandomNumberGenerator.new()
+		if has_meta("fixture_uid"):
+			rng.seed = int(get_meta("fixture_uid")) * 104729
+		else:
+			rng.randomize()
+		var pool: Array = loot if not loot.is_empty() else ["cloth", "paper_pen", "plastic"]
+		var n := rng.randi_range(2, mini(shelf_cap(), 4))
+		var cap := shelf_cap()
+		var used := {}
+		for _k in range(n):
+			var idx := rng.randi() % cap
+			while used.has(idx):
+				idx = (idx + 1) % cap
+			used[idx] = true
+			while shelf_items.size() <= idx:
+				shelf_items.append(null)
+			shelf_items[idx] = {"id": str(pool[rng.randi() % pool.size()]), "n": 1}
+			_spawn_shelf_item(idx, rng)
+		if has_meta("fixture_uid"):
+			stored_changed.emit(int(get_meta("fixture_uid")), shelf_items)
 
 	## 柜体模型是封死的盒子，正面一整块实心板——门打开也看不到里面。
 	## 把模型柜体藏掉，按同样尺寸重建一个开口盒子：背板 + 两侧 + 顶底，
@@ -951,9 +1106,27 @@ class Fixture extends Prop:
 			sp.radius = 0.16
 			bs.shape = sp
 
+	## 把已经摆好的柜内实体全部撤掉。读档重灌时用：先清场再按存档重建，
+	## 否则旧实体和新实体会同时压在隔板上。
+	func _clear_shelf_picks() -> void:
+		for c in get_children():
+			if c.has_meta("in_fixture") and c.get_meta("in_fixture") == self:
+				remove_child(c)
+				c.queue_free()
+
 	## 读档时把柜内清单灌回来，并重建实体。分块层在 build() 之后调用。
 	func restore_shelf_items(items: Array) -> void:
+		if not drawers.is_empty():
+			_restore_drawers(items)
+			return
+		if surface_loot:
+			_restore_surface(items)
+			return
+		if _lid_mesh != null:
+			_restore_lid(items)
+			return
 		shelf_items.clear()
+		_clear_shelf_picks()
 		for it in items:
 			# null 是空位，要原样保留，否则读档后物品会挤到别的格位
 			shelf_items.append(it if it is Dictionary else null)
@@ -975,9 +1148,19 @@ class Fixture extends Prop:
 			rng.randomize()
 		var pool: Array = loot if not loot.is_empty() else ["cloth", "paper_pen", "plastic"]
 		var n := rng.randi_range(2, mini(shelf_cap(), 4))
+		var cap := shelf_cap()
+		var used := {}
 		for _k in range(n):
-			shelf_items.append({"id": str(pool[rng.randi() % pool.size()]), "n": 1})
-			_spawn_shelf_item(shelf_items.size() - 1, rng)
+			# 散在不同层板上：全塞第一层看起来像仓库摆拍，而且矮层板
+			# 蹲下去才看得见，玩家会以为货架是空的。
+			var idx := rng.randi() % cap
+			while used.has(idx):
+				idx = (idx + 1) % cap
+			used[idx] = true
+			while shelf_items.size() <= idx:
+				shelf_items.append(null)
+			shelf_items[idx] = {"id": str(pool[rng.randi() % pool.size()]), "n": 1}
+			_spawn_shelf_item(idx, rng)
 		if has_meta("fixture_uid"):
 			stored_changed.emit(int(get_meta("fixture_uid")), shelf_items)
 
@@ -1025,6 +1208,32 @@ class Fixture extends Prop:
 	## exclude 是正在被拿走、马上要 free 的那个节点，重排格位时要跳过它，
 	## 否则它还算在"还留着的实体"里，数量永远对不上。
 	func take_shelf_item(idx: int, exclude: Node = null) -> void:
+		# 抽屉柜：idx 是"抽屉号 × 每屉格数 + 格位"的扁平编号，见 _spawn_drawer_items。
+		if not drawers.is_empty():
+			var per := maxi(drawer_slots, 1)
+			var di := idx / per
+			var si := idx % per
+			if di < 0 or di >= drawers.size():
+				return
+			var row: Array = drawers[di]["items"]
+			if si < 0 or si >= row.size():
+				return
+			row[si] = null
+			_emit_drawer_state()
+			return
+		if surface_loot:
+			if idx < 0 or idx >= surface_items.size():
+				return
+			surface_items[idx] = null
+			if has_meta("fixture_uid"):
+				stored_changed.emit(int(get_meta("fixture_uid")), surface_items)
+			return
+		if _lid_mesh != null:
+			if idx < 0 or idx >= _lid_items.size():
+				return
+			_lid_items[idx] = null
+			_emit_lid_state()
+			return
 		if idx < 0 or idx >= shelf_items.size():
 			return
 		# 只把这一格置空，别的物品原地不动。压缩数组会让上层的东西
@@ -1032,6 +1241,652 @@ class Fixture extends Prop:
 		shelf_items[idx] = null
 		if has_meta("fixture_uid"):
 			stored_changed.emit(int(get_meta("fixture_uid")), shelf_items)
+
+	# ---------------- 抽屉柜：每个抽屉单独拉，东西真放在里面 ----------------
+	#
+	# 模型里 drawer_cabinet_drawer_01..04 是四个独立网格。这里给每个网格
+	# 挂一个可交互把手 + 一块 WORLD 抽屉底板，拉开后把物品实体生成在抽屉里。
+	# 关上时把实体收掉（清单留着），再拉开还是那几件——不是每次重抽。
+
+	## 收集模型里的抽屉网格，按高度从上到下编号。找不到就退回普通固定件。
+	func _build_drawers() -> void:
+		var found: Array = []
+		var stack: Array = [self]
+		while not stack.is_empty():
+			var n = stack.pop_back()
+			for c in n.get_children():
+				stack.append(c)
+				if c is MeshInstance3D:
+					var mi := c as MeshInstance3D
+					if mi.mesh != null and str(mi.name).contains("_drawer_"):
+						found.append(mi)
+		if found.is_empty():
+			drawers_enabled = false
+			return
+		# 节点本身的原点可能都在柜脚，比高度要用网格包围盒中心。
+		var centers := {}
+		for mi in found:
+			centers[mi] = _center_in_self(mi)
+		found.sort_custom(func(a, b): return float(centers[a].y) > float(centers[b].y))
+		var per := maxi(drawer_slots, 1)
+		for i in range(found.size()):
+			var mi: MeshInstance3D = found[i]
+			var ab: AABB = mi.get_aabb()
+			if ab.size.length() < 0.02:
+				continue
+			var handle := DrawerHandle.new()
+			handle.fix = self
+			handle.idx = drawers.size()
+			handle.collision_layer = Geom.LAYER_INTERACT
+			handle.collision_mask = 0
+			var hs := BoxShape3D.new()
+			# 面板只有 15cm 高，前后各留一点，瞄着缝也能选中。
+			hs.size = Vector3(maxf(ab.size.x - 0.04, 0.1), maxf(ab.size.y, 0.08),
+				maxf(ab.size.z, 0.08) + 0.03)
+			var hcs := CollisionShape3D.new()
+			hcs.shape = hs
+			handle.add_child(hcs)
+			handle.position = ab.get_center()
+			mi.add_child(handle)
+			# 抽屉底板：拉开后物品落在这块板上，不会穿到柜子里。
+			var fb := StaticBody3D.new()
+			fb.collision_layer = Geom.LAYER_WORLD
+			fb.collision_mask = 0
+			var fs := BoxShape3D.new()
+			fs.size = Vector3(maxf(ab.size.x - 0.10, 0.1), 0.02, maxf(ab.size.z - 0.06, 0.1))
+			var fcs := CollisionShape3D.new()
+			fcs.shape = fs
+			fcs.position = Vector3(ab.get_center().x, ab.position.y + 0.035, ab.get_center().z)
+			fb.add_child(fcs)
+			mi.add_child(fb)
+			drawers.append({
+				"mesh": mi,
+				"base": mi.position,
+				"open": false,
+				"items": [],
+				"picks": [],
+				"tween": null,
+			})
+			for _k in range(per):
+				drawers.back()["items"].append(null)
+		if drawers.is_empty():
+			drawers_enabled = false
+			return
+		# 柜身碰撞往里缩：前面留出抽屉面板的位置，射线才能先打到把手。
+		# 尺寸用模型实测包围盒，不用定义里那个粗略的 box——桌子这类模型
+		# 比 box 宽不少，按 box 建会让人走进桌子里。
+		var ab2 := _model_aabb_self()
+		if ab2.size.length() < 0.02:
+			ab2 = AABB(Vector3.ZERO, box)
+		var inset := 0.16
+		var sb := StaticBody3D.new()
+		sb.collision_layer = Geom.LAYER_WORLD
+		sb.collision_mask = Geom.LAYER_PLAYER | Geom.LAYER_ENTITY
+		var bs := BoxShape3D.new()
+		bs.size = Vector3(ab2.size.x, ab2.size.y, maxf(ab2.size.z - inset, 0.12))
+		var scs := CollisionShape3D.new()
+		scs.shape = bs
+		sb.add_child(scs)
+		sb.position = Vector3(ab2.get_center().x, ab2.position.y + ab2.size.y * 0.5,
+			ab2.get_center().z - inset * 0.5)
+		add_child(sb)
+
+	## 网格包围盒中心换到柜子局部坐标（累乘各级 transform，直到 self）。
+	func _center_in_self(n: Node3D) -> Vector3:
+		var xf := Transform3D()
+		var cur: Node = n
+		while cur != null and cur != self:
+			if cur is Node3D:
+				xf = (cur as Node3D).transform * xf
+			cur = cur.get_parent()
+		var ab: AABB = (n as MeshInstance3D).get_aabb()
+		return xf * ab.get_center()
+
+	func drawer_aabb(idx: int) -> AABB:
+		if idx < 0 or idx >= drawers.size():
+			return AABB()
+		var mi: MeshInstance3D = drawers[idx]["mesh"]
+		if mi == null or not is_instance_valid(mi):
+			return AABB()
+		return mi.global_transform * mi.get_aabb()
+
+	func drawer_label(idx: int, p) -> String:
+		if idx < 0 or idx >= drawers.size():
+			return ""
+		var l_node := lang_node()
+		var d: Dictionary = drawers[idx]
+		if not bool(d["open"]):
+			return str(l_node.t("drawer_open")) if l_node != null else "Open drawer"
+		if p != null and p.has_method("current_slot"):
+			var held: Dictionary = p.current_slot()
+			if not held.is_empty():
+				return str(l_node.t("drawer_put")) if l_node != null else "Put inside"
+		return str(l_node.t("drawer_close")) if l_node != null else "Close drawer"
+
+	func interact_drawer(idx: int, p) -> void:
+		if idx < 0 or idx >= drawers.size():
+			return
+		var d: Dictionary = drawers[idx]
+		if not bool(d["open"]):
+			_open_drawer(idx)
+			return
+		if p != null and p.has_method("current_slot"):
+			var held: Dictionary = p.current_slot()
+			if not held.is_empty():
+				_store_in_drawer(idx, p)
+				return
+		_close_drawer(idx)
+
+	func _open_drawer(idx: int) -> void:
+		var d: Dictionary = drawers[idx]
+		d["open"] = true
+		_fill_drawers_once()
+		var mi: MeshInstance3D = d["mesh"]
+		if d["tween"] != null and (d["tween"] as Tween).is_valid():
+			(d["tween"] as Tween).kill()
+		var tw := create_tween()
+		tw.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+		tw.tween_property(mi, "position:z", float(d["base"].z) + DRAWER_OUT, 0.34)
+		tw.finished.connect(func() -> void:
+			if bool(d["open"]):
+				_spawn_drawer_items(idx))
+		d["tween"] = tw
+		_play_creak()
+
+	func _close_drawer(idx: int) -> void:
+		var d: Dictionary = drawers[idx]
+		d["open"] = false
+		_despawn_drawer_items(idx)
+		var mi: MeshInstance3D = d["mesh"]
+		if d["tween"] != null and (d["tween"] as Tween).is_valid():
+			(d["tween"] as Tween).kill()
+		var tw := create_tween()
+		tw.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN_OUT)
+		tw.tween_property(mi, "position:z", float(d["base"].z), 0.30)
+		d["tween"] = tw
+		_play_creak()
+
+	func _play_creak() -> void:
+		var an := au("Audio")
+		if an != null and sound != "":
+			an.play_world(sound, global_position)
+
+	## 第一次拉开任意一个抽屉时，把所有抽屉的东西抽好。按柜子 uid 播种，
+	## 没被碰过的柜子每次进来抽到的东西一致。
+	func _fill_drawers_once() -> void:
+		if _drawers_filled:
+			return
+		_drawers_filled = true
+		var rng := RandomNumberGenerator.new()
+		if has_meta("fixture_uid"):
+			rng.seed = int(get_meta("fixture_uid")) * 104729
+		else:
+			rng.randomize()
+		var pool: Array = loot if not loot.is_empty() else ["cloth", "paper_pen", "plastic"]
+		for d in drawers:
+			var row: Array = []
+			while row.size() < int(drawer_slots):
+				row.append(null)
+			d["items"] = row
+		# 总件数封顶：一个柜子 1~drawer_loot_max 件，随机散在不同抽屉里。
+		# 抽屉多只是"能翻的地方多"，不该按抽屉数翻倍爆物资。
+		var total := rng.randi_range(1, maxi(int(drawer_loot_max), 1))
+		var order: Array = []
+		for i in range(drawers.size()):
+			order.append(i)
+		for i in range(order.size() - 1, 0, -1):
+			var j := rng.randi_range(0, i)
+			var tmp = order[i]
+			order[i] = order[j]
+			order[j] = tmp
+		for k in range(total):
+			var di: int = order[k % order.size()]
+			var row2: Array = drawers[di]["items"]
+			var free := -1
+			for s in range(row2.size()):
+				if not (row2[s] is Dictionary):
+					free = s
+					break
+			if free >= 0:
+				row2[free] = {"id": str(pool[rng.randi() % pool.size()]), "n": 1}
+		_emit_drawer_state()
+
+	## 拉开到位后，把清单里的东西生成成实体。位置按抽屉宽度分格，
+	## 让它们落成一排歪歪扭扭的样子。
+	func _spawn_drawer_items(idx: int) -> void:
+		if idx < 0 or idx >= drawers.size():
+			return
+		var d: Dictionary = drawers[idx]
+		if not bool(d["open"]):
+			return
+		_despawn_drawer_items(idx)
+		var gs := _pickup_gs()
+		if gs == null:
+			return
+		var mi: MeshInstance3D = d["mesh"]
+		if mi == null or not is_instance_valid(mi):
+			return
+		var ab: AABB = mi.get_aabb()
+		var per := maxi(int(drawer_slots), 1)
+		var row: Array = d["items"]
+		var picks: Array = d["picks"]
+		for s in range(row.size()):
+			if not (row[s] is Dictionary):
+				continue
+			var it: Dictionary = row[s]
+			var pk: Node3D = gs.new()
+			pk.set("item_id", str(it.get("id", "")))
+			pk.set("count", int(it.get("n", 1)))
+			var lx := (float(s) - float(per - 1) * 0.5) * (ab.size.x * 0.56 / float(per))
+			var p_local := Vector3(ab.get_center().x + lx,
+				ab.position.y + 0.09, ab.get_center().z)
+			pk.position = to_local(mi.global_transform * p_local)
+			pk.set_meta("in_fixture", self)
+			pk.set_meta("shelf_idx", idx * per + s)
+			add_child(pk)
+			if pk.has_method("build"):
+				pk.call("build")
+			picks.append(pk)
+
+	func _despawn_drawer_items(idx: int) -> void:
+		if idx < 0 or idx >= drawers.size():
+			return
+		var picks: Array = drawers[idx]["picks"]
+		for pk in picks:
+			if pk != null and is_instance_valid(pk):
+				pk.queue_free()
+		picks.clear()
+
+	## 玩家往打开的抽屉里放东西。满了就磕一声，不吞物品。
+	func _store_in_drawer(idx: int, p) -> bool:
+		var d: Dictionary = drawers[idx]
+		var row: Array = d["items"]
+		var slot := -1
+		for i in range(row.size()):
+			if not (row[i] is Dictionary):
+				slot = i
+				break
+		if slot < 0:
+			_play_creak()
+			return true
+		if not p.has_method("current_slot"):
+			return false
+		var held: Dictionary = p.current_slot()
+		if held.is_empty():
+			return false
+		var got: Dictionary = p.take_at(int(p.hot), 1)
+		var id := str(got.get("id", ""))
+		if id == "":
+			return false
+		row[slot] = {"id": id, "n": int(got.get("n", 1))}
+		_emit_drawer_state()
+		_spawn_drawer_items(idx)
+		var an := au("Audio")
+		if an != null:
+			an.play_world("world/drop", global_position)
+		return true
+
+	## 抽屉内容写档：扁平成一维数组（抽屉0格0、抽屉0格1……），
+	## 读档时按同样的顺序摊回去。
+	func _drawer_flat() -> Array:
+		var out: Array = []
+		for d in drawers:
+			for it in d["items"]:
+				out.append(it if it is Dictionary else null)
+		return out
+
+	func _emit_drawer_state() -> void:
+		if has_meta("fixture_uid"):
+			stored_changed.emit(int(get_meta("fixture_uid")), _drawer_flat())
+
+	func _restore_drawers(items: Array) -> void:
+		_drawers_filled = true
+		var per := maxi(int(drawer_slots), 1)
+		for i in range(drawers.size()):
+			var row: Array = []
+			for s in range(per):
+				var k := i * per + s
+				row.append(items[k] if k < items.size() and items[k] is Dictionary else null)
+			drawers[i]["items"] = row
+
+	# ---------------- 台面摆放：桌子上的东西直接看得见 ----------------
+
+	func _build_surface_loot() -> void:
+		var ab := _model_aabb_self()
+		if ab.size.length() < 0.02:
+			surface_loot = false
+			return
+		var h := surface_y
+		if h <= 0.001:
+			h = ab.position.y + ab.size.y
+		# 台面碰撞：东西得有地方站，不然直接漏到地板上。
+		var sb := StaticBody3D.new()
+		sb.collision_layer = Geom.LAYER_WORLD
+		sb.collision_mask = 0
+		var bs := BoxShape3D.new()
+		bs.size = Vector3(maxf(ab.size.x - 0.06, 0.2), 0.04, maxf(ab.size.z - 0.06, 0.2))
+		var cs := CollisionShape3D.new()
+		cs.shape = bs
+		sb.add_child(cs)
+		sb.position = Vector3(ab.get_center().x, h - 0.02, ab.get_center().z)
+		add_child(sb)
+		var rng := RandomNumberGenerator.new()
+		if has_meta("fixture_uid"):
+			rng.seed = int(get_meta("fixture_uid")) * 15485863
+		else:
+			rng.randomize()
+		var pool: Array = loot if not loot.is_empty() else ["cloth", "paper_pen", "plastic"]
+		var n := rng.randi_range(1, maxi(int(drawer_loot_max), 1))
+		surface_items.clear()
+		for _i in range(n):
+			surface_items.append({"id": str(pool[rng.randi() % pool.size()]), "n": 1})
+		_spawn_surface_items()
+
+	func _spawn_surface_items() -> void:
+		_despawn_surface_items()
+		var gs := _pickup_gs()
+		if gs == null:
+			return
+		var ab := _model_aabb_self()
+		var h := surface_y
+		if h <= 0.001:
+			h = ab.position.y + ab.size.y
+		var n := surface_items.size()
+		for i in range(n):
+			if not (surface_items[i] is Dictionary):
+				continue
+			var it: Dictionary = surface_items[i]
+			var pk: Node3D = gs.new()
+			pk.set("item_id", str(it.get("id", "")))
+			pk.set("count", int(it.get("n", 1)))
+			# 横向摆开，前后用固定哈希错一点，看起来像随手放的。
+			var jitter := (float((i * 7919) % 17) / 16.0 - 0.5)
+			var x := ab.get_center().x + (float(i) - float(n - 1) * 0.5) \
+				* (ab.size.x * 0.46 / maxf(float(n), 1.0))
+			var z := ab.get_center().z + jitter * ab.size.z * 0.32
+			pk.position = Vector3(x, h + 0.07, z)
+			pk.set_meta("in_fixture", self)
+			pk.set_meta("shelf_idx", i)
+			add_child(pk)
+			if pk.has_method("build"):
+				pk.call("build")
+			_surface_picks.append(pk)
+
+	func _despawn_surface_items() -> void:
+		for pk in _surface_picks:
+			if pk != null and is_instance_valid(pk):
+				pk.queue_free()
+		_surface_picks.clear()
+
+	func _restore_surface(items: Array) -> void:
+		surface_items.clear()
+		for it in items:
+			surface_items.append(it if it is Dictionary else null)
+		_spawn_surface_items()
+
+	# ---------------- 掀盖箱：盖子单独转，东西在箱子里 ----------------
+
+	func _build_lid() -> void:
+		var found: MeshInstance3D = null
+		var stack: Array = [self]
+		while not stack.is_empty():
+			var n = stack.pop_back()
+			for c in n.get_children():
+				stack.append(c)
+				if found == null and c is MeshInstance3D:
+					var nm := str(c.name).to_lower()
+					if nm.ends_with("lid") and (c as MeshInstance3D).mesh != null:
+						found = c as MeshInstance3D
+		if found == null:
+			lid_enabled = false
+			return
+		var holder := found.get_parent()
+		if holder == null:
+			lid_enabled = false
+			return
+		_lid_mesh = found
+		var ab: AABB = found.transform * found.get_aabb()
+		if ab.size.length() < 0.02:
+			lid_enabled = false
+			_lid_mesh = null
+			return
+		# 铰链落在盖子后缘（-Z）：绕 X 正转时，前缘抬起来往后翻。
+		var hinge := Vector3(ab.get_center().x, ab.get_center().y, ab.position.z)
+		var pivot := Node3D.new()
+		pivot.name = "LidPivot"
+		pivot.position = hinge
+		holder.add_child(pivot)
+		var keep := found.transform
+		found.owner = null
+		holder.remove_child(found)
+		pivot.add_child(found)
+		found.transform = Transform3D(keep.basis, keep.origin - hinge)
+		_lid_pivot = pivot
+		var handle := LidHandle.new()
+		handle.fix = self
+		handle.collision_layer = Geom.LAYER_INTERACT
+		handle.collision_mask = 0
+		var hs := BoxShape3D.new()
+		hs.size = Vector3(maxf(ab.size.x, 0.12), maxf(ab.size.y, 0.06) + 0.05,
+			maxf(ab.size.z, 0.12))
+		var hcs := CollisionShape3D.new()
+		hcs.shape = hs
+		handle.add_child(hcs)
+		handle.position = ab.get_center() - hinge
+		pivot.add_child(handle)
+		_build_model_shell()
+
+	## 空心箱壁：底板 + 四壁，顶面留空。东西才能落在箱子里而不是被实心盒顶出去。
+	func _build_model_shell() -> void:
+		var ab := _model_aabb_self()
+		if ab.size.length() < 0.02:
+			return
+		_shell_aabb = ab
+		var t := 0.03
+		var parts := [
+			[Vector3(ab.size.x, t, ab.size.z),
+				Vector3(ab.get_center().x, ab.position.y + t * 0.5, ab.get_center().z)],
+			[Vector3(t, ab.size.y, ab.size.z),
+				Vector3(ab.position.x + t * 0.5, ab.get_center().y, ab.get_center().z)],
+			[Vector3(t, ab.size.y, ab.size.z),
+				Vector3(ab.position.x + ab.size.x - t * 0.5, ab.get_center().y, ab.get_center().z)],
+			[Vector3(ab.size.x, ab.size.y, t),
+				Vector3(ab.get_center().x, ab.get_center().y, ab.position.z + t * 0.5)],
+			[Vector3(ab.size.x, ab.size.y, t),
+				Vector3(ab.get_center().x, ab.get_center().y, ab.position.z + ab.size.z - t * 0.5)],
+		]
+		for pv in parts:
+			var sb := StaticBody3D.new()
+			sb.collision_layer = Geom.LAYER_WORLD
+			sb.collision_mask = 0
+			var bs := BoxShape3D.new()
+			bs.size = pv[0]
+			var cs := CollisionShape3D.new()
+			cs.shape = bs
+			sb.add_child(cs)
+			sb.position = pv[1]
+			add_child(sb)
+
+	func lid_label(p) -> String:
+		var l_node := lang_node()
+		if not lid_open:
+			return str(l_node.t("lid_open")) if l_node != null else "Open the lid"
+		if p != null and p.has_method("current_slot"):
+			var held: Dictionary = p.current_slot()
+			if not held.is_empty():
+				return str(l_node.t("lid_put")) if l_node != null else "Put it inside"
+		return str(l_node.t("lid_close")) if l_node != null else "Close the lid"
+
+	func lid_aabb() -> AABB:
+		var ab := _shell_aabb
+		if ab.size.length() < 0.02:
+			ab = _model_aabb_self()
+		return global_transform * ab
+
+	func interact_lid(p) -> void:
+		if _lid_pivot == null:
+			return
+		if not lid_open:
+			_open_lid()
+			return
+		if p != null and p.has_method("current_slot"):
+			var held: Dictionary = p.current_slot()
+			if not held.is_empty():
+				_store_in_lid(p)
+				return
+		_close_lid()
+
+	func _open_lid() -> void:
+		lid_open = true
+		_fill_lid_once()
+		if _lid_pivot == null:
+			return
+		var tw := create_tween()
+		tw.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+		tw.tween_property(_lid_pivot, "rotation:x", deg_to_rad(100.0), 0.45)
+		tw.finished.connect(func() -> void:
+			if lid_open:
+				_spawn_lid_items())
+		_play_creak()
+
+	func _close_lid() -> void:
+		lid_open = false
+		_despawn_lid_items()
+		if _lid_pivot == null:
+			return
+		var tw := create_tween()
+		tw.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN_OUT)
+		tw.tween_property(_lid_pivot, "rotation:x", 0.0, 0.38)
+		_play_creak()
+
+	func _fill_lid_once() -> void:
+		if _lid_filled:
+			return
+		_lid_filled = true
+		var rng := RandomNumberGenerator.new()
+		if has_meta("fixture_uid"):
+			rng.seed = int(get_meta("fixture_uid")) * 32452843
+		else:
+			rng.randomize()
+		var pool: Array = loot if not loot.is_empty() else ["cloth", "paper_pen", "plastic"]
+		var n := rng.randi_range(1, maxi(int(drawer_loot_max), 1))
+		_lid_items.clear()
+		for _i in range(n):
+			_lid_items.append({"id": str(pool[rng.randi() % pool.size()]), "n": 1})
+		while _lid_items.size() < int(drawer_slots):
+			_lid_items.append(null)
+		_emit_lid_state()
+
+	func _spawn_lid_items() -> void:
+		if not lid_open:
+			return
+		_despawn_lid_items()
+		var gs := _pickup_gs()
+		if gs == null:
+			return
+		var ab := _shell_aabb
+		if ab.size.length() < 0.02:
+			ab = _model_aabb_self()
+		var per := maxi(int(drawer_slots), 1)
+		for i in range(_lid_items.size()):
+			if not (_lid_items[i] is Dictionary):
+				continue
+			var it: Dictionary = _lid_items[i]
+			var pk: Node3D = gs.new()
+			pk.set("item_id", str(it.get("id", "")))
+			pk.set("count", int(it.get("n", 1)))
+			var lx := (float(i) - float(per - 1) * 0.5) * (ab.size.x * 0.5 / float(per))
+			pk.position = Vector3(ab.get_center().x + lx, ab.position.y + 0.08,
+				ab.get_center().z)
+			pk.set_meta("in_fixture", self)
+			pk.set_meta("shelf_idx", i)
+			add_child(pk)
+			if pk.has_method("build"):
+				pk.call("build")
+			_lid_picks.append(pk)
+
+	func _despawn_lid_items() -> void:
+		for pk in _lid_picks:
+			if pk != null and is_instance_valid(pk):
+				pk.queue_free()
+		_lid_picks.clear()
+
+	func _store_in_lid(p) -> bool:
+		var slot := -1
+		for i in range(_lid_items.size()):
+			if not (_lid_items[i] is Dictionary):
+				slot = i
+				break
+		if slot < 0:
+			_play_creak()
+			return true
+		if not p.has_method("current_slot"):
+			return false
+		var held: Dictionary = p.current_slot()
+		if held.is_empty():
+			return false
+		var got: Dictionary = p.take_at(int(p.hot), 1)
+		var id := str(got.get("id", ""))
+		if id == "":
+			return false
+		_lid_items[slot] = {"id": id, "n": int(got.get("n", 1))}
+		_emit_lid_state()
+		_spawn_lid_items()
+		var an := au("Audio")
+		if an != null:
+			an.play_world("world/drop", global_position)
+		return true
+
+	func _lid_flat() -> Array:
+		var out: Array = []
+		for it in _lid_items:
+			out.append(it if it is Dictionary else null)
+		return out
+
+	func _emit_lid_state() -> void:
+		if has_meta("fixture_uid"):
+			stored_changed.emit(int(get_meta("fixture_uid")), _lid_flat())
+
+	func _restore_lid(items: Array) -> void:
+		_lid_filled = true
+		_lid_items.clear()
+		for it in items:
+			_lid_items.append(it if it is Dictionary else null)
+		while _lid_items.size() < int(drawer_slots):
+			_lid_items.append(null)
+
+	# ---------------- 局部包围盒 ----------------
+
+	func _aabb_in_self(n: Node3D) -> AABB:
+		var xf := Transform3D()
+		var cur: Node = n
+		while cur != null and cur != self:
+			if cur is Node3D:
+				xf = (cur as Node3D).transform * xf
+			cur = cur.get_parent()
+		if n is MeshInstance3D:
+			return xf * (n as MeshInstance3D).get_aabb()
+		return AABB()
+
+	## 整件家具（含所有网格）在柜子局部坐标里的包围盒。
+	func _model_aabb_self() -> AABB:
+		var out := AABB()
+		var has := false
+		var stack: Array = [self]
+		while not stack.is_empty():
+			var n = stack.pop_back()
+			for c in n.get_children():
+				stack.append(c)
+				if c is MeshInstance3D and (c as MeshInstance3D).mesh != null:
+					var ab := _aabb_in_self(c)
+					if ab.size.length() < 0.001:
+						continue
+					if has:
+						out = out.merge(ab)
+					else:
+						out = ab
+						has = true
+		return out if has else AABB()
 
 	## 把一种固定件形状的盒子集合烘成一份 ArrayMesh。只在首次遇到该形状时调用。
 	func _bake_shape(shape: String) -> ArrayMesh:
@@ -1262,6 +2117,11 @@ class Fixture extends Prop:
 	## 三步全在画面上，准星瞄上去的线框已经说明这东西能交互。
 	## 只留躲藏那条键位提示——F 不是玩家自己会想到的键。
 	func ilabel(p) -> String:
+		if _lid_mesh != null:
+			return lid_label(p)
+		# 抽屉柜整柜不弹字：要开哪一格，直接瞄那一格的把手。
+		if not drawers.is_empty():
+			return ""
 		if not shelves.is_empty():
 			if not can_hide:
 				return ""
@@ -1282,6 +2142,18 @@ class Fixture extends Prop:
 		return base + "   [" + k2 + "] " + h2
 
 	func interact(p) -> void:
+		# 床：躺下睡觉，不翻找。
+		if sleep_bed:
+			if p != null and p.has_method("try_sleep"):
+				p.call("try_sleep")
+			return
+		# 掀盖箱：瞄到箱体任意位置都算操作盖子。
+		if _lid_mesh != null:
+			interact_lid(p)
+			return
+		# 抽屉柜：整柜没有可操作的地方，必须瞄准某一格的把手。
+		if not drawers.is_empty():
+			return
 		# 有隔板的柜子不讲文字，只讲动作：
 		#   关着 -> 拉开；开着且手里有东西 -> 放进去；开着且空手 -> 关上。
 		# 里面的东西是实体，右键拿，跟地上捡的一样。

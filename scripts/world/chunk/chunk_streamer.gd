@@ -542,7 +542,16 @@ func _populate(holder: Node3D, data) -> Dictionary:
 	_add_builder(holder, tb)
 	_add_builder(holder, bb)
 	_add_builder(holder, frame_b)
-	_add_builder(holder, fx_b)
+	var fx_mi := _add_builder(holder, fx_b)
+	if fx_mi != null:
+		# 停电时灯管面罩必须一起灭：只关 OmniLight 的话，漫射罩是 unshaded
+		# 自发光，画面里仍然是一排亮白条。分块层的灯不归 DetailBuilder 管，
+		# 得在这里自己进组。
+		fx_mi.add_to_group("light_diffusers")
+		# 停电期间才流入的块，灯盘一出生就得是灭的，否则走到下一段走廊
+		# 又是亮的；此时停电开始那一刻的整组隐藏已经过去，没人会再关它。
+		if level != null and bool(level.get("blackout")):
+			fx_mi.visible = false
 	# 墙碰撞：整块合成一个三角网格形状，省掉每段墙一个 BoxShape3D。
 	# 一段墙一个盒子时，一块要建 40 多个 CollisionShape3D，光节点创建
 	# 就吃掉 0.6ms；合并成一个 ConcavePolygonShape3D 后基本归零。
@@ -625,6 +634,9 @@ func _populate(holder: Node3D, data) -> Dictionary:
 			fmi2.position = Vector3(lp2.x,
 				float(data.ceil_y_at(lc2.x, lc2.y)) - 0.102, lp2.z)
 			fmi2.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			fmi2.add_to_group("light_diffusers")
+			if level != null and bool(level.get("blackout")):
+				fmi2.visible = false
 			holder.add_child(fmi2)
 			flickers.append({"l": l, "base": l.light_energy,
 				"seed": Grid.hash01(seed, data.cx, data.cz, 0x51F15EED) * 100.0, "fx": fmi2,
@@ -4890,8 +4902,12 @@ func _add_props(holder: Node3D, data, cell: float) -> void:
 			# 不然放进去的东西走远就没了。
 			if node != null:
 				var shelves_v: Array = node.get("shelves") if node.get("shelves") != null else []
-				var keep_uid := bool(node.get("once")) or not shelves_v.is_empty()
+				var drawers_v := bool(node.get("drawers_enabled"))
+				var phys_v := drawers_v or bool(node.get("lid_enabled")) \
+					or bool(node.get("surface_loot"))
+				var keep_uid := bool(node.get("once")) or not shelves_v.is_empty() or phys_v
 				var fuid := _chunk_uid(int(data.cx), int(data.cz), i)
+				var restored_v := false
 				if keep_uid:
 					node.set_meta("fixture_uid", fuid)
 				if used_fixtures.has(fuid):
@@ -4908,13 +4924,19 @@ func _add_props(holder: Node3D, data, cell: float) -> void:
 						var items: Array = st.get("items", [])
 						if not items.is_empty() and node.has_method("restore_shelf_items"):
 							node.call("restore_shelf_items", items)
+							restored_v = true
 					else:
 						node.set("used", true)
 						node.set("enabled", false)
 				if bool(node.get("once")):
 					node.connect("searched", Callable(self, "_on_fixture_searched"))
-				if not shelves_v.is_empty():
+				if not shelves_v.is_empty() or phys_v:
 					node.connect("stored_changed", Callable(self, "_on_fixture_stored"))
+				# 开放货架没有"打开"这一步，东西得在第一次进视野时摆上。
+				# 存档里有货（哪怕全被拿空、只剩一排 null）就不补；
+				# 空数组说明这条 uid 只是老存档的"搜过了"标记，按新规则重新摆。
+				if bool(node.get("open_shelf")) and not restored_v:
+					node.call("fill_open_shelf")
 		if node == null:
 			if not ModelsDB.has(id):
 				continue
@@ -4962,8 +4984,14 @@ func _make_fixture(id: String, data_collide: bool) -> Node3D:
 			f.box = Vector3(0.96, 2.00, 0.32)
 			f.label_key = "interact_shelf"
 			f.loot = ["cloth", "plastic", "paper_pen"]
-			f.once = true
 			f.sound = "world/creak_2"
+			# 敞开式货架：东西直接摆在模型自己的层板上，右键就拿。
+			# 层板高度按模型实测（Shelf_01，缩到 2.0 米后的板面）。
+			f.open_shelf = true
+			f.shelves = [0.385, 0.625, 0.913, 1.154, 1.442, 1.731, 1.99]
+			f.shelf_slots = 3
+			f.shelf_x_step = 0.26
+			f.shelf_z = 0.0
 		"prop_crate_wood":
 			f.model = id
 			f.box = Vector3(0.80, 0.70, 0.80)
@@ -4971,6 +4999,8 @@ func _make_fixture(id: String, data_collide: bool) -> Node3D:
 			f.loot = ["wood", "nails", "wood", "nails", "cloth"]
 			f.once = true
 			f.sound = "world/creak_3"
+			# 木箱有独立盖子：掀开，东西在箱子里。
+			f.lid_enabled = true
 		"prop_box_cardboard":
 			f.model = id
 			f.box = Vector3(0.50, 0.50, 0.50)
@@ -5006,6 +5036,8 @@ func _make_fixture(id: String, data_collide: bool) -> Node3D:
 			f.once = true
 			f.collide = true
 			f.sound = "world/creak_2"
+			# 办公桌两列共六个抽屉，各拉各的。
+			f.drawers_enabled = true
 		"l0_office_chair":
 			f.model = "prop_office_chair"
 			f.box = Vector3(0.62, 1.00, 0.62)
@@ -5018,6 +5050,8 @@ func _make_fixture(id: String, data_collide: bool) -> Node3D:
 			f.once = true
 			f.collide = true
 			f.sound = "world/creak_3"
+			# 四个抽屉各拉各的，东西躺在抽屉里，自己伸手拿。
+			f.drawers_enabled = true
 		"l0_ext":
 			f.model = "prop_extinguisher_kr"
 			f.box = Vector3(0.30, 0.62, 0.30)
@@ -5040,8 +5074,13 @@ func _make_fixture(id: String, data_collide: bool) -> Node3D:
 			f.label_key = "interact_shelf"
 			f.msg_key = "l1_search_shelf"
 			f.loot = ["cloth", "plastic", "paper_pen", "wood"]
-			f.once = true
 			f.sound = "world/creak_2"
+			# 五层钢架同样敞开：层板高度按 steel_frame_shelves_01 实测。
+			f.open_shelf = true
+			f.shelves = [0.13, 0.60, 1.07, 1.54, 1.99]
+			f.shelf_slots = 3
+			f.shelf_x_step = 0.28
+			f.shelf_z = 0.0
 		"l1_locker":
 			f.model = "prop_cabinet"
 			f.box = Vector3(0.82, 1.82, 0.64)
@@ -5050,6 +5089,7 @@ func _make_fixture(id: String, data_collide: bool) -> Node3D:
 			f.loot = ["cloth", "paper_pen", "plastic"]
 			f.once = true
 			f.sound = "world/creak_3"
+			f.drawers_enabled = true
 		"pp_locker_metal":
 			# 单门金属储物柜。一人多高、内部是空的，可以钻进去躲实体；
 			# 门是独立节点，模型自带半开的门缝，躲在里面能看见外面一条缝。
@@ -5072,9 +5112,10 @@ func _make_fixture(id: String, data_collide: bool) -> Node3D:
 		"l1_bed":
 			f.model = "prop_bed"
 			f.box = Vector3(1.00, 0.62, 2.00)
-			f.label_key = "interact_bed_look"
-			f.msg_key = "l1_look_bed"
+			f.label_key = "interact_sleep"
 			f.sound = "world/creak_2"
+			# 床不是翻找容器：躺下睡觉，理智够高才睡得着。
+			f.sleep_bed = true
 		"l1_table":
 			f.model = "prop_table_wood"
 			f.box = Vector3(1.30, 0.76, 0.85)
@@ -5083,6 +5124,8 @@ func _make_fixture(id: String, data_collide: bool) -> Node3D:
 			f.loot = ["paper_pen", "sticky_note", "cloth"]
 			f.once = true
 			f.sound = "world/page"
+			# 桌上的东西直接摆在台面上，看得见就拿，不用翻找。
+			f.surface_loot = true
 		"l1_notice":
 			f.model = "prop_whiteboard"
 			f.box = Vector3(1.20, 1.20, 0.16)
@@ -5113,6 +5156,8 @@ func _make_fixture(id: String, data_collide: bool) -> Node3D:
 			f.loot = ["nails", "wood", "plastic"]
 			f.once = true
 			f.sound = "world/drop"
+			# 工具箱有独立盖子：掀开自己拿，不弹搜刮提示。
+			f.lid_enabled = true
 		"l7_debris":
 			f.shape = "debris"
 			f.box = Vector3(1.05, 0.42, 0.85)
@@ -5158,9 +5203,13 @@ func _make_fixture(id: String, data_collide: bool) -> Node3D:
 			f.box = Vector3(0.96, 2.00, 0.32)
 			f.label_key = "interact_bookcase"
 			f.loot = ["paper_pen", "cloth"]
-			f.once = true
 			f.collide = true
 			f.sound = "world/creak_2"
+			f.open_shelf = true
+			f.shelves = [0.385, 0.625, 0.913, 1.154, 1.442, 1.731, 1.99]
+			f.shelf_slots = 3
+			f.shelf_x_step = 0.26
+			f.shelf_z = 0.0
 		"l7_table":
 			f.model = "prop_table_wood"
 			f.box = Vector3(1.30, 0.76, 0.85)
@@ -5168,6 +5217,7 @@ func _make_fixture(id: String, data_collide: bool) -> Node3D:
 			f.loot = ["almond", "cloth"]
 			f.once = true
 			f.sound = "world/page"
+			f.surface_loot = true
 		"l7_chair":
 			f.model = "prop_office_chair"
 			f.box = Vector3(0.62, 1.00, 0.62)

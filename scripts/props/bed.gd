@@ -11,6 +11,10 @@ func interact(p) -> void:
 	Game.spawn_point = global_position + Vector3(0, 0.6, 0)
 	# 记下床位所在层：跨层后旧坐标在新层会把人刷进墙里
 	Game.spawn_level = Game.level_id
+	# 回状态交给睡觉：理智够高才睡得着，低理智只会干躺。
+	if p != null and p.has_method("try_sleep"):
+		p.call("try_sleep")
+		return
 	Game.add_stat("hp", 25)
 	Game.add_stat("sanity", 10)
 	Game.add_stat("stamina", 100)

@@ -541,8 +541,9 @@ func _unhandled_input(event: InputEvent) -> void:
 				_finish_charge()
 			return
 		if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
+			# 窗口刚获得焦点时鼠标还没被捕获。捕获它，并继续处理这次点击——
+			# 原来这里直接 return，玩家要点两下才能互动，第一下像是没反应。
 			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
-			return
 		# 互动键（默认右键）：瞄到可交互目标就互动；没瞄到东西不立刻动作，
 		# 手里是投掷物时进入蓄力，按住再松开才扔。
 		var inter: PackedInt32Array = Settings.binds.get("interact", PackedInt32Array([MOUSE_BUTTON_RIGHT]))
@@ -575,6 +576,7 @@ func _unhandled_input(event: InputEvent) -> void:
 
 func _process(delta: float) -> void:
 	punch_cd = maxf(0.0, punch_cd - delta)
+	_sleep_cd = maxf(0.0, _sleep_cd - delta)
 	# 准星线框：跟着目标呼吸；锁界面/死亡时立刻收掉，免得留在画面里
 	_hl_phase += delta
 	_hl_tick -= delta
@@ -853,8 +855,9 @@ func _walk_move(delta: float) -> void:
 	var dir := _input_dir()
 	# 一帧只取一次负重状态：速度、冲刺、体力消耗用同一份数据。
 	var st := carry_state()
-	var want_run := Input.is_action_pressed("sprint") and Game.stamina > 1.0 and bool(st["can_sprint"])
-	crouched = Input.is_action_pressed("crouch")
+	var locked := ui_locked
+	var want_run := not locked and Input.is_action_pressed("sprint") and Game.stamina > 1.0 and bool(st["can_sprint"])
+	crouched = not locked and Input.is_action_pressed("crouch")
 	var speed := (CROUCH_SPEED if crouched else (RUN_SPEED if want_run else WALK_SPEED)) * float(st["speed_mult"])
 	# 水中减速
 	if get_meta("in_water", false):
@@ -891,9 +894,10 @@ func _fly_move(delta: float) -> void:
 	swimming = false
 	var dir := _input_dir().normalized()
 	var up := 0.0
-	if Input.is_action_pressed("jump"):
+	# 打字时空格不能带着人往上飞：聊天框开着就锁住升降。
+	if Input.is_action_pressed("jump") and not ui_locked:
 		up += 1.0
-	if Input.is_action_pressed("crouch"):
+	if Input.is_action_pressed("crouch") and not ui_locked:
 		up -= 1.0
 	velocity = dir * FLY_SPEED * (2.0 if Input.is_action_pressed("sprint") else 1.0)
 	velocity.y += up * FLY_SPEED
@@ -934,8 +938,7 @@ func _swim_move(delta: float) -> void:
 	swimming = true
 	crouched = false
 	var dir := _input_dir()
-	var want_run := Input.is_action_pressed("sprint") and Game.stamina > 1.0 \
-		and not ui_locked and can_sprint()
+	var want_run := not ui_locked and Input.is_action_pressed("sprint") and Game.stamina > 1.0 and can_sprint()
 	var speed := SWIM_RUN if want_run else SWIM_SPEED
 	if dir.length() > 0.01 and not ui_locked:
 		dir = dir.normalized()
@@ -947,9 +950,11 @@ func _swim_move(delta: float) -> void:
 		velocity.z = move_toward(velocity.z, 0.0, 2.2 * delta)
 		Game.add_stat("stamina", 8.0 * delta)
 	var vy_target := 0.45
-	if Input.is_action_pressed("jump"):
+	if ui_locked:
+		vy_target = 0.0
+	elif Input.is_action_pressed("jump"):
 		vy_target = SWIM_UP
-	if Input.is_action_pressed("crouch"):
+	elif Input.is_action_pressed("crouch"):
 		vy_target = -SWIM_DOWN
 	velocity.y = move_toward(velocity.y, vy_target, 4.5 * delta)
 	# 浮力上限：脚最多升到水面下 1.12 m，头肩留在水面上换气。
@@ -1476,6 +1481,11 @@ func _interact_center(c: Object) -> Vector3:
 	var n := c as Node3D
 	if n == null:
 		return Vector3.ZERO
+	# 抽屉把手这类"节点本身没有网格"的目标自己报包围盒。
+	if c.has_method("hl_aabb"):
+		var hb: AABB = c.call("hl_aabb")
+		if hb.size.length() > 0.01:
+			return hb.get_center()
 	var box := _target_aabb(n)
 	if box.size.length() > 0.01:
 		return box.get_center()
@@ -1550,7 +1560,11 @@ func _update_hl_box() -> void:
 	if _it_hl == null or _it_hl_target == null or not is_instance_valid(_it_hl_target) \
 			or not (_it_hl_target is Node3D):
 		return
-	var box := _target_aabb(_it_hl_target as Node3D)
+	var box: AABB
+	if _it_hl_target.has_method("hl_aabb"):
+		box = _it_hl_target.call("hl_aabb")
+	else:
+		box = _target_aabb(_it_hl_target as Node3D)
 	if box.size.length() < 0.02:
 		box = AABB((_it_hl_target as Node3D).global_position - Vector3(0.25, 0.25, 0.25),
 			Vector3(0.5, 0.5, 0.5))
@@ -2377,3 +2391,43 @@ func set_ui_locked(v: bool) -> void:
 
 func close_all_ui() -> void:
 	get_tree().call_group("ui", "close_all")
+
+## 睡觉：理智够高才睡得着。低理智时神经一直绷着，躺下也只会越躺越清醒。
+## 睡一觉回理智、体力，顺带消耗一点饥饿；同一张床短时间内不能反复睡。
+## 联机不跳时间，只做黑屏过场和状态恢复，不会让两端的世界时间对不上。
+var _sleeping := false
+var _sleep_cd := 0.0
+
+func try_sleep() -> bool:
+	if _sleeping or dead:
+		return false
+	if float(Game.sanity) < 60.0:
+		Game.msg(L.t("sleep_cant"), Color(1.0, 0.72, 0.55))
+		var an0 := get_node_or_null("/root/Audio")
+		if an0 != null:
+			an0.call("play_ui", "ui/error")
+		return false
+	if _sleep_cd > 0.0:
+		Game.msg(L.t("sleep_rested"), Color(0.86, 0.88, 0.94))
+		return false
+	_sleeping = true
+	_sleep_cd = 150.0
+	close_all_ui()
+	ui_locked = true
+	var hud = get_tree().get_first_node_in_group("hud")
+	if hud != null and hud.has_method("fade_out"):
+		hud.call("fade_out", func(): _sleep_restore(hud), 1.5)
+	else:
+		_sleep_restore(null)
+	return true
+
+func _sleep_restore(hud) -> void:
+	Game.add_stat("sanity", 45.0)
+	Game.add_stat("stamina", 100.0)
+	Game.add_stat("hp", 12.0)
+	Game.add_stat("hunger", -10.0)
+	if hud != null and hud.has_method("fade_in"):
+		hud.call("fade_in")
+	await get_tree().create_timer(0.6).timeout
+	_sleeping = false
+	ui_locked = false

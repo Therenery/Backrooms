@@ -231,6 +231,9 @@ const STRINGS := {
 	"interact_bones": ["查看骸骨", "Check the bones"],
 	"interact_vent": ["查看喷口", "Check the vent"],
 	"interact_bed": ["休息", "Rest"],
+	"interact_sleep": ["睡觉", "Sleep"],
+	"sleep_cant": ["神经绷得太紧，躺下也睡不着。", "Too wound up to fall asleep."],
+	"sleep_rested": ["刚睡过，还不困。", "Not tired yet."],
 	"interact_talk": ["交谈", "Talk"],
 	# 派对之主（Entity 167）
 	"party_host_eye": ["眼睛睁开", "Eye open"],
@@ -400,6 +403,12 @@ const STRINGS := {
 	"interact_plant": ["查看盆栽", "Check the plant"],
 	"interact_desk": ["翻找办公桌", "Search the desk"],
 	"interact_cabinet": ["翻找文件柜", "Search the cabinet"],
+	"drawer_open": ["拉开抽屉", "Pull the drawer open"],
+	"drawer_close": ["关上抽屉", "Push the drawer shut"],
+	"drawer_put": ["放进抽屉", "Put it in the drawer"],
+	"lid_open": ["掀开盖子", "Open the lid"],
+	"lid_close": ["盖上盖子", "Close the lid"],
+	"lid_put": ["放进箱子", "Put it inside"],
 	"interact_mop": ["查看拖把桶", "Check the mop bucket"],
 	"sewer_down": ["进入下水道", "Into the sewer"],
 	"sewer_up": ["回到地面", "Back up"],
@@ -740,7 +749,7 @@ const STRINGS := {
 	"autosaved": ["已自动存档", "Autosaved"],
 
 	# 设置
-	"set_sanity_fx": ["低理智屏幕特效", "Low-sanity screen effects"],
+	"set_sanity_fx": ["低理智幻觉与特效", "Low-sanity hallucinations & effects"],
 	"set_tutorial": ["新手引导", "Tutorial"],
 	"set_subtitles": ["字幕", "Subtitles"],
 	"set_subtitles_hint": ["右下角显示声音方向与事件名", "Show sound direction and event names bottom-right"],

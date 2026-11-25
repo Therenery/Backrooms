@@ -159,6 +159,11 @@ func _bind_scene() -> void:
 	for c in [dim, root, pause_panel]:
 		if c != null:
 			(c as Control).set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	# 满屏的 Root 只是菜单面板的容器，自己不能吃鼠标：它在 layer 100，
+	# 只要 STOP 就会把下面所有界面（背包 95、聊天 96、电脑 98）的点击和
+	# tooltip 全挡掉。IGNORE 只影响 Root 自己，里面的按钮照常能点。
+	if root != null:
+		root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	# 按钮逻辑在场景里是**节点**，所以回调要在这里接回去。
 	# （放在 _build_pause() 里接不行：场景路径不会执行那个函数，
 	#  结果就是按钮看得见、按下去没反应。）
@@ -290,6 +295,8 @@ func _build() -> void:
 	root = Control.new()
 	root.name = "Root"
 	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	# 同上：Root 只当容器，不参与命中测试，否则会挡住下层所有 UI。
+	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(root)
 	_build_pause()
 

@@ -1,6 +1,6 @@
 [gd_resource type="FontVariation" load_steps=5 format=3]
 
-[ext_resource type="FontFile" path="res://assets/fonts/ArkPixel12-Mono.ttf" id="1_base"]
+[ext_resource type="FontFile" path="res://assets/fonts/FusionPixel12-Mono-zh_hans.ttf" id="1_base"]
 [ext_resource type="FontFile" path="res://assets/fonts/NotoSansSymbols2-Subset.ttf" id="2_symbols"]
 [ext_resource type="FontFile" path="res://assets/fonts/NotoEmoji-Subset.ttf" id="3_emoji"]
 [ext_resource type="FontFile" path="res://assets/fonts/NotoSansSC-Regular.otf" id="4_cjk"]

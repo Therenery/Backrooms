@@ -1069,11 +1069,41 @@ static func _junk_mesh(kind: String) -> Mesh:
 
 ## 纸团：一个被揉皱的球。
 ##
-## 原来的 8 段低模球 + 纯色材质在暗走廊里就是一颗黑多面体，用户一眼认出"几何体"。
-## 这里把球面细分到 24×12，再用三层确定性噪声推顶点：大褶、小褶、折痕沟。
-## 噪声全部按物体局部坐标算，同一份 mesh 每次启动完全一样（MultiMesh 逐实例
-## 只能共享一份网格，所以褶皱靠几何，不靠每件单独变形）。
+## 几何用 Sketchfab 的 crumpled_paper.glb（2048 面，作者 osamamon，CC BY 4.0），
+## 褶皱比程序化球细一层。原始包围盒约 0.70m，缩到直径 9.2cm。
+## 加载失败就退回程序化版本，不会因为资源缺失变回方块。
+static var _paper_glb: ArrayMesh = null
+
 static func _paper_ball_mesh() -> ArrayMesh:
+	if _paper_glb != null:
+		return _paper_glb
+	var ps := load("res://assets/models/imported/crumpled_paper/crumpled_paper.glb") as PackedScene
+	if ps != null:
+		var inst := ps.instantiate()
+		var mi := _find_mesh_instance(inst)
+		if mi != null and mi.mesh != null:
+			var st := SurfaceTool.new()
+			st.begin(Mesh.PRIMITIVE_TRIANGLES)
+			st.append_from(mi.mesh, 0, Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * 0.129), Vector3.ZERO))
+			_paper_glb = st.commit()
+		inst.free()
+		if _paper_glb != null:
+			return _paper_glb
+	return _paper_ball_proc()
+
+static func _find_mesh_instance(n: Node) -> MeshInstance3D:
+	if n is MeshInstance3D:
+		return n
+	for c in n.get_children():
+		var r := _find_mesh_instance(c)
+		if r != null:
+			return r
+	return null
+
+## 程序化纸团：24×12 球 + 三层确定性噪声推顶点。
+## 噪声按物体局部坐标算，同一份 mesh 每次启动完全一样
+## （MultiMesh 逐实例只能共享一份网格，所以褶皱靠几何，不靠每件单独变形）。
+static func _paper_ball_proc() -> ArrayMesh:
 	var src := SphereMesh.new()
 	src.radius = 0.046
 	src.height = 0.092
@@ -1379,7 +1409,10 @@ static func _junk_mat(kind: String, col: Color) -> StandardMaterial3D:
 	# 纸团走真纸张材质：l0_paper 自带纤维和泛黄，tile 压到 12cm
 	# （纸团直径 9cm），暗处是一团有纹理的灰白，不再是一颗黑球。
 	if kind == "paper":
-		return Geom.paper_material(Color(0.72, 0.69, 0.62), 0.12)
+		var pm := Geom.paper_material(Color(0.72, 0.69, 0.62), 0.12)
+		# glb 纸团是开口薄壳，单面渲染能从褶皱缝里看穿到内壁。开双面后缝隙里也是纸。
+		pm.cull_mode = BaseMaterial3D.CULL_DISABLED
+		return pm
 	var m := StandardMaterial3D.new()
 	# 地上的东西都是旧的、脏的。反照率统一压两成：定义色是"这东西本来什么颜色"，
 	# 撒在暗走廊里还按原色算，纸团会亮成一块白点，像有人往地上丢了个灯泡。

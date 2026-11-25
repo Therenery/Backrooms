@@ -974,9 +974,11 @@ func _process(delta: float) -> void:
 	# 交互角标：有目标时轻微呼吸，让"现在能按"这件事一直被看见
 	if cross_hint != null and is_instance_valid(cross_hint) and cross_hint.modulate.a > 0.01:
 		cross_hint.modulate.a = 0.62 + 0.30 * sin(_t * 6.5)
-	# 理智视觉
+	# 理智视觉。创造/旁观（作弊）模式不叠这层暗角，探图时画面保持干净。
 	var s := Game.sanity / 100.0
-	var target := clampf((0.55 - s) * 0.9, 0.0, 0.45)
+	var target := 0.0
+	if not (Game.is_creative() or Game.is_spectator()):
+		target = clampf((0.55 - s) * 0.9, 0.0, 0.45)
 	var c := sanity_fx.color
 	c.a = lerpf(c.a, target + (0.06 * sin(_t * 2.2) if s < 0.3 else 0.0), delta * 2.0)
 	sanity_fx.color = c
@@ -986,8 +988,8 @@ func _process(delta: float) -> void:
 		var wob := 0.012 * sin(_t * 1.7) if _uw_target > 0.0 else 0.0
 		uc.a = lerpf(uc.a, clampf(_uw_target + wob, 0.0, 0.4), 1.0 - exp(-3.0 * delta))
 		uw_fx.color = uc
-	if s < 0.25 and randf() < delta * 0.4:
-		push_msg(L.t("sanity_verylow") if s < 0.12 else L.t("sanity_low"), Color(0.6, 0.5, 1.0, 0.8))
+	# 低理智的画面反馈只保留屏幕特效（暗角、抖动、色差），
+	# 不再往聊天框里刷"理智低"的提示——那句话每几秒重复一次，只会烦人。
 	# 94 颗粒闪
 	if grain.visible:
 		grain.modulate.a = 0.05 + 0.05 * randf()

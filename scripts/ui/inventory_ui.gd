@@ -27,14 +27,14 @@ const POCKETS := ["pocket_0", "pocket_1", "pocket_2", "pocket_3"]
 ## 穿戴槽在 240x344 人形画布上的位置（40x40）。
 ## 手持槽压在手背上，胸挂/腰包压在躯干中轴，挎包与背包落在身侧，脚下留给拖挂容器。
 const WEAR_POS := {
-	"hand_l": Vector2(58, 196),
-	"hand_r": Vector2(150, 196),
-	"satchel_l": Vector2(62, 132),
-	"satchel_r": Vector2(146, 132),
-	"back": Vector2(104, 66),
-	"chest": Vector2(104, 98),
-	"waist": Vector2(104, 130),
-	"towed": Vector2(104, 300),
+	"hand_l": Vector2(44, 186),
+	"hand_r": Vector2(164, 186),
+	"satchel_l": Vector2(30, 108),
+	"satchel_r": Vector2(178, 108),
+	"back": Vector2(104, 54),
+	"chest": Vector2(104, 90),
+	"waist": Vector2(104, 124),
+	"towed": Vector2(104, 306),
 }
 const CELL_PX := 72.0
 const CRAFT_PX := 64.0
@@ -1072,87 +1072,85 @@ func _player():
 
 # ---------------------------------------------------------------- 自绘控件
 
-## 人形剪影：躯干（头颈、斜方肌、肩胸、腰胯、双腿与脚）一条闭合轮廓，
-## 双臂各一条独立轮廓，在腋下留出自然缝隙；顶点色按高度做柔和渐变，
-## 外圈 1px 发丝线。不再有圆头关节和火柴棍。
+## 人形剪影：头、颈、躯干、双臂、双腿各自独立成块，块与块之间留缝。
+## 坐标按 240x344 画布：头顶 y=14，脚底 y=303，肩宽 70，腰宽 52，胯宽 60。
+## 手臂从肩峰垂到 y≈210，和腰之间留 10px 空隙；两腿从胯下分开，缝宽 16px。
 class BodyFigure:
 	extends Control
 	const MS := preload("res://scripts/ui/menu_style.gd")
 	const W := 240.0
-	## 躯干：头顶 → 右侧头颈 → 斜方肌 → 肩峰 → 腋窝 → 右腰胯 → 右腿 → 右脚 →
-	## 左脚 → 左腿 → 左腋窝 → 左肩 → 颈部 → 头顶。
-	## 坐标按 240x344 画布，肩宽 96、腰宽 56、头顶 y=15、脚底 y=300。
+	## 躯干：颈根 → 斜方肌 → 肩峰 → 腋下 → 腰 → 胯 → 另一侧。
 	const TORSO := [
-	Vector2(120, 15), Vector2(125, 16), Vector2(130, 20), Vector2(133, 26),
-	Vector2(134, 33), Vector2(132, 41), Vector2(129, 47), Vector2(125, 51),
-	Vector2(125, 53), Vector2(126, 57), Vector2(128, 61), Vector2(134, 64),
-	Vector2(141, 67), Vector2(147, 70), Vector2(154, 73), Vector2(153, 81),
-	Vector2(149, 89), Vector2(147, 97), Vector2(150, 107), Vector2(148, 119),
-	Vector2(146, 131), Vector2(143, 142), Vector2(142, 152), Vector2(147, 162),
-	Vector2(150, 172), Vector2(149, 182), Vector2(147, 196), Vector2(145, 210),
-	Vector2(144, 225), Vector2(143, 238), Vector2(144, 250), Vector2(142, 262),
-	Vector2(140, 273), Vector2(139, 283), Vector2(142, 291), Vector2(143, 298),
-	Vector2(142, 300), Vector2(135, 300), Vector2(133, 297), Vector2(132, 291),
-	Vector2(131, 283), Vector2(130, 273), Vector2(129, 262), Vector2(128, 250),
-	Vector2(127, 238), Vector2(126, 225), Vector2(126, 210), Vector2(126, 196),
-	Vector2(120, 192), Vector2(114, 196), Vector2(114, 210), Vector2(114, 225),
-	Vector2(113, 238), Vector2(112, 250), Vector2(111, 262), Vector2(110, 273),
-	Vector2(109, 283), Vector2(108, 291), Vector2(107, 297), Vector2(105, 300),
-	Vector2(98, 300), Vector2(97, 298), Vector2(98, 291), Vector2(101, 283),
-	Vector2(100, 273), Vector2(98, 262), Vector2(96, 250), Vector2(97, 238),
-	Vector2(96, 225), Vector2(95, 210), Vector2(93, 196), Vector2(91, 182),
-	Vector2(90, 172), Vector2(93, 162), Vector2(98, 152), Vector2(97, 142),
-	Vector2(94, 131), Vector2(92, 119), Vector2(90, 107), Vector2(93, 97),
-	Vector2(91, 89), Vector2(87, 81), Vector2(86, 73), Vector2(93, 70),
-	Vector2(99, 67), Vector2(106, 64), Vector2(112, 61), Vector2(114, 57),
-	Vector2(115, 53), Vector2(115, 51), Vector2(111, 47), Vector2(108, 41),
-	Vector2(106, 33), Vector2(107, 26), Vector2(110, 20), Vector2(115, 16),
+		Vector2(113, 54), Vector2(108, 63), Vector2(99, 67), Vector2(91, 73),
+		Vector2(86, 82), Vector2(85, 98), Vector2(88, 116), Vector2(93, 136),
+		Vector2(94, 152), Vector2(92, 168), Vector2(90, 182), Vector2(97, 189),
+		Vector2(107, 192), Vector2(120, 193), Vector2(133, 192), Vector2(143, 189),
+		Vector2(150, 182), Vector2(148, 168), Vector2(146, 152), Vector2(147, 136),
+		Vector2(152, 116), Vector2(155, 98), Vector2(154, 82), Vector2(149, 73),
+		Vector2(141, 67), Vector2(132, 63), Vector2(127, 54),
 	]
-	## 右臂：肩峰 → 三角肌 → 上臂 → 肘 → 前臂 → 手 → 内侧回到腋窝。
-	## 腋窝到肩峰那条接缝由躯干轮廓负责，这里只描外侧和内侧。
+	## 右臂：肩峰外侧 → 上臂 → 肘 → 前臂 → 手 → 内侧回肩。与躯干留 2~10px 缝。
 	const ARM_R := [
-	Vector2(154, 73), Vector2(158, 77), Vector2(160, 86), Vector2(161, 97),
-	Vector2(162, 109), Vector2(163, 121), Vector2(164, 133), Vector2(165, 145),
-	Vector2(166, 157), Vector2(167, 169), Vector2(168, 181), Vector2(169, 191),
-	Vector2(170, 199), Vector2(172, 207), Vector2(172, 217), Vector2(169, 225),
-	Vector2(165, 228), Vector2(161, 224), Vector2(159, 215), Vector2(158, 205),
-	Vector2(157, 197), Vector2(156, 189), Vector2(155, 181), Vector2(154, 169),
-	Vector2(153, 157), Vector2(152, 145), Vector2(151, 133), Vector2(150, 121),
-	Vector2(149, 109), Vector2(148, 97), Vector2(147, 87), Vector2(146, 79),
+		Vector2(152, 74), Vector2(160, 78), Vector2(166, 88), Vector2(169, 102),
+		Vector2(171, 120), Vector2(173, 140), Vector2(174, 160), Vector2(175, 180),
+		Vector2(175, 196), Vector2(173, 206), Vector2(168, 212), Vector2(162, 211),
+		Vector2(159, 202), Vector2(158, 188), Vector2(157, 172), Vector2(156, 154),
+		Vector2(155, 136), Vector2(154, 118), Vector2(153, 100), Vector2(152, 86),
+	]
+	## 右腿：胯外侧 → 大腿 → 膝 → 小腿 → 脚背 → 脚底 → 内侧回胯。
+	const LEG_R := [
+		Vector2(122, 186), Vector2(144, 184), Vector2(150, 196), Vector2(149, 214),
+		Vector2(146, 234), Vector2(144, 254), Vector2(143, 274), Vector2(145, 290),
+		Vector2(152, 298), Vector2(152, 303), Vector2(128, 303), Vector2(126, 298),
+		Vector2(127, 282), Vector2(129, 262), Vector2(131, 240), Vector2(133, 218),
+		Vector2(134, 200), Vector2(132, 188),
 	]
 
 	func _draw() -> void:
 		# 脚下一层软影，让人形站在面板上
-		_ellipse(Vector2(120, 301), 42.0, 7.0, Color(0, 0, 0, 0.10))
-		_ellipse(Vector2(120, 301), 30.0, 5.0, Color(0, 0, 0, 0.15))
+		_ellipse(Vector2(120, 304), 44.0, 7.0, Color(0, 0, 0, 0.10))
+		_ellipse(Vector2(120, 304), 32.0, 5.0, Color(0, 0, 0, 0.15))
+		# 腿在最下层：胯部被躯干盖住，看起来是连着的
+		var leg_r := PackedVector2Array(LEG_R)
+		var leg_l := _mirror(leg_r)
+		for s in [leg_l, leg_r]:
+			draw_polygon(s, _cols(s))
+			_stroke(s, true)
+		# 躯干
 		var torso := PackedVector2Array(TORSO)
-		var arm_r := _arm_r()
-		var arm_l := PackedVector2Array()
-		for p in arm_r:
-			arm_l.append(Vector2(W - p.x, p.y))
-		for shape in [torso, arm_r, arm_l]:
-			draw_polygon(shape, _cols(shape))
+		draw_polygon(torso, _cols(torso))
 		_stroke(torso, true)
-		_stroke(arm_r, false)
-		_stroke(arm_l, false)
+		# 双臂
+		var arm_r := PackedVector2Array(ARM_R)
+		var arm_l := _mirror(arm_r)
+		for s in [arm_r, arm_l]:
+			draw_polygon(s, _cols(s))
+			_stroke(s, true)
+		# 脖子：压在躯干上、头下面
+		var neck := Rect2(112, 44, 16, 18)
+		draw_rect(neck, _body_col(56))
+		# 头最后画，盖住脖子顶端
+		_ellipse(Vector2(120, 34), 17.0, 21.0, _body_col(34))
+		_ellipse_stroke(Vector2(120, 34), 17.0, 21.0, Color(0, 0, 0, 0.85))
 
-	## 手臂越往下越向身体收一点，避免站姿张得太开。
-	func _arm_r() -> PackedVector2Array:
-		var pts := PackedVector2Array()
-		for p in ARM_R:
-			var t := clampf((p.y - 73.0) / 147.0, 0.0, 1.0)
-			pts.append(Vector2(p.x - 6.0 * t, p.y))
-		return pts
+	func _mirror(pts: PackedVector2Array) -> PackedVector2Array:
+		var out := PackedVector2Array()
+		for p in pts:
+			out.append(Vector2(W - p.x, p.y))
+		return out
 
 	## 高度渐变：肩背略亮，脚踝沉下去，让剪影有体积但不抢物品格。
 	func _cols(pts: PackedVector2Array) -> PackedColorArray:
-		var top := Color(0.60, 0.60, 0.60, 1.0)
-		var bottom := Color(0.72, 0.72, 0.72, 1.0)
 		var cols := PackedColorArray()
 		for p in pts:
-			var k := clampf((p.y - 15.0) / 285.0, 0.0, 1.0)
-			cols.append(top.lerp(bottom, k))
+			cols.append(_body_col(p.y))
 		return cols
+
+	func _body_col(y: float) -> Color:
+		var top := Color(0.47, 0.49, 0.52, 1.0)
+		var bottom := Color(0.33, 0.35, 0.39, 1.0)
+		var k := clampf((y - 14.0) / 289.0, 0.0, 1.0)
+		return top.lerp(bottom, k)
 
 	func _stroke(pts: PackedVector2Array, closed: bool) -> void:
 		var line := pts.duplicate()
@@ -1161,11 +1159,19 @@ class BodyFigure:
 		draw_polyline(line, Color(0, 0, 0, 0.85), 1.0, true)
 
 	func _ellipse(c: Vector2, rx: float, ry: float, col: Color) -> void:
+		draw_colored_polygon(_ellipse_pts(c, rx, ry), col)
+
+	func _ellipse_stroke(c: Vector2, rx: float, ry: float, col: Color) -> void:
+		var pts := _ellipse_pts(c, rx, ry)
+		pts.append(pts[0])
+		draw_polyline(pts, col, 1.0, true)
+
+	func _ellipse_pts(c: Vector2, rx: float, ry: float) -> PackedVector2Array:
 		var pts := PackedVector2Array()
 		for i in range(32):
 			var a := TAU * float(i) / 32.0
 			pts.append(c + Vector2(cos(a) * rx, sin(a) * ry))
-		draw_colored_polygon(pts, col)
+		return pts
 
 ## 面板外框：StyleBoxFlat 的描边只支持整数像素，1.5px 由这里自绘
 class PanelFrame:

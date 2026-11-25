@@ -183,3 +183,12 @@ Icons by game-icons.net (Lorc, Delapouite, Skoll, Sbed, Zeromancer) — CC BY 3.
 
 - Poly Haven：https://polyhaven.com ，许可 CC0 1.0
 - ambientCG：https://ambientcg.com ，许可 CC0 1.0
+
+## 单个模型（2026-11-25 补充）
+
+| 文件 | 模型 | 作者 | 许可 |
+|---|---|---|---|
+| `assets/models/imported/crumpled_paper/crumpled_paper.glb` | [Crumpled Paper](https://sketchfab.com/3d-models/74e788457d6f4536a0dfaa40564d600a) | osamamon | CC BY 4.0 |
+
+- 用途：地面纸团 `paper_ball`，加载时缩放到直径 9.2cm，材质改用项目内的 `l0_paper` 纸张 PBR
+- 加载失败时退回程序化的 `_paper_ball_proc()`，不会因为资源缺失变方块
