@@ -559,7 +559,9 @@ func _populate(holder: Node3D, data) -> Dictionary:
 	_build_wall_cols(wb, tb, holder, data, cell, H)
 	_build_structures(wb, tb, holder, data, cell, H)
 	_build_soffits(holder, data, cell, H)
-	if bool(def.get("detail_fitout", false)):
+	# 旅馆层跳过工业配件：墙角护条、插座、明装管线是 L0/L1 的办公室语言，
+	# 挂到桃花心木墙裙上就是一堆白方块。
+	if bool(def.get("detail_fitout", false)) and not _wainscot:
 		Fitout.build(holder, data, cell, H, _mats)
 	_mark("walls")
 
@@ -4710,7 +4712,7 @@ func _hotel_decor_h(x0: float, x1: float, z: float) -> void:
 	for i in range(count):
 		var mid := x0 + span * (float(i) + 0.5) / float(count)
 		var pick := int(absf(mid * 3.1 + z * 7.7)) % 5
-		if pick >= 3:
+		if pick >= 4:
 			continue
 		if pick <= 1:
 			_hotel_picture(Vector3(mid, 0.0, z), 0)
@@ -4725,7 +4727,7 @@ func _hotel_decor_v(x: float, z0: float, z1: float) -> void:
 	for i in range(count):
 		var mid := z0 + span * (float(i) + 0.5) / float(count)
 		var pick := int(absf(x * 5.3 + mid * 2.9)) % 5
-		if pick >= 3:
+		if pick >= 4:
 			continue
 		if pick <= 1:
 			_hotel_picture(Vector3(x, 0.0, mid), 1)
@@ -4735,9 +4737,13 @@ func _hotel_decor_v(x: float, z0: float, z1: float) -> void:
 ## 挂画：深木框 + 亚麻画布，墙的两面各一幅。
 ## axis 0 = 横墙（面朝 ±z），1 = 竖墙（面朝 ±x）。
 func _hotel_picture(p: Vector3, axis: int) -> void:
-	var w := 0.78
-	var h := 0.60
-	var cy := 2.05
+	# 0.78×0.60 是走廊尺寸，挂进 16 米见方的大堂就是一粒邮票。
+	# 大堂用 1.15×0.85，卡纸和画面的边距同时收窄，让油画本身占更多面积。
+	var w := 1.15
+	var h := 0.85
+	# 挂在 2.46 米：书柜高 2 米，画心压在 2.1 米时下缘会切进柜顶，
+	# 读成"画被柜子挡住半截"。抬高之后柜顶和画框之间留出几厘米。
+	var cy := 2.46
 	var half := WALL_T * 0.5
 	# 三层：胡桃木框 → 奶白卡纸 → 画面。只有画框加一块深色画面时，
 	# 远处看就是一个空相框；加一层卡纸才读得出"挂了一幅画"。
@@ -4751,17 +4757,17 @@ func _hotel_picture(p: Vector3, axis: int) -> void:
 		if axis == 0:
 			_bsc.box(Vector3(p.x - w * 0.5, cy - h * 0.5, p.z + f0),
 				Vector3(p.x + w * 0.5, cy + h * 0.5, p.z + f1))
-			_mvb.box(Vector3(p.x - w * 0.435, cy - h * 0.435, p.z + m0),
-				Vector3(p.x + w * 0.435, cy + h * 0.435, p.z + m1))
-			_cvb.box(Vector3(p.x - w * 0.385, cy - h * 0.385, p.z + c0),
-				Vector3(p.x + w * 0.385, cy + h * 0.385, p.z + c1))
+			_mvb.box(Vector3(p.x - w * 0.470, cy - h * 0.470, p.z + m0),
+				Vector3(p.x + w * 0.470, cy + h * 0.470, p.z + m1))
+			_cvb.box(Vector3(p.x - w * 0.440, cy - h * 0.440, p.z + c0),
+				Vector3(p.x + w * 0.440, cy + h * 0.440, p.z + c1))
 		else:
 			_bsc.box(Vector3(p.x + f0, cy - h * 0.5, p.z - w * 0.5),
 				Vector3(p.x + f1, cy + h * 0.5, p.z + w * 0.5))
-			_mvb.box(Vector3(p.x + m0, cy - h * 0.435, p.z - w * 0.435),
-				Vector3(p.x + m1, cy + h * 0.435, p.z + w * 0.435))
-			_cvb.box(Vector3(p.x + c0, cy - h * 0.385, p.z - w * 0.385),
-				Vector3(p.x + c1, cy + h * 0.385, p.z + w * 0.385))
+			_mvb.box(Vector3(p.x + m0, cy - h * 0.470, p.z - w * 0.470),
+				Vector3(p.x + m1, cy + h * 0.470, p.z + w * 0.470))
+			_cvb.box(Vector3(p.x + c0, cy - h * 0.440, p.z - w * 0.440),
+				Vector3(p.x + c1, cy + h * 0.440, p.z + w * 0.440))
 
 ## 壁灯：铜背板 + 铜托臂 + 铜灯罩，罩口朝上。罩里只留一条细发光缝。
 ## 灯罩本身不能上 bulb 材质——unshaded + emission 从任何角度都是纯白方片，
@@ -5029,17 +5035,27 @@ func _build_structures(wb: Geom.Builder, tb: Geom.Builder,
 				for sxx: float in [sx0, sx1]:
 					stm.box(Vector3(sxx - 0.035, qy - 0.02, minf(q0, q1)),
 						Vector3(sxx + 0.035, qy + 0.10, maxf(q0, q1)))
-					if _brb != null:
-						# 扶手每级一段、上下重叠一个踢面高度，连成一条斜带。
-						# 高度压在 0.14 米：做到 0.27 米就成了一条斜护墙板。
-						_brb.box(Vector3(sxx - 0.030, qy + 0.88, minf(q0, q1)),
-							Vector3(sxx + 0.030, qy + 0.94 + rh * 0.7, maxf(q0, q1)))
 					# 立柱每四级一根，撑住扶手
 					if i % 4 == 0:
 						stm.box(Vector3(sxx - 0.028, qy,
 								minf(q0, q1) + 0.03 * sdir),
 							Vector3(sxx + 0.028, qy + 0.90,
 								maxf(q0, q1) - 0.03 * sdir))
+			# 扶手单独按 48 段细分。跟 12 级踏步一起走，每级一段、
+			# 高差 19 厘米，读出来就是一串方块；48 段的高差不到 5 厘米，
+			# 远看才是一条连续的斜杆。box_rot 只能绕 Y 轴转，做不出斜面，
+			# 细分是这里唯一不写 quad 的办法。
+			if _brb != null:
+				var rn := 48
+				var rrun := cell / float(rn)
+				var rrh := top_h / float(rn)
+				for i in range(rn):
+					var f0 := stz + sdir * float(i) * rrun
+					var f1 := stz + sdir * float(i + 1) * rrun
+					var fy := float(i + 1) * rrh
+					for sxx: float in [sx0, sx1]:
+						_brb.box(Vector3(sxx - 0.030, fy + 0.86, minf(f0, f1)),
+							Vector3(sxx + 0.030, fy + 0.94 + rrh, maxf(f0, f1)))
 			# 起步柱：两根方柱 + 黄铜柱头。0.22 米见方就够，
 			# 0.28 米在大堂里读成两根石墩。
 			for sx3: float in [sx0, sx1]:
@@ -5569,6 +5585,13 @@ func _add_props(holder: Node3D, data, cell: float) -> void:
 			# 室内道具默认贴地；室外的高度场道具由生成器写 y。
 			node.position.y = float(pd.get("y", 0.0))
 		node.rotation.y = float(int(pd.get("yaw", 0))) * TAU / 16.0
+		# 旅馆的木器统一换成墙裙材质：书柜的浅灰做旧松木、边柜的现代浅橡木
+		# 摆进 1930 年代大堂都像从宜家搬来的。
+		if _wainscot and (id == "prop_bookshelf" or id == "prop_cabinet_wood"):
+			_hotel_wood(node)
+		# 旅馆的空书柜现场摆书：模型是空书格，摆进去才像书柜。
+		if _wainscot and id == "prop_bookshelf":
+			_dress_bookshelf(node, data)
 		holder.add_child(node)
 	# 细节层：地面杂物（+ 后续污渍）。放在道具之后，因为它要避开已被占用的格。
 	# uid 由这里给：捡走的散落物要和补给一样记进存档，回头不再长出来。
@@ -5579,6 +5602,60 @@ func _add_props(holder: Node3D, data, cell: float) -> void:
 	if not _wainscot:
 		Detail.build(holder, data, cell,
 			func(i: int) -> int: return _clutter_uid(cx, cz, i), _loot_state())
+
+## 把一件木器整体换成墙裙的胡桃木材质。
+func _hotel_wood(node: Node3D) -> void:
+	var wood: Material = _mats.get("wainscot")
+	if wood == null:
+		return
+	for c in node.find_children("*", "MeshInstance3D", true, false):
+		var mi := c as MeshInstance3D
+		if mi != null and mi.mesh != null and mi.mesh.get_surface_count() > 0:
+			mi.material_override = wood
+
+## 空书柜摆一排书脊。模型本身是空架，暗场里读成一排白格子，像仓库货架。
+## 用几何直接摆书比下载带书的模型快，也不用改导入流程。
+func _dress_bookshelf(node: Node3D, data) -> void:
+	# 给开发工具一个抓手：截图脚本靠这个组把镜头摆到书柜正面。
+	# 只认出生块里的那一个，别的分块也会生成书柜，进组会把镜头带跑。
+	if int(data.cx) == 0 and int(data.cz) == 0:
+		node.add_to_group("hotel_bookshelf")
+	# 书脊颜色要够亮。深红、墨绿、藏蓝这类"皮面书"在 3 米外只剩一条黑边，
+	# 得往亮处抬一档，远看才是成排的书。
+	var cols := [
+		Color(0.46, 0.16, 0.12), Color(0.16, 0.30, 0.18),
+		Color(0.16, 0.22, 0.40), Color(0.56, 0.42, 0.22),
+		Color(0.34, 0.24, 0.15),
+	]
+	var bs: Array = []
+	for i in range(cols.size()):
+		var b := Geom.Builder.new()
+		# 名字里必须带 leather：plain_material 按名字猜材质族，
+		# "book" 不在表里会兜底成金属板，一排书脊全变成灰绿色的铁片。
+		b.mat = Geom.plain_material("hotel_book_leather_%d" % i, cols[i], 0.84)
+		b.want_tangents = false
+		bs.append(b)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 0x5B00C5
+	var shelf_w := 1.08
+	# 书架五层，层板间距约 0.36 米
+	for sy: float in [0.20, 0.56, 0.92, 1.28, 1.64]:
+		var x := -shelf_w * 0.5
+		while x < shelf_w * 0.5 - 0.04:
+			var bw := rng.randf_range(0.026, 0.052)
+			var bh := rng.randf_range(0.19, 0.26)
+			# 书脊贯穿整个柜深：书柜模型的正面朝向不确定，
+			# 只摆在某一侧会被层板或背板挡住。
+			var bd := rng.randf_range(0.30, 0.38)
+			var bi: int = rng.randi() % bs.size()
+			(bs[bi] as Geom.Builder).box(Vector3(x, sy, -bd * 0.5),
+				Vector3(x + bw, sy + bh, bd * 0.5))
+			x += bw + rng.randf_range(0.0, 0.004)
+	for i in range(bs.size()):
+		var b2: Geom.Builder = bs[i]
+		var mi := b2.build(b2.mat)
+		if mi != null:
+			node.add_child(mi)
 
 ## L0/L1 的静态陈设不再只是装饰：办公桌、饮水机、纸箱、货架、配电箱
 ## 都接上 ilabel()/interact()。映射只对这两层生效，其他分块层的 props
@@ -6209,6 +6286,41 @@ func _pick_tear_target() -> String:
 			return str(e.get("to", "L1"))
 	return "L1"
 
+## 旅馆挂画的画面材质：直接用现成的油画贴图。
+## 那张贴图是"整幅带金框的成品图"，四周还有灰色背景，所以先裁出画面区域，
+## 否则画框里会再套一圈金框和灰边。
+## 加载不到（资源没导入/被裁剪）就退回深褐纯色，至少不会变成一块白板。
+static func _hotel_canvas_material(path: String) -> StandardMaterial3D:
+	var tex := load(path) as Texture2D
+	if tex == null:
+		push_warning("hotel canvas texture missing: " + path)
+		return Geom.plain_material("hotel_canvas", Color(0.56, 0.45, 0.32), 0.88)
+	# 贴图是"整幅带金框的成品图"，四周还有灰底。运行时裁出画面区域：
+	# AtlasTexture 在 3D 材质里不生效（画面会整块变白），必须真裁一张新图。
+	var out_tex: Texture2D = tex
+	var img := tex.get_image()
+	if img != null:
+		var iw := img.get_width()
+		var ih := img.get_height()
+		var r := Rect2i(int(float(iw) * 0.036), int(float(ih) * 0.118),
+			int(float(iw) * 0.928), int(float(ih) * 0.680))
+		r = r.intersection(Rect2i(0, 0, iw, ih))
+		if r.size.x > 8 and r.size.y > 8:
+			var sub := img.get_region(r)
+			# 没有 mipmap 的贴图在十几米外采样会退化成平均值，
+			# 整幅画糊成一块深色板。
+			sub.generate_mipmaps()
+			out_tex = ImageTexture.create_from_image(sub)
+	var m := StandardMaterial3D.new()
+	m.albedo_texture = out_tex
+	# 油画本身偏亮（粉白天光），4.4 能量的吊灯下会整幅过曝成白板。
+	# albedo 乘一个中性灰把亮度压下来，画里的树和房子才浮得出来。
+	m.albedo_color = Color(0.92, 0.90, 0.88)
+	m.roughness = 0.86
+	m.metallic = 0.0
+	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	return m
+
 func _make_materials() -> void:
 	# 默认值只给没有 level 钩子的极端兜底；正常走 level._*_material_info()。
 	var wi := {"id": "l0_wallpaper", "tile_meters": 2.0, "tint": Color(1.00, 0.97, 0.86), "normal_scale": 1.0}
@@ -6272,9 +6384,10 @@ func _make_materials() -> void:
 		# 降金属度、提粗糙度，让漫反射的金色撑起颜色。
 		_mats["brass"] = Geom.pbr_texture("brushed_concrete", 0.45, Color(0.92, 0.70, 0.32),
 			{"normal_scale": 0.30, "roughness": 0.42, "metallic": 0.25})
-		# 挂画的画布：深褐橄榄。米白画布在暖光下就是一块发光的空面板，
-		# 深色才读得出"老油画"。
-		_mats["canvas"] = Geom.plain_material("hotel_canvas", Color(0.56, 0.45, 0.32), 0.88)
+		# 挂画用现成的 19 世纪风景油画贴图。之前是纯色画布，
+		# 暗光下就是一块深褐色板子，远看仍然像空相框。
+		_mats["canvas"] = _hotel_canvas_material(
+			"res://assets/models/interior/fancy_picture_frame_01/textures/fancy_picture_frame_01_canvas_diff_1k.jpg")
 		_mats["picture_mat"] = Geom.plain_material("hotel_picture_mat",
 			Color(0.88, 0.84, 0.72), 0.92)
 		# 边框用暗金：酒红地毯上再压一圈酒红边等于没边，金色才分得开。

@@ -540,6 +540,10 @@ func _load_level(id: String) -> void:
 	air.setup(def, cam)
 	# 出生点清障：等物理空间注册完本层碰撞体后，把压在道具里的出生点挪开
 	await get_tree().physics_frame
+	# 这一帧里可能已经有人又调了一次 _load_level，旧 level 被 free。
+	# 后面的 grade / spawn 全都挂在 level 上，直接退出，交给新的那次收尾。
+	if not is_instance_valid(level):
+		return
 	level.ensure_spawn_clear()
 	# 后处理参数按层走：颗粒/暗角/色偏都从 level.grade 取
 	if post_fx != null:

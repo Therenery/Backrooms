@@ -288,14 +288,25 @@ func _place_wall_closeup() -> void:
 	var pl = get_tree().get_first_node_in_group("player")
 	if pl == null:
 		return
-	var base := Vector3(18.0, 0.0, 11.2)
+	# 站到书柜正面两米半：拍墙裙、腰线、挂画，顺带检查书柜里的书。
+	# 书柜贴哪面墙就站到它对面——西墙站东侧往西看，东墙反之。
+	var base := Vector3(21.6, 0.0, 22.2)
+	var face := -PI * 0.5   # 面朝 +x
+	var shelf := get_tree().get_first_node_in_group("hotel_bookshelf")
+	if shelf != null:
+		var sp: Vector3 = (shelf as Node3D).global_position
+		var side := 1.0 if sp.x < 16.0 else -1.0
+		base = Vector3(sp.x + side * 2.6, 0.0, sp.z)
+		face = PI * 0.5 * side
 	var q := PhysicsRayQueryParameters3D.create(base + Vector3(0, 3.0, 0),
 		base + Vector3(0, -8.0, 0), 1)
 	var hit: Dictionary = pl.get_world_3d().direct_space_state.intersect_ray(q)
 	var fy: float = hit["position"].y if not hit.is_empty() else 0.0
 	pl.global_position = Vector3(base.x, fy + 0.02, base.z)
 	pl.velocity = Vector3.ZERO
-	pl.rotation.y = PI          # 面朝 -z（北墙）
+	# 玩家脚本每帧把 rotation.y 往 yaw 上贴，只改 rotation.y 会被拉回去。
+	pl.yaw = face
+	pl.rotation.y = face
 	var head := pl.get_node_or_null("Head")
 	if head != null:
 		(head as Node3D).rotation.x = 0.0
@@ -307,7 +318,9 @@ func _place_lobby_corner() -> void:
 	var pl = get_tree().get_first_node_in_group("player")
 	if pl == null:
 		return
-	var base := Vector3(9.5, 0.0, 9.5)
+	# 原来站 (9.5, 9.5)，正好踩在北墙那张边桌的碰撞盒里，玩家被弹开，
+	# 拍到的是一扇客房门。退到角落 (8.8, 8.8) 才是真正的大堂全景。
+	var base := Vector3(8.8, 0.0, 8.8)
 	var q := PhysicsRayQueryParameters3D.create(base + Vector3(0, 3.0, 0),
 		base + Vector3(0, -8.0, 0), 1)
 	var hit: Dictionary = pl.get_world_3d().direct_space_state.intersect_ray(q)

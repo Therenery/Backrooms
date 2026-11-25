@@ -371,8 +371,6 @@ static func lobby_furnish(d, lobby: Rect2i, seed: int, used: Dictionary) -> void
 	# 茶几用胡桃木床头柜：CoffeeTable_01 是薄荷绿漆的现代款，
 	# 摆进 1930 年代大堂里像塑料家具。床头柜高度正好当大茶几。
 	_put(d, Vector2i(xb, r2), "prop_nightstand", 0, true, used)
-	_put(d, Vector2i(xd, r2), "prop_floor_lamp", 0, true, used)
-	_put(d, Vector2i(xa, r2), "prop_coat_rack", 0, true, used)
 	# r1 行右端不再摆盆栽：大堂 16 米见方，五盆绿植读成花房。
 	# Wikidot 写的是"异常整洁、东西都摆好"，两盆对称摆在楼梯两侧就够。
 
@@ -381,16 +379,21 @@ static func lobby_furnish(d, lobby: Rect2i, seed: int, used: Dictionary) -> void
 	# 玩家从楼梯脚下进场，回头就看见自己刚走下来的那段。
 	d.structures.append({"type": "stair", "x": xc, "z": r3, "axis": 1,
 		"value": 1 if not flip else 0})
-	# 楼梯实际只占 xc 一格（4 米宽），左右两格各留一盏落地灯做边光。
+	# 楼梯实际只占 xc 一格（4 米宽）。西侧留一盏落地灯做边光；
+	# 东侧那格给柜子——两边都摆灯的话柜子会被 _put 静默跳过。
 	used[Vector2i(xc, r3)] = true
 	_put(d, Vector2i(xb, r3), "prop_floor_lamp", 0, true, used)
-	_put(d, Vector2i(xd, r3), "prop_floor_lamp", 0, true, used)
 	# 墙边家具：Wikidot 点名主厅有书柜和柜子。只靠中间一组沙发，
 	# 16 米见方的大堂四面墙全是空的，读成没装修完。
-	# 书柜不用 prop_bookshelf：它是空书格，暗光下就是一排白格子，
-	# 像仓库货架。抽屉柜是实心柜门，更像 1930 年代的接待厅边柜。
-	_put(d, Vector2i(xa, r3), "prop_cabinet", 0, true, used)
-	_put(d, Vector2i(xd, r1), "prop_cabinet", 0, true, used)
+	# 书柜用 prop_bookshelf，书由 chunk_streamer._dress_bookshelf 现场摆：
+	# 模型本身是空书格，暗光下读成一排白格子，像仓库货架。
+	# 东墙 r1/r2 和南墙中间两格是出生块固定开的门洞（chunk_rooms 会占掉
+	# 这些格子），家具放上去会被 _put 静默跳过。能用的整面墙只有西墙。
+	# 书柜模型开口朝 -z（北），贴西墙必须转 270° 让开口朝 +x（房间内），
+	# 否则从大堂看过去只有一块侧板，书全藏在里面。
+	_put(d, Vector2i(xa, r3), "prop_bookshelf", 12, true, used)
+	# 柜子放南墙东角，和西墙的书柜分列楼梯两侧。
+	_put(d, Vector2i(xd, r3), "prop_cabinet_wood", 8, true, used)
 	# 出生朝向：背对楼梯、面朝大堂。楼梯在南墙时朝北（yaw=0），
 	# 在北墙时朝南（yaw=PI）。玩家一回头就看见自己刚走下来的那段楼梯。
 	d.spawn_yaw = 0.0 if not flip else PI
