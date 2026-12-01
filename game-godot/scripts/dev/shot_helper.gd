@@ -32,6 +32,16 @@ func _ready() -> void:
 			_device_shot = a[i + 1]
 		elif a[i] == "--chat":
 			_chat_shot = true
+		elif a[i] == "--at" and i + 1 < a.size():
+			var p := str(a[i + 1]).split(",")
+			if p.size() == 3:
+				_shot_at = Vector3(float(p[0]), float(p[1]), float(p[2]))
+				_has_at = true
+		elif a[i] == "--yaw" and i + 1 < a.size():
+			_shot_yaw = deg_to_rad(float(a[i + 1]))
+			_has_yaw = true
+		elif a[i] == "--tag" and i + 1 < a.size():
+			_shot_tag = str(a[i + 1])
 	if lv != "":
 		_levels = lv.split(",")
 	else:
@@ -47,6 +57,14 @@ var _device_shot := ""
 ## --chat：截图前打开聊天框并打半条命令（看补全提示）
 var _chat_shot := false
 var _devicetest := false
+## --at x,y,z：指定截图机位（世界坐标，y 取脚下地面附近）；不给就用关卡出生点
+var _shot_at := Vector3.ZERO
+var _has_at := false
+## --yaw 角度：指定朝向（度，0 = -Z）；不给就随机
+var _shot_yaw := 0.0
+var _has_yaw := false
+## --tag 名字：截图文件名用这个名字，默认用关卡 id
+var _shot_tag := ""
 
 func _process(delta: float) -> void:
 	t += delta
@@ -59,21 +77,32 @@ func _process(delta: float) -> void:
 	match stage:
 		0:
 			if t > 1.0:
+				# 只开世界，先别急着换层：_load_level 是异步的（内部 await 两帧），
+				# 紧跟着再调一次会和开局这次抢 level 变量，最后留在场景里的是
+				# 上一层的几何 —— 截图就成了"目标层出生点 + 别的层的房间"。
 				_main.start_singleplayer("normal", "creative", 20240928, "shot")
-				# 立刻换到目标层（不要等 L0 的开场白计时器）
-				if _current != "L0":
-					_main._load_level(_current)
 				stage = 1
 		1:
+			if t > 2.4:
+				if _current != "L0":
+					_main._load_level(_current)
+				stage = 2
+		2:
 			# 等第一层建好
 			if t > 4.0:
 				_place_player()
-				stage = 2
-		2:
-			if t > FADE_AT:
-				get_tree().call_group("hud", "fade_in")
+				if "--hidemeshes" in OS.get_cmdline_user_args():
+					var _hid := 0
+					for _m in get_tree().get_root().find_children("*", "GeometryInstance3D", true, false):
+						(_m as GeometryInstance3D).visible = false
+						_hid += 1
+					print("HIDEMESHES ", _hid)
 				stage = 3
 		3:
+			if t > FADE_AT:
+				get_tree().call_group("hud", "fade_in")
+				stage = 5
+		5:
 			if t > 0.8:
 				if _device_shot:
 					_open_device_for_shot()
@@ -90,39 +119,39 @@ func _process(delta: float) -> void:
 					add_child(ip)
 					ip.run()
 				_mouse_inject()
-				stage = 4
-		4:
+				stage = 6
+		6:
 			# 注入的事件要下一帧才会被处理，这里才读结果。
 			# 设备截图要等开机动画（0.9 秒）走完，给足时间。
 			if t > (6.0 if _device_shot != "" else 1.2):
 				_mouse_report()
-				_capture(_current)
-				stage = 5
-		5:
+				_capture(_shot_tag if _shot_tag != "" else _current)
+				stage = 7
+		7:
 			if t > 1.6:
 				_move_begin()
-				stage = 6
-		6:
+				stage = 8
+		8:
 			# 等落地（最多再等 6 秒），落地后走 1 秒再量
 			if _walking:
 				_walk_t += delta
 				if _walk_t > 1.0:
 					_move_report()
-					stage = 7
+					stage = 9
 			elif t > 8.0:
-				stage = 7
+				stage = 9
 			else:
 				_move_begin()
 				if int(t * 4.0) != int((t - delta) * 4.0):
 					_dump_player()
-		7:
+		9:
 			# 下一层？
 			_li += 1
 			if _li < _levels.size():
 				_current = str(_levels[_li])
 				_main._load_level(_current)
 				t = 0.0
-				stage = 1
+				stage = 2
 			else:
 				_finish()
 
@@ -335,19 +364,24 @@ func _place_player() -> void:
 	# 关键：射线必须**从房间内部**往下打。之前从上方 6 米开始，
 	# 先命中的是天花板，于是把玩家放到天花板上，人就一直往下掉。
 	# 现在从层的出生点（地面附近）往下打，命中的才是地板。
-	var base: Vector3 = lv.get_spawn()
-	var q := PhysicsRayQueryParameters3D.create(base + Vector3(0, 3.0, 0), base + Vector3(0, -6.0, 0), 1)
+	var base: Vector3 = _shot_at if _has_at else lv.get_spawn()
+	var q := PhysicsRayQueryParameters3D.create(base + Vector3(0, 0.6, 0), base + Vector3(0, -3.0, 0), 1)
 	var hit: Dictionary = pl.get_world_3d().direct_space_state.intersect_ray(q)
 	var floor_y: float = hit["position"].y if not hit.is_empty() else base.y
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 7
 	pl.global_position = Vector3(base.x, floor_y + 1.0, base.z)
 	pl.velocity = Vector3.ZERO
-	pl.rotation.y = rng.randf() * TAU
+	pl.rotation.y = _shot_yaw if _has_yaw else rng.randf() * TAU
 	# 触发一次物理更新，让 is_on_floor() 尽快变 true
 	pl.force_update_transform()
 
 func _capture(tag: String) -> void:
+	var _lvids: Array = []
+	for _n in get_tree().get_nodes_in_group("level"):
+		_lvids.append(str(_n.def.get("id", "?")))
+	print("LEVELS in tree: ", _lvids)
+
 	# 顺便量一下 HUD 布局（验证居中）
 	var probe := Node.new()
 	probe.set_script(load("res://scripts/dev/hud_probe.gd"))

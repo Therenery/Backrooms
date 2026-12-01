@@ -15,45 +15,56 @@ const CLASS_TEXT := {
 	-1: ["Class 未定", "Class Undetermined"],
 }
 
+## 原页难度框不是数字时的原始标记。cls 只保留 0–5 与 -1，
+## 这里存原页写的是什么，避免把 Ψ / Blanche / Restricted / unknown / pending / 无框
+## 统统折成 Class 0 或 Class 5 去骗玩家。
+const CLASS_TAGS := {
+	"Ψ": ["未定 · Ψ（精神危害）", "Undetermined · Ψ (mental hazard)"],
+	"Blanche": ["未定 · Blanche 辖区", "Undetermined · Blanche's domain"],
+	"Restricted": ["未定 · Restricted（受限记录）", "Undetermined · Restricted"],
+	"unknown": ["未定 · 原页标记 unknown", "Undetermined · marked unknown by the wiki"],
+	"pending": ["未定 · 原页标记 pending", "Undetermined · marked pending by the wiki"],
+	"none": ["未定 · 原页无评级", "Undetermined · unrated on the wiki"],
+}
+
 # 通用随机切出点的兜底去向（当出口目标层尚未实装时，也不生成虚假专属门）；
 # 只用于 noTearExits=false 的层，权重按主群邻接设置。
 const GRAPH := {
 	"L0": ["L1", "L0A", "L0B", "L974"],
-	"L0B": ["L1"],
+	"L0B": ["L0"],
 	"L0A": ["L0", "L1"],
 	"L1": ["L2", "HUB"],
 	"L2": ["L1", "L3", "L4"],
-	"L3": ["L4", "L2"],
-	"L4": ["L3", "L5", "L6", "L52"],
-	"L5": ["L4", "L6", "L3"],
-	"L6": ["L7", "L666", "L61"],
-	"L61": ["L6", "L7"],
-	"L7": ["L8", "L9", "L37"],
-	"L8": ["L9", "L4", "L93"],
+	"L3": ["L4", "L5", "L11"],
+	"L4": ["L3", "L5", "L6"],
+	"L5": ["L3", "L4", "L6", "L9"],
+	"L6": ["L7", "L61"],
+	"L61": ["L6", "L11", "L3"],
+	"L7": ["L8", "L9"],
+	"L8": ["L11", "L93", "L2"],
 	"L9": ["L11", "L10", "L21"],
-	"L10": ["L11", "L906"],
-	"L906": ["L10"],
-	"L93": ["L8"],
-	"L21": ["L9", "L388"],
-	"L283": ["L11", "L404", "L421", "L974"],
-	"L974": ["L0"],
-	"L421": ["L283"],
-	"L388": ["L21", "L404"],
-	"L404": ["L283", "L388"],
-	"L666": ["L6"],
-	"L810": ["L283", "L33"],
-	"L33": ["L11"],
-	"L3999": ["L268"],
-	"L601": ["L283"],
+	"L10": ["L11"],
 	"L11": ["HUB", "L1", "L37", "L26", "L0", "L2", "L3", "L4", "L5", "L6", "L7", "L8", "L9", "L10", "L94", "L268", "L283", "L601", "L33", "L388", "L52", "L232"],
-	"L232": ["L11"],
-	"L52": ["L0", "L11"],
-	"L268": ["L11"],
-	"L37": ["L11", "L7"],
-	"HUB": [],
-	"L26": ["L4", "L94"],
-	"LEX": ["L0", "L11", "HUB"],
 	"L94": ["L7", "L9"],
+	"L21": ["L9", "L0", "L26"],
+	"L232": ["L5"],
+	"L33": ["L11"],
+	"L37": ["L11"],
+	"L52": ["L0"],
+	"L93": ["L0"],
+	"L283": ["L26", "L0", "L8", "L4", "L1"],
+	"L388": ["L4"],
+	"L404": ["L0"],
+	"L421": ["L283"],
+	"L601": ["L0"],
+	"L666": ["L6"],
+	"L906": ["L0", "L1", "L11", "L37"],
+	"L974": ["L0", "L1", "L11", "L37"],
+	"L268": ["L11"],
+	"L810": ["L283", "L33"],
+	"L3999": ["L268"],
+	"HUB": [],
+	"LEX": ["L0", "L11", "HUB"],
 }
 
 ## 层级编号按 Wikidot 修正后，旧存档里的 id 仍然要能读。
@@ -97,8 +108,8 @@ const LEVELS := [
 		"id": "L0A", "num": "0.1", "title_zh": "天顶站", "title_en": "Zenith Station",
 		"net": true, "net_ms": 180,
 		"cls": 0, "builder": "zenith", "no_volfog": true, "wiki": "level-0-1", "wind": 0.06,
-		"desc_zh": "一座太空观星站。金属舱壁、控制台与低频嗡鸣，巨大的玻璃舷窗外是无尽星空，远方能看见被称为 Sol 的恒星与地球。",
-		"desc_en": "An observatory space station. Metal bulkheads, consoles, humming air ducts, and massive windows overlooking endless stars, with Sol and Earth gleaming far away.",
+		"desc_zh": "嵌在 Level 0 内部的巨型金属玻璃球壳，壳体厚达数十个街区。壳内是卧室、厨房、健身房与无土温室；受损区域的温度与光照会失控，最冷和最热的地方都足以致命。",
+		"desc_en": "An enormous metal-and-glass spherical shell embedded in Level 0, its shell dozens of city blocks thick. Inside are bedrooms, kitchens, gyms and hydroponic greenhouses; damaged sections swing from lethal cold to lethal heat.",
 		"size": [24, 24], "cell": 4.0, "wall_h": 3.6, "density": 0.25,
 		"col_wall": Color(0.55, 0.58, 0.62), "col_floor": Color(0.42, 0.45, 0.48), "col_ceil": Color(0.38, 0.40, 0.45),
 		"fog": Color(0.08, 0.10, 0.15), "fog_d": 0.001, "ambient": 0.62, "ambient_floor": 0.60, "exposure": 0.82, "amb_mult": 0.65,
@@ -110,8 +121,8 @@ const LEVELS := [
 			"alarm_clock_battery": 0.012, "battery_aa": 0.035},
 		"bases": [],
 		"exits": [
-			{"to": "L0", "kind": "door", "style": "metal", "w": 1, "chance": 0.6},
-			{"to": "L1", "kind": "door", "style": "metal", "w": 1, "chance": 0.4},
+			{"to": "L0", "kind": "door", "style": "metal", "w": 1, "chance": 1.0},
+			{"to": "L1", "kind": "noclip", "surface": "wall", "w": 1, "chance": 0.2},
 		],
 	},
 	{
@@ -136,7 +147,9 @@ const LEVELS := [
 		"entities": [{"kind": "wretch", "chance": 0.02}, {"kind": "duller", "chance": 0.02}],
 		"loot": {"almond": 0.08, "electronics": 0.07, "plastic": 0.05, "paper_pen": 0.04, "cloth": 0.04},
 		"bases": [],
-		"exits": [{"to": "L1", "kind": "door", "style": "wood", "w": 1, "chance": 1.0}],
+		"exits": [
+			{"to": "L0", "kind": "door", "style": "wood", "w": 1, "chance": 1.0},
+		],
 	},
 	{
 		"id": "L1", "num": "1", "title_zh": "可居区", "title_en": "The Habitable Zone",
@@ -157,9 +170,15 @@ const LEVELS := [
 		"light_chance": 0.18, "light_col": Color(0.85, 0.88, 0.92), "light_e": 4.4, "flicker": 0.14,
 		"sanity_drain": 1.3, "tear_max": 3, "tear_dark_bias": true,
 		"anim": {"freq": 62.0, "wave": 2, "gain": 0.045, "noise": 0.022},
-		"entities": [{"kind": "duller", "chance": 0.030}, {"kind": "deathmoth", "chance": 0.04},
-			{"kind": "jerry", "chance": 0.02}, {"kind": "dog", "chance": 0.012},
-			{"kind": "bone_thief", "chance": 0.004}, {"kind": "human", "chance": 0.02}, {"kind": "deathrat", "chance": 0.015}, {"kind": "lightguide", "chance": 0.005}],
+		"entities": [
+			{"kind": "duller", "chance": 0.03},
+			{"kind": "deathmoth", "chance": 0.04},
+			{"kind": "dog", "chance": 0.012},
+			{"kind": "bone_thief", "chance": 0.004},
+			{"kind": "human", "chance": 0.02},
+			{"kind": "deathrat", "chance": 0.015},
+			{"kind": "lightguide", "chance": 0.005}
+		],
 		"loot": {"almond": 0.09, "firesalt": 0.03, "cloth": 0.05, "plastic": 0.05, "alcohol": 0.02,
 			"gunpowder": 0.012, "electronics": 0.02, "paper_pen": 0.04, "sticky_note": 0.04, "chalk": 0.035, "marker": 0.02, "notebook_item": 0.01, "fire_ext": 0.01,
 			"thermos": 0.02, "spray_blue": 0.02, "knife": 0.02},
@@ -173,15 +192,14 @@ const LEVELS := [
 				"trades": "tom"},
 		],
 		"exits": [
-			{"to": "L2", "kind": "noclip", "surface": "wall", "w": 3, "chance": 1.0},
+			{"to": "L2", "kind": "noclip", "surface": "wall", "w": 1, "chance": 1.0},
 			{"to": "HUB", "kind": "door", "style": "glyph", "w": 1, "chance": 0.5},
-			{"to": "L232", "kind": "door", "style": "wood", "w": 1, "chance": 0.25},
 		],
 	},
 	{
 		"id": "L2", "num": "2", "title_zh": "管道", "title_en": "Abandoned Utility Halls",
 		"net": true, "net_ms": 350,
-		"cls": 2, "builder": "pipes", "infinite": true, "no_volfog": true, "ssao_i": 0.9, "exposure": 0.85, "wiki": "level-2", "wind": 0.12,
+		"cls": 3, "builder": "pipes", "infinite": true, "no_volfog": true, "ssao_i": 0.9, "exposure": 0.85, "wiki": "level-2", "wind": 0.12,
 		# 1 格宽维修走廊 + 45 度阶梯斜廊 + 机器湾。串联电路按块分区停电。
 		"gen": "chunk", "chunk_gen": "maze", "maze_kit": "pipes",
 		"amb_mult": 0.90,
@@ -193,8 +211,16 @@ const LEVELS := [
 		"light_chance": 0.20, "light_col": Color(1.0, 0.85, 0.63), "light_e": 2.0, "flicker": 0.55,
 		"sanity_drain": 1.8, "tear_max": 0, "tear_disabled": true,
 		"anim": {"freq": 84.0, "wave": 3, "gain": 0.030, "noise": 0.045},
-		"entities": [{"kind": "smiler", "chance": 0.05}, {"kind": "deathmoth", "chance": 0.05},
-			{"kind": "clump", "chance": 0.02}, {"kind": "bone_thief", "chance": 0.004}, {"kind": "deathrat", "chance": 0.03}],
+		"entities": [
+			{"kind": "smiler", "chance": 0.05},
+			{"kind": "deathmoth", "chance": 0.05},
+			{"kind": "clump", "chance": 0.02},
+			{"kind": "bone_thief", "chance": 0.004},
+			{"kind": "deathrat", "chance": 0.03},
+			{"kind": "dog", "chance": 0.12},
+			{"kind": "windows", "chance": 0.06},
+			{"kind": "jerry", "chance": 0.02}
+		],
 		"loot": {"cloth": 0.05, "plastic": 0.05, "alcohol": 0.015, "gunpowder": 0.015, "dynamite": 0.004,
 			"blasting_cap": 0.008, "electronics": 0.02, "almond": 0.05, "paper_pen": 0.02, "sticky_note": 0.02, "chalk": 0.025, "marker": 0.012, "fire_ext": 0.015},
 		# 进层保底：慢速随机刷要 6~9 秒才开转，先撒两瓶水解渴
@@ -209,7 +235,7 @@ const LEVELS := [
 	{
 		"id": "L3", "num": "3", "title_zh": "电站", "title_en": "Electrical Station",
 		"net": true, "net_ms": 180,
-		"cls": 3, "builder": "station", "infinite": true, "wiki": "level-3", "wind": 0.14,
+		"cls": 4, "builder": "station", "infinite": true, "wiki": "level-3", "wind": 0.14,
 		"gen": "chunk", "chunk_gen": "rooms", "room_kit": "station",
 		"desc_zh": "砖石机房与电线隧道。越往里越热，墙壁周期性地泛紫——他们管那叫“紫化”。",
 		"desc_en": "Brick machine rooms and cable tunnels; hotter deeper in, walls cycle purple — 'purpification'.",
@@ -219,16 +245,22 @@ const LEVELS := [
 		"light_chance": 0.40, "light_col": Color(0.90, 0.92, 0.96), "light_e": 4.8, "flicker": 0.15,
 		"sanity_drain": 1.5, "tear_max": 1, "tear_dark_bias": true,
 		"anim": {"freq": 120.0, "wave": 3, "gain": 0.030, "noise": 0.038},
-		"entities": [{"kind": "clump", "chance": 0.05}, {"kind": "smiler", "chance": 0.05},
-			{"kind": "wretch", "chance": 0.03}, {"kind": "jerry", "chance": 0.02},
-			{"kind": "bone_thief", "chance": 0.004}, {"kind": "burster", "chance": 0.02}],
+		"entities": [
+			{"kind": "clump", "chance": 0.05},
+			{"kind": "smiler", "chance": 0.05},
+			{"kind": "wretch", "chance": 0.03},
+			{"kind": "bone_thief", "chance": 0.004},
+			{"kind": "burster", "chance": 0.02},
+			{"kind": "dog", "chance": 0.1},
+			{"kind": "evolved_faceling", "chance": 0.04}
+		],
 		"loot": {"firesalt": 0.05, "royal": 0.03, "liquid_pain": 0.02, "super_almond": 0.015,
 			"smiler_spray": 0.02, "almond": 0.06, "electronics": 0.03, "paper_pen": 0.02, "sticky_note": 0.02, "chalk": 0.025, "marker": 0.012, "fire_ext": 0.012},
 		"bases": [],
 		"exits": [
-			{"to": "L4", "kind": "elevator", "w": 1, "chance": 0.85},
-			{"to": "L2", "kind": "door", "style": "metal", "w": 1, "chance": 0.6},
-			{"to": "L4", "kind": "noclip", "surface": "wall", "w": 1, "chance": 1.0},
+			{"to": "L4", "kind": "elevator", "w": 1, "chance": 0.5},
+			{"to": "L5", "kind": "elevator", "w": 1, "chance": 0.5},
+			{"to": "L11", "kind": "door", "style": "staff", "w": 1, "chance": 1.0},
 		],
 	},
 	{
@@ -244,17 +276,19 @@ const LEVELS := [
 		"light_chance": 0.55, "light_col": Color(0.96, 0.97, 1.0), "light_e": 3.2, "flicker": 0.15,
 		"sanity_drain": 0.7, "tear_max": 2, "tear_dark_bias": false,
 		"anim": {"freq": 100.0, "wave": 0, "gain": 0.026, "noise": 0.010},
-		"entities": [{"kind": "windows", "chance": 0.02}, {"kind": "bone_thief", "chance": 0.003}],
+		"entities": [
+			{"kind": "dog", "chance": 0.08},
+			{"kind": "duller", "chance": 0.1}
+		],
 		"loot": {"almond": 0.16, "royal": 0.03, "super_almond": 0.02, "phone": 0.008, "tablet": 0.006,
 			"laptop": 0.006, "ration": 0.04, "paper_pen": 0.06, "sticky_note": 0.06, "chalk": 0.03, "marker": 0.03, "notebook_item": 0.02, "paper_note": 0.03},
 		"initial_loot": {"almond": 6, "ration": 2, "paper_pen": 3, "sticky_note": 3, "chalk": 2, "marker": 2},
 		"bases": [{"group": "bntg", "name_key": "base_office_market", "kind": "trade",
 			"greeting": "greeting_trader", "trades": "bntg"}],
-		"exits": [{"to": "L5", "kind": "stairs", "w": 1, "chance": 1.0},
-			{"to": "L6", "kind": "stairs", "style": "dark", "w": 1, "chance": 1.0},
+		"exits": [
+			{"to": "L5", "kind": "stairs", "w": 1, "chance": 1.0},
+			{"to": "L6", "kind": "stairs", "w": 1, "chance": 1.0},
 			{"to": "L3", "kind": "elevator", "w": 1, "chance": 1.0},
-			{"to": "L5", "kind": "noclip", "surface": "wall", "w": 1, "chance": 1.0},
-			{"to": "L52", "kind": "door", "style": "metal", "w": 1, "chance": 0.15},
 		],
 	},
 	{
@@ -272,9 +306,13 @@ const LEVELS := [
 		"light_chance": 0.55, "light_col": Color(1.0, 0.85, 0.66), "light_e": 3.6, "flicker": 0.22,
 		"sanity_drain": 1.2, "tear_max": 2, "tear_dark_bias": true,
 		"anim": {"freq": 96.0, "wave": 2, "gain": 0.030, "noise": 0.020},
-		"entities": [{"kind": "deathmoth", "chance": 0.10}, {"kind": "duller", "chance": 0.05},
-			{"kind": "windows", "chance": 0.03}, {"kind": "skinstealer", "chance": 0.02},
-			{"kind": "bone_thief", "chance": 0.004}],
+		"entities": [
+			{"kind": "deathmoth", "chance": 0.1},
+			{"kind": "duller", "chance": 0.05},
+			{"kind": "windows", "chance": 0.03},
+			{"kind": "skinstealer", "chance": 0.02},
+			{"kind": "dog", "chance": 0.05}
+		],
 		"loot": {"almond": 0.06, "royal": 0.03, "bandage": 0.04, "lighter": 0.02, "glowstick": 0.03, "paper_pen": 0.03, "sticky_note": 0.03, "chalk": 0.02, "marker": 0.012, "notebook_item": 0.012},
 		# 进层保底：客房里总该翻出点住客留下的东西
 		"initial_loot": {"almond": 3, "bandage": 1, "glowstick": 1},
@@ -289,7 +327,7 @@ const LEVELS := [
 	{
 		"id": "L6", "num": "6", "title_zh": "熄灯", "title_en": "Lights Out",
 		"net": false, "net_ms": 0,
-		"cls": -1, "builder": "lightsout", "infinite": true, "ambient_floor": 0.0, "silence": true, "wiki": "level-6", "wind": 0.00,
+		"cls": -1, "cls_tag": "pending", "builder": "lightsout", "infinite": true, "ambient_floor": 0.0, "silence": true, "wiki": "level-6", "wind": 0.00,
 		# Wiki 原文："No light permeates the level, and light sources brought into
 		# the level have no function." 因此本层所有便携光源（手电、打火机、荧光棒、
 		# 手机灯）一律失效，生成器不布任何灯，环境光与背景色压到纯黑。
@@ -332,8 +370,9 @@ const LEVELS := [
 		"loot": {"almond": 0.15, "ration": 0.15, "water_bottle": 0.10, "cloth": 0.04},
 		"bases": [],
 		"exits": [
-			{"to": "L6", "kind": "door", "style": "metal", "w": 1, "chance": 0.5},
-			{"to": "L7", "kind": "door", "style": "wood", "w": 1, "chance": 0.5},
+			{"to": "L6", "kind": "door", "style": "iron", "w": 1, "chance": 0.5},
+			{"to": "L11", "kind": "door", "style": "glass", "w": 1, "chance": 0.5},
+			{"to": "L3", "kind": "hole", "w": 1, "chance": 0.5},
 		],
 	},
 	{
@@ -352,7 +391,10 @@ const LEVELS := [
 		"sanity_drain": 1.45, "tear_max": 1, "tear_dark_bias": true,
 		"anim": {"freq": 42.0, "wave": 0, "gain": 0.016, "noise": 0.05},
 		"amb": "low", "amb_vol": -15.0,
-		"entities": [{"kind": "thing7", "chance": 0.006}],
+		"entities": [
+			{"kind": "thing7", "chance": 0.006},
+			{"kind": "tiny", "chance": 0.02}
+		],
 		"loot": {"almond": 0.05, "cloth": 0.03, "water_bottle": 0.02},
 		"bases": [],
 		"exits": [
@@ -373,15 +415,20 @@ const LEVELS := [
 		"light_chance": 0.16, "light_col": Color(0.75, 0.82, 0.95), "light_e": 4.2, "flicker": 0.15,
 		"sanity_drain": 1.2, "tear_max": 3, "tear_floor_bias": true, "tear_dark_bias": true,
 		"anim": {"freq": 46.0, "wave": 0, "gain": 0.016, "noise": 0.05},
-		"entities": [{"kind": "smiler", "chance": 0.06}, {"kind": "thing8", "chance": 0.01},
-			{"kind": "deathmoth", "chance": 0.03}, {"kind": "bone_thief", "chance": 0.004},
-			{"kind": "lightguide", "chance": 0.01}],
+		"entities": [
+			{"kind": "smiler", "chance": 0.06},
+			{"kind": "deathmoth", "chance": 0.03},
+			{"kind": "lightguide", "chance": 0.01},
+			{"kind": "wrangler", "chance": 0.05},
+			{"kind": "arachnid", "chance": 0.04}
+		],
 		"loot": {"almond": 0.06, "firesalt": 0.04, "gunpowder": 0.02, "dynamite": 0.006,
 			"blasting_cap": 0.01, "cloth": 0.04},
 		"bases": [],
-		"exits": [{"to": "L93", "kind": "door", "style": "cave", "w": 1, "chance": 0.5},
-			{"to": "L9", "kind": "noclip", "surface": "floor", "w": 3, "chance": 1.0},
-			{"to": "L4", "kind": "noclip", "surface": "wall", "w": 1, "chance": 1.0},
+		"exits": [
+			{"to": "L11", "kind": "road", "w": 1, "chance": 1.0},
+			{"to": "L93", "kind": "noclip", "surface": "wall", "w": 1, "chance": 0.3},
+			{"to": "L2", "kind": "hole", "w": 1, "chance": 0.2},
 		],
 	},
 	{
@@ -400,9 +447,16 @@ const LEVELS := [
 		"light_chance": 0.35, "light_col": Color(0.92, 0.94, 0.98), "light_e": 4.4, "flicker": 0.25,
 		"sanity_drain": 1.75, "tear_max": 1, "tear_dark_bias": true,
 		"anim": {"freq": 38.0, "wave": 0, "gain": 0.012, "noise": 0.03},
-		"entities": [{"kind": "smiler", "chance": 0.05}, {"kind": "hound", "chance": 0.05},
-			{"kind": "deathmoth", "chance": 0.04}, {"kind": "windows", "chance": 0.02},
-			{"kind": "skinstealer", "chance": 0.02}, {"kind": "mangled", "chance": 0.02}],
+		"entities": [
+			{"kind": "smiler", "chance": 0.05},
+			{"kind": "dog", "chance": 0.05},
+			{"kind": "deathmoth", "chance": 0.04},
+			{"kind": "skinstealer", "chance": 0.02},
+			{"kind": "mangled", "chance": 0.02},
+			{"kind": "jerry", "chance": 0.02},
+			{"kind": "deathrat", "chance": 0.03},
+			{"kind": "transporter", "chance": 0.01}
+		],
 		"loot": {"almond": 0.06, "ration": 0.03, "bandage": 0.03, "lighter": 0.015, "paper_pen": 0.03, "sticky_note": 0.03, "chalk": 0.03, "marker": 0.02, "notebook_item": 0.012},
 		"bases": [],
 		"travel": {"to": "L11", "meters": 340, "cue": "signs"},
@@ -439,7 +493,9 @@ const LEVELS := [
 		"bases": [{"group": "meg", "name_key": "base_granary", "kind": "rest",
 			"greeting": "greeting_meg", "trades": "meg"}],
 		"travel": {"to": "L11", "meters": 150, "cue": "road"},
-		"exits": [{"to": "L906", "kind": "door", "style": "house", "w": 1, "chance": 0.5}, {"to": "L11", "kind": "road", "w": 1, "chance": 0.85}],
+		"exits": [
+			{"to": "L11", "kind": "road", "w": 1, "chance": 0.85},
+		],
 	},
 	{
 		"id": "L11", "num": "11", "title_zh": "不夜城", "title_en": "The City That Never Sleeps",
@@ -462,8 +518,13 @@ const LEVELS := [
 		"light_chance": 0.42, "light_col": Color(1.0, 0.84, 0.62), "light_e": 2.9, "flicker": 0.10,
 		"sanity_drain": 0.22, "tear_max": 5, "tear_anywhere": true, "tear_dark_bias": true,
 		"anim": {"freq": 58.0, "wave": 0, "gain": 0.016, "noise": 0.02},
-		"entities": [{"kind": "faceling", "chance": 0.05}, {"kind": "hound", "chance": 0.02},
-			{"kind": "bone_thief", "chance": 0.003}, {"kind": "luckycrane", "chance": 0.02}, {"kind": "human", "chance": 0.008}],
+		"entities": [
+			{"kind": "faceling", "chance": 0.05},
+			{"kind": "dog", "chance": 0.02},
+			{"kind": "luckycrane", "chance": 0.02},
+			{"kind": "human", "chance": 0.008},
+			{"kind": "keymaster", "chance": 0.01}
+		],
 		"loot": {"almond": 0.14, "phone": 0.01, "tablet": 0.008, "laptop": 0.01, "obj93": 0.002,
 			"ration": 0.06, "bandage": 0.04, "glowstick": 0.04, "alcohol": 0.03, "paper_pen": 0.05, "sticky_note": 0.05, "chalk": 0.04, "marker": 0.03, "notebook_item": 0.02, "fire_ext": 0.008},
 		"bases": [
@@ -483,10 +544,10 @@ const LEVELS := [
 	{
 		"id": "L52", "num": "52", "title_zh": "目的地已抵达", "title_en": "DESTINATION REACHED",
 		"net": false, "net_ms": 0,
-		"cls": 4, "builder": "corridor", "wiki": "level-52", "wind": 0.08,
+		"cls": -1, "cls_tag": "none", "builder": "corridor", "wiki": "level-52", "wind": 0.08,
 		"corr_segs": 10, "corr_width": 1.2, "corr_turn": "alt", "corr_rooms": 1, "corr_hall": 0,
-		"desc_zh": "死寂荒凉的无尽长廊，被浓雾封锁。Plane #445 入口外曾发现三具残缺遗骸与 Dina A. 的信使笔记。没有实体，但压迫感直刺骨髓。",
-		"desc_en": "A desolate, empty corridor lost in thick fog. Plane #445 entrance once saw three decomposed remains and courier Dina A.'s notebook. No entities, yet pure psychological dread.",
+		"desc_zh": "Plane #52 是一处石灰岩溶洞，入口是 Plane #445 外一条低矮难行的通道，进去后无法原路退出。洞内没有自然光，钟乳石低垂，墙上满是赭红色手印与史前动物壁画。Dina A. 的笔记在这里终止。",
+		"desc_en": "Plane #52 is a limestone cave entered through a shallow, difficult passage from Plane #445; the entrance cannot be used to leave. No natural light, low stalactites, ochre handprints and prehistoric animal drawings on every wall. Dina A.'s diary ends here.",
 		"size": [56, 10], "cell": 3.8, "wall_h": 3.0, "density": 0.0,
 		"col_wall": Color(0.55, 0.55, 0.58), "col_floor": Color(0.45, 0.45, 0.48), "col_ceil": Color(0.48, 0.48, 0.50),
 		"fog": Color(0.25, 0.25, 0.28), "fog_d": 0.012, "ambient": 0.72, "ambient_floor": 0.68, "exposure": 1.05, "amb_mult": 0.85,
@@ -497,8 +558,7 @@ const LEVELS := [
 		"loot": {"notebook_item": 0.15, "paper_pen": 0.08, "bandage": 0.05, "ration": 0.03},
 		"bases": [],
 		"exits": [
-			{"to": "L0", "kind": "noclip", "surface": "wall", "w": 1, "chance": 0.5},
-			{"to": "L11", "kind": "door", "style": "metal", "w": 1, "chance": 0.5},
+			{"to": "L0", "kind": "noclip", "surface": "any", "w": 1, "chance": 0.02, "hidden": true},
 		],
 	},
 	{
@@ -517,8 +577,7 @@ const LEVELS := [
 		"loot": {"thermos": 0.05},
 		"bases": [],
 		"exits": [
-			{"to": "L11", "kind": "noclip", "surface": "wall", "w": 1, "chance": 1.0},
-			{"to": "L7", "kind": "water", "style": "pool", "w": 1, "chance": 1.0},
+			{"to": "L11", "kind": "noclip", "surface": "any", "w": 1, "chance": 0.02, "hidden": true},
 		],
 	},
 	{
@@ -533,7 +592,9 @@ const LEVELS := [
 		"light_chance": 0.60, "light_col": Color(1.0, 0.88, 0.65), "light_e": 4.8, "flicker": 0.02,
 		"sanity_drain": -0.4, "tear_max": 0, "tear_disabled": true,
 		"anim": {"freq": 0.0, "wave": 0, "gain": 0.0, "noise": 0.0},
-		"entities": [],
+		"entities": [
+			{"kind": "keymaster", "chance": 0.02}
+		],
 		"loot": {"almond": 0.03, "level_key": 0.01},
 		"bases": [{"group": "meg", "name_key": "base_meg_alpha", "kind": "home",
 			"greeting": "greeting_meg", "trades": "meg"}],
@@ -545,7 +606,7 @@ const LEVELS := [
 	{
 		"id": "L26", "num": "26", "title_zh": "欢乐号 =)", "title_en": "The SS Fun =)",
 		"net": false, "net_ms": 0,
-		"cls": 4, "builder": "cruise", "fun": true, "wiki": "level-26", "wind": 0.60,
+		"cls": 5, "builder": "cruise", "fun": true, "wiki": "level-26", "wind": 0.60,
 		"desc_zh": "彩带、气球、音乐和笑脸。他们都那么友善——友善得过头了。别吃蛋糕。",
 		"desc_en": "Streamers, balloons, music and smiles. Everyone's so friendly — too friendly. Don't eat the cake.",
 		"size": [36, 18], "cell": 4.0, "wall_h": 3.4, "density": 0.30, "outdoor": true,
@@ -559,14 +620,18 @@ const LEVELS := [
 		# Level 20（已绝迹）。工程里没有 199 / 188 / 20，Level Fun 也没有独立
 		# 层级，只有派对客总部 L26（The SS Fun =)）能放。每局最多一只，
 		# 由 level_runtime 的 party_host_roll / party_host_done 两个 meta 控制。
-		"entities": [{"kind": "partygoer", "chance": 0.08}, {"kind": "party_host", "chance": 0.5}],
+		"entities": [
+			{"kind": "partygoer", "chance": 0.08},
+			{"kind": "party_host", "chance": 0.5},
+			{"kind": "balloon", "chance": 0.03}
+		],
 		"loot": {"almond": 0.05, "royal": 0.02, "ration": 0.04},
 		# 进层保底：派对客总在盯着你，进层就该有东西可拿
 		"initial_loot": {"almond": 2, "ration": 1},
 		"bases": [],
 		"exits": [
-			{"to": "L4", "kind": "door", "style": "staff", "w": 4, "chance": 0.8},
-			{"to": "L94", "kind": "noclip", "surface": "wall", "w": 1, "chance": 1.0},
+			{"to": "RANDOM", "kind": "noclip", "surface": "wall", "w": 1, "chance": 1.0},
+			{"to": "RANDOM", "kind": "water", "style": "pool", "w": 1, "chance": 1.0},
 		],
 	},
 	{
@@ -600,20 +665,27 @@ const LEVELS := [
 		"lamp": "keep", "light_chance": 0.22, "light_col": Color(1.0, 0.91, 0.69), "light_e": 2.3, "flicker": 0.05,
 		"sanity_drain": 0.5, "tear_max": 2, "tear_dark_bias": true,
 		"anim": {"freq": 88.0, "wave": 2, "gain": 0.028, "noise": 0.018},
-		"entities": [{"kind": "animation", "chance": 0.06}],
+		"entities": [
+			{"kind": "animation", "chance": 0.06},
+			{"kind": "smiler", "chance": 0.04},
+			{"kind": "skinstealer", "chance": 0.03},
+			{"kind": "dog", "chance": 0.04},
+			{"kind": "deathmoth", "chance": 0.03},
+			{"kind": "deathrat", "chance": 0.03}
+		],
 		"loot": {"almond": 0.13, "cloth": 0.03, "plastic": 0.04, "royal": 0.01},
 		"bases": [],
 		"exits": [
 			{"to": "L7", "kind": "door", "style": "house", "w": 1, "chance": 0.5},
 			{"to": "L9", "kind": "door", "style": "house", "w": 1, "chance": 0.5},
-			{"to": "L9", "kind": "noclip", "surface": "wall", "w": 1, "chance": 1.0},
+			{"to": "RANDOM", "kind": "noclip", "surface": "any", "w": 1, "chance": 0.5},
 		],
 	},
 	{	# Level 268「The Bath Room」：Wiki 里它是一扇永远够不到的门（跨层现象），不是可探索关卡。
 	# 这套无限浴室仅作为素材保留，hidden=true 无任何入口；真正的 268 由跨层随机事件呈现。
 		"id": "L268", "num": "268", "title_zh": "浴室", "title_en": "The Bath Room",
 		"net": false, "net_ms": 0, "hidden": true,
-		"cls": 2, "builder": "bathroom", "infinite": true, "tile_r": 2, "wiki": "level-268",
+		"cls": -1, "cls_tag": "unknown", "builder": "bathroom", "infinite": true, "tile_r": 2, "wiki": "level-268",
 		"gen": "chunk", "chunk_gen": "rooms", "room_kit": "bathroom",
 		"desc_zh": "白瓷砖、粉红的隔断、永远湿漉漉的地板。洗手池里偶尔有皇家口粮。别在隔间前逗留。",
 		"desc_en": "White tiles, pink stall walls, eternally wet floor. Royal Rations sometimes turn up at the sinks. Don't linger by the stalls.",
@@ -623,8 +695,10 @@ const LEVELS := [
 		"light_chance": 0.45, "light_col": Color(0.9, 0.97, 1.0), "light_e": 3.4, "flicker": 0.10,
 		"sanity_drain": 0.7, "tear_max": 2, "tear_dark_bias": true,
 		"anim": {"freq": 96.0, "wave": 1, "gain": 0.035, "noise": 0.02},
-		"entities": [{"kind": "clump", "chance": 0.10}, {"kind": "faceling", "chance": 0.05},
-			{"kind": "bone_thief", "chance": 0.004}],
+		"entities": [
+			{"kind": "clump", "chance": 0.1},
+			{"kind": "faceling", "chance": 0.05}
+		],
 		"loot": {"royal": 0.05, "almond": 0.06, "cloth": 0.05, "chalk": 0.03, "sprayer": 0.02},
 		"bases": [],
 		"exits": [
@@ -652,7 +726,7 @@ const LEVELS := [
 	{
 		"id": "L666", "num": "666", "title_zh": "欢迎来到地狱", "title_en": "Welcome To Hell",
 		"net": false, "net_ms": 0,
-		"cls": 5, "builder": "dark", "wiki": "level-666", "wind": 0.20,
+		"cls": -1, "cls_tag": "unknown", "builder": "dark", "wiki": "level-666", "wind": 0.20,
 		"desc_zh": "温度在爬升。铁门后传来的不是蜂鸣，是心跳。'它知道你做了什么。'——别回应任何名字。",
 		"desc_en": "The heat climbs. Behind the iron doors is a heartbeat, not a hum. 'It knows what you did.' — Don't answer any name.",
 		"size": [20, 20], "cell": 4.0, "wall_h": 3.2, "density": 0.40,
@@ -661,19 +735,21 @@ const LEVELS := [
 		"lamp": "keep", "light_chance": 0.45, "light_col": Color(1.0, 0.78, 0.45), "light_e": 5.6, "flicker": 0.15,
 		"sanity_drain": 1.6, "tear_max": 2, "tear_dark_bias": true,
 		"anim": {"freq": 54.0, "wave": 3, "gain": 0.05, "noise": 0.05},
-		"entities": [{"kind": "hellspawn", "chance": 0.22}, {"kind": "wretch", "chance": 0.10},
-			{"kind": "duller", "chance": 0.08}, {"kind": "bone_thief", "chance": 0.004}],
+		"entities": [
+			{"kind": "hellspawn", "chance": 0.22},
+			{"kind": "wretch", "chance": 0.1},
+			{"kind": "duller", "chance": 0.08}
+		],
 		"loot": {"firesalt": 0.06, "liquid_pain": 0.04, "bandage": 0.05},
 		"bases": [],
 		"exits": [
-			{"to": "L6", "kind": "door", "style": "iron", "w": 1, "chance": 1.0},
-			{"to": "L6", "kind": "noclip", "surface": "wall", "w": 1, "chance": 1.0},
+			{"to": "RANDOM", "kind": "noclip", "surface": "any", "w": 1, "chance": 0.02, "hidden": true},
 		],
 	},
 	{
 		"id": "L404", "num": "404", "title_zh": "我亲爱的碎片", "title_en": "my dearly fragmented",
 		"net": false, "net_ms": 0,
-		"cls": 3, "builder": "abstract", "no_ceil": true, "outdoor": true, "infinite": true, "wiki": "level-404", "wind": 1.00,
+		"cls": -1, "cls_tag": "none", "builder": "abstract", "no_ceil": true, "outdoor": true, "infinite": true, "wiki": "level-404", "wind": 1.00,
 		"gen": "chunk", "chunk_gen": "outdoor", "outdoor_kit": "abstract",
 		"desc_zh": "平面在此相交、对折与弯折，宛若在重压下崩溃的硬盘。走廊突然截断在半空，超现实的几何体互相穿插，同一物件过度重复，秩序在故障中破碎。",
 		"desc_en": "Planes intersect, bisect and bend like a dying hard drive under data weight. Fractured corridors sever mid-air amid surreal, orderly glitch geometry.",
@@ -683,20 +759,21 @@ const LEVELS := [
 		"lamp": "keep", "light_chance": 0.2, "light_col": Color(1.0, 0.35, 0.45), "light_e": 2.5, "flicker": 0.3,
 		"sanity_drain": 1.8, "tear_max": 3, "tear_anywhere": true,
 		"anim": {"freq": 72.0, "wave": 3, "gain": 0.045, "noise": 0.06},
-		"entities": [{"kind": "wm_face", "chance": 0.16}, {"kind": "hack", "chance": 0.12},
-			{"kind": "bone_thief", "chance": 0.004}],
+		"entities": [
+			{"kind": "wm_face", "chance": 0.16},
+			{"kind": "hack", "chance": 0.12}
+		],
 		"loot": {"warpberries": 0.06, "firesalt": 0.04, "almond": 0.04},
 		"bases": [],
 		"exits": [
-			{"to": "L283", "kind": "noclip", "surface": "any", "w": 1, "chance": 1.0},
-			{"to": "L11", "kind": "noclip", "surface": "any", "w": 1, "chance": 0.4},
+			{"to": "RANDOM", "kind": "noclip", "surface": "any", "w": 1, "chance": 0.02, "hidden": true},
 		],
 		"special": "l404",
 	},
 	{
 		"id": "L601", "num": "601", "title_zh": "终点", "title_en": "The End",
 		"net": true, "net_ms": 320,
-		"cls": -1, "builder": "library", "infinite": true, "ssao_i": 1.2, "exposure": 0.95, "wiki": "level-601", "wind": 0.04,
+		"cls": -1, "cls_tag": "unknown", "builder": "library", "infinite": true, "ssao_i": 1.2, "exposure": 0.95, "wiki": "level-601", "wind": 0.04,
 		"gen": "chunk", "chunk_gen": "rooms", "room_kit": "library_end",
 		"desc_zh": "无尽书架与一台静止的老式终端机。屏幕蓝光微微颤动，它试图让你相信一切已经结束。据说走廊深处能听到书页翻动的沙沙声。",
 		"desc_en": "Endless shelves and a solitary CRT terminal humming softly in the dark. Rumor says you can hear pages rustling in the depths.",
@@ -706,40 +783,52 @@ const LEVELS := [
 		"light_chance": 0.2, "light_col": Color(0.9, 0.8, 0.5), "light_e": 2.6, "flicker": 0.15,
 		"sanity_drain": 0.9, "tear_max": 2, "tear_dark_bias": true,
 		"anim": {"freq": 45.0, "wave": 0, "gain": 0.02, "noise": 0.01},
-		"entities": [{"kind": "dog", "chance": 0.08}, {"kind": "bone_thief", "chance": 0.003}],
+		"entities": [
+			{"kind": "partygoer", "chance": 0.06}
+		],
 		"loot": {"paper_pen": 0.1, "notebook_item": 0.05, "squirt": 0.02, "warpberries": 0.03},
 		"bases": [],
-		"exits": [{"to": "L283", "kind": "door", "style": "library", "w": 1, "chance": 1.0}],
+		"exits": [
+			{"to": "RANDOM", "kind": "door", "style": "wish", "w": 1, "chance": 0.3},
+			{"to": "RANDOM", "kind": "noclip", "surface": "any", "w": 1, "chance": 0.02, "hidden": true},
+		],
 		"special": "lend",
 	},
 	{
-		"id": "L283", "num": "283", "title_zh": "腐坏之地", "title_en": "PlayLand",
+		"id": "L283", "num": "283", "title_zh": "游乐场", "title_en": "PlayLand",
 		"net": false, "net_ms": 0,
-		"cls": 4, "builder": "playland", "infinite": true, "tile_r": 2, "wiki": "level-283", "wind": 0.08,
-		"gen": "chunk", "chunk_gen": "rooms", "room_kit": "playland",
-		"desc_zh": "空荡的儿童乐园：旋转木马、糖果店、充气城堡。白天还算友好；入夜后,别靠近旋转木马。",
-		"desc_en": "A deserted indoor amusement park: carousels, candy shops, bounce houses. Friendly by day; keep away from the carousel at night.",
-		"size": [22, 20], "cell": 4.4, "wall_h": 3.4, "density": 0.30, "dnight": true,
+		"cls": 3, "builder": "playland", "infinite": false, "wiki": "level-283", "wind": 0.08,
+		"desc_zh": "室内游乐场拼成的巨型复合体：缠绕的塑料管道、五十英尺高的充气城堡、深不见底的球池、迷宫走廊与休息区。彩绘在剥落，Carnies 在暗处看着你。",
+		"desc_en": "A megastructure of conjoined indoor playgrounds: winding plastic Tubes, fifty-foot inflatable Fortresses, bottomless Ball Pits, maze corridors and Lounges. The paint is peeling; Carnies watch from the dark.",
+		"size": [36, 36], "cell": 4.0, "wall_h": 5.6, "density": 0.30, "dnight": true,
 		"col_wall": Color(0.86, 0.62, 0.30), "col_floor": Color(0.70, 0.48, 0.30), "col_ceil": Color(0.92, 0.78, 0.52),
 		"fog": Color(0.66, 0.5, 0.3), "fog_d": 0.022, "ambient": 0.65, "ambient_floor": 0.55, "exposure": 0.98,
 		"light_chance": 0.38, "light_col": Color(1.0, 0.88, 0.55), "light_e": 3.4, "flicker": 0.15,
 		"sanity_drain": 0.7, "tear_max": 3, "tear_dark_bias": true,
 		"anim": {"freq": 90.0, "wave": 1, "gain": 0.03, "noise": 0.015},
-		"entities": [{"kind": "partygoer", "chance": 0.06}, {"kind": "faceling", "chance": 0.05},
-			{"kind": "bone_thief", "chance": 0.004}],
+		"entities": [
+			{"kind": "dog", "chance": 0.06},
+			{"kind": "smiler", "chance": 0.05},
+			{"kind": "skinstealer", "chance": 0.04},
+			{"kind": "wretch", "chance": 0.04},
+			{"kind": "clump", "chance": 0.04},
+			{"kind": "carny", "chance": 0.05}
+		],
 		"loot": {"ration": 0.06, "squirt": 0.03, "chalk": 0.04, "marker": 0.03, "glowstick": 0.03, "presses": 0.05},
 		"bases": [],
-		"exits": [{"to": "L601", "kind": "door", "style": "library", "w": 1, "chance": 1.0},
-			{"to": "L11", "kind": "noclip", "surface": "wall", "w": 1, "chance": 1.0},
-			{"to": "L421", "kind": "hole", "style": "ballpit", "w": 1, "chance": 0.25},
-			{"to": "L974", "kind": "noclip", "surface": "wall", "w": 1, "chance": 0.1},
+		"exits": [
+			{"to": "L26", "kind": "door", "style": "wood", "w": 1, "chance": 0.35},
+			{"to": "L0", "kind": "door", "style": "wood", "w": 1, "chance": 0.3},
+			{"to": "L8", "kind": "hole", "w": 1, "chance": 0.25},
+			{"to": "L4", "kind": "hole", "w": 1, "chance": 0.2},
+			{"to": "L1", "kind": "noclip", "surface": "floor", "w": 1, "chance": 0.2},
 		],
 		"special": "l283",
 	},
 	{
 		"id": "L421", "num": "421", "title_zh": "塑料马里亚纳", "title_en": "Plastic Mariana",
 		"net": false, "net_ms": 0,
-		"cls": 5, "builder": "ballpit", "infinite": false, "wiki": "level-421", "wind": 0.05,
+		"cls": -1, "cls_tag": "unknown", "builder": "ballpit", "infinite": false, "wiki": "level-421", "wind": 0.05,
 		"desc_zh": "塑料球构成的无尽海洋。一旦陷落便持续下沉，静电噪声随深度愈发尖锐；深处潜伏着将人拖向海沟的肉质纤毛。极难逃脱。",
 		"desc_en": "An ocean of plastic balls. Sinking cannot be stopped; static screams louder with depth, and ciliated flesh lurks in the trench below.",
 		"size": [28, 28], "cell": 4.2, "wall_h": 4.8, "density": 0.20,
@@ -752,52 +841,63 @@ const LEVELS := [
 		"loot": {"plastic": 0.15, "cloth": 0.06, "almond": 0.04},
 		"bases": [],
 		"exits": [
-			{"to": "L283", "kind": "hole", "style": "slide", "w": 1, "chance": 1.0},
+			{"to": "RANDOM", "kind": "noclip", "surface": "any", "w": 1, "chance": 0.01, "hidden": true},
 		],
 	},
 	{
 		"id": "L906", "num": "906", "title_zh": "天鹅座档案", "title_en": "The Cygnus Archive",
 		"net": true, "net_ms": 160,
-		"cls": 0, "builder": "library", "infinite": true, "wiki": "level-906", "wind": 0.04,
-		"gen": "chunk", "chunk_gen": "rooms", "room_kit": "library_archive",
-		"desc_zh": "一座巨大、似乎无尽的典雅图书馆，暖木书架与深绿地毯装潢考究。这里安全无害，明亮的暖光照亮着无数被遗忘的档案与宁静阅览区。",
-		"desc_en": "A massive, seemingly endless library extensively decorated with elegant woodwork and deep green carpet. Safe, tranquil, and filled with archived knowledge.",
+		"cls": -1, "cls_tag": "Blanche", "builder": "library", "infinite": false, "wiki": "level-906", "wind": 0.04,
+		# L906 改回单张手工生成器（l906_archive.gd）：chunk 房间套件出不来通顶书架与彩玻顶。
+		"desc_zh": "一座似乎无尽的图书馆，哥特、维多利亚与巴洛克风格混在一起。烛台照亮高得看不见顶的书架，木地板上铺着带金色纹饰的蓝丝绒地毯。Blanche 与 Light Guides 住在这里。",
+		"desc_en": "A seemingly endless library mixing gothic, Victorian and baroque architecture. Candelabras light shelves that climb out of sight; blue velvet carpets with golden ornaments cover the wooden floor. Blanche and the Light Guides live here.",
 		"size": [24, 24], "cell": 4.5, "wall_h": 3.8, "density": 0.35,
 		"col_wall": Color(0.42, 0.26, 0.14), "col_floor": Color(0.12, 0.30, 0.18), "col_ceil": Color(0.88, 0.84, 0.76),
-		"fog": Color(0.78, 0.74, 0.65), "fog_d": 0.008, "ambient": 0.58, "ambient_floor": 0.54, "exposure": 0.82,
+		"fog": Color(0.78, 0.74, 0.65), "fog_d": 0.008, "ambient": 0.80, "ambient_floor": 0.78, "exposure": 0.90,
 		"light_chance": 0.45, "light_col": Color(1.0, 0.92, 0.78), "light_e": 2.0, "light_range": 8.5, "flicker": 0.0,
 		"sanity_drain": 0.0, "tear_max": 2, "tear_dark_bias": false,
 		"anim": {"freq": 40.0, "wave": 0, "gain": 0.01, "noise": 0.005},
-		"entities": [],
+		"entities": [
+			{"kind": "blanche", "chance": 0.02},
+			{"kind": "lightguide", "chance": 0.05}
+		],
 		"loot": {"paper_pen": 0.10, "notebook_item": 0.08, "almond": 0.05, "radio": 0.03},
 		"bases": [],
-		"exits": [{"to": "L10", "kind": "door", "style": "wood", "w": 1, "chance": 1.0}],
+		"exits": [
+			{"to": "SAFE", "kind": "door", "style": "wish", "w": 1, "chance": 1.0},
+		],
 		"special": "l906",
 	},
 	{
 		"id": "L21", "num": "21", "title_zh": "编号之门", "title_en": "Numbered Doors",
 		"net": false, "net_ms": 0,
-		"cls": 1, "builder": "fourdoors", "infinite": true, "wiki": "level-21", "wind": 0.10,
+		"cls": 4, "builder": "fourdoors", "infinite": true, "wiki": "level-21", "wind": 0.10,
 		# 四门房间网格：走廊钉在局部 x=0/4、z=0/4，每个房间四条边各一个拱门。
 		"gen": "chunk", "chunk_gen": "maze", "maze_kit": "fourdoors",
 		"amb_mult": 1.0, "exposure": 1.0,
-		"desc_zh": "四条极长的走廊在中心交汇成一个小广场。广场上摆放着椅子与指路牌，而四条延伸向无尽的长廊两侧，等距排布着数不尽的神秘编号之门。",
-		"desc_en": "Four immense hallways meet at a central square furnished with chairs and signs. Inscrutable numbered doors line the corridors into the endless distance.",
+		"desc_zh": "四条极长的走廊在中心交汇成一个小广场。广场上摆着椅子与一张书桌，四条走廊两侧等距排布着数不尽的编号门：8–20 号通对应层级，105 号通 Level 0，无标签的门通 Level 1.5。",
+		"desc_en": "Four immense hallways meet at a central square with chairs and a desk. Numbered doors line the corridors: 8–20 lead to their levels, 105 to Level 0, unlabeled doors to Level 1.5.",
 		"size": [48, 48], "cell": 3.5, "wall_h": 3.0, "density": 0.0,
 		"col_wall": Color(0.65, 0.68, 0.72), "col_floor": Color(0.42, 0.40, 0.38), "col_ceil": Color(0.70, 0.72, 0.75),
 		"fog": Color(0.52, 0.55, 0.60), "fog_d": 0.02, "ambient": 0.65,
 		"light_chance": 0.45, "light_col": Color(0.95, 0.95, 1.0), "light_e": 2.4, "flicker": 0.15,
 		"sanity_drain": 0.6, "tear_max": 2,
 		"anim": {"freq": 100.0, "wave": 1, "gain": 0.04, "noise": 0.03},
-		"entities": [], "loot": {"ration": 0.05, "water_bottle": 0.06},
+		"entities": [
+			{"kind": "clicker", "chance": 0.06}
+		], "loot": {"ration": 0.05, "water_bottle": 0.06},
 		"bases": [],
-		"exits": [{"to": "L388", "kind": "door", "style": "metal", "w": 1, "chance": 0.5}, {"to": "L9", "kind": "door", "style": "metal", "w": 1, "chance": 0.5}],
+		"exits": [
+			{"to": "L9", "kind": "door", "style": "train", "w": 1, "chance": 0.4},
+			{"to": "L0", "kind": "door", "style": "train", "w": 1, "chance": 0.3},
+			{"to": "L26", "kind": "door", "style": "stall", "w": 1, "chance": 0.2},
+		],
 		"special": "l21",
 	},
 	{
 		"id": "L232", "num": "232", "title_zh": "古董店", "title_en": "The Antique Store",
 		"net": false, "net_ms": 0,
-		"cls": -1, "builder": "library", "antique": true, "infinite": true, "wiki": "level-232", "wind": 0.05,
+		"cls": -1, "cls_tag": "Ψ", "builder": "library", "antique": true, "infinite": true, "wiki": "level-232", "wind": 0.05,
 		"gen": "chunk", "chunk_gen": "rooms", "room_kit": "library_antique",
 		"desc_zh": "迷宫般的无尽古董店。狭窄过道两侧是摆满老旧花瓶、黑胶唱片、油画与维多利亚家具的高货架。久留会感到被窥视与低语。难度 Ψ：精神危害。",
 		"desc_en": "A labyrinthine infinite antique shop. High shelves line narrow aisles, loaded with dusty vases, vinyls, paintings and Victorian furniture. Unsettling whispers linger. Difficulty Ψ.",
@@ -807,30 +907,39 @@ const LEVELS := [
 		"light_chance": 0.40, "light_col": Color(1.0, 0.88, 0.65), "light_e": 3.2, "flicker": 0.10,
 		"sanity_drain": 2.5, "tear_max": 2, "tear_dark_bias": true,
 		"anim": {"freq": 80.0, "wave": 2, "gain": 0.05, "noise": 0.035},
-		"entities": [{"kind": "faceling", "chance": 0.03}],
+		"entities": [],
 		"loot": {"notebook_item": 0.08, "paper_pen": 0.06, "almond": 0.05, "radio": 0.04, "cloth": 0.06},
 		"bases": [],
 		"exits": [
-			{"to": "L11", "kind": "door", "style": "wood", "w": 1, "chance": 1.0},
+			{"to": "L5", "kind": "door", "style": "gate", "w": 1, "chance": 1.0},
 		],
 	},
 	{
 		"id": "L33", "num": "33", "title_zh": "无尽商场", "title_en": "The Infinite Mall",
 		"net": true, "net_ms": 220,
-		"cls": 1, "builder": "garage", "wiki": "level-33", "wind": 0.09,
+		"cls": 2, "builder": "garage", "wiki": "level-33", "wind": 0.09,
 		"gar_col_step": 5, "gar_ramp": true, "gar_cars": 0.3, "gar_zone": "green",
-		"desc_zh": "废弃的购物中心,自动扶梯停在半空。地下一层的水池里有发光的水母群(无害)。三楼有 M.E.G. 前哨。",
-		"desc_en": "An abandoned mall with frozen escalators. Glowing jellyfish (harmless) drift in the basement pool. M.E.G. outpost on floor three.",
+		"desc_zh": "废弃的购物中心。越往深处走，商场越旧：墙纸剥落、霉斑蔓延、地面开始积水，灯从偶尔闪烁到彻底不亮。Hound、Duller、Death Rat 与 Skin-Stealer 会随腐蚀加深而变多。",
+		"desc_en": "An abandoned shopping mall. The deeper you go, the more corroded it becomes: wallpaper peels, mold spreads, water floods the floor, lights fail. Hounds, Dullers, Death Rats and Skin-Stealers grow more common as it decays.",
 		"size": [20, 20], "cell": 4.4, "wall_h": 3.4, "density": 0.35,
 		"col_wall": Color(0.70, 0.68, 0.64), "col_floor": Color(0.68, 0.66, 0.62), "col_ceil": Color(0.65, 0.65, 0.62),
 		"fog": Color(0.55, 0.52, 0.48), "fog_d": 0.018, "ambient": 0.58, "ambient_floor": 0.52, "exposure": 0.95,
 		"light_chance": 0.40, "light_col": Color(0.95, 0.95, 0.9), "light_e": 3.6, "flicker": 0.10,
 		"sanity_drain": 0.5, "tear_max": 2, "tear_dark_bias": true,
 		"anim": {"freq": 88.0, "wave": 1, "gain": 0.03, "noise": 0.02},
-		"entities": [{"kind": "faceling", "chance": 0.06}, {"kind": "bone_thief", "chance": 0.004}, {"kind": "deathrat", "chance": 0.02}],
+		"entities": [
+			{"kind": "dog", "chance": 0.04},
+			{"kind": "duller", "chance": 0.05},
+			{"kind": "deathrat", "chance": 0.05},
+			{"kind": "skinstealer", "chance": 0.02},
+			{"kind": "smiler", "chance": 0.02},
+			{"kind": "anithika", "chance": 0.01}
+		],
 		"loot": {"cloth": 0.05, "plastic": 0.06, "phone": 0.02, "fire_axe": 0.02, "squirt": 0.03},
 		"bases": [{"group": "meg", "name_key": "base_meg_gamma", "kind": "trade", "greeting": "greeting_meg", "trades": "meg"}],
-		"exits": [{"to": "L11", "kind": "door", "style": "glass", "w": 1, "chance": 1.0}],
+		"exits": [
+			{"to": "L11", "kind": "door", "style": "glass", "w": 1, "chance": 1.0},
+		],
 		"special": "l33",
 	},
 	{
@@ -854,10 +963,10 @@ const LEVELS := [
 	{
 		"id": "L388", "num": "388", "title_zh": "丰收计划", "title_en": "The Harvest Project",
 		"net": true, "net_ms": 2100,
-		"cls": 0, "builder": "field", "no_ceil": true, "outdoor": true, "wiki": "level-388", "wind": 0.55,
+		"cls": -1, "cls_tag": "Restricted", "builder": "field", "no_ceil": true, "outdoor": true, "wiki": "level-388", "wind": 0.55,
 		"field_road_off": 0.35, "field_road_bend": -4.0, "field_crop": "wheat", "field_hay": 6,
-		"desc_zh": "永远的黄昏。草是橘红色的,风里没有方向。它记得你什么时候离开——别错过末班车。",
-		"desc_en": "Perpetual dusk. The grass is orange-red, the wind has no direction. It remembers when you leave — don't miss the last train.",
+		"desc_zh": "猩红色的枫树林，土壤里含重铬酸钾与氯化铝。白天天空米黄、气温约 35°C；入夜转为暗红，降到 -15°C。B.N.T.G. 把这里当作机密资产，因为林中的 Species-388 有巨大的经济价值。",
+		"desc_en": "A scarlet maple forest growing from soil rich in potassium dichromate and aluminium chloride. Day: beige-yellow sky, about 35°C. Night: dark red, around -15°C. The B.N.T.G. treats the level as a secret asset because of Species-388.",
 		"size": [26, 26], "cell": 5.2, "wall_h": 2.2, "density": 0.05,
 		"col_wall": Color(0.85, 0.55, 0.35), "col_floor": Color(0.82, 0.60, 0.35), "col_ceil": Color(0.9, 0.65, 0.45),
 		"fog": Color(0.68, 0.48, 0.32), "fog_d": 0.014, "ambient": 0.46, "ambient_floor": 0.46, "exposure": 0.78,
@@ -865,9 +974,13 @@ const LEVELS := [
 		"light_chance": 0.15, "light_col": Color(1.0, 0.7, 0.4), "light_e": 2.0, "flicker": 0.05,
 		"sanity_drain": 0.2, "tear_max": 1,
 		"anim": {"freq": 70.0, "wave": 0, "gain": 0.02, "noise": 0.008},
-		"entities": [], "loot": {"warpberries": 0.08, "almond": 0.05},
+		"entities": [
+			{"kind": "species388", "chance": 0.08}
+		], "loot": {"warpberries": 0.08, "almond": 0.05},
 		"bases": [],
-		"exits": [{"to": "L404", "kind": "noclip", "surface": "any", "w": 1, "chance": 0.5}, {"to": "L21", "kind": "door", "style": "train", "w": 1, "chance": 0.5}],
+		"exits": [
+			{"to": "L4", "kind": "door", "style": "metal", "w": 1, "chance": 1.0},
+		],
 		"special": "l388",
 	},
 	{
@@ -887,25 +1000,29 @@ const LEVELS := [
 		"entities": [],
 		"loot": {"firesalt": 0.08, "bandage": 0.06, "almond": 0.04},
 		"bases": [],
-		"exits": [{"to": "L8", "kind": "door", "style": "cave", "w": 1, "chance": 1.0}, {"to": "L8", "kind": "noclip", "surface": "wall", "w": 1, "chance": 1.0}],
+		"exits": [
+			{"to": "RANDOM", "kind": "noclip", "surface": "any", "w": 1, "chance": 0.01, "hidden": true},
+		],
 	},
 	{
 		"id": "L974", "num": "974", "title_zh": "凯蒂的家", "title_en": "Kitty's House",
 		"net": true, "net_ms": 20,
 		"cls": 0, "builder": "house", "infinite": false, "wiki": "level-974", "wind": 0.30,
-		"desc_zh": "约 90 平方米的全粉色小屋，家具齐备，整洁温馨。没有通向外面的实体门，窗户里显示的都是描绘外界的画作。屋主名为 Kitty。",
-		"desc_en": "A 970 sq ft house, pink-themed in every detail. Fully furnished with no outside doors; windows hold only paintings of the outdoors. Owned by Kitty.",
+		"desc_zh": "约 970 平方英尺的全粉色住宅，只有餐厅和卧室真正配了家具，主卧空着，只留一张粉白猫床。屋主 Kitty 高约 3.2 米。窗户里显示的是画出来的户外。",
+		"desc_en": "A 970 sq ft pink-themed home. Only the dining room and the normal bedroom are furnished; the master bedroom is empty but for a pink-and-white cat bed. Kitty stands about 3.2 m tall. Windows show painted outdoor scenes.",
 		"size": [10, 10], "cell": 3.2, "wall_h": 2.8, "density": 0.0,
 		"col_wall": Color(0.72, 0.58, 0.62), "col_floor": Color(0.65, 0.50, 0.56), "col_ceil": Color(0.75, 0.65, 0.68),
 		"fog": Color(0.70, 0.62, 0.66), "fog_d": 0.005, "ambient": 0.38, "ambient_floor": 0.38, "exposure": 0.62,
 		"light_chance": 0.50, "light_col": Color(1.0, 0.92, 0.94), "light_e": 1.5, "flicker": 0.0,
 		"sanity_drain": 0.0, "tear_max": 1, "tear_wall_only": true, "tear_dark_bias": false,
 		"anim": {"freq": 40.0, "wave": 0, "gain": 0.008, "noise": 0.003},
-		"entities": [],
+		"entities": [
+			{"kind": "kitty", "chance": 0.05}
+		],
 		"loot": {"almond": 0.10, "ration": 0.08, "squirt": 0.05, "paper_pen": 0.05},
 		"bases": [],
 		"exits": [
-			{"to": "L0", "kind": "noclip", "surface": "wall", "w": 1, "chance": 0.15},
+			{"to": "SAFE", "kind": "door", "style": "house", "w": 1, "chance": 1.0},
 		],
 	},
 
@@ -972,8 +1089,24 @@ func title_of(id: String) -> String:
 func class_of(id: String) -> String:
 	var d := get_def(id)
 	var c: int = d.get("cls", -1)
+	if c < 0:
+		var tag := str(d.get("cls_tag", ""))
+		if CLASS_TAGS.has(tag):
+			var te: Array = CLASS_TAGS[tag]
+			return te[0] if L.current == "zh" else te[1]
 	var e: Array = CLASS_TEXT.get(c, CLASS_TEXT[-1])
 	return e[0] if L.current == "zh" else e[1]
+
+## 选层器/终端用的短标签：数字难度直接给数字，特殊框给原始标记。
+func class_short(id: String) -> String:
+	var d := get_def(id)
+	var c: int = d.get("cls", -1)
+	if c >= 0:
+		return str(c)
+	var tag := str(d.get("cls_tag", ""))
+	if tag == "" or tag == "none":
+		return "—"
+	return tag
 
 func has_net(id: String) -> bool:
 	return get_def(id).get("net", false)
@@ -1007,6 +1140,8 @@ func roll_exit_target(from_id: String, method: String) -> Dictionary:
 	var matched := 0
 	var hits: Array = []
 	for e in def.get("exits", []):
+		if bool(e.get("hidden", false)):
+			continue
 		if str(e.get("kind", "")) != method:
 			continue
 		matched += 1

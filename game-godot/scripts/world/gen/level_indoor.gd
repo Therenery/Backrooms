@@ -180,7 +180,8 @@ static func _office_deco(lv) -> void:
 		if ct.distance_to(lv.player_spawn) < 2.0:
 			continue
 		pb.add("prop_trash_can_metal", ct, lv.rng.randf() * TAU, false)
-	pb.flush(lv)
+	if not "--noprops" in OS.get_cmdline_user_args():
+		pb.flush(lv)
 	# 售货机（没有对应模型，保留程序化）
 	for n2 in range(10):
 		var c2: Vector3 = lv.walk_pts[lv.rng.randi() % lv.walk_pts.size()]
@@ -3559,134 +3560,262 @@ static func _gen_hub(lv) -> void:
 		var lucky = kids[lv.rng.randi() % kids.size()]
 		lucky.locked_key = ""
 
+## 干净的纯色漆面：粉房子的墙不能套后室那批脏贴图，否则粉色会被压成土褐色。
+static func _house_flat(col: Color, rough: float) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_color = col
+	m.roughness = rough
+	m.metallic = 0.0
+	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	return m
+
 static func _gen_house(lv) -> void:
 	lv._init_grid_open()
-	# 约 90 平方米的小屋：9.6m x 9.6m（3x3 格子，每格 3.2m）
-	var house_w = 9.6
-	var house_d = 9.6
-	var origin = Vector3(2.0, 0, 2.0)
-	var h_max = origin + Vector3(house_w, 0, house_d)
-	var mid_x = origin.x + house_w * 0.5
-	var mid_z = origin.z + house_d * 0.5
+	# 约 970 平方英尺的粉色住宅：12.8 x 11.2 米，3.4 米层高，给 Kitty 留出空间。
+	var wh := 3.4
+	var x0 := 1.6
+	var z0 := 1.6
+	var x1 := 14.4
+	var z1 := 12.8
+	var mid_x := 8.0
+	# 材质：Wiki 里这是一间"全粉"的住宅，墙面是刷干净的粉漆，不是后室那种脏贴图。
+	# 所以墙面/天花走纯色 StandardMaterial3D，只有地毯用带织纹的贴图。
+	var mat_wall: Material = _house_flat(Color(0.10, 0.80, 0.20), 0.92)
+	var mat_ceil: Material = _house_flat(Color(0.90, 0.10, 0.90), 1.0)
+	var mat_floor: Material = lv._pbr("carpet_office", 1.4, Color(0.92, 0.72, 0.78))
+	var mat_trim := _house_flat(Color(1.0, 0.99, 0.99), 0.45)
+	var mat_pink := _house_flat(Color(0.90, 0.62, 0.68), 0.55)
+	var fb := Geom.Builder.new(); fb.mat = mat_floor
+	var cb := Geom.Builder.new(); cb.mat = mat_ceil
+	var wb := Geom.Builder.new(); wb.mat = mat_wall
+	var trim := Geom.Builder.new(); trim.mat = mat_trim
 
-	var fb = lv._b("floor")
-	var cb = lv._b("ceil")
-	var wb = lv._b("wall")
+	# 地板与天花
+	fb.box(Vector3(x0 - 0.5, -0.5, z0 - 0.5), Vector3(x1 + 0.5, 0, z1 + 0.5))
+	cb.box(Vector3(x0 - 0.5, wh, z0 - 0.5), Vector3(x1 + 0.5, wh + 0.3, z1 + 0.5))
 
-	# 地面与天花板
-	fb.box(origin + Vector3(-0.5, -0.4, -0.5), h_max + Vector3(0.5, 0, 0.5), 4 | 8)
-	cb.box(origin + Vector3(-0.5, lv.wall_h, -0.5), h_max + Vector3(0.5, lv.wall_h + 0.4, 0.5), 8 | 4)
+	# 外墙：完全封闭，没有通向外面的实体门
+	wb.box(Vector3(x0 - 0.25, 0, z0 - 0.25), Vector3(x1 + 0.25, wh, z0))
+	wb.box(Vector3(x0 - 0.25, 0, z1), Vector3(x1 + 0.25, wh, z1 + 0.25))
+	wb.box(Vector3(x0 - 0.25, 0, z0), Vector3(x0, wh, z1))
+	wb.box(Vector3(x1, 0, z0), Vector3(x1 + 0.25, wh, z1))
 
-	# 外墙：完全封闭，绝对没有通向外面的实体大门！
-	wb.box(origin + Vector3(-0.25, 0, -0.25), Vector3(h_max.x + 0.25, lv.wall_h, origin.z), 63) # 北外墙
-	wb.box(Vector3(origin.x - 0.25, 0, h_max.z), Vector3(h_max.x + 0.25, lv.wall_h, h_max.z + 0.25), 63) # 南外墙
-	wb.box(origin + Vector3(-0.25, 0, -0.25), Vector3(origin.x, lv.wall_h, h_max.z + 0.25), 63) # 西外墙
-	wb.box(Vector3(h_max.x, 0, origin.z - 0.25), Vector3(h_max.x + 0.25, lv.wall_h, h_max.z + 0.25), 63) # 东外墙
+	# 纵向主隔墙：客厅 | 右侧房间。两处门洞 4.2–5.6、9.4–10.8。
+	wb.box(Vector3(mid_x - 0.1, 0, z0), Vector3(mid_x + 0.1, wh, 4.2))
+	wb.box(Vector3(mid_x - 0.1, 0, 5.6), Vector3(mid_x + 0.1, wh, 9.4))
+	wb.box(Vector3(mid_x - 0.1, 0, 10.8), Vector3(mid_x + 0.1, wh, z1))
+	wb.box(Vector3(mid_x - 0.1, 2.15, 4.2), Vector3(mid_x + 0.1, wh, 5.6))
+	wb.box(Vector3(mid_x - 0.1, 2.15, 9.4), Vector3(mid_x + 0.1, wh, 10.8))
 
-	# 室内十字隔墙（划分客厅、卧室、厨房、卫生间）
-	# 留出 1.4m 宽的室内拱门通道
-	# 东西中隔墙 (Z = mid_z)
-	wb.box(Vector3(origin.x, 0, mid_z - 0.12), Vector3(mid_x - 0.7, lv.wall_h, mid_z + 0.12), 63)
-	wb.box(Vector3(mid_x + 0.7, 0, mid_z - 0.12), Vector3(h_max.x, lv.wall_h, mid_z + 0.12), 63)
-	# 南北中隔墙 (X = mid_x)
-	wb.box(Vector3(mid_x - 0.12, 0, origin.z), Vector3(mid_x + 0.12, lv.wall_h, mid_z - 0.7), 63)
-	wb.box(Vector3(mid_x - 0.12, 0, mid_z + 0.7), Vector3(mid_x + 0.12, lv.wall_h, h_max.z), 63)
+	# 右侧横隔墙：主卧（空） | 卧室 | 厨房+卫生间。门洞 9.2–10.6 与 10.0–11.4。
+	wb.box(Vector3(mid_x, 0, 4.9), Vector3(9.2, wh, 5.1))
+	wb.box(Vector3(10.6, 0, 4.9), Vector3(x1, wh, 5.1))
+	wb.box(Vector3(9.2, 2.15, 4.9), Vector3(10.6, wh, 5.1))
+	wb.box(Vector3(mid_x, 0, 8.7), Vector3(10.0, wh, 8.9))
+	wb.box(Vector3(11.4, 0, 8.7), Vector3(x1, wh, 8.9))
+	wb.box(Vector3(10.0, 2.15, 8.7), Vector3(11.4, wh, 8.9))
 
-	lv._commit(wb, fb, cb)
+	# 卫生间：厨房右侧，门洞 10.0–11.4 在横墙上
+	wb.box(Vector3(11.6, 0, 8.9), Vector3(11.8, wh, z1))
 
-	# 2. 伪造窗户（描绘室外景色的画，发光 coquette 风格画框）
-	var b_win_frame = Geom.Builder.new()
-	b_win_frame.mat = Geom.plain_material("pink_frame", Color(0.96, 0.78, 0.84), 0.3, 0.1)
-	var win_coords: Array[Dictionary] = [
-		{"pos": Vector3(origin.x + 2.4, 1.4, origin.z + 0.04), "rot": 0.0},
-		{"pos": Vector3(mid_x + 2.4, 1.4, origin.z + 0.04), "rot": 0.0},
-		{"pos": Vector3(origin.x + 0.04, 1.4, origin.z + 2.4), "rot": PI * 0.5},
-		{"pos": Vector3(origin.x + 0.04, 1.4, mid_z + 2.4), "rot": PI * 0.5},
-		{"pos": Vector3(h_max.x - 0.04, 1.4, origin.z + 2.4), "rot": -PI * 0.5},
+	# 踢脚线与顶角线
+	for seg in [
+		[Vector3(x0, 0, z0), Vector3(x1, 0.13, z0 + 0.06)],
+		[Vector3(x0, 0, z1 - 0.06), Vector3(x1, 0.13, z1)],
+		[Vector3(x0, 0, z0), Vector3(x0 + 0.06, 0.13, z1)],
+		[Vector3(x1 - 0.06, 0, z0), Vector3(x1, 0.13, z1)],
+	]:
+		trim.box(seg[0], seg[1])
+	var crown := Geom.Builder.new(); crown.mat = mat_trim
+	if not "--nocrown" in OS.get_cmdline_user_args():
+		for seg in [
+			[Vector3(x0, wh - 0.12, z0), Vector3(x1, wh, z0 + 0.06)],
+			[Vector3(x0, wh - 0.12, z1 - 0.06), Vector3(x1, wh, z1)],
+			[Vector3(x0, wh - 0.12, z0), Vector3(x0 + 0.06, wh, z1)],
+			[Vector3(x1 - 0.06, wh - 0.12, z0), Vector3(x1, wh, z1)],
+		]:
+			crown.box(seg[0], seg[1])
+		lv._commit_boxes(crown)
+
+	if not "--noshell" in OS.get_cmdline_user_args():
+		lv._commit(wb, fb, cb)
+	if not "--nodeco" in OS.get_cmdline_user_args():
+		lv._commit_boxes(trim)
+
+	# 假窗：Wiki 原文说窗里是"画出来的户外"，所以这里做成一幅画：
+	# 白窗框 + 渐变画布（上蓝天下草地）+ 两侧垂到地面的窗帘。
+	var win_specs := [
+		{"p": Vector3(3.6, 1.55, z0 + 0.03), "rot": 0.0, "n": Vector3(0, 0, 1)},
+		{"p": Vector3(6.6, 1.55, z0 + 0.03), "rot": 0.0, "n": Vector3(0, 0, 1)},
+		{"p": Vector3(x0 + 0.03, 1.55, 4.2), "rot": PI * 0.5, "n": Vector3(1, 0, 0)},
+		{"p": Vector3(x1 - 0.03, 1.55, 3.2), "rot": -PI * 0.5, "n": Vector3(-1, 0, 0)},
+		{"p": Vector3(x1 - 0.03, 1.55, 7.0), "rot": -PI * 0.5, "n": Vector3(-1, 0, 0)},
 	]
-	for w_info in win_coords:
-		var wp: Vector3 = w_info["pos"]
-		# 窗框
-		b_win_frame.box(wp + Vector3(-0.7, -0.6, -0.04), wp + Vector3(0.7, 0.6, 0.04))
-		# 画作发光画布（描绘日光白云与粉系花园的假窗景）
-		var canvas_mi = MeshInstance3D.new()
-		var pm = QuadMesh.new()
-		pm.size = Vector2(1.2, 1.0)
-		var c_mat = StandardMaterial3D.new()
-		c_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		c_mat.albedo_color = Color(1.0, 0.88, 0.94)
+	# 画布：一张线性渐变贴图，下端草地、上端天空。
+	var grad := Gradient.new()
+	grad.set_color(0, Color(0.72, 0.85, 0.96))
+	grad.set_color(1, Color(0.55, 0.72, 0.46))
+	var gt := GradientTexture2D.new()
+	gt.gradient = grad
+	gt.fill = GradientTexture2D.FILL_LINEAR
+	gt.fill_from = Vector2(0.0, 0.0)
+	gt.fill_to = Vector2(0.0, 1.0)
+	gt.width = 96
+	gt.height = 96
+	var c_mat := StandardMaterial3D.new()
+	c_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	c_mat.albedo_texture = gt
+	c_mat.emission_enabled = true
+	c_mat.emission_texture = gt
+	c_mat.emission_energy_multiplier = 0.35
+	var frame := Geom.Builder.new(); frame.mat = mat_trim
+	var curtain := Geom.Builder.new()
+	curtain.mat = _house_flat(Color(1.0, 0.93, 0.95), 0.95)
+	for ws in win_specs:
+		var wp: Vector3 = ws["p"]
+		var nn: Vector3 = ws["n"]
+		var rot: float = ws["rot"]
+		# 窗框：内圈 1.9 x 1.5，框条只留 0.06 宽、凸出 0.03，避免糊成一堆横杆。
+		var sx := Vector3(1, 0, 0).rotated(Vector3.UP, rot)   # 沿墙面的单位向量
+		var t := 0.06
+		var out := nn * 0.03
+		var hw := 0.95
+		var hh := 0.75
+		var inner := nn * 0.012
+		# 上下框
+		frame.box(wp - sx * hw + Vector3(0, hh, 0) + out, wp + sx * hw + Vector3(0, hh + t, 0) + inner)
+		frame.box(wp - sx * hw + Vector3(0, -hh - t, 0) + out, wp + sx * hw + Vector3(0, -hh, 0) + inner)
+		# 左右框
+		frame.box(wp - sx * hw + Vector3(0, -hh, 0) + out, wp - sx * (hw - t) + Vector3(0, hh, 0) + inner)
+		frame.box(wp + sx * (hw - t) + Vector3(0, -hh, 0) + out, wp + sx * hw + Vector3(0, hh, 0) + inner)
+		# 一根竖中梃就够，横中梃会把画面切成网格
+		frame.box(wp - sx * t * 0.5 + Vector3(0, -hh, 0) + out, wp + sx * t * 0.5 + Vector3(0, hh, 0) + inner)
+		# 窗台
+		frame.box(wp - sx * (hw + 0.05) + Vector3(0, -hh - t - 0.02, 0) + out,
+			wp + sx * (hw + 0.05) + Vector3(0, -hh - t, 0) + nn * 0.10)
+		# 画布
+		var canvas_mi := MeshInstance3D.new()
+		var pm := QuadMesh.new()
+		pm.size = Vector2(1.9, 1.5)
 		canvas_mi.mesh = pm
 		canvas_mi.material_override = c_mat
-		canvas_mi.position = wp + Vector3(0, 0, 0.02)
-		canvas_mi.rotation.y = float(w_info["rot"])
+		canvas_mi.position = wp + nn * 0.012
+		canvas_mi.rotation.y = rot
 		lv.add_child(canvas_mi)
+		# 窗帘：两侧各一片，从 2.62 米垂到地面（相对窗心 -1.55 到 +1.07）
+		var base := wp + nn * 0.05
+		curtain.box(base - sx * 1.05 + Vector3(0, -1.55, 0), base - sx * 0.65 + Vector3(0, 1.07, 0) + nn * 0.04)
+		curtain.box(base + sx * 0.65 + Vector3(0, -1.55, 0) + nn * 0.04, base + sx * 1.05 + Vector3(0, 1.07, 0))
+		# 窗口柔光
+		var wl: OmniLight3D = lv._make_light(wp + nn * 0.8 + Vector3(0, 0.1, 0), false)
+		wl.light_color = Color(1.0, 0.94, 0.96)
+		wl.light_energy = 1.0
+		wl.omni_range = 4.2
+	if not "--nodeco" in OS.get_cmdline_user_args():
+		lv._commit_boxes(frame)
+		lv._commit_boxes(curtain)
 
-		# 假窗发散出的温馨假日光
-		var w_light = OmniLight3D.new()
-		w_light.light_color = Color(1.0, 0.94, 0.96)
-		w_light.light_energy = 1.2
-		w_light.omni_range = 4.0
-		w_light.position = wp + Vector3(0, 0, 0.3)
-		lv.add_child(w_light)
-
-	lv._commit_boxes(b_win_frame)
-
-	# 3. 房间家具全套粉色软装
-	# (1) 客厅 (西南区): 沙发、茶几、电视
-	var pb_house = PropBatch.new()
-	var lr_center = Vector3(origin.x + 2.4, 0, mid_z + 2.4)
+	# 家具
+	var pb := PropBatch.new()
+	# 客厅（左）
 	if ModelsDB.has("prop_sofa"):
-		pb_house.add("prop_sofa", lr_center + Vector3(0, 0, 0.8), 0.0, true)
+		pb.add("prop_sofa", Vector3(4.4, 0, 8.6), PI, true)
 	if ModelsDB.has("prop_coffee_table"):
-		pb_house.add("prop_coffee_table", lr_center, 0.0, true)
-	if ModelsDB.has("tv"):
-		lv._spawn_model("tv", lr_center + Vector3(0, 0, -1.5), true, PI)
+		pb.add("prop_coffee_table", Vector3(4.4, 0, 7.2), 0.0, true)
+	if ModelsDB.has("tv") and not "--noprops" in OS.get_cmdline_user_args():
+		lv._spawn_model("tv", Vector3(4.4, 0, 5.6), true, PI)
 	elif ModelsDB.has("user_crt"):
-		lv._spawn_model("user_crt", lr_center + Vector3(0, 0, -1.5), true, PI)
-
-	# (2) 卧室 (西北区): 双人床、床头柜、衣柜、梳妆镜
-	var br_center = Vector3(origin.x + 2.4, 0, origin.z + 2.4)
+		lv._spawn_model("user_crt", Vector3(4.4, 0, 5.6), true, PI)
+	if ModelsDB.has("prop_floor_lamp"):
+		pb.add("prop_floor_lamp", Vector3(2.3, 0, 9.9), 0.0, false)
+	if ModelsDB.has("prop_arm_chair"):
+		pb.add("prop_arm_chair", Vector3(2.4, 0, 6.8), PI * 0.5, true)
+	# 卧室（右中）
 	if ModelsDB.has("prop_bed"):
-		pb_house.add("prop_bed", br_center + Vector3(0, 0, -0.6), 0.0, true)
+		pb.add("prop_bed", Vector3(12.2, 0, 6.6), -PI * 0.5, true)
 	if ModelsDB.has("prop_nightstand"):
-		pb_house.add("prop_nightstand", br_center + Vector3(-1.4, 0, -1.2), 0.0, true)
-	if ModelsDB.has("prop_mirror"):
-		lv._spawn_model("prop_mirror", Vector3(origin.x + 0.3, 0.9, origin.z + 3.2), false, PI * 0.5)
-
-	# (3) 厨房 (东南区): 餐桌、椅子、餐具
-	var kt_center = Vector3(mid_x + 2.4, 0, mid_z + 2.4)
+		pb.add("prop_nightstand", Vector3(12.6, 0, 8.0), 0.0, true)
 	if ModelsDB.has("prop_table_wood"):
-		pb_house.add("prop_table_wood", kt_center, 0.0, true)
+		pb.add("prop_table_wood", Vector3(9.4, 0, 6.2), 0.0, true)
 	if ModelsDB.has("prop_chair_school"):
-		pb_house.add("prop_chair_school", kt_center + Vector3(0, 0, 0.8), 0.0, false)
-		pb_house.add("prop_chair_school", kt_center + Vector3(0, 0, -0.8), PI, false)
-
-	# (4) 卫生间 (东北区): 马桶、洗手台
-	var ba_center = Vector3(mid_x + 2.4, 0, origin.z + 2.4)
-	if ModelsDB.has("prop_toilet"):
-		pb_house.add("prop_toilet", ba_center + Vector3(1.2, 0, -1.2), PI, true)
+		pb.add("prop_chair_school", Vector3(9.4, 0, 7.0), PI, false)
+	# 主卧（右前，空房）：只留粉白猫床
+	var cat_bed := Geom.Builder.new(); cat_bed.mat = mat_pink
+	cat_bed.box(Vector3(11.2, 0, 2.2), Vector3(12.4, 0.22, 3.2))
+	cat_bed.box(Vector3(11.35, 0.22, 2.35), Vector3(12.25, 0.34, 3.05))
+	lv._commit_boxes(cat_bed)
+	# 厨房与餐厅（右后）
+	if ModelsDB.has("prop_dining_table"):
+		pb.add("prop_dining_table", Vector3(9.8, 0, 11.2), 0.0, true)
+	if ModelsDB.has("prop_dining_chair"):
+		pb.add("prop_dining_chair", Vector3(8.8, 0, 11.2), PI * 0.5, false)
+		pb.add("prop_dining_chair", Vector3(10.8, 0, 11.2), -PI * 0.5, false)
+	# 厨房台面与冰箱（用盒子补，模型不一定有）
+	var kit := Geom.Builder.new(); kit.mat = mat_trim
+	kit.box(Vector3(8.2, 0, 12.0), Vector3(11.2, 0.9, 12.55))
+	kit.box(Vector3(8.2, 0.9, 12.0), Vector3(11.2, 0.96, 12.6))
+	kit.box(Vector3(8.2, 0, 12.0), Vector3(8.9, 1.85, 12.55))
+	if not "--nodeco" in OS.get_cmdline_user_args():
+		lv._commit_boxes(kit)
 	if ModelsDB.has("prop_sink"):
-		pb_house.add("prop_sink", ba_center + Vector3(-1.0, 0, -1.2), 0.0, true)
+		pb.add("prop_sink", Vector3(9.6, 0.96, 12.3), 0.0, false)
+	# 卫生间
+	if ModelsDB.has("prop_toilet"):
+		pb.add("prop_toilet", Vector3(13.4, 0, 11.8), PI, true)
+	if ModelsDB.has("prop_sink"):
+		pb.add("prop_sink", Vector3(12.4, 0, 9.6), 0.0, true)
+	if not "--noprops" in OS.get_cmdline_user_args():
+		pb.flush(lv)
 
-	pb_house.flush(lv)
+	# 客厅地毯
+	var rug := Geom.Builder.new(); rug.mat = Geom.plain_material("rug_pink", Color(0.96, 0.80, 0.84), 0.95)
+	rug.box(Vector3(2.8, 0.01, 6.4), Vector3(6.0, 0.03, 9.4))
+	lv._commit_boxes(rug)
 
-	# 4. 行走点与室内温馨粉白吊灯
-	var room_centers: Array[Vector3] = [lr_center, br_center, kt_center, ba_center]
-	for rc in room_centers:
-		lv.walk_pts.append(rc + Vector3(0, 1.0, 0))
-		var l = lv._make_light(rc + Vector3(0, lv.wall_h - 0.25, 0), false)
-		l.light_color = Color(1.0, 0.94, 0.96)
-		l.light_energy = 2.4
-		l.omni_range = 6.0
+	# 灯光：每个房间一盏暖粉顶灯，客厅两盏
+	for lp in [
+		Vector3(4.4, wh - 0.25, 4.4), Vector3(4.4, wh - 0.25, 9.6),
+		Vector3(11.0, wh - 0.25, 2.6), Vector3(11.0, wh - 0.25, 6.8),
+		Vector3(9.8, wh - 0.25, 10.8), Vector3(13.0, wh - 0.25, 10.8),
+	]:
+		var l: OmniLight3D = lv._make_light(lp, false)
+		l.light_color = Color(1.0, 0.91, 0.93)
+		l.light_energy = 2.2
+		l.omni_range = 6.5
 
-	# 门厅走道行走点
-	lv.walk_pts.append(Vector3(mid_x, 1.0, mid_z))
-	lv.walk_pts.append(Vector3(mid_x, 1.0, origin.z + 2.4))
-	lv.walk_pts.append(Vector3(mid_x, 1.0, mid_z + 2.4))
-	lv.walk_pts.append(Vector3(origin.x + 2.4, 1.0, mid_z))
-	lv.walk_pts.append(Vector3(mid_x + 2.4, 1.0, mid_z))
-
-	lv.spawn_cell = Vector3(mid_x, 0, mid_z)
+	# 行走点：每个房间铺网格，门口单独补点
+	for xx in range(0, 9):
+		for zz in range(0, 8):
+			var p := Vector3(x0 + 0.8 + xx * 1.4, 1.0, z0 + 0.8 + zz * 1.4)
+			if p.x < x1 - 0.4 and p.z < z1 - 0.4:
+				lv.walk_pts.append(p)
+	lv.walk_pts.append(Vector3(mid_x, 1.0, 4.9))
+	lv.walk_pts.append(Vector3(mid_x, 1.0, 10.1))
+	lv.walk_pts.append(Vector3(9.9, 1.0, 5.0))
+	lv.walk_pts.append(Vector3(10.7, 1.0, 8.8))
+	lv.spawn_cell = Vector3(4.6, 0, 4.4)
 	lv.player_spawn = lv.spawn_cell + Vector3(0, 0.2, 0)
+	var _nm := 0
+	var _nb := 0
+	var _names := ""
+	for _c in lv.get_children():
+		if _c is MeshInstance3D:
+			_nm += 1
+			var _mi := _c as MeshInstance3D
+			var _ab: AABB = _mi.mesh.get_aabb() if _mi.mesh else AABB()
+			_names += "
+  %s pos=%s size=%s" % [_mi.name, str(_ab.position.snapped(Vector3(0.1, 0.1, 0.1))), str(_ab.size.snapped(Vector3(0.1, 0.1, 0.1)))]
+		elif _c is Node3D:
+			_nb += 1
+	print("[HOUSE] id=", lv.def.get("id", "?"), " builder=", lv.builder,
+		" meshes=", _nm, " nodes=", _nb, " W=", lv.W, " H=", lv.H, " cell=", lv.cell,
+		" wall_h=", lv.wall_h, " spawn=", lv.player_spawn)
+	print("[HOUSE] meshes: ", _names)
+	for _c3 in lv.find_children("*", "GeometryInstance3D", true, false):
+		var _g := _c3 as GeometryInstance3D
+		var _aabb: AABB = _g.get_aabb()
+		var _gp: Vector3 = _g.global_position + _aabb.position
+		if _gp.y + _aabb.size.y > 2.0:
+			print("[HOUSE] highgeo ", _g.get_class(), " ", _g.name, " parent=", _g.get_parent().name, " y=", _gp.y, "..", _gp.y + _aabb.size.y, " size=", _aabb.size)
 
 # ------------------------------------------------------------------ 水

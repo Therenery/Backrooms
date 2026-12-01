@@ -148,4 +148,12 @@ func resolve_exit_target(from_id: String, ex: Dictionary) -> String:
 		pool.erase(from_id)
 		pool.erase("LEX")
 		return _pick_from_pool(pool)
+	if to == "SAFE":
+		# Blanche 的出口只送安全层；原页写的是「任选一个安全层级」。
+		var safe := []
+		for lid in Levels.all_ids(false):
+			if int(Levels.get_def(lid).get("cls", -1)) in [0, 1, 2]:
+				safe.append(lid)
+		safe.erase(from_id)
+		return _pick_from_pool(safe)
 	return to

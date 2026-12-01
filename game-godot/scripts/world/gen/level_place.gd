@@ -345,6 +345,8 @@ static func _roll_loot_id(lv, loot: Dictionary) -> String:
 
 static func _place_exits(lv) -> void:
 	for e in lv.def.get("exits", []):
+		if bool(e.get("hidden", false)):
+			continue
 		var kind = str(e.get("kind", ""))
 		match kind:
 			"door":

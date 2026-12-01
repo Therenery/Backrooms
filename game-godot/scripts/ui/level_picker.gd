@@ -135,10 +135,7 @@ func _rebuild() -> void:
 
 func _row(id: String) -> Button:
 	var d: Dictionary = Levels.get_def(id)
-	var cls := int(d.get("cls", -1))
-	var tag := ""
-	if cls >= 0:
-		tag = L.t("lp_class") % cls
+	var tag := L.t("lp_class") % Levels.class_short(id)
 	var b := Button.new()
 	b.name = "Row_" + id
 	b.custom_minimum_size = Vector2(0, ROW_H)

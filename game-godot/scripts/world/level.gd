@@ -200,10 +200,7 @@ func setup(def_in: Dictionary, seed_in: int) -> void:
 		"maze", "dark":
 			_gen_maze()
 		"water":
-			if str(def.get("id", "")) == "L7":
-				_gen_ocean()
-			else:
-				_gen_maze()
+			_gen_water()
 		"zenith":
 			_gen_zenith()
 		"snack":
@@ -1099,7 +1096,8 @@ func _tune_shadows() -> void:
 		return
 	# 跟着玩家走：原来固定在出生点，走出十几米后脚下就没有接触阴影了。
 	var ref := player_spawn
-	var p = get_tree().get_first_node_in_group("player")
+	# setup() 里调用时节点还没入树，get_tree() 是 null，直接跳过玩家跟随。
+	var p = get_tree().get_first_node_in_group("player") if is_inside_tree() else null
 	if p != null and is_instance_valid(p):
 		ref = (p as Node3D).global_position
 	var near: Array = []
@@ -1730,6 +1728,13 @@ const Mod_place := preload("res://scripts/world/gen/level_place.gd")
 const Mod_indoor := preload("res://scripts/world/gen/level_indoor.gd")
 const Mod_outdoor := preload("res://scripts/world/gen/level_outdoor.gd")
 const Mod_weird := preload("res://scripts/world/gen/level_weird.gd")
+const LevelL0A := preload("res://scripts/world/gen/levels/l0a_zenith.gd")
+const LevelL52 := preload("res://scripts/world/gen/levels/l52_plane.gd")
+const LevelL283 := preload("res://scripts/world/gen/levels/l283_playland.gd")
+const LevelL33 := preload("res://scripts/world/gen/levels/l33_mall.gd")
+const LevelL388 := preload("res://scripts/world/gen/levels/l388_forest.gd")
+const LevelL906 := preload("res://scripts/world/gen/levels/l906_archive.gd")
+const LevelL37 := preload("res://scripts/world/gen/levels/l37_poolrooms.gd")
 const Mod_runtime := preload("res://scripts/world/gen/level_runtime.gd")
 
 func summon_entity(kind: String, pos: Vector3) -> void:
@@ -1938,15 +1943,21 @@ func _on_l6_tripwire_entered(body: Node3D) -> void:
 	Mod_indoor._on_l6_tripwire_entered(self, body)
 
 func _gen_library() -> void:
+	if str(def.get("id", "")) == "L906":
+		LevelL906.build(self)
+		return
 	Mod_indoor._gen_library(self)
 
 func _gen_playland() -> void:
-	Mod_indoor._gen_playland(self)
+	LevelL283.build(self)
 
 func _gen_station() -> void:
 	Mod_indoor._gen_station(self)
 
 func _gen_parking() -> void:
+	if str(def.get("id", "")) == "L33":
+		LevelL33.build(self)
+		return
 	Mod_indoor._gen_parking(self)
 
 func _garage_extras() -> void:
@@ -1968,6 +1979,9 @@ func _gen_cruise() -> void:
 	Mod_indoor._gen_cruise(self)
 
 func _gen_corridor() -> void:
+	if str(def.get("id", "")) == "L52":
+		LevelL52.build(self)
+		return
 	Mod_indoor._gen_corridor(self)
 
 func _gen_hub() -> void:
@@ -1984,6 +1998,18 @@ func _gen_mountain() -> void:
 
 func _gen_ocean() -> void:
 	Mod_outdoor._gen_ocean(self)
+
+## builder == "water" 的三层走三条完全不同的路：L37 泳池、L7 海洋、其余仍是迷宫。
+## 这里必须用独立函数：setup() 的 match 之后还有 walk_bounds、meta、切出点、
+## 灯光统一等收尾，在分支里直接 return 会把它们全部跳过。
+func _gen_water() -> void:
+	if str(def.get("id", "")) == "L37":
+		LevelL37.build(self)
+		return
+	if str(def.get("id", "")) == "L7":
+		_gen_ocean()
+		return
+	_gen_maze()
 
 func _gen_city() -> void:
 	Mod_outdoor._gen_city(self)
@@ -2100,6 +2126,9 @@ func _street_light(c: Vector3) -> void:
 	Mod_outdoor._street_light(self, c)
 
 func _gen_field() -> void:
+	if str(def.get("id", "")) == "L388":
+		LevelL388.build(self)
+		return
 	Mod_outdoor._gen_field(self)
 
 func _crops(tw: float, th: float, road_x_fn: Callable, crop_kind: String, shed_pos: Vector3, silo_pos: Vector3) -> void:
@@ -2121,7 +2150,7 @@ func _build_metal_letters(b: Geom.Builder, text: String, start_pos: Vector3, h :
 	return Mod_weird._build_metal_letters(self, b, text, start_pos, h, depth, stroke)
 
 func _gen_zenith() -> void:
-	Mod_weird._gen_zenith(self)
+	LevelL0A.build(self)
 
 func _gen_snack() -> void:
 	Mod_weird._gen_snack(self)

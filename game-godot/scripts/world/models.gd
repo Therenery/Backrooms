@@ -118,6 +118,17 @@ const SCALE_FIX := {
 	# 是标准手电钻的机身长度。弹药箱 0.258 长，1.4 倍后 0.36 米，接近 M2A1 铁箱。
 	"prop_drill": 1.5,
 	"prop_ammo_box": 1.4,
+	# ---- Level 283 游乐场（2026-12-01）----
+	# Blender 生成的 pg_* 模型都按真实米制导出，缩放 1.0，不用列。
+	# 网上找的 CC0/CC-BY 模型原始单位混乱，这里归一到真实尺寸。
+	"pg_vending_textured": 4.176,  # 0.455m 高 -> 1.90m（poly.pizza，CC-BY 3.0）
+	"pg_vending_b": 0.675,         # 2.812m 高 -> 1.90m（poly.pizza，CC-BY 3.0）
+	"pg_play_structure": 0.80,     # 6.94m 宽 -> 5.55m（poly.pizza，CC-BY 3.0）
+	"pg_jungle_gym": 0.25,         # 11.58m 高 -> 2.90m（poly.pizza，CC-BY 3.0）
+	"pg_burger": 0.10,             # 1.70m -> 0.17m（poly.pizza，CC0）
+	"pg_fries": 0.10,              # 1.33m -> 0.13m（poly.pizza，CC0）
+	"pg_soda_cup": 0.10,           # 1.92m -> 0.19m（poly.pizza，CC0）
+	"pg_sofa": 1.0,                # 1.57x0.80x0.66m，原样（Poly Haven，CC0）
 	# ---- Sketchfab 写实道具（imported/props/sf_*，2026-11-24 接入）----
 	# 系数 = 目标尺寸 / 实测尺寸，实测值来自 tools/audit_models.gd。
 	# 这批模型的原始单位不统一：locker / soda_can 是米，water_bottle / keys /
@@ -449,6 +460,43 @@ const CATALOG := {
 	"sf_bandage": "imported/props/sf_bandage/sf_bandage",
 	"sf_backpack": "imported/props/sf_backpack/sf_backpack",
 	"sf_cardboard": "imported/props/sf_cardboard/sf_cardboard",
+	# ---- Level 283 游乐场（2026-12-01）----
+	# Blender 5.2 无头生成，真实米制，Y-up，原点在地面中心。见 assets/models/gen/。
+	"pg_tube_red": "gen/pg_tube_red/pg_tube_red",
+	"pg_tube_blue": "gen/pg_tube_blue/pg_tube_blue",
+	"pg_tube_yellow": "gen/pg_tube_yellow/pg_tube_yellow",
+	"pg_tube_window": "gen/pg_tube_window/pg_tube_window",
+	"pg_castle_tower_big": "gen/pg_castle_tower_big/pg_castle_tower_big",
+	"pg_castle_tower_small": "gen/pg_castle_tower_small/pg_castle_tower_small",
+	"pg_castle_wall": "gen/pg_castle_wall/pg_castle_wall",
+	"pg_castle_gate": "gen/pg_castle_gate/pg_castle_gate",
+	"pg_spiral_slide": "gen/pg_spiral_slide/pg_spiral_slide",
+	"pg_swing_set": "gen/pg_swing_set/pg_swing_set",
+	"pg_seesaw": "gen/pg_seesaw/pg_seesaw",
+	"pg_slide_small": "gen/pg_slide_small/pg_slide_small",
+	"pg_merry_go_round": "gen/pg_merry_go_round/pg_merry_go_round",
+	"pg_monkey_bars": "gen/pg_monkey_bars/pg_monkey_bars",
+	"pg_soft_blocks": "gen/pg_soft_blocks/pg_soft_blocks",
+	"pg_vending": "gen/pg_vending/pg_vending",
+	"pg_booth_table": "gen/pg_booth_table/pg_booth_table",
+	"pg_banquette": "gen/pg_banquette/pg_banquette",
+	"pg_food_tray": "gen/pg_food_tray/pg_food_tray",
+	"pg_balloon_red": "gen/pg_balloon_red/pg_balloon_red",
+	"pg_balloon_yellow": "gen/pg_balloon_yellow/pg_balloon_yellow",
+	"pg_balloon_blue": "gen/pg_balloon_blue/pg_balloon_blue",
+	"pg_balloon_green": "gen/pg_balloon_green/pg_balloon_green",
+	"pg_balloon_pink": "gen/pg_balloon_pink/pg_balloon_pink",
+	"pg_ceiling_light": "gen/pg_ceiling_light/pg_ceiling_light",
+	# ---- 网上检索的 CC0 / CC-BY 素材（署名见 assets/models/playground/CREDITS.md）----
+	"pg_vending_textured": "playground/vending/davesparable_vending_machine/vending_machine",
+	"pg_vending_b": "playground/vending/don_carson_vending_machine/vending_machine",
+	"pg_play_structure": "playground/climb/play_structure/play_structure",
+	"pg_jungle_gym": "playground/monkey_bars/jungle_gym_frame/jungle_gym_frame",
+	"pg_chainlink": "playground/fence/chainlink_fence_panel/chainlink_fence_panel",
+	"pg_burger": "playground/food/burger/burger",
+	"pg_fries": "playground/food/fries/fries",
+	"pg_soda_cup": "playground/food/soda_cup/soda_cup",
+	"pg_sofa": "playground/booth/sofa_01/Sofa_01_1k",
 }
 
 static var _scenes := {}

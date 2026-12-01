@@ -98,7 +98,7 @@ const STRINGS := {
 	"lp_eyebrow": ["层级跳跃", "Level Jump"],
 	"lp_title": ["选择要进入的层级", "Choose a level"],
 	"lp_current": ["当前：%s · %s", "Now: %s · %s"],
-	"lp_class": ["CLASS %d", "CLASS %d"],
+	"lp_class": ["CLASS %s", "CLASS %s"],
 	"lp_close": ["关闭", "Close"],
 	"lp_here": ["你已经在这一层", "You are already here"],
 	"hud_weight": ["负重", "LOAD"],
