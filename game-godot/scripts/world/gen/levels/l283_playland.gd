@@ -1945,8 +1945,8 @@ static func _lounge(lv) -> void:
 	_sign(lv, Vector3(48.0, 3.35, 143.50), PI, "FUN", 2.0, 0.7,
 		Color(0.92, 0.24, 0.18), Color(1.0, 0.96, 0.86))
 
-	# 气球簇：放在开阔处，线从球底垂到 3.6~4.3 米
-	_balloons(lv, [Vector3(52.0, 6.65, 112.0), Vector3(43.0, 6.35, 111.0)])
+	# 气球簇：悬在休息区桁架下，细绳从气球嘴升到 z=110 桁架下弦（8.02m）
+	_balloons(lv, [Vector3(52.0, 5.75, 111.4), Vector3(43.0, 5.45, 111.0)])
 
 	# 彩旗 + 灯串
 	_bunting_line(lv, Vector3(6.0, 7.05, 110.5), Vector3(90.0, 7.05, 110.5), 0.55, 46)
@@ -2654,48 +2654,151 @@ static func _string_lights(lv, a: Vector3, b: Vector3, sag: float, count: int) -
 	var bm := _m("string_bulb", Color(1.0, 0.86, 0.58), 0.35, 2.2)
 	_multimesh(lv, bulb, xfs, bm, [], "string_bulbs")
 
+## 气球簇：低模球 + 锥形气球嘴 + 程序化细绳。
+## 每根绳用 Curve3D 生成带独立相位摆动的下垂曲线，再沿曲线扫掠 5 边细管。
 static func _balloons(lv, centers: Array) -> void:
 	var sphere := SphereMesh.new()
 	sphere.radius = 0.20
 	sphere.height = 0.34
-	sphere.radial_segments = 10
-	sphere.rings = 6
-	var per_color := [[], [], [], [], []]
-	var strings := Geom.Builder.new()
-	strings.mat = _m("balloon_string", Color(0.86, 0.84, 0.78), 0.85)
+	sphere.radial_segments = 9
+	sphere.rings = 5
+	var tie := CylinderMesh.new()
+	tie.top_radius = 0.030
+	tie.bottom_radius = 0.007
+	tie.height = 0.060
+	tie.radial_segments = 6
+	tie.rings = 1
 	var palette := [
 		Color(0.95, 0.07, 0.05), Color(1.0, 0.70, 0.02), Color(0.04, 0.20, 0.90),
 		Color(0.04, 0.60, 0.12), Color(1.0, 0.22, 0.52),
 	]
+	var per_color := [[], [], [], [], []]
+	var tie_xfs := [[], [], [], [], []]
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var string_n: int = 0
 	for ci in range(centers.size()):
 		var center: Vector3 = centers[ci]
-		var count := 9 if ci == 0 else 7
+		var count: int = 9 if ci == 0 else 7
 		for i in range(count):
-			var ang := TAU * float(i) / float(count) + _rng.randf_range(-0.25, 0.25)
-			var rad := _rng.randf_range(0.16, 0.42)
-			var bx := center.x + cos(ang) * rad
-			var bz := center.z + sin(ang) * rad
-			var by := center.y + _rng.randf_range(-0.35, 0.35) + (0.25 if i % 3 == 0 else 0.0)
-			var s := _rng.randf_range(0.86, 1.14)
-			var ci2 := i % 5
+			var ang: float = TAU * float(i) / float(count) + _rng.randf_range(-0.25, 0.25)
+			var rad: float = _rng.randf_range(0.16, 0.42)
+			var bx: float = center.x + cos(ang) * rad
+			var bz: float = center.z + sin(ang) * rad
+			var by: float = center.y + _rng.randf_range(-0.35, 0.35) + (0.25 if i % 3 == 0 else 0.0)
+			var s: float = _rng.randf_range(0.86, 1.14)
+			var ci2: int = i % 5
 			(per_color[ci2] as Array).append(
 				Transform3D(Basis().scaled(Vector3(s, s * 0.92, s)), Vector3(bx, by, bz)))
-			var p0 := Vector3(bx, by - 0.15 * s, bz)
-			var end := Vector3(center.x + (bx - center.x) * 0.3,
-				3.9 + _rng.randf_range(-0.25, 0.35),
-				center.z + (bz - center.z) * 0.3)
-			var dirv := (end - p0).normalized()
-			var side := dirv.cross(Vector3.UP)
-			if side.length() < 0.05:
-				side = Vector3.RIGHT
-			side = side.normalized()
-			var bend := side * _rng.randf_range(-0.10, 0.10)
-			var p1 := p0.lerp(end, 0.34) + bend
-			var p2 := p0.lerp(end, 0.68) - bend * 0.55
-			_add_cyl(strings, p0, p1, 0.006, 6)
-			_add_cyl(strings, p1, p2, 0.006, 6)
-			_add_cyl(strings, p2, end, 0.006, 6)
+
+			# 气球嘴：锥顶埋进球底，锥底接绳，球心到线端不留缝。
+			var half_h: float = 0.17 * s * 0.92
+			var tie_h: float = 0.06 * s
+			var tie_top: float = by - half_h + 0.014
+			var tie_bot: float = tie_top - tie_h
+			(tie_xfs[ci2] as Array).append(Transform3D(Basis().scaled(Vector3(s, s, s)),
+				Vector3(bx, tie_top - tie_h * 0.5, bz)))
+
+			# 绳：上端固定在桁架下弦，下端插进气球嘴；相位和幅度逐根独立。
+			var top := Vector3(bx + _rng.randf_range(-0.10, 0.10),
+				LOUNGE_TRUSS_Y, 110.0 + _rng.randf_range(-0.10, 0.10))
+			var bot := Vector3(bx, tie_bot + 0.008, bz)
+			var phase: float = _rng.randf_range(0.0, TAU)
+			var amp: float = _rng.randf_range(0.09, 0.18)
+			var sr: float = _rng.randf_range(0.0042, 0.0049)
+			var pts: PackedVector3Array = _string_curve(top, bot, phase, amp)
+			_sweep_tube(st, pts, sr, 5)
+			string_n += 1
 	for k in range(5):
 		var bm := _m("balloon_" + str(k), palette[k], 0.30, 0.30)
 		_multimesh(lv, sphere, per_color[k], bm, [], "balloons_" + str(k))
-	_add_visual(lv, strings, false)
+		var tm: StandardMaterial3D = _m("balloon_tie_" + str(k), palette[k].darkened(0.16), 0.36)
+		_multimesh(lv, tie, tie_xfs[k], tm, [], "balloon_ties_" + str(k))
+	if string_n > 0:
+		var mesh: ArrayMesh = st.commit()
+		mesh.surface_set_material(0, _m("balloon_string", Color(0.86, 0.84, 0.78), 0.85))
+		var mi := MeshInstance3D.new()
+		mi.mesh = mesh
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		lv.add_child(mi)
+
+## 四个控制点定义一根气球线：两端固定，中间两点按相位横向摆 + 轻微下沉。
+static func _string_curve(top: Vector3, bot: Vector3, phase: float, amp: float) -> PackedVector3Array:
+	var d: Vector3 = bot - top
+	var side_a: Vector3 = d.cross(Vector3.UP)
+	if side_a.length() < 0.01:
+		side_a = d.cross(Vector3.RIGHT)
+	side_a = side_a.normalized()
+	var side_b: Vector3 = d.cross(side_a).normalized()
+	var sway1: Vector3 = side_a * (sin(phase) * amp) + side_b * (cos(phase * 1.7) * amp * 0.55)
+	var sway2: Vector3 = side_a * (sin(phase + 2.1) * amp * 0.8) + side_b * (cos(phase + 0.6) * amp * 0.45)
+	var p1: Vector3 = top.lerp(bot, 0.30) + sway1 - Vector3.DOWN * (amp * 0.35)
+	var p2: Vector3 = top.lerp(bot, 0.66) + sway2 - Vector3.DOWN * (amp * 0.22)
+	var c := Curve3D.new()
+	c.add_point(top, Vector3.ZERO, (p1 - top) * 0.5)
+	c.add_point(p1, (top - p2) * 0.22, (p2 - top) * 0.22)
+	c.add_point(p2, (p1 - bot) * 0.22, (bot - p1) * 0.22)
+	c.add_point(bot, (p2 - bot) * 0.5, Vector3.ZERO)
+	return c.tessellate(6, 2.0)
+
+## 沿点列扫掠一根 sides 边细管，用平行传输帧避免扭转，写进共享 SurfaceTool。
+static func _sweep_tube(st: SurfaceTool, pts: PackedVector3Array, radius: float, sides: int) -> void:
+	if pts.size() < 2:
+		return
+	var rings: Array = []
+	var prev_n := Vector3.ZERO
+	for i in range(pts.size()):
+		var tan: Vector3 = Vector3.ZERO
+		if i == 0:
+			tan = pts[1] - pts[0]
+		elif i == pts.size() - 1:
+			tan = pts[i] - pts[i - 1]
+		else:
+			tan = pts[i + 1] - pts[i - 1]
+		if tan.length() < 0.00001:
+			continue
+		tan = tan.normalized()
+		var n: Vector3 = Vector3.ZERO
+		if prev_n.length_squared() < 0.0001:
+			n = tan.cross(Vector3.UP)
+			if n.length() < 0.01:
+				n = tan.cross(Vector3.RIGHT)
+		else:
+			n = prev_n - tan * prev_n.dot(tan)
+			if n.length() < 0.0001:
+				n = tan.cross(Vector3.UP)
+				if n.length() < 0.01:
+					n = tan.cross(Vector3.RIGHT)
+		n = n.normalized()
+		var bin: Vector3 = tan.cross(n).normalized()
+		prev_n = n
+		var ring: Array = []
+		for j in range(sides):
+			var a: float = TAU * float(j) / float(sides)
+			var dir: Vector3 = n * cos(a) + bin * sin(a)
+			ring.append([pts[i] + dir * radius, dir])
+		rings.append(ring)
+	for i in range(rings.size() - 1):
+		var r0: Array = rings[i]
+		var r1: Array = rings[i + 1]
+		for j in range(sides):
+			var j2: int = (j + 1) % sides
+			var p00: Vector3 = r0[j][0]
+			var p01: Vector3 = r0[j2][0]
+			var p10: Vector3 = r1[j][0]
+			var p11: Vector3 = r1[j2][0]
+			var n00: Vector3 = r0[j][1]
+			var n01: Vector3 = r0[j2][1]
+			var n10: Vector3 = r1[j][1]
+			var n11: Vector3 = r1[j2][1]
+			_tube_tri(st, p00, n00, p01, n01, p11, n11)
+			_tube_tri(st, p00, n00, p11, n11, p10, n10)
+
+static func _tube_tri(st: SurfaceTool, a: Vector3, na: Vector3, b: Vector3, nb: Vector3,
+		c: Vector3, nc: Vector3) -> void:
+	st.set_normal(na)
+	st.add_vertex(a)
+	st.set_normal(nb)
+	st.add_vertex(b)
+	st.set_normal(nc)
+	st.add_vertex(c)
