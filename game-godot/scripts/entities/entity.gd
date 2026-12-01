@@ -478,6 +478,10 @@ const USER_MODEL := {
 	"wretch": "user_wretch",
 	"dog": "user_dog",
 	"bone_thief": "user_bone_thief",
+	# 基地 NPC（M.E.G. 前哨的商人/流浪者）：不再用程序化方块人。
+	# kind2 是 setup() 的原始参数，所以 npc_wanderer 也要单独映射一次。
+	"human": "user_human",
+	"npc_wanderer": "user_human",
 }
 
 ## 用户模型的缩放修正。
@@ -495,6 +499,8 @@ const USER_MODEL_SCALE := {
 	"user_wretch": 0.221,        # 8.15m -> 1.8m（Quaternius 僵尸导出尺度偏大）
 	"user_dog": 0.336,           # 2.68m -> 0.9m（四足犬，按肩高量）
 	"user_bone_thief": 0.574,    # 4.53m -> 2.6m（MushroomKing 原始偏大）
+	# Blender 导出前已归一化：1.78m、脚底 y=0、面朝 -Z，系数保持 1.0。
+	"user_human": 1.0,
 }
 
 ## 人形的视觉原型做成了场景（可视化编辑）：scenes/entities/<kind>.tscn。

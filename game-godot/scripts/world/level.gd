@@ -1086,6 +1086,10 @@ var _shadow_on: Array = []
 func _tune_shadows() -> void:
 	if not Settings.shadows or lights_all.is_empty():
 		return
+	# setup() 末尾调用时本层还没进场景树，灯与玩家的 global_position 都取不到，
+	# 会刷出成百条 "!is_inside_tree()" 错误。进树后 _tick_shadows 会再挑一次。
+	if not is_inside_tree():
+		return
 	for l in _shadow_on:
 		if is_instance_valid(l):
 			l.shadow_enabled = false
@@ -1735,6 +1739,8 @@ const LevelL33 := preload("res://scripts/world/gen/levels/l33_mall.gd")
 const LevelL388 := preload("res://scripts/world/gen/levels/l388_forest.gd")
 const LevelL906 := preload("res://scripts/world/gen/levels/l906_archive.gd")
 const LevelL37 := preload("res://scripts/world/gen/levels/l37_poolrooms.gd")
+const LevelL974 := preload("res://scripts/world/gen/levels/l974_kitty.gd")
+const LevelHUB := preload("res://scripts/world/gen/levels/hub_crossroads.gd")
 const Mod_runtime := preload("res://scripts/world/gen/level_runtime.gd")
 
 func summon_entity(kind: String, pos: Vector3) -> void:
@@ -1985,9 +1991,15 @@ func _gen_corridor() -> void:
 	Mod_indoor._gen_corridor(self)
 
 func _gen_hub() -> void:
+	if str(def.get("id", "")) == "HUB":
+		LevelHUB.build(self)
+		return
 	Mod_indoor._gen_hub(self)
 
 func _gen_house() -> void:
+	if str(def.get("id", "")) == "L974":
+		LevelL974.build(self)
+		return
 	Mod_indoor._gen_house(self)
 
 func _gen_cave() -> void:

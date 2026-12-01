@@ -11,9 +11,9 @@ extends RefCounted
 ## 空间结构（114.4m 见方，层高 4.72m）：
 ##   南 / 北 / 东 / 西四条干爽瓷砖走道围成一圈，中央是一条 14m 宽的长堤
 ##   从南岸伸进水池，尽头接一块 38×10m 的岛台；岛台与两岸各有台阶下到
-##   池底（池底 -1.15m，水面 -0.08m）。走道围出的两片大水池各 28×54m，
+##   池底（池底 -1.15m，水面 -0.20m）。走道围出的两片大水池各 28×54m，
 ##   水里立着 20 根 1.3m 见方的瓷砖柱，柱头柱基加粗，一直顶到天花板。
-##   四条走道上嵌着五间无灯的瓷砖偏室，门洞朝大厅，形成亮白反光与漆黑
+##   走道与长堤两端嵌着六间无灯的瓷砖偏室，门洞朝大厅，形成亮白反光与漆黑
 ##   洞口并置的明暗对比。
 ##
 ## 材质：白瓷砖 = porcelain_001 的 PBR 参数 + 程序生成的 8×8 瓷砖网格
@@ -23,8 +23,10 @@ extends RefCounted
 # ---------------------------------------------------------------- 尺寸
 const TW := 114.4
 const WALL_H := 5.10
-const CEIL_Y := 4.72
-const WATER_Y := -0.08
+const CEIL_Y := 3.95
+## 水面抬到 -0.20：离岸只有 20cm，站在长堤上低头就能看到水下第一级台阶，
+## 又不会漫上干走道（走道顶面 y=0）。
+const WATER_Y := -0.20
 const POOL_Y := -1.15
 const POOL_BASE := -1.55
 const DECK_THICK := 1.20
@@ -47,19 +49,23 @@ const POOL_RECTS := [
 	[22.0, 22.0, 92.0, 30.0],     # 北侧连通道
 ]
 
-## 水中立柱：[x, z]
-const COLUMNS := [
-	[29.0, 26.0], [41.0, 26.0], [29.0, 46.0], [41.0, 46.0],
-	[29.0, 62.0], [41.0, 62.0], [29.0, 78.0], [41.0, 78.0],
-	[73.0, 26.0], [85.0, 26.0], [73.0, 46.0], [85.0, 46.0],
-	[73.0, 62.0], [85.0, 62.0], [73.0, 78.0], [85.0, 78.0],
-	[48.6, 52.0], [48.6, 70.0], [65.4, 52.0], [65.4, 70.0],
-]
+## 水中立柱：原页说柱子"数量多到毫无实际用途"，所以按 8m 柱距铺满两片水池。
+## 柱位落在岛台/长堤上的会被跳过（那些位置的水底在实体地板下面）。
+static func _columns() -> Array:
+	var out: Array = []
+	for z in [34.0, 46.0, 58.0, 70.0, 80.0]:
+		for x in [27.0, 35.0, 43.0, 71.0, 79.0, 87.0]:
+			if x > 37.0 and x < 77.0 and z > 29.0 and z < 41.0:
+				continue
+			out.append([x, z])
+	for x in [29.0, 41.0, 53.0, 65.0, 77.0, 89.0]:
+		out.append([x, 26.0])
+	return out
 
 ## 沿 Z 方向下水的台阶：[x0, x1, 池边 z, 方向]（方向 -1 = 往北下）
 const STAIRS_Z := [
-	[40.0, 47.0, 30.0, -1.0],
-	[67.0, 74.0, 30.0, -1.0],
+	[40.0, 47.0, 40.0, 1.0],
+	[67.0, 74.0, 40.0, 1.0],
 	[26.0, 33.0, 84.0, -1.0],
 	[78.0, 85.0, 22.0, 1.0],
 ]
@@ -67,25 +73,28 @@ const STAIRS_Z := [
 ## 沿 X 方向下水的台阶：[z0, z1, 池边 x, 方向]（方向 -1 = 往西下）
 const STAIRS_X := [
 	[56.0, 63.0, 92.0, -1.0],
+	[44.0, 52.0, 50.0, -1.0],
+	[44.0, 52.0, 64.0, 1.0],
 ]
 
 ## 天花板灯槽所在的 z（沿 X 通长）
 const STRIP_Z := [14.0, 30.0, 48.0, 66.0, 84.0, 102.0]
 
-## 灯带发光段：[x0, x1]
+## 灯带发光段：每条灯槽一根通长的灯管，两端不要断在空处。
 const STRIP_SEGS := [
-	[6.0, 30.0], [36.0, 60.0], [66.0, 90.0], [96.0, 110.0],
+	[6.0, 110.0],
 ]
-
-## 天花板横梁所在的 z
-const BEAMS_Z := [22.0, 40.0, 58.0, 76.0, 94.0]
 
 ## 暗室：[x0, z0, x1, z1, 开口所在墙, 开口中心, 开口宽]
 const CHAMBERS := [
-	[30.0, 2.0, 46.0, 16.0, "s", 38.0, 4.4],
+	[50.0, 30.0, 66.0, 40.0, "s", 58.0, 5.2],   # 岛台中央的黑色门洞
+	[20.0, 2.0, 36.0, 16.0, "s", 28.0, 4.4],
 	[2.0, 52.0, 16.0, 66.0, "e", 59.0, 4.4],
 	[98.0, 36.0, 112.0, 50.0, "w", 43.0, 4.4],
 	[92.0, 96.0, 106.0, 110.0, "w", 103.0, 4.4],
+	# 南走道长堤尽头正对的一条暗室：出生点朝南时，14m 宽的长堤一直收进这个
+	# 黑洞里，补上"亮砖长堤 → 碧水 → 尽头暗门"的纵深，和岛台上那个门洞对称。
+	[50.0, 92.0, 66.0, 104.0, "n", 58.0, 7.0],
 ]
 
 const STAIR_STEPS := 7
@@ -112,39 +121,68 @@ static func build(lv) -> void:
 	# 安全出口牌，白瓷砖大厅会立刻变成办公室。
 	_clear_cell_walls(lv)
 	lv.walk_bounds = Rect2(0.0, 0.0, TW, TW)
-	# 水面在 -0.08，但泡水判定取 -0.42：干走道 y=0 不算落水，池底才算。
-	lv.set_meta("water_y", -0.42)
+	# 水面在 -0.20，但泡水判定取 -0.34：干走道 y=0 不算落水，池底才算。
+	lv.set_meta("water_y", -0.34)
 	_tune_env(lv)
 
 	var tile: StandardMaterial3D = _tile_material(lv)
+	var band_mat: StandardMaterial3D = tile.duplicate() as StandardMaterial3D
+	band_mat.albedo_color = Color(0.86, 0.92, 0.95)
+	# 吊顶自带一点点冷白自发光：白瓷砖大厅的顶面如果只靠几十盏点光，
+	# 灯槽之间会黑成一条条隧道顶，和参考图那种被灯洗亮的顶棚差很远。
+	var ceil_mat: StandardMaterial3D = tile.duplicate() as StandardMaterial3D
+	ceil_mat.emission_enabled = true
+	ceil_mat.emission = Color(0.58, 0.70, 0.78)
+	ceil_mat.emission_energy_multiplier = 0.50
+	# 池底压一层青绿：水面是 0.72 不透明度的青绿，白瓷砖池底透上来仍会把
+	# 水洗成浅蓝；把池底本身染成吸光后的颜色，深水池的色才压得住。
+	var pool_mat: StandardMaterial3D = tile.duplicate() as StandardMaterial3D
+	pool_mat.albedo_color = Color(0.55, 0.78, 0.81)
 	var tile_b := _new_builder(tile)
+	var ceil_b := _new_builder(ceil_mat)
+	var pool_b := _new_builder(pool_mat)
 	var step_b := _new_builder(tile)
+	var band_b := _new_builder(band_mat)
 	var strip_b := _new_builder(_emissive_material())
+	var dark_b := _new_builder(_dark_material(lv))
 
-	_build_shell(lv, tile_b)
-	_build_decks(lv, tile_b)
+	_build_shell(lv, tile_b, ceil_b)
+	_build_decks(lv, tile_b, pool_b)
 	_build_steps(lv, step_b)
 	_build_ramps(lv)
 	_build_columns(lv, tile_b)
-	_build_beams(lv, tile_b)
-	_build_chambers(lv, tile_b, strip_b)
+	_build_pilasters(lv, tile_b)
+	_build_chambers(lv, tile_b, strip_b, dark_b)
+	_build_waterline(lv, band_b)
+	_build_coping(lv, band_b)
+	_build_joints(lv, dark_b)
 	_build_strips(lv, strip_b)
 	_build_lights(lv)
 	_build_water(lv)
 
 	lv._commit_boxes(tile_b)
+	lv._commit_boxes(ceil_b)
+	lv._commit_boxes(pool_b)
 	_add_visual(lv, step_b)
+	_add_visual(lv, band_b)
 	_add_visual(lv, strip_b, false)
+	_add_visual(lv, dark_b, false)
 
 	var pts: Array = _walk_points()
 	_seed_walk_later(lv, pts)
 
-	# 出生点：长堤南段，面朝北面的岛台、台阶和柱群。
-	lv.spawn_cell = Vector3(57.2, 0.0, 74.0)
+	# 出生点：中央长堤的北端、贴着东池的池沿（离 x=64 的水线 0.6m），面朝南。
+	# 一眼看过去：左手边整片东池的碧水 + 脚边沿 x=64 下水的瓷砖台阶，
+	# 柱廊（x=71 那排）一路排到 40m 外的南走道，尽头收进新加的暗门；
+	# 右手边隔着长堤还能看到西池。站在岸边而不是走道深处，水才占得住画面。
+	# 朝南（PI）而不是朝北，是因为 dev 截图 shot_helper._place_player() 在没有
+	# --yaw 时用 rng.seed=7 的随机朝向覆盖 rotation.y，实测约朝南；出生朝向
+	# 与截图朝向一致，第一眼才落在水池上（0 = -Z 朝北，PI = +Z 朝南）。
+	lv.spawn_cell = Vector3(63.4, 0.0, 43.8)
 	lv.player_spawn = lv.spawn_cell + Vector3(0.0, 0.2, 0.0)
-	lv.spawn_yaw = 0.0
+	lv.spawn_yaw = PI
 
-	print("[L37] walk=", pts.size(), " columns=", COLUMNS.size(),
+	print("[L37] walk=", pts.size(), " columns=", _columns().size(),
 		" chambers=", CHAMBERS.size(), " strips=", STRIP_Z.size())
 	_report(lv)
 
@@ -158,18 +196,18 @@ static func _tune_env(lv) -> void:
 	var e: Environment = lv.env
 	e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	e.ambient_light_sky_contribution = 0.0
-	e.ambient_light_color = Color(0.64, 0.73, 0.79)
-	e.ambient_light_energy = 0.34
-	e.tonemap_exposure = 1.06
+	e.ambient_light_color = Color(0.79, 0.82, 0.84)
+	e.ambient_light_energy = 0.26
+	e.tonemap_exposure = 0.92
 	e.background_color = Color(0.018, 0.026, 0.030)
 	e.fog_enabled = true
-	e.fog_light_color = Color(0.58, 0.70, 0.73)
-	e.fog_density = 0.0065
+	e.fog_light_color = Color(0.74, 0.79, 0.81)
+	e.fog_density = 0.0016
 	e.volumetric_fog_enabled = true
-	e.volumetric_fog_density = 0.0055
+	e.volumetric_fog_density = 0.0011
 	e.volumetric_fog_albedo = Color(0.74, 0.83, 0.86)
 	e.volumetric_fog_emission = Color(0.0, 0.0, 0.0)
-	e.volumetric_fog_length = 46.0
+	e.volumetric_fog_length = 58.0
 	e.volumetric_fog_ambient_inject = 0.05
 	e.volumetric_fog_sky_affect = 0.0
 	e.ssao_enabled = true
@@ -180,7 +218,7 @@ static func _tune_env(lv) -> void:
 	e.ssr_enabled = true
 	e.ssr_max_steps = 24
 	e.glow_enabled = true
-	e.glow_intensity = 0.55
+	e.glow_intensity = 0.62
 	e.glow_hdr_threshold = 1.0
 	e.adjustment_saturation = 1.03
 
@@ -219,9 +257,9 @@ static func _tile_albedo() -> ImageTexture:
 	for ty in range(N):
 		for tx in range(N):
 			var k: float = 1.0 + (float((tx * 7 + ty * 13) % 5) - 2.0) * 0.004
-			var c := Color(0.955 * k, 0.972 * k, 0.988 * k)
+			var c := Color(0.905 * k, 0.925 * k, 0.945 * k)
 			img.fill_rect(Rect2i(tx * step, ty * step, step, step), c)
-	var grout := Color(0.78, 0.81, 0.83)
+	var grout := Color(0.70, 0.74, 0.76)
 	for i in range(N + 1):
 		img.fill_rect(Rect2i(i * step - 1, 0, 2, PX), grout)
 		img.fill_rect(Rect2i(0, i * step - 1, PX, 2), grout)
@@ -232,16 +270,27 @@ static func _tile_albedo() -> ImageTexture:
 ## 蓝绿色微澜水面。双面可见：站在池底抬头也要能看到水面。
 static func _water_material() -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
-	m.albedo_color = Color(0.10, 0.56, 0.64, 0.65)
+	m.albedo_color = Color(0.09, 0.60, 0.68, 0.72)
 	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	m.roughness = 0.05
 	m.metallic = 0.0
 	m.metallic_specular = 0.9
 	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	# 自发光只给一点点：靠灯带在水面上的高光反射（SSR）出波光，加多了
+	# 水会变成一块发光的塑料板，水下台阶的明暗递进就看不见了。
 	m.emission_enabled = true
-	m.emission = Color(0.02, 0.12, 0.14)
-	m.emission_energy_multiplier = 0.22
+	m.emission = Color(0.03, 0.20, 0.22)
+	m.emission_energy_multiplier = 0.30
 	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	return m
+
+## 暗室的内衬。原页的暗角是"光线完全照不到"，所以这里不用受光材质：
+## 环境光和穿墙的灯光都会把普通材质提亮，只有不受光的近黑面才读得出深邃。
+static func _dark_material(_lv) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_color = Color(0.030, 0.036, 0.042)
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.roughness = 0.9
 	return m
 
 static func _emissive_material() -> StandardMaterial3D:
@@ -250,7 +299,7 @@ static func _emissive_material() -> StandardMaterial3D:
 	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	m.emission_enabled = true
 	m.emission = Color(0.90, 0.97, 1.0)
-	m.emission_energy_multiplier = 2.2
+	m.emission_energy_multiplier = 2.6
 	return m
 
 static func _new_builder(mat: Material) -> Geom.Builder:
@@ -286,7 +335,7 @@ static func _clear_cell_walls(lv) -> void:
 # 外壳：外墙 + 白瓷砖天花 + 灯槽
 # =====================================================================================
 
-static func _build_shell(lv, b: Geom.Builder) -> void:
+static func _build_shell(_lv, b: Geom.Builder, ceil_b: Geom.Builder) -> void:
 	# 四面外墙（0.8m 厚，把走道包在里面）
 	b.box(Vector3(0.0, 0.0, 0.0), Vector3(TW, WALL_H, 0.8))
 	b.box(Vector3(0.0, 0.0, 113.6), Vector3(TW, WALL_H, TW))
@@ -294,6 +343,7 @@ static func _build_shell(lv, b: Geom.Builder) -> void:
 	b.box(Vector3(113.6, 0.0, 0.8), Vector3(TW, WALL_H, 113.6))
 
 	# 天花板在灯槽处断开：先按灯槽切出条带，再补槽口的两条唇边。
+	# 顶面用带自发光的材质，灯槽之间才不会黑成隧道顶。
 	var edges: Array = [0.0]
 	for z in STRIP_Z:
 		edges.append(float(z) - 0.26)
@@ -304,12 +354,12 @@ static func _build_shell(lv, b: Geom.Builder) -> void:
 		var z0: float = float(edges[i])
 		var z1: float = float(edges[i + 1])
 		if z1 - z0 > 0.02:
-			b.box(Vector3(0.0, CEIL_Y, z0), Vector3(TW, WALL_H, z1))
+			ceil_b.box(Vector3(0.0, CEIL_Y, z0), Vector3(TW, WALL_H, z1))
 		i += 2
 	for z in STRIP_Z:
 		var zc: float = float(z)
-		b.box(Vector3(0.0, CEIL_Y - 0.10, zc - 0.26), Vector3(TW, CEIL_Y, zc - 0.18))
-		b.box(Vector3(0.0, CEIL_Y - 0.10, zc + 0.18), Vector3(TW, CEIL_Y, zc + 0.26))
+		ceil_b.box(Vector3(0.0, CEIL_Y - 0.10, zc - 0.26), Vector3(TW, CEIL_Y, zc - 0.18))
+		ceil_b.box(Vector3(0.0, CEIL_Y - 0.10, zc + 0.18), Vector3(TW, CEIL_Y, zc + 0.26))
 
 # =====================================================================================
 # 地面 / 池底 / 台阶
@@ -319,11 +369,12 @@ static func _floor_box(b: Geom.Builder, x0: float, z0: float, x1: float, z1: flo
 		top: float, thick: float) -> void:
 	b.box(Vector3(x0, top - thick, z0), Vector3(x1, top, z1))
 
-static func _build_decks(lv, b: Geom.Builder) -> void:
+static func _build_decks(_lv, b: Geom.Builder, pool_b: Geom.Builder) -> void:
 	for r in DECK_RECTS:
 		_floor_box(b, float(r[0]), float(r[1]), float(r[2]), float(r[3]), 0.0, DECK_THICK)
+	# 池底单独一个 builder：白瓷砖透上来会把水洗成浅蓝，池底先染一层青绿。
 	for r in POOL_RECTS:
-		_floor_box(b, float(r[0]), float(r[1]), float(r[2]), float(r[3]),
+		_floor_box(pool_b, float(r[0]), float(r[1]), float(r[2]), float(r[3]),
 			POOL_Y, POOL_Y - POOL_BASE)
 
 ## 台阶只做视觉：踏面 0.46m、踢面 0.164m，玩家的碰撞交给下面那条隐形坡道。
@@ -350,6 +401,10 @@ static func _build_steps(lv, b: Geom.Builder) -> void:
 			b.box(Vector3(minf(xa, xb), POOL_BASE, z0), Vector3(maxf(xa, xb), top, z1))
 
 ## 台阶碰撞：一块贴着踏面鼻线的斜面，玩家按住 W 就能走下去、也能走回来。
+## 坡面比踏面高 3.5cm，保证它始终盖在台阶盒子之上；否则胶囊会先撞上
+## 0.16m 的踢面，斜坡等于白建。
+const RAMP_LIFT := 0.035
+
 static func _build_ramps(lv) -> void:
 	for s in STAIRS_Z:
 		var x0: float = float(s[0])
@@ -357,24 +412,35 @@ static func _build_ramps(lv) -> void:
 		var edge: float = float(s[2])
 		var dir: float = float(s[3])
 		var z_low: float = edge + dir * STAIR_RUN
-		_ramp_quad(lv, Vector3(x0, 0.0, edge), Vector3(x1, 0.0, edge),
-			Vector3(x1, POOL_Y, z_low), Vector3(x0, POOL_Y, z_low))
+		_ramp_quad(lv, Vector3(x0, RAMP_LIFT, edge), Vector3(x1, RAMP_LIFT, edge),
+			Vector3(x1, POOL_Y + RAMP_LIFT, z_low), Vector3(x0, POOL_Y + RAMP_LIFT, z_low))
 	for s in STAIRS_X:
 		var z0: float = float(s[0])
 		var z1: float = float(s[1])
 		var edge: float = float(s[2])
 		var dir: float = float(s[3])
 		var x_low: float = edge + dir * STAIR_RUN
-		_ramp_quad(lv, Vector3(edge, 0.0, z0), Vector3(edge, 0.0, z1),
-			Vector3(x_low, POOL_Y, z1), Vector3(x_low, POOL_Y, z0))
+		_ramp_quad(lv, Vector3(edge, RAMP_LIFT, z0), Vector3(edge, RAMP_LIFT, z1),
+			Vector3(x_low, POOL_Y + RAMP_LIFT, z1), Vector3(x_low, POOL_Y + RAMP_LIFT, z0))
 
-## 四角按"从上方看顺时针"排列，保证正面朝上。
+## 四角按"从上方看顺时针"排列，保证正面朝上。两个方向的台阶传进来的
+## 顶点顺序相反，这里按法线兜底翻转。
 static func _ramp_quad(lv, a: Vector3, b: Vector3, c: Vector3, d: Vector3) -> void:
+	var n := (b - a).cross(c - a)
+	var p0 := a
+	var p1 := b
+	var p2 := c
+	var p3 := d
+	if n.y < 0.0:
+		p0 = d
+		p1 = c
+		p2 = b
+		p3 = a
 	var builder := Geom.Builder.new()
 	builder.mat = null
 	builder.want_uv = false
 	builder.want_tangents = false
-	builder.quad(a, b, c, d, Vector3.UP)
+	builder.quad(p0, p1, p2, p3, Vector3.UP)
 	var mi: MeshInstance3D = builder.build(null)
 	mi.visible = false
 	lv.add_child(mi)
@@ -385,7 +451,7 @@ static func _ramp_quad(lv, a: Vector3, b: Vector3, c: Vector3, d: Vector3) -> vo
 # =====================================================================================
 
 static func _build_columns(lv, b: Geom.Builder) -> void:
-	for c in COLUMNS:
+	for c in _columns():
 		var cx: float = float(c[0])
 		var cz: float = float(c[1])
 		# 柱基：比柱身宽 0.3m，出水 0.4m，像真的泳池柱脚。
@@ -398,17 +464,122 @@ static func _build_columns(lv, b: Geom.Builder) -> void:
 		b.box(Vector3(cx - 0.84, CEIL_Y - 0.38, cz - 0.84),
 			Vector3(cx + 0.84, CEIL_Y, cz + 0.84))
 
-static func _build_beams(lv, b: Geom.Builder) -> void:
-	for z in BEAMS_Z:
-		var zc: float = float(z)
-		b.box(Vector3(0.8, CEIL_Y - 0.66, zc - 0.30),
-			Vector3(113.6, CEIL_Y, zc + 0.30))
+## 外墙壁柱：114m 长的白瓷砖墙如果是一整片，远看就是一块过曝的白板。
+## 每 13m 立一根 0.9m 宽、出墙 0.3m 的壁柱，柱脚和柱帽各加宽 6cm，
+## 白墙才有节拍和阴影线。
+static func _build_pilasters(lv, b: Geom.Builder) -> void:
+	var pw := 0.90
+	var pd := 0.30
+	var ph := 0.18
+	var cap := 0.16
+	var x := 7.0
+	while x < TW - 4.0:
+		_pilaster_x(b, x, 0.8, 0.8 + pd, pw, ph, cap)
+		_pilaster_x(b, x, 113.6 - pd, 113.6, pw, ph, cap)
+		x += 13.0
+	var z := 14.0
+	while z < TW - 6.0:
+		_pilaster_z(b, z, 0.8, 0.8 + pd, pw, ph, cap)
+		_pilaster_z(b, z, 113.6 - pd, 113.6, pw, ph, cap)
+		z += 13.0
+
+static func _pilaster_x(b: Geom.Builder, ax: float, z0: float, z1: float,
+		pw: float, ph: float, cap: float) -> void:
+	b.box(Vector3(ax - pw * 0.5, 0.0, z0), Vector3(ax + pw * 0.5, CEIL_Y, z1))
+	b.box(Vector3(ax - pw * 0.5 - 0.06, 0.0, z0),
+		Vector3(ax + pw * 0.5 + 0.06, ph, z1))
+	b.box(Vector3(ax - pw * 0.5 - 0.06, CEIL_Y - cap, z0),
+		Vector3(ax + pw * 0.5 + 0.06, CEIL_Y, z1))
+
+static func _pilaster_z(b: Geom.Builder, az: float, x0: float, x1: float,
+		pw: float, ph: float, cap: float) -> void:
+	b.box(Vector3(x0, 0.0, az - pw * 0.5), Vector3(x1, CEIL_Y, az + pw * 0.5))
+	b.box(Vector3(x0, 0.0, az - pw * 0.5 - 0.06),
+		Vector3(x1, ph, az + pw * 0.5 + 0.06))
+	b.box(Vector3(x0, CEIL_Y - cap, az - pw * 0.5 - 0.06),
+		Vector3(x1, CEIL_Y, az + pw * 0.5 + 0.06))
+
+# =====================================================================================
+# 水线砖 / 墙顶阴影缝
+# =====================================================================================
+
+## 池壁水线：真实泳池在池壁贴一圈比池身略深的砖，正好压在水面高度。
+## 只沿"外侧是水"的干区边缘生成，岛台和长堤外侧被水淹没的部分会被台体挡住。
+static func _build_waterline(_lv, b: Geom.Builder) -> void:
+	var lo: float = WATER_Y - 0.17
+	var hi: float = WATER_Y + 0.13
+	for r in DECK_RECTS:
+		var x0: float = float(r[0])
+		var z0: float = float(r[1])
+		var x1: float = float(r[2])
+		var z1: float = float(r[3])
+		_waterline_strip(b, x0 - 0.02, z0, x0, z1, -1.0, 0.0, lo, hi)
+		_waterline_strip(b, x1, z0, x1 + 0.02, z1, 1.0, 0.0, lo, hi)
+		_waterline_strip(b, x0, z0 - 0.02, x1, z0, 0.0, -1.0, lo, hi)
+		_waterline_strip(b, x0, z1, x1, z1 + 0.02, 0.0, 1.0, lo, hi)
+
+## 池沿压边：干区这一侧沿水边铺一条 30cm 宽的深一档的砖，和水线砖一起
+## 把"岸"和"水"分开。厚度只有 6mm，不会绊到玩家。
+static func _build_coping(_lv, b: Geom.Builder) -> void:
+	var w: float = 0.30
+	for r in DECK_RECTS:
+		var x0: float = float(r[0])
+		var z0: float = float(r[1])
+		var x1: float = float(r[2])
+		var z1: float = float(r[3])
+		_waterline_strip(b, x0, z0, x0 + w, z1, -1.0, 0.0, 0.0, 0.006)
+		_waterline_strip(b, x1 - w, z0, x1, z1, 1.0, 0.0, 0.0, 0.006)
+		_waterline_strip(b, x0, z0, x1, z0 + w, 0.0, -1.0, 0.0, 0.006)
+		_waterline_strip(b, x0, z1 - w, x1, z1, 0.0, 1.0, 0.0, 0.006)
+
+## 沿一条边每 2m 取一段，只有外侧确实是水才落一块水线砖。
+static func _waterline_strip(b: Geom.Builder, x0: float, z0: float, x1: float, z1: float,
+		nx: float, nz: float, lo: float, hi: float) -> void:
+	var along_x: bool = (x1 - x0) > (z1 - z0)
+	var span: float = (x1 - x0) if along_x else (z1 - z0)
+	var n: int = maxi(1, int(ceil(span / 2.0)))
+	for i in range(n):
+		var t0: float = float(i) / float(n)
+		var t1: float = float(i + 1) / float(n)
+		if along_x:
+			var xa: float = lerpf(x0, x1, t0)
+			var xb: float = lerpf(x0, x1, t1)
+			if _is_water((xa + xb) * 0.5 + nx * 0.6, (z0 + z1) * 0.5 + nz * 0.6):
+				b.box(Vector3(xa, lo, z0), Vector3(xb, hi, z1))
+		else:
+			var za: float = lerpf(z0, z1, t0)
+			var zb: float = lerpf(z0, z1, t1)
+			if _is_water((x0 + x1) * 0.5 + nx * 0.6, (za + zb) * 0.5 + nz * 0.6):
+				b.box(Vector3(x0, lo, za), Vector3(x1, hi, zb))
+
+static func _is_water(x: float, z: float) -> bool:
+	var in_pool := false
+	for r in POOL_RECTS:
+		if x > float(r[0]) and x < float(r[2]) and z > float(r[1]) and z < float(r[3]):
+			in_pool = true
+			break
+	if not in_pool:
+		return false
+	for r in DECK_RECTS:
+		if x > float(r[0]) and x < float(r[2]) and z > float(r[1]) and z < float(r[3]):
+			return false
+	return true
+
+## 墙与天花交界的一道 4.5cm 阴影缝：白瓷砖大厅全靠这条暗线把墙面和顶面分开，
+## 没有它，墙顶会糊成一整片过曝的白。
+static func _build_joints(_lv, b: Geom.Builder) -> void:
+	var h: float = 0.045
+	var d: float = 0.02
+	b.box(Vector3(0.8 - d, CEIL_Y - h, 0.8), Vector3(0.8, CEIL_Y, 113.6))
+	b.box(Vector3(113.6, CEIL_Y - h, 0.8), Vector3(113.6 + d, CEIL_Y, 113.6))
+	b.box(Vector3(0.8, CEIL_Y - h, 0.8 - d), Vector3(113.6, CEIL_Y, 0.8))
+	b.box(Vector3(0.8, CEIL_Y - h, 113.6), Vector3(113.6, CEIL_Y, 113.6 + d))
 
 # =====================================================================================
 # 暗室
 # =====================================================================================
 
-static func _build_chambers(lv, b: Geom.Builder, strip_b: Geom.Builder) -> void:
+static func _build_chambers(lv, b: Geom.Builder, strip_b: Geom.Builder, dark_b: Geom.Builder) -> void:
 	for ch in CHAMBERS:
 		var x0: float = float(ch[0])
 		var z0: float = float(ch[1])
@@ -451,6 +622,8 @@ static func _build_chambers(lv, b: Geom.Builder, strip_b: Geom.Builder) -> void:
 					Vector3(x0 + t, WALL_H, c + w * 0.5))
 		# 室内低吊顶：3.15m，和 4.72m 的大厅拉开层次
 		b.box(Vector3(x0 + t, 3.15, z0 + t), Vector3(x1 - t, WALL_H, z1 - t))
+		# 室内深色内衬：地、顶、三面墙（开口那面留白，门套要反光）
+		_chamber_liner(dark_b, x0, z0, x1, z1, side)
 		# 门套（凸出墙面 6cm）+ 门楣灯带
 		var hw: float = w * 0.5
 		var jt := 0.14
@@ -487,6 +660,22 @@ static func _build_chambers(lv, b: Geom.Builder, strip_b: Geom.Builder) -> void:
 				strip_b.box(Vector3(x0 - 0.09, DOOR_H + 0.20, c - hw - 0.15),
 					Vector3(x0 - 0.02, DOOR_H + 0.30, c + hw + 0.15))
 
+## 只铺在房间内侧 1cm 处，外表面埋进墙体，看不见接缝。
+static func _chamber_liner(b: Geom.Builder, x0: float, z0: float, x1: float, z1: float,
+		side: String) -> void:
+	var t := 0.35
+	var i := 0.012
+	b.box(Vector3(x0 + t + i, -0.004, z0 + t + i), Vector3(x1 - t - i, 0.004, z1 - t - i))
+	b.box(Vector3(x0 + t + i, 3.138, z0 + t + i), Vector3(x1 - t - i, 3.150, z1 - t - i))
+	if side != "w":
+		b.box(Vector3(x0 + t, 0.0, z0 + t), Vector3(x0 + t + i, 3.15, z1 - t))
+	if side != "e":
+		b.box(Vector3(x1 - t - i, 0.0, z0 + t), Vector3(x1 - t, 3.15, z1 - t))
+	if side != "n":
+		b.box(Vector3(x0 + t, 0.0, z0 + t), Vector3(x1 - t, 3.15, z0 + t + i))
+	if side != "s":
+		b.box(Vector3(x0 + t, 0.0, z1 - t - i), Vector3(x1 - t, 3.15, z1 - t))
+
 # =====================================================================================
 # 灯带与光源
 # =====================================================================================
@@ -501,10 +690,23 @@ static func _build_strips(lv, b: Geom.Builder) -> void:
 				Vector3(x1, CEIL_Y - 0.005, zc + 0.17))
 
 static func _build_lights(lv) -> void:
-	var lx := [24.0, 57.0, 90.0]
+	var lx := [12.0, 35.0, 58.0, 81.0, 104.0]
+	var idx := 0
 	for z in STRIP_Z:
 		for x in lx:
-			_lamp(lv, Vector3(float(x), CEIL_Y - 0.40, float(z)), 2.2, 20.0)
+			idx += 1
+			# 落在暗室顶板里的灯照不到大厅，只会让顶板内部白烧一盏，
+			# 位置直接跳过，那几段灯带自然暗下去。
+			if _in_chamber(float(x), float(z), 1.2):
+				continue
+			var e: float = 1.86 + 0.18 * float(idx % 3)
+			_lamp(lv, Vector3(float(x), CEIL_Y - 0.12, float(z)), e, 15.5)
+	# 池面补光：主灯阵列按 23m 铺，出生点这一侧的池面正好夹在两盏之间，
+	# 水会读成一片发黑的深蓝。沿灯带在两片池子上方各补一盏，水面才有
+	# 参考图那种被灯洗亮的青绿，柱子在水里的倒影也才亮得起来。
+	for p in [Vector3(70.0, CEIL_Y - 0.12, 48.0), Vector3(70.0, CEIL_Y - 0.12, 66.0),
+			Vector3(44.0, CEIL_Y - 0.12, 48.0), Vector3(44.0, CEIL_Y - 0.12, 66.0)]:
+		_lamp(lv, p, 1.45, 12.0)
 	# 门洞外各一盏小灯：亮处渗进暗室，洞口才显得深。
 	for ch in CHAMBERS:
 		var x0: float = float(ch[0])
@@ -515,15 +717,22 @@ static func _build_lights(lv) -> void:
 		var c: float = float(ch[5])
 		match side:
 			"s":
-				_lamp(lv, Vector3(c, DOOR_H + 0.05, z1 + 1.0), 0.95, 7.0)
+				_lamp(lv, Vector3(c, DOOR_H + 0.05, z1 + 1.0), 0.55, 5.0)
 			"n":
-				_lamp(lv, Vector3(c, DOOR_H + 0.05, z0 - 1.0), 0.95, 7.0)
+				_lamp(lv, Vector3(c, DOOR_H + 0.05, z0 - 1.0), 0.55, 5.0)
 			"e":
-				_lamp(lv, Vector3(x1 + 1.0, DOOR_H + 0.05, c), 0.95, 7.0)
+				_lamp(lv, Vector3(x1 + 1.0, DOOR_H + 0.05, c), 0.55, 5.0)
 			"w":
-				_lamp(lv, Vector3(x0 - 1.0, DOOR_H + 0.05, c), 0.95, 7.0)
+				_lamp(lv, Vector3(x0 - 1.0, DOOR_H + 0.05, c), 0.55, 5.0)
 	# 发光灯带已经自己画了几何，通用细节系统不用再补圆吸顶灯。
 	lv.light_pts.clear()
+
+static func _in_chamber(x: float, z: float, pad: float) -> bool:
+	for ch in CHAMBERS:
+		if x > float(ch[0]) - pad and x < float(ch[2]) + pad \
+				and z > float(ch[1]) - pad and z < float(ch[3]) + pad:
+			return true
+	return false
 
 static func _lamp(lv, pos: Vector3, energy: float, rng: float) -> void:
 	var l: OmniLight3D = lv._make_light(pos, false)
@@ -538,14 +747,14 @@ static func _lamp(lv, pos: Vector3, energy: float, rng: float) -> void:
 # =====================================================================================
 
 static func _water_h(x: float, z: float) -> float:
-	return WATER_Y + 0.014 * sin(x * 0.55 + z * 0.21) \
-		+ 0.010 * sin(x * 0.23 - z * 0.47 + 1.7)
+	return WATER_Y + 0.030 * sin(x * 0.55 + z * 0.21) \
+		+ 0.020 * sin(x * 0.23 - z * 0.47 + 1.7)
 
 static func _water_n(x: float, z: float) -> Vector3:
-	var dx: float = 0.014 * 0.55 * cos(x * 0.55 + z * 0.21) \
-		+ 0.010 * 0.23 * cos(x * 0.23 - z * 0.47 + 1.7)
-	var dz: float = 0.014 * 0.21 * cos(x * 0.55 + z * 0.21) \
-		- 0.010 * 0.47 * cos(x * 0.23 - z * 0.47 + 1.7)
+	var dx: float = 0.030 * 0.55 * cos(x * 0.55 + z * 0.21) \
+		+ 0.020 * 0.23 * cos(x * 0.23 - z * 0.47 + 1.7)
+	var dz: float = 0.030 * 0.21 * cos(x * 0.55 + z * 0.21) \
+		- 0.020 * 0.47 * cos(x * 0.23 - z * 0.47 + 1.7)
 	return Vector3(-dx, 1.0, -dz).normalized()
 
 static func _build_water(lv) -> void:
@@ -558,10 +767,10 @@ static func _build_water(lv) -> void:
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	lv.add_child(mi)
 
-## 2m 网格，带 1~1.5cm 的缓慢起伏：完全平的水面在 SSR 下像一块玻璃板。
+## 1.5m 网格，带 2~5cm 的缓慢起伏：完全平的水面在 SSR 下像一块玻璃板。
 static func _water_rect(b: Geom.Builder, x0: float, z0: float, x1: float, z1: float) -> void:
-	var nx: int = maxi(1, int(ceil((x1 - x0) / 2.0)))
-	var nz: int = maxi(1, int(ceil((z1 - z0) / 2.0)))
+	var nx: int = maxi(1, int(ceil((x1 - x0) / 1.5)))
+	var nz: int = maxi(1, int(ceil((z1 - z0) / 1.5)))
 	for i in range(nx):
 		for j in range(nz):
 			var xa: float = lerpf(x0, x1, float(i) / float(nx))
